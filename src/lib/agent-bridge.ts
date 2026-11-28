@@ -89,9 +89,27 @@ export type AgentRequestAck =
  */
 export type AgentSkillTarget = { id: string; label: string; detected: boolean; installed: boolean; conflict: boolean };
 
+/** The hackdesk command for terminals and coding agents. */
+export type HackDeskCommandInfo = {
+  /**
+   * `link`: Install puts the command at `location`, ~/.local/bin/hackdesk. `path` (Windows): the
+   * user adds `location`, the folder HackDesk keeps it in, to PATH.
+   */
+  method: 'link' | 'path';
+  location: string;
+  /** This HackDesk's command is at the location; on Windows, the folder is in PATH. */
+  installed: boolean;
+  /** The command of another copy of HackDesk (moved, updated or removed) is there; Install replaces it. */
+  outdated: boolean;
+  /** Something else is there, which HackDesk leaves alone. */
+  conflict: boolean;
+};
+
 /** What Settings shows about agent access. */
 export type AgentBridgeInfo = {
   /** Listening now; it starts with the setting and stops with it. */
   running: boolean;
   skills: AgentSkillTarget[];
+  /** Null when this build has no hackdesk command to offer. */
+  command: HackDeskCommandInfo | null;
 };

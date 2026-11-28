@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import type { AgentBridgeInfo, AgentSkillTarget } from '@/lib/agent-bridge';
+import type { AgentBridgeInfo, AgentSkillTarget, HackDeskCommandInfo } from '@/lib/agent-bridge';
 import { getAiErrorMessage } from '@/lib/ai';
+import { writeClipboardText } from '@/lib/clipboard';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { defaultAgentBridgeSettings } from '@/lib/settings';
 
@@ -22,6 +23,18 @@ function describeSkills(skills: AgentSkillTarget[]) {
     conflicts.length ? `Another skill named hackdesk is already there for ${joinLabels(conflicts)}; HackDesk left it alone.` : '',
   ];
   return parts.filter(Boolean).join(' ');
+}
+
+function describeCommand(command: HackDeskCommandInfo) {
+  if (command.method === 'path') {
+    return command.installed
+      ? 'hackdesk is in your PATH. Run hackdesk . in a folder to open it, or hackdesk --help.'
+      : `Opens folders and notes from a terminal, and lets agents use HackDesk without curl. Add ${command.location} to your PATH to use it.`;
+  }
+  if (command.installed) return `Installed at ${command.location}. Run hackdesk . in a folder to open it, or hackdesk --help. If your shell can’t find it, add ~/.local/bin to PATH.`;
+  if (command.outdated) return `${command.location} belongs to another copy of HackDesk. Update it to use this one.`;
+  if (command.conflict) return `Another program’s file is at ${command.location}; HackDesk left it alone.`;
+  return 'Opens folders and notes from a terminal with hackdesk ., and lets agents use HackDesk without curl. Installs in ~/.local/bin; no administrator password needed.';
 }
 
 /** Whether Install would put the skill somewhere it is not yet: an agent found here without it. */
@@ -77,6 +90,8 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   const on = enabled ?? defaultAgentBridgeSettings.enabled;
   const anyInstalled = info?.skills.some(target => target.installed) ?? false;
   const missing = info ? hasMissingSkill(info.skills) : true;
+  const command = info?.command ?? null;
+  const { installCommand, removeCommand } = bridge;
 
   return (
     <SettingsSection
@@ -127,6 +142,33 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
           </div>
         )}
       />
+      {command && installCommand && removeCommand ? (
+        <SettingsActionRow
+          label="Command line"
+          descriptionRole="status"
+          description={describeCommand(command)}
+          action={command.method === 'path' ? (
+            command.installed ? null : (
+              <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => writeClipboardText(api, command.location))}>
+                Copy Folder Path
+              </Button>
+            )
+          ) : (
+            <div className="flex gap-2">
+              {command.installed || command.outdated ? (
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => removeCommand())}>
+                  Remove Command
+                </Button>
+              ) : null}
+              {command.conflict || command.installed ? null : (
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => installCommand())}>
+                  {command.outdated ? 'Update Command' : 'Install Command'}
+                </Button>
+              )}
+            </div>
+          )}
+        />
+      ) : null}
     </SettingsSection>
   );
 }
