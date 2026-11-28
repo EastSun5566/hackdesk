@@ -1095,13 +1095,13 @@ export function Home() {
   }, [noteWorkspace]);
   const applyAgentProposal = useCallback((tab: OpenNoteTab, before: string, after: string) => {
     // Through the editor when it shows the tab, so the change can be undone like typing.
-    const view = findActiveEditorView();
+    const view = noteWorkspace.activeTab?.tabId === tab.tabId ? findActiveEditorView() : null;
     if (view && view.state.doc.toString() === before) {
       view.dispatch({ changes: minimalChange(before, after), userEvent: 'input' });
       return;
     }
     workbenchDocuments.handleDocumentContentChange(tab, after);
-  }, [workbenchDocuments]);
+  }, [noteWorkspace.activeTab?.tabId, workbenchDocuments]);
   const agentProposal = useAgentProposal({
     api,
     tabs: noteWorkspace.state.tabs,

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
-import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH } from '../../../src/lib/agent-bridge';
+import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
 import { MAX_NOTE_QUESTION_LENGTH, MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
@@ -548,7 +548,7 @@ const agentEditorTabSchema = z.strictObject({
   kind: z.enum(['note', 'draft', 'blank']),
   noteId: z.string().min(1).max(200).nullable(),
   workspace: z.string().min(1).max(300).nullable(),
-  title: z.string().max(1_000),
+  title: z.string().max(MAX_AGENT_TAB_TITLE_LENGTH),
   unsaved: z.boolean(),
   active: z.boolean(),
 });

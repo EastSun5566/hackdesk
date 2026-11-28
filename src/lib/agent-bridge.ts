@@ -22,8 +22,10 @@ export function parseWorkspaceId(id: string): NoteSearchScope | null {
   return null;
 }
 
-/** The longest text an agent may send or receive in one note. */
-export const MAX_AGENT_NOTE_LENGTH = 5_000_000;
+/** The longest text an agent may send or receive in one note: any vault file HackDesk opens (10 MiB) fits. */
+export const MAX_AGENT_NOTE_LENGTH = 10 * 1024 * 1024;
+/** Tab titles in a snapshot are cut to this length. */
+export const MAX_AGENT_TAB_TITLE_LENGTH = 1_000;
 export const MAX_AGENT_EDITOR_TABS = 500;
 
 export type AgentEditorTab = {

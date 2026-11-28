@@ -1,6 +1,13 @@
 import { EditorView } from '@codemirror/view';
 
-import { formatWorkspaceId, type AgentEditorSelection, type AgentEditorSnapshot, type AgentEditorTab } from '@/lib/agent-bridge';
+import {
+  formatWorkspaceId,
+  MAX_AGENT_EDITOR_TABS,
+  MAX_AGENT_TAB_TITLE_LENGTH,
+  type AgentEditorSelection,
+  type AgentEditorSnapshot,
+  type AgentEditorTab,
+} from '@/lib/agent-bridge';
 import type { NoteSearchScope } from '@/lib/note-index';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
@@ -44,6 +51,7 @@ export function buildAgentEditorSnapshot({ state, windowScope, getTabTitle, getT
   const tabs: AgentEditorTab[] = [];
   for (const pane of state.panes) {
     for (const tabId of pane.tabIds) {
+      if (tabs.length >= MAX_AGENT_EDITOR_TABS) break;
       const tab = state.tabs[tabId];
       if (!tab) continue;
       tabs.push({
@@ -51,7 +59,7 @@ export function buildAgentEditorSnapshot({ state, windowScope, getTabTitle, getT
         kind: tab.kind ?? 'note',
         noteId: tab.kind === 'draft' || tab.kind === 'blank' ? null : tab.noteId,
         workspace: tabWorkspace(tab, windowScope),
-        title: getTabTitle(tab),
+        title: getTabTitle(tab).slice(0, MAX_AGENT_TAB_TITLE_LENGTH),
         unsaved: isTabDirty(tab),
         active: tabId === activeTabId,
       });

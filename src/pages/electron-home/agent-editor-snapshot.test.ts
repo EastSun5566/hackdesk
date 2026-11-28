@@ -64,6 +64,11 @@ describe('agent editor snapshot', () => {
     });
   });
 
+  it('cuts long tab titles so the window can always answer', () => {
+    const result = snapshot({ getTabTitle: () => 'T'.repeat(5_000) });
+    expect(result.tabs.every(tab => tab.title.length === 1_000)).toBe(true);
+  });
+
   it('has no workspace for History or for vault notes outside a local window', () => {
     const result = snapshot({ windowScope: null });
     expect(result.workspace).toBeNull();
