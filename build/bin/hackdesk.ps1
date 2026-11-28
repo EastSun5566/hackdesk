@@ -272,7 +272,8 @@ function Open-Path([object[]]$Rest) {
 }
 
 $command = if ($args.Count -gt 0) { [string]$args[0] } else { '' }
-$rest = if ($args.Count -gt 1) { @($args[1..($args.Count - 1)]) } else { @() }
+# @(...) keeps a single argument an array; indexing a lone string would give its first character.
+$rest = @($args | Select-Object -Skip 1)
 switch -exact ($command) {
   { $_ -in '-h', '--help', 'help' } { Write-Line $Usage; exit 0 }
   'open' { if ($rest.Count -ne 1) { Fail 'open: give one folder or Markdown file.' }; Open-Path $rest; exit 0 }

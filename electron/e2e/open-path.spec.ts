@@ -35,7 +35,8 @@ test('a second launch or open-file opens a folder only after the user confirms i
   const app = await electron.launch({ args: [repoRoot, ...switches], cwd: repoRoot, env });
   /** Starts HackDesk again, as the hackdesk command does on Windows and Linux; it hands the path over and exits. */
   const launchAgain = (path: string, cwd: string) => new Promise<void>((done, fail) => {
-    execFile(electronBinary, [repoRoot, ...switches, path], { cwd, env }, error => (error ? fail(error) : done()));
+    // Linux CI runs Electron without its setuid sandbox helper, as the AppImage launcher does.
+    execFile(electronBinary, [...(process.platform === 'linux' ? ['--no-sandbox'] : []), repoRoot, ...switches, path], { cwd, env }, error => (error ? fail(error) : done()));
   });
   const storedVaults = async () => (JSON.parse(await readFile(join(home, '.hackdesk', 'settings.json'), 'utf8')) as StoredSettings).localVault.vaults;
   try {

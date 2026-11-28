@@ -43,7 +43,8 @@ async function readBody(request: IncomingMessage) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-describe.each(availableRunners())('the hackdesk command under $name', (runner) => {
+// PowerShell takes a second or more to start, more on a cold Windows runner.
+describe.each(availableRunners())('the hackdesk command under $name', { timeout: 30_000 }, (runner) => {
   let home: string;
   let server: Server | null;
   let requests: Recorded[];
@@ -58,7 +59,8 @@ describe.each(availableRunners())('the hackdesk command under $name', (runner) =
 
   afterEach(async () => {
     await new Promise<void>(done => (server ? server.close(() => done()) : done()));
-    await rm(home, { recursive: true, force: true });
+    // Windows can hold the folder briefly after a PowerShell exits.
+    await rm(home, { recursive: true, force: true, maxRetries: 10 });
   });
 
   async function startBridge() {
@@ -165,7 +167,7 @@ describe.each(availableRunners())('the hackdesk command under $name', (runner) =
     routes.set('/v1/drafts', { status: 201, body: { accepted: true } });
     const result = await run(['draft'], { input: AWKWARD });
     expect(result).toMatchObject({ code: 0, stdout: 'HackDesk opened a new draft.\n' });
-    expect(requests[0]).toMatchObject({ method: 'POST', contentType: 'application/json' });
+    expect(requests[0]).toMatchObject({ method: 'POST', contentType: expect.stringMatching(/^application\/json(;|$)/) });
     expect(JSON.parse(requests[0]!.body)).toEqual({ content: AWKWARD });
   });
 
@@ -205,7 +207,7 @@ describe.each(availableRunners())('the hackdesk command under $name', (runner) =
     await writeFile(join(home, 'new.md'), 'new\n');
     expect(await run(['propose', '--no-wait', '--tab', 't1', '--base', 'base.md', 'new.md'])).toMatchObject({ code: 0, stdout: 'p 2\n' });
     expect(JSON.parse(requests[0]!.body)).toEqual({ tabId: 't1', baseContent: 'old\n', content: 'new\n' });
-    expect(await run(['proposal', 'p 2'])).toMatchObject({ code: 0, stdout: 'discarded\n' });
+    expect(await run(['proposal', 'p 2'])).toMatchObject({ code: 0, stdout: 'discarded\n', stderr: '' });
   });
 
   it('refuses a proposal without the text it changed', async () => {

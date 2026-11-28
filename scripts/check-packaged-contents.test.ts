@@ -59,6 +59,7 @@ it('requires every runtime app icon', async () => {
 });
 it('requires the hackdesk command, executable where that means something', async () => {
   const resources = await fixture();
+  await rm(join(resources, 'bin/hackdesk.cmd'), { force: true });
   await expect(checkPackagedContents(resources, { platform: 'win32' })).rejects.toThrow('Missing packaged command: bin/hackdesk.cmd');
   if (process.platform !== 'win32') {
     await chmod(join(resources, 'bin/hackdesk'), 0o644);
