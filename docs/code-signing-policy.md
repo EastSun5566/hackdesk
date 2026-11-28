@@ -47,7 +47,8 @@ Opening a Local Vault does not upload its files. Other features can use the netw
 - **Agent access:** Off by default. Turning it on in **Settings → AI** lets coding
   agents on this computer use a local API that listens only on `127.0.0.1`, with a
   token in `~/.hackdesk/agent-bridge.json` that only your user account can read and
-  that changes each time HackDesk starts. Requests from web pages are refused. An
+  that changes each time HackDesk starts. Requests a modern browser sends from a
+  web page are refused. An
   agent can list workspaces, search and read your Local Vault notes and the offline
   copies of HackMD notes you opened, read the open tabs including unsaved text and
   your selection, open drafts, and propose changes you accept or discard. HackDesk

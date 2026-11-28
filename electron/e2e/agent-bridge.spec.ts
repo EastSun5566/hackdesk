@@ -168,7 +168,8 @@ test('Settings turns agent access on and off and installs the skill for each age
     expect(await readFile(join(home, '.cursor', 'skills', 'hackdesk', 'SKILL.md'), 'utf8').catch(() => null)).toBeNull();
 
     await settings.getByRole('button', { name: 'Remove Skill' }).click();
-    await expect(settings.getByText(/Not installed/)).toBeVisible();
+    // The AI provider rows in the same dialog can also read "Not installed".
+    await expect(settings.getByText('Tells agents how to use HackDesk. Not installed.', { exact: true })).toBeVisible();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await expect.poll(credentialsExist).toBe(false);

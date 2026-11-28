@@ -35,7 +35,7 @@ HackDesk refuses a proposal when the note changed after the agent read it, and s
 
 - HackDesk listens only on `127.0.0.1`, on a port the system picks, and only while **Agent access** is on.
 - Each time it starts, HackDesk writes a new access token to `~/.hackdesk/agent-bridge.json`, readable only by your user account, and removes the file when it stops. Programs running as your user can read that file and use HackDesk, as they can read your notes' files.
-- Requests from web pages are refused, even with the token.
+- Requests a modern browser sends from a web page are refused, even with the token. A page also cannot read the token file.
 - **Reset Access** replaces the token, so agents that hold the old one are cut off.
 - Note text an agent reads goes to that agent and its provider, under the terms you have with them.
 

@@ -100,9 +100,10 @@ function tokensMatch(given: string, expected: string) {
 
 /**
  * Refuses anything a browser could send before looking at the token: browsers add `Origin`,
- * `Sec-Fetch-Site` or `Sec-Fetch-Dest`, and a DNS-rebound page arrives with its own `Host`. So no web
- * page can use the API, even one that somehow holds the token. `Sec-Fetch-Mode` alone is allowed:
- * Node's own `fetch` sends it, and agents' scripts use that.
+ * `Sec-Fetch-Site` or `Sec-Fetch-Dest`, and a DNS-rebound page arrives with its own `Host`. So a page
+ * in a browser that sends Fetch Metadata (every current engine) cannot use the API, even one that
+ * somehow holds the token; an older browser's page still lacks the token, which only this user can
+ * read. `Sec-Fetch-Mode` alone is allowed: Node's own `fetch` sends it, and agents' scripts use that.
  */
 export function rejectAgentBridgeRequest(request: AgentBridgeRequest, context: AgentBridgeContext): AgentBridgeResponse | null {
   const { headers } = request;

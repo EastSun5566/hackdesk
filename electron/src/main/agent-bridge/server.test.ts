@@ -89,7 +89,7 @@ describe('agent bridge server', () => {
   });
 
   it('removes a credentials file left by a run that did not quit cleanly when it starts off', async () => {
-    await writeFile(credentialsPath, JSON.stringify({ version: 1, port: 1, token: 'stale', pid: 1 }));
+    await writeFile(credentialsPath, JSON.stringify({ version: 1, port: 1, token: 'stale', pid: process.pid }));
 
     await bridge.setEnabled(false);
 

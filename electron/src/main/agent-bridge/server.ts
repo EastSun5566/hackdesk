@@ -1,9 +1,13 @@
-import { rmSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { MAX_AGENT_NOTE_LENGTH } from '../../../../src/lib/agent-bridge';
-import { createAgentBridgeToken, removeAgentBridgeCredentials, writeAgentBridgeCredentials } from './credentials';
+import {
+  createAgentBridgeToken,
+  removeAgentBridgeCredentials,
+  removeLeftoverAgentBridgeCredentials,
+  writeAgentBridgeCredentials,
+} from './credentials';
 import { handleAgentBridgeRequest, type AgentBridgeDependencies } from './router';
 
 type RunningBridge = { server: Server; port: number; token: string };
@@ -93,9 +97,10 @@ export function createAgentBridge({ credentialsPath, log, ...dependencies }: Age
 
   function stopNow() {
     if (!running) {
-      // Not running here, so any file is left from a run that ended without quitting cleanly.
+      // Not running here, so a file is left from a run that did not quit cleanly, or is another
+      // instance's.
       try {
-        rmSync(credentialsPath, { force: true });
+        removeLeftoverAgentBridgeCredentials(credentialsPath);
       } catch (error) {
         log('Agent bridge: could not remove old credentials.', error);
       }

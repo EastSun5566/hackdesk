@@ -1,9 +1,15 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { createAgentBridgeToken, removeAgentBridgeCredentials, writeAgentBridgeCredentials } from './credentials';
+import {
+  createAgentBridgeToken,
+  removeAgentBridgeCredentials,
+  removeLeftoverAgentBridgeCredentials,
+  writeAgentBridgeCredentials,
+} from './credentials';
 
 describe('agent bridge credentials', () => {
   let directory: string;
@@ -44,6 +50,26 @@ describe('agent bridge credentials', () => {
 
     removeAgentBridgeCredentials(path, 'current');
     await expect(stat(path)).rejects.toThrow();
+  });
+
+  it('removes leftover credentials, but keeps those of a HackDesk still running elsewhere', async () => {
+    const write = (pid: unknown) => writeAgentBridgeCredentials(path, { version: 1, port: 4100, token: 't', pid } as never);
+    const finished = spawnSync(process.execPath, ['-e', '']).pid;
+
+    await write(process.ppid);
+    removeLeftoverAgentBridgeCredentials(path);
+    expect(JSON.parse(await readFile(path, 'utf8')).pid).toBe(process.ppid);
+
+    for (const pid of [finished, process.pid, 'not a pid', -1]) {
+      await write(pid);
+      removeLeftoverAgentBridgeCredentials(path);
+      await expect(stat(path), String(pid)).rejects.toThrow();
+    }
+
+    await writeFile(path, '{damaged');
+    removeLeftoverAgentBridgeCredentials(path);
+    await expect(stat(path)).rejects.toThrow();
+    expect(() => removeLeftoverAgentBridgeCredentials(path)).not.toThrow();
   });
 
   it('leaves a missing or damaged file alone', async () => {
