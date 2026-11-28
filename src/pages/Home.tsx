@@ -80,6 +80,7 @@ import { useWorkbenchFinder } from './electron-home/useWorkbenchFinder';
 import { useWorkbenchFolderCommands } from './electron-home/useWorkbenchFolderCommands';
 import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
+import { buildAgentEditorSnapshot, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
 import { useWorkbenchPanelState } from './electron-home/useWorkbenchPanelState';
 import { useWorkbenchShortcuts } from './electron-home/useWorkbenchShortcuts';
@@ -1077,10 +1078,20 @@ export function Home() {
     applySidebarTranslucency();
   }, [platform]);
 
+  const getAgentEditorSnapshot = useCallback(() => buildAgentEditorSnapshot({
+    state: noteWorkspace.state,
+    windowScope: getNoteSearchScope(scope),
+    getTabTitle,
+    getTabContent: workbenchDocuments.getTabContent,
+    isTabDirty,
+    readSelection: readActiveEditorSelection,
+  }), [getTabTitle, isTabDirty, noteWorkspace.state, scope, workbenchDocuments.getTabContent]);
+
   useElectronHomeShellEffects({
     api,
     expandedFolderIds,
     openQuickCaptureDraft,
+    getAgentEditorSnapshot,
     runAction,
     folderStateKey: workspaceState.folderStateKey,
   });

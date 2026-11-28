@@ -115,6 +115,7 @@ export const ELECTRON_CHANNELS = {
   appSubmitQuickCapture: 'app:submit-quick-capture',
   appHideQuickCapture: 'app:hide-quick-capture',
   appResolveQuickCaptureSubmission: 'app:resolve-quick-capture-submission',
+  appResolveAgentRequest: 'app:resolve-agent-request',
   appGetQuickCaptureState: 'app:get-quick-capture-state',
   appSetQuickCapturePinned: 'app:set-quick-capture-pinned',
   appQuickCaptureStateChanged: 'app:quick-capture-state-changed',

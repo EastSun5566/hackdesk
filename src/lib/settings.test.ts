@@ -50,10 +50,19 @@ describe('settings helpers', () => {
       ai: defaultSettings.ai,
       dictation: defaultSettings.dictation,
       offline: defaultSettings.offline,
+      agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
       appIcon: defaultSettings.appIcon,
     });
   });
+  it('keeps agent access off by default and drops a damaged agent bridge section', () => {
+    expect(defaultSettings.agentBridge).toEqual({ enabled: false });
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', agentBridge: { enabled: true } })).agentBridge)
+      .toEqual({ enabled: true });
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', agentBridge: { enabled: 'yes' } })).agentBridge)
+      .toEqual(defaultSettings.agentBridge);
+  });
+
   it('keeps opened HackMD notes offline by default and drops a damaged offline section', () => {
     expect(defaultSettings.offline).toEqual({ keepHackmdNotes: true });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', offline: { keepHackmdNotes: false } })).offline)
@@ -150,6 +159,7 @@ describe('settings helpers', () => {
       ai: defaultSettings.ai,
       dictation: defaultSettings.dictation,
       offline: defaultSettings.offline,
+      agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
       appIcon: defaultSettings.appIcon,
     });
@@ -587,6 +597,9 @@ describe('settings helpers', () => {
   },
   "offline": {
     "keepHackmdNotes": true
+  },
+  "agentBridge": {
+    "enabled": false
   },
   "quickCapture": {
     "keepOpen": false,

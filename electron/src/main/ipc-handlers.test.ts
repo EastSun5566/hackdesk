@@ -151,6 +151,13 @@ const noteIndexMock = vi.hoisted(() => ({
   close: vi.fn(async () => undefined),
 }));
 vi.mock('./note-index/note-index-service', () => ({ createNoteIndexService: () => noteIndexMock }));
+const agentBridgeMock = vi.hoisted(() => ({
+  setEnabled: vi.fn(async () => undefined),
+  getPort: vi.fn(() => null),
+  dispose: vi.fn(),
+}));
+const createAgentBridgeMock = vi.hoisted(() => vi.fn((_options: unknown) => agentBridgeMock));
+vi.mock('./agent-bridge/server', () => ({ createAgentBridge: createAgentBridgeMock }));
 vi.mock('./hackmd-service', () => ({
   clearHackmdCache: vi.fn(),
   setHackmdDurableFallback: vi.fn(),
@@ -245,6 +252,8 @@ const windowManager = {
   hideQuickCaptureWindow: vi.fn(),
   isTrustedIpcSender: vi.fn(() => true),
   resolveQuickCaptureSubmission: vi.fn(),
+  requestForAgent: vi.fn(),
+  resolveAgentRequest: vi.fn(),
   setMenuShortcutsIgnored: vi.fn(),
   setThemeSurface: vi.fn(),
   setWindowTranslucency: vi.fn(),
@@ -351,6 +360,38 @@ describe('registerIpcHandlers', () => {
     cancel({ sender }, requestId);
     await pending;
     registration.dispose();
+  });
+
+  it('starts the agent bridge from a stored setting that is on, follows changes and stops it on dispose', async () => {
+    settingsMock.readStoredSettings.mockResolvedValueOnce({
+      offline: { keepHackmdNotes: true },
+      agentBridge: { enabled: true },
+    } as never);
+    const registration = registerIpcHandlers(windowManager);
+    await vi.waitFor(() => expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(true));
+    const update = ipcHandlers.get(ELECTRON_CHANNELS.settingsUpdate);
+    agentBridgeMock.setEnabled.mockClear();
+
+    await update?.({}, { title: 'Renamed' });
+    expect(agentBridgeMock.setEnabled).not.toHaveBeenCalled();
+    await update?.({}, { agentBridge: { enabled: false } });
+    expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(false);
+
+    registration.dispose();
+    expect(agentBridgeMock.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the agent bridge off when the stored setting is off', async () => {
+    settingsMock.readStoredSettings.mockResolvedValueOnce({
+      offline: { keepHackmdNotes: false },
+      agentBridge: { enabled: false },
+    } as never);
+    registerIpcHandlers(windowManager);
+    await vi.waitFor(() => expect(noteIndexMock.setKeepHackmdNotes).toHaveBeenCalledWith(false));
+
+    // Off still runs through the bridge, which clears a credentials file left by an earlier crash.
+    expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(false);
+    expect(agentBridgeMock.setEnabled).not.toHaveBeenCalledWith(true);
   });
 
   it('keeps cached HackMD notes across settings saves unless the token changes', async () => {
@@ -926,6 +967,33 @@ describe('registerIpcHandlers', () => {
     expect(() => ipcHandlers.get(ELECTRON_CHANNELS.appSetQuickCapturePinned)?.({}, 'yes')).toThrow(
       /Invalid app:set-quick-capture-pinned payload/,
     );
+  });
+
+  it('validates and forwards agent request acknowledgements', () => {
+    registerIpcHandlers(windowManager);
+    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appResolveAgentRequest);
+
+    handler?.({}, { requestId: 'agent-request', type: 'agent:create-draft', accepted: true });
+
+    expect(windowManager.resolveAgentRequest).toHaveBeenCalledWith({ requestId: 'agent-request', type: 'agent:create-draft', accepted: true });
+    expect(() => handler?.({}, { requestId: 'agent-request', type: 'agent:create-draft' })).toThrow(/Invalid app:resolve-agent-request payload/);
+  });
+
+  it('asks the window for the agent bridge and passes on only what it answered', async () => {
+    registerIpcHandlers(windowManager);
+    const { editor } = createAgentBridgeMock.mock.calls.at(-1)![0] as { editor: import('./agent-bridge/router').AgentBridgeEditor };
+    const snapshot = { workspace: null, tabs: [], activeTab: null };
+
+    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:editor-snapshot', snapshot } });
+    await expect(editor.snapshot()).resolves.toEqual({ status: 'answered', value: snapshot });
+    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:editor-snapshot', {});
+
+    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:create-draft', accepted: false, error: 'No vault.' } });
+    await expect(editor.createDraft('# Draft')).resolves.toEqual({ status: 'answered', value: { accepted: false, error: 'No vault.' } });
+    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:create-draft', { content: '# Draft' });
+
+    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'no-window' });
+    await expect(editor.createDraft('# Draft')).resolves.toEqual({ status: 'no-window' });
   });
 
   it('validates and forwards quick capture submission acknowledgements', () => {

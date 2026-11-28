@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
+import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH } from '../../../src/lib/agent-bridge';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
 import { MAX_NOTE_QUESTION_LENGTH, MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
@@ -228,6 +229,9 @@ export const settingsUpdateSchema = z.strictObject({
   }).optional(),
   offline: z.strictObject({
     keepHackmdNotes: z.boolean(),
+  }).optional(),
+  agentBridge: z.strictObject({
+    enabled: z.boolean(),
   }).optional(),
   // Each Quick Hack setting saves on its own, from different Settings tabs.
   quickCapture: z.strictObject({
@@ -534,6 +538,46 @@ export const quickCaptureSubmissionAckSchema = z.discriminatedUnion('accepted', 
   }),
   z.strictObject({
     requestId: nonEmptyStringSchema,
+    accepted: z.literal(false),
+    error: nonEmptyStringSchema,
+  }),
+]);
+
+const agentEditorTabSchema = z.strictObject({
+  tabId: nonEmptyStringSchema,
+  kind: z.enum(['note', 'draft', 'blank']),
+  noteId: z.string().min(1).max(200).nullable(),
+  workspace: z.string().min(1).max(300).nullable(),
+  title: z.string().max(1_000),
+  unsaved: z.boolean(),
+  active: z.boolean(),
+});
+
+export const agentRequestAckSchema = z.union([
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:editor-snapshot'),
+    snapshot: z.strictObject({
+      workspace: z.string().min(1).max(300).nullable(),
+      tabs: z.array(agentEditorTabSchema).max(MAX_AGENT_EDITOR_TABS),
+      activeTab: agentEditorTabSchema.extend({
+        content: z.string().max(MAX_AGENT_NOTE_LENGTH),
+        selection: z.strictObject({
+          from: z.number().int().min(0),
+          to: z.number().int().min(0),
+          text: z.string().max(MAX_AGENT_NOTE_LENGTH),
+        }).nullable(),
+      }).nullable(),
+    }),
+  }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:create-draft'),
+    accepted: z.literal(true),
+  }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:create-draft'),
     accepted: z.literal(false),
     error: nonEmptyStringSchema,
   }),

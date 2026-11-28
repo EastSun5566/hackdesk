@@ -1,3 +1,4 @@
+import type { AgentRequestAck } from './agent-bridge';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
@@ -66,12 +67,13 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
   ai?: AppSettings['ai'];
   dictation?: AppSettings['dictation'];
   offline?: AppSettings['offline'];
+  agentBridge?: AppSettings['agentBridge'];
   quickCapture?: AppSettings['quickCapture'];
   appIcon?: AppSettings['appIcon'];
   shouldShowHackmdOnboarding: boolean;
 };
 
-export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'ai' | 'dictation' | 'offline' | 'appIcon'>> & {
+export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'ai' | 'dictation' | 'offline' | 'agentBridge' | 'appIcon'>> & {
   /** Each Quick Hack setting saves on its own; the ones left out keep their saved values. */
   quickCapture?: Partial<AppSettings['quickCapture']>;
   hackmdApiToken?: string;
@@ -496,7 +498,11 @@ export type HackDeskCommandPaletteCommand =
     content: string;
     requestId: string;
     expiresAt: number;
-  };
+  }
+  /** A coding agent asks, through the agent bridge, what the window shows. */
+  | { type: 'agent:editor-snapshot'; requestId: string; expiresAt: number }
+  /** A coding agent asks, through the agent bridge, for a new draft with its text. */
+  | { type: 'agent:create-draft'; content: string; requestId: string; expiresAt: number };
 
 export type HackDeskCloseRequestSource = 'window-button' | 'app-quit';
 
@@ -710,6 +716,7 @@ export type HackDeskElectronAPI = {
     submitQuickCapture?: (content: string) => Promise<QuickCaptureSubmitResult>;
     hideQuickCapture?: () => Promise<void>;
     resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;
+    resolveAgentRequest?: (ack: AgentRequestAck) => Promise<void>;
     openPresentation?: (deck: PresentationDeck) => Promise<void>;
   };
 };

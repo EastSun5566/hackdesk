@@ -13,6 +13,7 @@ import type {
   WindowControlAction,
   WindowPresentationState,
 } from '../../../src/lib/electron-api';
+import type { AgentRequestAck } from '../../../src/lib/agent-bridge';
 import { matchShortcutConfig } from '../../../src/lib/keyboard-shortcuts';
 import { DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { WINDOW_TRANSLUCENCY_MATERIALS, type WindowTranslucency } from '../../../src/lib/window-translucency';
@@ -41,6 +42,7 @@ const DEFAULT_WINDOW_SIZE = { width: 1180, height: 760 };
 const QUICK_CAPTURE_SIZE = { width: 480, height: 320 };
 const QUICK_CAPTURE_PRESENTATION_TIMEOUT_MS = 1000;
 const QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS = 15_000;
+const AGENT_REQUEST_TIMEOUT_MS = 10_000;
 
 // Channels only the Quick Hack and presentation windows may call; the main window may call the rest.
 const QUICK_CAPTURE_CHANNELS = new Set<string>([
@@ -103,7 +105,14 @@ type MainWindowRequestType = MainWindowRequestCommand['type'];
 /** The answer the renderer sends back for each kind of request. */
 type MainWindowRequestAcks = {
   'quick-capture:create-draft': QuickCaptureSubmissionAck;
+  'agent:editor-snapshot': Extract<AgentRequestAck, { type: 'agent:editor-snapshot' }>;
+  'agent:create-draft': Extract<AgentRequestAck, { type: 'agent:create-draft' }>;
 };
+export type AgentRequestType = AgentRequestAck['type'];
+export type AgentRequestOutcome<T extends AgentRequestType> =
+  | { status: 'answered'; ack: MainWindowRequestAcks[T] }
+  | { status: 'timed-out' }
+  | { status: 'no-window' };
 /** What the caller supplies for a request; the type, id and expiry are added when it is sent. */
 type MainWindowRequestInput<T extends MainWindowRequestType> = Omit<Extract<MainWindowRequestCommand, { type: T }>, 'type' | 'requestId' | 'expiresAt'>;
 type MainWindowRequestOutcome<TAck> =
@@ -717,6 +726,28 @@ export class WindowManager {
       writeLog('main', 'received unknown quick capture submission acknowledgement', {
         requestId: ack.requestId,
       }, 'warn');
+    }
+  }
+
+  /**
+   * Asks the main window in front to answer an agent bridge request, without showing or focusing it.
+   * With no main window open, agents get `no-window` rather than a window opened behind the user's back.
+   */
+  requestForAgent<T extends AgentRequestType>(type: T, input: MainWindowRequestInput<T>): Promise<AgentRequestOutcome<T>> {
+    if (!this.getMainWindow()) return Promise.resolve({ status: 'no-window' });
+    return new Promise((resolve) => {
+      this.requestFromMainWindow(type, input, AGENT_REQUEST_TIMEOUT_MS, (outcome) => {
+        resolve(outcome.status === 'cancelled' ? { status: 'no-window' } : outcome);
+      });
+    });
+  }
+
+  resolveAgentRequest(ack: AgentRequestAck) {
+    const answered = ack.type === 'agent:editor-snapshot'
+      ? this.answerMainWindowRequest('agent:editor-snapshot', ack.requestId, ack)
+      : this.answerMainWindowRequest('agent:create-draft', ack.requestId, ack);
+    if (!answered) {
+      writeLog('main', 'received unknown agent request acknowledgement', { requestId: ack.requestId, type: ack.type }, 'warn');
     }
   }
 

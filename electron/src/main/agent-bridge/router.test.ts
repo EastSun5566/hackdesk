@@ -1,0 +1,225 @@
+import type { IncomingHttpHeaders } from 'node:http';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../../src/lib/note-errors';
+import type { AgentBridgeNotes } from './notes';
+import { handleAgentBridgeRequest, type AgentBridgeEditor } from './router';
+
+const context = { port: 4100, token: 'secret-token' };
+const notes = {
+  listWorkspaces: vi.fn<AgentBridgeNotes['listWorkspaces']>(),
+  search: vi.fn<AgentBridgeNotes['search']>(),
+  readNote: vi.fn<AgentBridgeNotes['readNote']>(),
+};
+const editor = {
+  snapshot: vi.fn<AgentBridgeEditor['snapshot']>(),
+  createDraft: vi.fn<AgentBridgeEditor['createDraft']>(),
+};
+const dependencies = {
+  getStatus: () => ({ app: 'HackDesk' as const, version: '2.0.0', apiVersion: 1 as const }),
+  notes,
+  editor,
+};
+
+function request(headers: IncomingHttpHeaders = {}, url = '/v1/status', method = 'GET', body?: string) {
+  return handleAgentBridgeRequest({
+    method,
+    url,
+    headers: { host: '127.0.0.1:4100', authorization: 'Bearer secret-token', ...headers },
+    body,
+  }, context, dependencies);
+}
+
+const postDraft = (body: unknown, contentType = 'application/json') => request(
+  { 'content-type': contentType },
+  '/v1/drafts',
+  'POST',
+  typeof body === 'string' ? body : JSON.stringify(body),
+);
+
+const get = (url: string) => request({}, url);
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe('agent bridge router: access', () => {
+  it('answers /v1/status with the app and API version', async () => {
+    await expect(request()).resolves.toEqual({ status: 200, body: { app: 'HackDesk', version: '2.0.0', apiVersion: 1 } });
+    expect((await request({ host: 'localhost:4100' })).status).toBe(200);
+    expect((await get('/v1/status?verbose=1')).status).toBe(200);
+  });
+
+  it('refuses a missing, wrong or malformed token', async () => {
+    for (const authorization of [undefined, 'Bearer wrong', 'Bearer secret-token-longer', 'secret-token', 'Bearer  secret-token', 'Basic secret-token']) {
+      expect(await request({ authorization }), String(authorization)).toEqual({
+        status: 401,
+        body: { error: expect.objectContaining({ code: 'unauthorized' }) },
+      });
+    }
+  });
+
+  it('refuses requests a browser sends, even with the right token', async () => {
+    for (const headers of [
+      { origin: 'https://example.com' },
+      { origin: 'null' },
+      { 'sec-fetch-site': 'cross-site' },
+      { 'sec-fetch-site': 'none' },
+      { 'sec-fetch-dest': 'empty' },
+    ]) {
+      expect(await request(headers), JSON.stringify(headers)).toEqual({
+        status: 403,
+        body: { error: expect.objectContaining({ code: 'browser_request' }) },
+      });
+    }
+  });
+
+  it('accepts Node fetch, which sends Sec-Fetch-Mode but no other browser header', async () => {
+    expect((await request({ 'sec-fetch-mode': 'cors', 'user-agent': 'node' })).status).toBe(200);
+  });
+
+  it('refuses another Host, as a DNS-rebound page would send', async () => {
+    for (const host of ['evil.example:4100', '127.0.0.1:4200', '127.0.0.1', undefined]) {
+      expect((await request({ host })).status, String(host)).toBe(403);
+    }
+  });
+
+  it('checks the browser and Host rules before the token, and reads nothing for a refused request', async () => {
+    expect((await request({ origin: 'https://example.com', authorization: undefined }, '/v1/workspaces')).status).toBe(403);
+    expect((await request({ host: 'evil.example:4100', authorization: undefined }, '/v1/workspaces')).status).toBe(403);
+    expect((await request({ authorization: undefined }, '/v1/workspaces')).status).toBe(401);
+    expect(notes.listWorkspaces).not.toHaveBeenCalled();
+  });
+
+  it('answers unknown paths and methods with errors', async () => {
+    expect((await request({}, '/v1/status', 'POST')).status).toBe(405);
+    expect(await get('/v1/nothing')).toEqual({
+      status: 404,
+      body: { error: expect.objectContaining({ code: 'not_found' }) },
+    });
+  });
+});
+
+describe('agent bridge router: notes', () => {
+  it('lists workspaces', async () => {
+    const workspaces = [{ id: 'local:v1', kind: 'local' as const, name: 'Notes', active: true, noteCount: 3 }];
+    notes.listWorkspaces.mockResolvedValue(workspaces);
+
+    await expect(get('/v1/workspaces')).resolves.toEqual({ status: 200, body: { workspaces } });
+  });
+
+  it('searches one workspace with a trimmed query and a bounded limit', async () => {
+    notes.search.mockResolvedValue({ matches: [{ noteId: 'n1', title: 'Plan', snippet: 'the **plan**' }], indexedCount: 4 });
+
+    await expect(get('/v1/search?q=%20plan%20&workspace=local%3Av1')).resolves.toEqual({
+      status: 200,
+      body: { matches: [{ noteId: 'n1', title: 'Plan', snippet: 'the **plan**' }], indexedCount: 4 },
+    });
+    expect(notes.search).toHaveBeenCalledWith('local:v1', 'plan', 20);
+
+    await get('/v1/search?q=plan&workspace=hackmd:personal&limit=5');
+    expect(notes.search).toHaveBeenLastCalledWith('hackmd:personal', 'plan', 5);
+  });
+
+  it('rejects a search without a query or workspace, or with a limit out of range', async () => {
+    for (const url of [
+      '/v1/search?workspace=local:v1',
+      '/v1/search?q=%20&workspace=local:v1',
+      '/v1/search?q=plan',
+      '/v1/search?q=plan&workspace=local:v1&limit=0',
+      '/v1/search?q=plan&workspace=local:v1&limit=51',
+      `/v1/search?q=${'a'.repeat(201)}&workspace=local:v1`,
+    ]) {
+      expect(await get(url), url).toEqual({ status: 400, body: { error: expect.objectContaining({ code: 'invalid_request' }) } });
+    }
+    expect(notes.search).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a workspace HackDesk does not have', async () => {
+    notes.search.mockResolvedValue(null);
+    expect(await get('/v1/search?q=plan&workspace=local:gone')).toEqual({
+      status: 404,
+      body: { error: expect.objectContaining({ code: 'workspace_not_found' }) },
+    });
+  });
+
+  it('reads a note by its id in a workspace', async () => {
+    const note = { id: 'n 1', workspace: 'local:v1', title: 'Plan', content: '# Plan', cached: false };
+    notes.readNote.mockResolvedValue(note);
+
+    await expect(get('/v1/notes/n%201?workspace=local:v1')).resolves.toEqual({ status: 200, body: { note } });
+    expect(notes.readNote).toHaveBeenCalledWith('local:v1', 'n 1');
+  });
+
+  it('answers 404 for a note the workspace does not have, or a vault file that vanished', async () => {
+    notes.readNote.mockResolvedValueOnce(null);
+    expect((await get('/v1/notes/n1?workspace=local:v1')).body).toEqual({ error: expect.objectContaining({ code: 'note_not_found' }) });
+
+    notes.readNote.mockRejectedValueOnce(new Error(LOCAL_NOTE_NOT_FOUND_MESSAGE));
+    expect(await get('/v1/notes/n1?workspace=local:v1')).toEqual({
+      status: 404,
+      body: { error: { code: 'note_not_found', message: LOCAL_NOTE_NOT_FOUND_MESSAGE } },
+    });
+  });
+
+  it('rejects a note request without a workspace or with a malformed id', async () => {
+    expect((await get('/v1/notes/n1')).status).toBe(400);
+    expect((await get('/v1/notes/%E0%A4%A?workspace=local:v1')).status).toBe(400);
+    expect((await get(`/v1/notes/${'a'.repeat(201)}?workspace=local:v1`)).status).toBe(400);
+    expect((await get('/v1/notes/a/b?workspace=local:v1')).status).toBe(404);
+    expect(notes.readNote).not.toHaveBeenCalled();
+  });
+
+  it('reports other read failures as 500 with their message', async () => {
+    notes.readNote.mockRejectedValue(new Error('The file is too large to open.'));
+    expect(await get('/v1/notes/n1?workspace=local:v1')).toEqual({
+      status: 500,
+      body: { error: { code: 'failed', message: 'The file is too large to open.' } },
+    });
+  });
+});
+
+describe('agent bridge router: editor', () => {
+  const snapshot = { workspace: 'hackmd:personal', tabs: [], activeTab: null };
+
+  it('returns what the window shows', async () => {
+    editor.snapshot.mockResolvedValue({ status: 'answered', value: snapshot });
+    await expect(get('/v1/editor')).resolves.toEqual({ status: 200, body: snapshot });
+  });
+
+  it('answers 409 with no window open and 504 when the window does not answer', async () => {
+    editor.snapshot.mockResolvedValueOnce({ status: 'no-window' });
+    expect(await get('/v1/editor')).toEqual({ status: 409, body: { error: expect.objectContaining({ code: 'no_window' }) } });
+    editor.snapshot.mockResolvedValueOnce({ status: 'timed-out' });
+    expect(await get('/v1/editor')).toEqual({ status: 504, body: { error: expect.objectContaining({ code: 'timeout' }) } });
+  });
+
+  it('opens a draft from a JSON body', async () => {
+    editor.createDraft.mockResolvedValue({ status: 'answered', value: { accepted: true } });
+
+    await expect(postDraft({ content: '# From an agent' })).resolves.toEqual({ status: 201, body: { accepted: true } });
+    expect(editor.createDraft).toHaveBeenCalledWith('# From an agent');
+    expect((await postDraft({ content: 'x' }, 'application/json; charset=utf-8')).status).toBe(201);
+  });
+
+  it('passes on why the window refused the draft', async () => {
+    editor.createDraft.mockResolvedValueOnce({ status: 'answered', value: { accepted: false, error: 'Choose a local vault before capturing here.' } });
+    expect(await postDraft({ content: '# Draft' })).toEqual({
+      status: 409,
+      body: { error: { code: 'draft_refused', message: 'Choose a local vault before capturing here.' } },
+    });
+    editor.createDraft.mockResolvedValueOnce({ status: 'no-window' });
+    expect((await postDraft({ content: '# Draft' })).status).toBe(409);
+  });
+
+  it('accepts only a JSON body with non-empty text, and only by POST', async () => {
+    expect((await postDraft({ content: '# Draft' }, 'text/plain')).status).toBe(415);
+    expect((await postDraft('{not json')).status).toBe(400);
+    for (const body of [{}, { content: '  \n ' }, { content: 42 }, { content: '# Draft', noteId: 'n1' }]) {
+      expect((await postDraft(body)).status, JSON.stringify(body)).toBe(400);
+    }
+    expect((await get('/v1/drafts')).status).toBe(405);
+    expect((await request({ 'content-type': 'application/json' }, '/v1/editor', 'POST', '{}')).status).toBe(405);
+    expect(editor.createDraft).not.toHaveBeenCalled();
+  });
+});

@@ -136,6 +136,11 @@ export type OfflineSettings = {
   keepHackmdNotes: boolean;
 };
 
+export type AgentBridgeSettings = {
+  /** Lets coding agents on this computer reach HackDesk's local API. Off until the user turns it on. */
+  enabled: boolean;
+};
+
 export const defaultAppearanceSettings: AppearanceSettings = {
   theme: 'system',
   presetId: 'hackmd-neo',
@@ -196,6 +201,10 @@ export const defaultQuickCaptureSettings: QuickCaptureSettings = {
 
 export const defaultOfflineSettings: OfflineSettings = {
   keepHackmdNotes: true,
+};
+
+export const defaultAgentBridgeSettings: AgentBridgeSettings = {
+  enabled: false,
 };
 
 export const defaultDictationSettings: DictationSettings = {
@@ -763,6 +772,9 @@ const aiSettingsSchema = z.object({
 const offlineSettingsSchema = z.object({
   keepHackmdNotes: z.boolean().default(true),
 }).default(defaultOfflineSettings);
+const agentBridgeSettingsSchema = z.object({
+  enabled: z.boolean().default(false),
+}).default(defaultAgentBridgeSettings);
 const quickCapturePinShortcutSchema = z.string().trim().toLowerCase().refine(isValidQuickCapturePinShortcut, {
   message: 'Use a shortcut with Command, Control or Alt that Quick Hack does not already use.',
 });
@@ -830,6 +842,7 @@ export const settingsSchema = z.object({
   ai: aiSettingsSchema,
   dictation: dictationSettingsSchema,
   offline: offlineSettingsSchema,
+  agentBridge: agentBridgeSettingsSchema,
   quickCapture: quickCaptureSettingsSchema,
   appIcon: z.enum(APP_ICON_IDS).catch(DEFAULT_APP_ICON),
 });
@@ -850,6 +863,7 @@ export const defaultSettings: AppSettings = {
   ai: defaultAiSettings,
   dictation: defaultDictationSettings,
   offline: defaultOfflineSettings,
+  agentBridge: defaultAgentBridgeSettings,
   quickCapture: defaultQuickCaptureSettings,
   appIcon: DEFAULT_APP_ICON,
 };
@@ -884,6 +898,7 @@ const storedSettingsSchema = z.object({
   ai: settingsSchema.shape.ai.catch(defaultSettings.ai),
   dictation: settingsSchema.shape.dictation.catch(defaultSettings.dictation),
   offline: settingsSchema.shape.offline.catch(defaultSettings.offline),
+  agentBridge: settingsSchema.shape.agentBridge.catch(defaultSettings.agentBridge),
   quickCapture: storedQuickCaptureSettingsSchema.catch(defaultSettings.quickCapture),
   appIcon: settingsSchema.shape.appIcon,
 });

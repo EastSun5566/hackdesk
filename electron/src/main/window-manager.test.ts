@@ -1056,6 +1056,48 @@ describe('WindowManager close intent', () => {
     await expect(second).resolves.toEqual({ accepted: false, error: 'No vault.' });
   });
 
+  it('answers no-window for an agent request while no main window is open, and opens none', async () => {
+    const manager = new WindowManager();
+
+    await expect(manager.requestForAgent('agent:editor-snapshot', {})).resolves.toEqual({ status: 'no-window' });
+    expect(mockState.state.windows).toHaveLength(0);
+  });
+
+  it('asks the main window for an agent request without focusing it, and settles with its answer', async () => {
+    const { manager, window } = createManagerWithWindow();
+    window.focus();
+    window.focus.mockClear();
+    window.show.mockClear();
+    const request = manager.requestForAgent('agent:create-draft', { content: '# From an agent' });
+    const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+    expect(command).toEqual({ type: 'agent:create-draft', content: '# From an agent', requestId: expect.any(String), expiresAt: expect.any(Number) });
+
+    // An answer of another kind under the same id is not this request's answer.
+    manager.resolveAgentRequest({ requestId: command.requestId, type: 'agent:editor-snapshot', snapshot: { workspace: null, tabs: [], activeTab: null } });
+    expect(mockState.state.writeLog).toHaveBeenCalledWith('main', 'received unknown agent request acknowledgement', {
+      requestId: command.requestId,
+      type: 'agent:editor-snapshot',
+    }, 'warn');
+
+    manager.resolveAgentRequest({ requestId: command.requestId, type: 'agent:create-draft', accepted: true });
+    await expect(request).resolves.toEqual({
+      status: 'answered',
+      ack: { requestId: command.requestId, type: 'agent:create-draft', accepted: true },
+    });
+    expect(window.focus).not.toHaveBeenCalled();
+    expect(window.show).not.toHaveBeenCalled();
+  });
+
+  it('times out an agent request the main window never answers', async () => {
+    const { manager, window } = createManagerWithWindow();
+    window.focus();
+    const request = manager.requestForAgent('agent:editor-snapshot', {});
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await expect(request).resolves.toEqual({ status: 'timed-out' });
+  });
+
   it('answers every waiting capture when the Quick Hack window is destroyed', async () => {
     const { manager, window } = createManagerWithWindow();
     const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
