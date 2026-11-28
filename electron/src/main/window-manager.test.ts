@@ -988,6 +988,97 @@ describe('WindowManager close intent', () => {
       type: 'quick-capture:create-draft',
     }));
   });
+
+  it('refuses an empty capture without contacting the main window', async () => {
+    const { manager, window } = createManagerWithWindow();
+
+    await expect(manager.submitQuickCapture('  \n ')).resolves.toEqual({
+      accepted: false,
+      error: 'Write something before capturing.',
+    });
+    expect(window.webContents.send).not.toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, expect.anything());
+  });
+
+  it('delivers a queued capture once the main window finishes loading', async () => {
+    const { manager, window } = createManagerWithWindow();
+    window.isLoadingValue = true;
+    const submission = manager.submitQuickCapture('# Queued');
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    window.isLoadingValue = false;
+    window.webContents.emit('did-finish-load');
+    const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+    expect(command).toEqual(expect.objectContaining({ type: 'quick-capture:create-draft', content: '# Queued' }));
+
+    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    await expect(submission).resolves.toEqual({ accepted: true });
+  });
+
+  it('reopens Quick Hack and forgets the capture when the main window never answers', async () => {
+    const { manager, window } = createManagerWithWindow();
+    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    captureWindow.focus.mockClear();
+    const submission = manager.submitQuickCapture('# Unanswered');
+    const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    await expect(submission).resolves.toEqual({
+      accepted: false,
+      error: 'Quick Hack did not reach HackDesk. Your text is still here.',
+    });
+    expect(captureWindow.focus).toHaveBeenCalled();
+
+    // A late answer belongs to nothing any more.
+    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    expect(mockState.state.writeLog).toHaveBeenCalledWith(
+      'main',
+      'received unknown quick capture submission acknowledgement',
+      { requestId: command.requestId },
+      'warn',
+    );
+    expect(window.webContents.session.flushStorageData).not.toHaveBeenCalled();
+  });
+
+  it('settles concurrent captures by their own request ids', async () => {
+    const { manager, window } = createManagerWithWindow();
+    const first = manager.submitQuickCapture('# First');
+    const second = manager.submitQuickCapture('# Second');
+    const [firstCommand, secondCommand] = window.webContents.send.mock.calls
+      .filter(([channel]) => channel === ELECTRON_CHANNELS.appCommand)
+      .map(([, command]) => command);
+    expect(firstCommand.requestId).not.toBe(secondCommand.requestId);
+
+    manager.resolveQuickCaptureSubmission({ requestId: secondCommand.requestId, accepted: false, error: 'No vault.' });
+    manager.resolveQuickCaptureSubmission({ requestId: firstCommand.requestId, accepted: true });
+
+    await expect(first).resolves.toEqual({ accepted: true });
+    await expect(second).resolves.toEqual({ accepted: false, error: 'No vault.' });
+  });
+
+  it('answers every waiting capture when the Quick Hack window is destroyed', async () => {
+    const { manager, window } = createManagerWithWindow();
+    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const first = manager.submitQuickCapture('# First');
+    const second = manager.submitQuickCapture('# Second');
+    const firstCommand = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+
+    captureWindow.destroy();
+
+    const closed = {
+      accepted: false,
+      error: 'Quick Hack closed before HackDesk could create the draft. Your text is still saved.',
+    };
+    await expect(first).resolves.toEqual(closed);
+    await expect(second).resolves.toEqual(closed);
+    manager.resolveQuickCaptureSubmission({ requestId: firstCommand.requestId, accepted: true });
+    expect(mockState.state.writeLog).toHaveBeenCalledWith(
+      'main',
+      'received unknown quick capture submission acknowledgement',
+      { requestId: firstCommand.requestId },
+      'warn',
+    );
+  });
 });
 
 describe('WindowManager multi-window', () => {
