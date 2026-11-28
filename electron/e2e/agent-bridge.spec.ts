@@ -124,3 +124,52 @@ test('an agent reads notes and the open tab, and its proposal reaches the editor
     if (app.process().exitCode === null) app.process().kill('SIGKILL');
   }
 });
+
+test('Settings turns agent access on and off and installs the skill for each agent', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'hackdesk-agent-settings-'));
+  const vault = join(home, 'vault');
+  await mkdir(join(home, '.hackdesk'), { recursive: true });
+  await mkdir(vault);
+  await writeFile(join(vault, 'Weekly.md'), '# Weekly\n');
+  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
+    ...defaultSettings,
+    localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
+    onboarding: { hackmdTokenSetupDeferred: true },
+  }));
+  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
+  const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
+  const credentialsPath = join(home, '.hackdesk', 'agent-bridge.json');
+  const credentialsExist = () => readFile(credentialsPath, 'utf8').then(() => true, () => false);
+  try {
+    const page = await app.firstWindow();
+    await expect(page.getByRole('treeitem', { name: /^Weekly/ }).first()).toBeVisible();
+    expect(await credentialsExist()).toBe(false);
+
+    await page.keyboard.press(`${primary}+,`);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: /^AI/ }).click();
+    const toggle = settings.getByRole('switch', { name: 'Let coding agents use HackDesk' });
+    await toggle.click();
+    await expect(settings.getByText(/On while HackDesk is open/)).toBeVisible();
+    const { port, token } = await readCredentials(credentialsPath);
+    expect((await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
+
+    await settings.getByRole('button', { name: 'Reset Access' }).click();
+    await expect.poll(async () => (await readCredentials(credentialsPath)).token).not.toBe(token);
+
+    await settings.getByRole('button', { name: 'Install Skill' }).click();
+    await expect(settings.getByText('Installed for Claude Code and Codex and other agents.')).toBeVisible();
+    expect(await readFile(join(home, '.claude', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('name: hackdesk');
+    expect(await readFile(join(home, '.agents', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('agent-bridge.json');
+
+    await settings.getByRole('button', { name: 'Remove Skill' }).click();
+    await expect(settings.getByText(/Not installed/)).toBeVisible();
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect.poll(credentialsExist).toBe(false);
+  } finally {
+    await app.close();
+  }
+});

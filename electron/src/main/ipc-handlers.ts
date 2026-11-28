@@ -91,6 +91,7 @@ import { createAgentBridgeNotes } from './agent-bridge/notes';
 import { createAgentProposals } from './agent-bridge/proposals';
 import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
 import { createAgentBridge } from './agent-bridge/server';
+import { getAgentSkillTargets, installAgentSkills, removeAgentSkills } from './agent-bridge/skill-install';
 import { createAiService } from './ai/ai-service';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
 import { createNoteIndexService } from './note-index/note-index-service';
@@ -342,6 +343,23 @@ export function registerIpcHandlers(
       void agentBridge.setEnabled(settings.agentBridge.enabled);
     })
     .catch(() => undefined);
+  const agentBridgeInfo = async () => {
+    await agentBridge.settled();
+    return { running: agentBridge.getPort() !== null, skills: await getAgentSkillTargets(app.getPath('home')) };
+  };
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeGetInfo, agentBridgeInfo);
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeInstallSkill, async () => {
+    await installAgentSkills(app.getPath('home'));
+    return agentBridgeInfo();
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeRemoveSkill, async () => {
+    await removeAgentSkills(app.getPath('home'));
+    return agentBridgeInfo();
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeResetAccess, async () => {
+    await agentBridge.restart();
+    return agentBridgeInfo();
+  });
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexSearch, (_event, input) => (
     noteIndex.search(validateIpcInput(ELECTRON_CHANNELS.noteIndexSearch, noteSearchInputSchema, input))
   ));

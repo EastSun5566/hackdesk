@@ -133,6 +133,10 @@ Choose **Ask Your Notes...** from the Edit menu or Command Palette. Ask a questi
 
 Choose a numbered source to open its note. Follow-up questions keep the conversation. **New conversation** or switching workspaces starts over. If no notes match, HackDesk does not send a request.
 
+### Work with coding agents
+
+Coding agents such as Claude Code or Codex can search and read your notes, open drafts, and propose changes you accept or discard. Turn on **Agent access** in **Settings → AI**; it is off by default. See [Work with coding agents](./agents.md).
+
 ## Dictate
 
 On macOS 26 or later, enable **Settings → Dictation**, choose a language, and download its speech model.

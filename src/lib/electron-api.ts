@@ -1,4 +1,4 @@
-import type { AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
+import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
@@ -633,6 +633,15 @@ export type HackDeskElectronAPI = {
     start: (input: DictationStartInput, onEvent: (event: DictationEvent) => void) => Promise<string | null>;
     stop: (requestId: string) => Promise<void>;
     cancel: (requestId: string) => Promise<void>;
+  };
+  /** Optional for renderer hot reloads against an older preload. */
+  agentBridge?: {
+    getInfo: () => Promise<AgentBridgeInfo>;
+    /** Writes HackDesk's skill for Claude Code and for Codex and other agents. */
+    installSkill: () => Promise<AgentBridgeInfo>;
+    removeSkill: () => Promise<AgentBridgeInfo>;
+    /** Restarts the bridge with a new token, so agents holding the old one are cut off. */
+    resetAccess: () => Promise<AgentBridgeInfo>;
   };
   /** Optional for renderer hot reloads against an older preload. */
   noteIndex?: {

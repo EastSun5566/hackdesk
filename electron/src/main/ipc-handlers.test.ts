@@ -153,9 +153,21 @@ const noteIndexMock = vi.hoisted(() => ({
 vi.mock('./note-index/note-index-service', () => ({ createNoteIndexService: () => noteIndexMock }));
 const agentBridgeMock = vi.hoisted(() => ({
   setEnabled: vi.fn(async () => undefined),
-  getPort: vi.fn(() => null),
+  restart: vi.fn(async () => undefined),
+  settled: vi.fn(async () => undefined),
+  getPort: vi.fn((): number | null => null),
   dispose: vi.fn(),
 }));
+const skillInstallMock = vi.hoisted(() => {
+  const targets = [{ id: 'claude', label: 'Claude Code', installed: true, conflict: false }];
+  return {
+    targets,
+    getAgentSkillTargets: vi.fn(async () => targets),
+    installAgentSkills: vi.fn(async () => targets),
+    removeAgentSkills: vi.fn(async () => targets),
+  };
+});
+vi.mock('./agent-bridge/skill-install', () => skillInstallMock);
 const createAgentBridgeMock = vi.hoisted(() => vi.fn((_options: unknown) => agentBridgeMock));
 vi.mock('./agent-bridge/server', () => ({ createAgentBridge: createAgentBridgeMock }));
 vi.mock('./hackmd-service', () => ({
@@ -977,6 +989,21 @@ describe('registerIpcHandlers', () => {
 
     expect(windowManager.resolveAgentRequest).toHaveBeenCalledWith({ requestId: 'agent-request', type: 'agent:create-draft', accepted: true });
     expect(() => handler?.({}, { requestId: 'agent-request', type: 'agent:create-draft' })).toThrow(/Invalid app:resolve-agent-request payload/);
+  });
+
+  it('reports agent access and installs, removes and resets it in the home folder', async () => {
+    registerIpcHandlers(windowManager);
+    agentBridgeMock.getPort.mockReturnValue(4100);
+
+    await expect(ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeGetInfo)?.({})).resolves.toEqual({ running: true, skills: skillInstallMock.targets });
+    expect(agentBridgeMock.settled).toHaveBeenCalled();
+    await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeInstallSkill)?.({});
+    expect(skillInstallMock.installAgentSkills).toHaveBeenCalledWith('/home/test');
+    await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeRemoveSkill)?.({});
+    expect(skillInstallMock.removeAgentSkills).toHaveBeenCalledWith('/home/test');
+    await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeResetAccess)?.({});
+    expect(agentBridgeMock.restart).toHaveBeenCalledOnce();
+    agentBridgeMock.getPort.mockReturnValue(null);
   });
 
   it('records what the user decided on a proposal, validated', () => {

@@ -211,6 +211,12 @@ const api: HackDeskElectronAPI = {
     stop: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStop, requestId),
     cancel: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationCancel, requestId),
   },
+  agentBridge: {
+    getInfo: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeGetInfo),
+    installSkill: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeInstallSkill),
+    removeSkill: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeRemoveSkill),
+    resetAccess: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeResetAccess),
+  },
   noteIndex: {
     search: (input: NoteSearchInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexSearch, input),
     findPassages: (input: NotePassagesInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexFindPassages, input),

@@ -80,3 +80,13 @@ export type AgentRequestAck =
   | { requestId: string; type: 'agent:editor-snapshot'; snapshot: AgentEditorSnapshot }
   | ({ requestId: string; type: 'agent:create-draft' } & AgentDraftResult)
   | ({ requestId: string; type: 'agent:propose-edit' } & AgentProposalShown);
+
+/** One agent's skill folder: whether HackDesk's skill is there, or another skill already uses the name. */
+export type AgentSkillTarget = { id: 'claude' | 'agents'; label: string; installed: boolean; conflict: boolean };
+
+/** What Settings shows about agent access. */
+export type AgentBridgeInfo = {
+  /** Listening now; it starts with the setting and stops with it. */
+  running: boolean;
+  skills: AgentSkillTarget[];
+};

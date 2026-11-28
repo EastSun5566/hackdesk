@@ -143,6 +143,26 @@ describe('agent bridge server', () => {
     await expect(get(second.port, first.token)).resolves.toMatchObject({ status: 401 });
   });
 
+  it('restarts with a new token on Reset Access, and stays off when it was off', async () => {
+    await bridge.restart();
+    expect(bridge.getPort()).toBeNull();
+
+    await bridge.setEnabled(true);
+    const first = await readCredentials(credentialsPath);
+    await bridge.restart();
+    const second = await readCredentials(credentialsPath);
+
+    expect(second.token).not.toBe(first.token);
+    await expect(get(second.port, first.token)).resolves.toMatchObject({ status: 401 });
+    await expect(get(second.port, second.token)).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('settles once every change asked for so far has happened', async () => {
+    void bridge.setEnabled(true);
+    await bridge.settled();
+    expect(bridge.getPort()).not.toBeNull();
+  });
+
   it('applies quick changes of the setting in order', async () => {
     void bridge.setEnabled(true);
     void bridge.setEnabled(false);

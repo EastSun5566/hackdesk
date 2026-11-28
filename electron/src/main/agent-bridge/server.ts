@@ -117,6 +117,21 @@ export function createAgentBridge({ credentialsPath, log, ...dependencies }: Age
         .catch(error => log('Agent bridge: could not start.', error));
       return transition;
     },
+    /** Stops and starts again with a new token, when it is running. */
+    restart() {
+      transition = transition
+        .then(async () => {
+          if (!running) return;
+          stopNow();
+          await start();
+        })
+        .catch(error => log('Agent bridge: could not start.', error));
+      return transition;
+    },
+    /** Resolves once every start and stop asked for so far has happened. */
+    settled() {
+      return transition;
+    },
     /** The port it listens on, or null while it is off. */
     getPort() {
       return running?.port ?? null;
