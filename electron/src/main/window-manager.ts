@@ -13,6 +13,7 @@ import type {
   WindowControlAction,
   WindowPresentationState,
 } from '../../../src/lib/electron-api';
+import type { AgentRequestAck } from '../../../src/lib/agent-bridge';
 import { matchShortcutConfig } from '../../../src/lib/keyboard-shortcuts';
 import { DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { WINDOW_TRANSLUCENCY_MATERIALS, type WindowTranslucency } from '../../../src/lib/window-translucency';
@@ -41,6 +42,7 @@ const DEFAULT_WINDOW_SIZE = { width: 1180, height: 760 };
 const QUICK_CAPTURE_SIZE = { width: 480, height: 320 };
 const QUICK_CAPTURE_PRESENTATION_TIMEOUT_MS = 1000;
 const QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS = 15_000;
+const AGENT_REQUEST_TIMEOUT_MS = 10_000;
 
 // Channels only the Quick Hack and presentation windows may call; the main window may call the rest.
 const QUICK_CAPTURE_CHANNELS = new Set<string>([
@@ -97,8 +99,30 @@ export function isQuickCaptureOwnedShortcut(
   return ['mod+b', 'mod+i', pinShortcut].some(config => matchShortcutConfig(config, press, platform));
 }
 
-type PendingQuickCaptureSubmission = {
-  resolve: (result: QuickCaptureSubmitResult) => void;
+/** A command the main window must answer; its `requestId` matches the answer to the request. */
+type MainWindowRequestCommand = Extract<HackDeskCommandPaletteCommand, { requestId: string }>;
+type MainWindowRequestType = MainWindowRequestCommand['type'];
+/** The answer the renderer sends back for each kind of request. */
+type MainWindowRequestAcks = {
+  'quick-capture:create-draft': QuickCaptureSubmissionAck;
+  'agent:editor-snapshot': Extract<AgentRequestAck, { type: 'agent:editor-snapshot' }>;
+  'agent:create-draft': Extract<AgentRequestAck, { type: 'agent:create-draft' }>;
+  'agent:propose-edit': Extract<AgentRequestAck, { type: 'agent:propose-edit' }>;
+};
+export type AgentRequestType = AgentRequestAck['type'];
+export type AgentRequestOutcome<T extends AgentRequestType> =
+  | { status: 'answered'; ack: MainWindowRequestAcks[T] }
+  | { status: 'timed-out' }
+  | { status: 'no-window' };
+/** What the caller supplies for a request; the type, id and expiry are added when it is sent. */
+type MainWindowRequestInput<T extends MainWindowRequestType> = Omit<Extract<MainWindowRequestCommand, { type: T }>, 'type' | 'requestId' | 'expiresAt'>;
+type MainWindowRequestOutcome<TAck> =
+  | { status: 'answered'; ack: TAck }
+  | { status: 'timed-out' }
+  | { status: 'cancelled' };
+type PendingMainWindowRequest = {
+  type: MainWindowRequestType;
+  settle: (outcome: MainWindowRequestOutcome<unknown>) => void;
   timeout: NodeJS.Timeout;
 };
 
@@ -117,7 +141,7 @@ export class WindowManager {
   private allowAppQuit = false;
   private activationMode: 'regular' | 'accessory' = 'regular';
   private pendingMainWindowCommands: HackDeskCommandPaletteCommand[] = [];
-  private pendingQuickCaptureSubmissions = new Map<string, PendingQuickCaptureSubmission>();
+  private pendingMainWindowRequests = new Map<string, PendingMainWindowRequest>();
   /** The main window that had focus when Quick Hack opened; dismissing Quick Hack returns to it. */
   private quickCaptureOpener: BrowserWindow | null = null;
   private quickCapturePresentationInProgress = false;
@@ -590,10 +614,7 @@ export class WindowManager {
       if (this.quickCaptureWindow === window) {
         this.quickCaptureWindow = null;
       }
-      this.resolveAllQuickCaptureSubmissions({
-        accepted: false,
-        error: 'Quick Hack closed before HackDesk could create the draft. Your text is still saved.',
-      });
+      this.cancelMainWindowRequests('quick-capture:create-draft');
     });
 
     void window.loadURL(rendererUrl).catch(error => writeLog('renderer', 'Quick Hack load failed', error, 'error'));
@@ -671,55 +692,112 @@ export class WindowManager {
       return Promise.resolve({ accepted: false, error: 'Write something before capturing.' });
     }
 
-    const requestId = randomUUID();
-    const expiresAt = Date.now() + QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS;
     return new Promise((resolve) => {
-      const timeout = setTimeout(() => {
-        if (!this.pendingQuickCaptureSubmissions.delete(requestId)) {
+      this.requestFromMainWindow('quick-capture:create-draft', { content }, QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS, (outcome) => {
+        if (outcome.status === 'cancelled') {
+          resolve({ accepted: false, error: 'Quick Hack closed before HackDesk could create the draft. Your text is still saved.' });
           return;
         }
 
-        resolve({
-          accepted: false,
-          error: 'Quick Hack did not reach HackDesk. Your text is still here.',
-        });
-        this.showQuickCaptureWindow();
-      }, QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS);
+        if (outcome.status === 'timed-out') {
+          resolve({ accepted: false, error: 'Quick Hack did not reach HackDesk. Your text is still here.' });
+          this.showQuickCaptureWindow();
+          return;
+        }
 
-      this.pendingQuickCaptureSubmissions.set(requestId, { resolve, timeout });
-      this.sendCommandToMainWindow({
-        type: 'quick-capture:create-draft',
-        content,
-        requestId,
-        expiresAt,
-      }, { focus: false });
+        const { ack } = outcome;
+        if (!ack.accepted) {
+          resolve({ accepted: false, error: ack.error });
+          this.showQuickCaptureWindow();
+          return;
+        }
+
+        this.getMainWindow()?.webContents.session.flushStorageData();
+        // Pinned, the popup stays for the next capture; the renderer clears the accepted text.
+        if (!this.quickCapturePinned) {
+          this.hideQuickCaptureWindow();
+        }
+        resolve({ accepted: true });
+      });
     });
   }
 
   resolveQuickCaptureSubmission(ack: QuickCaptureSubmissionAck) {
-    const pending = this.pendingQuickCaptureSubmissions.get(ack.requestId);
-    if (!pending) {
+    if (!this.answerMainWindowRequest('quick-capture:create-draft', ack.requestId, ack)) {
       writeLog('main', 'received unknown quick capture submission acknowledgement', {
         requestId: ack.requestId,
       }, 'warn');
-      return;
     }
+  }
 
+  /**
+   * Asks the main window in front to answer an agent bridge request, without showing or focusing it.
+   * With no main window open, agents get `no-window` rather than a window opened behind the user's back.
+   */
+  requestForAgent<T extends AgentRequestType>(type: T, input: MainWindowRequestInput<T>): Promise<AgentRequestOutcome<T>> {
+    if (!this.getMainWindow()) return Promise.resolve({ status: 'no-window' });
+    return new Promise((resolve) => {
+      this.requestFromMainWindow(type, input, AGENT_REQUEST_TIMEOUT_MS, (outcome) => {
+        resolve(outcome.status === 'cancelled' ? { status: 'no-window' } : outcome);
+      });
+    });
+  }
+
+  resolveAgentRequest(ack: AgentRequestAck) {
+    let answered: boolean;
+    if (ack.type === 'agent:editor-snapshot') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    else if (ack.type === 'agent:create-draft') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    else answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    if (!answered) {
+      writeLog('main', 'received unknown agent request acknowledgement', { requestId: ack.requestId, type: ack.type }, 'warn');
+    }
+  }
+
+  /**
+   * Sends the main window a command it must answer, without focusing it. `settle` runs once: with
+   * the answer, as timed out after `timeoutMs`, or as cancelled. A command still queued behind a
+   * loading window when it times out is never delivered (canDispatchMainWindowCommand).
+   */
+  private requestFromMainWindow<T extends MainWindowRequestType>(
+    type: T,
+    input: MainWindowRequestInput<T>,
+    timeoutMs: number,
+    settle: (outcome: MainWindowRequestOutcome<MainWindowRequestAcks[T]>) => void,
+  ) {
+    const requestId = randomUUID();
+    const timeout = setTimeout(() => {
+      if (this.pendingMainWindowRequests.delete(requestId)) settle({ status: 'timed-out' });
+    }, timeoutMs);
+    this.pendingMainWindowRequests.set(requestId, {
+      type,
+      settle: settle as PendingMainWindowRequest['settle'],
+      timeout,
+    });
+    this.sendCommandToMainWindow({
+      ...input,
+      type,
+      requestId,
+      expiresAt: Date.now() + timeoutMs,
+    } as MainWindowRequestCommand, { focus: false });
+  }
+
+  /** Settles the waiting request with the renderer's answer; false when none of that type waits under the id. */
+  private answerMainWindowRequest<T extends MainWindowRequestType>(type: T, requestId: string, ack: MainWindowRequestAcks[T]) {
+    const pending = this.pendingMainWindowRequests.get(requestId);
+    if (pending?.type !== type) return false;
     clearTimeout(pending.timeout);
-    this.pendingQuickCaptureSubmissions.delete(ack.requestId);
+    this.pendingMainWindowRequests.delete(requestId);
+    pending.settle({ status: 'answered', ack });
+    return true;
+  }
 
-    if (!ack.accepted) {
-      pending.resolve({ accepted: false, error: ack.error });
-      this.showQuickCaptureWindow();
-      return;
+  private cancelMainWindowRequests(type: MainWindowRequestType) {
+    for (const [requestId, pending] of this.pendingMainWindowRequests) {
+      if (pending.type !== type) continue;
+      clearTimeout(pending.timeout);
+      this.pendingMainWindowRequests.delete(requestId);
+      pending.settle({ status: 'cancelled' });
     }
-
-    this.getMainWindow()?.webContents.session.flushStorageData();
-    // Pinned, the popup stays for the next capture; the renderer clears the accepted text.
-    if (!this.quickCapturePinned) {
-      this.hideQuickCaptureWindow();
-    }
-    pending.resolve({ accepted: true });
   }
 
   /**
@@ -986,12 +1064,12 @@ export class WindowManager {
   }
 
   private canDispatchMainWindowCommand(command: HackDeskCommandPaletteCommand) {
-    if (command.type !== 'quick-capture:create-draft') {
+    if (!('requestId' in command)) {
       return true;
     }
 
     return command.expiresAt > Date.now()
-      && this.pendingQuickCaptureSubmissions.has(command.requestId);
+      && this.pendingMainWindowRequests.get(command.requestId)?.type === command.type;
   }
 
   private beginQuickCapturePresentation() {
@@ -1016,14 +1094,6 @@ export class WindowManager {
       return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     } catch {
       return screen.getPrimaryDisplay().workArea;
-    }
-  }
-
-  private resolveAllQuickCaptureSubmissions(result: QuickCaptureSubmitResult) {
-    for (const [requestId, pending] of this.pendingQuickCaptureSubmissions) {
-      clearTimeout(pending.timeout);
-      pending.resolve(result);
-      this.pendingQuickCaptureSubmissions.delete(requestId);
     }
   }
 

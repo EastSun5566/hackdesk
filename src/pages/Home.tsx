@@ -80,6 +80,9 @@ import { useWorkbenchFinder } from './electron-home/useWorkbenchFinder';
 import { useWorkbenchFolderCommands } from './electron-home/useWorkbenchFolderCommands';
 import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
+import { buildAgentEditorSnapshot, findActiveEditorView, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
+import { AgentProposalDialog } from './electron-home/AgentProposalDialog';
+import { minimalChange, useAgentProposal } from './electron-home/useAgentProposal';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
 import { useWorkbenchPanelState } from './electron-home/useWorkbenchPanelState';
 import { useWorkbenchShortcuts } from './electron-home/useWorkbenchShortcuts';
@@ -1077,10 +1080,43 @@ export function Home() {
     applySidebarTranslucency();
   }, [platform]);
 
+  const getAgentEditorSnapshot = useCallback(() => buildAgentEditorSnapshot({
+    state: noteWorkspace.state,
+    windowScope: getNoteSearchScope(scope),
+    getTabTitle,
+    getTabContent: workbenchDocuments.getTabContent,
+    isTabDirty,
+    readSelection: readActiveEditorSelection,
+  }), [getTabTitle, isTabDirty, noteWorkspace.state, scope, workbenchDocuments.getTabContent]);
+
+  const revealAgentProposalTab = useCallback((tabId: string) => {
+    const pane = noteWorkspace.getTabHostPane(tabId);
+    if (pane) noteWorkspace.selectTab(pane.paneId, tabId);
+  }, [noteWorkspace]);
+  const applyAgentProposal = useCallback((tab: OpenNoteTab, before: string, after: string) => {
+    // Through the editor when it shows the tab, so the change can be undone like typing.
+    const view = noteWorkspace.activeTab?.tabId === tab.tabId ? findActiveEditorView() : null;
+    if (view && view.state.doc.toString() === before) {
+      view.dispatch({ changes: minimalChange(before, after), userEvent: 'input' });
+      return;
+    }
+    workbenchDocuments.handleDocumentContentChange(tab, after);
+  }, [noteWorkspace.activeTab?.tabId, workbenchDocuments]);
+  const agentProposal = useAgentProposal({
+    api,
+    tabs: noteWorkspace.state.tabs,
+    getTabTitle,
+    getTabContent: workbenchDocuments.getTabContent,
+    revealTab: revealAgentProposalTab,
+    applyContent: applyAgentProposal,
+  });
+
   useElectronHomeShellEffects({
     api,
     expandedFolderIds,
     openQuickCaptureDraft,
+    getAgentEditorSnapshot,
+    showAgentProposal: agentProposal.show,
     runAction,
     folderStateKey: workspaceState.folderStateKey,
   });
@@ -1457,6 +1493,9 @@ export function Home() {
             onChoose={noteTemplates.chooseTemplate}
           />
           <AskNotesDialog askNotes={askNotes} onOpenNote={note => openNoteTarget(toRecentNote(note))} />
+          {agentProposal.proposal ? (
+            <AgentProposalDialog proposal={agentProposal.proposal} onAccept={agentProposal.accept} onDiscard={agentProposal.discard} />
+          ) : null}
           {folderPicker.dialog}
           <ConfirmDialogHost />
           {shortcutHelp ? <KeyboardShortcutsDialog

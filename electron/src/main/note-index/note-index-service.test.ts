@@ -49,6 +49,28 @@ describe('note index service', () => {
     await index.close();
   });
 
+  it('returns one kept note by workspace and counts the notes of each workspace', async () => {
+    const { index } = await service(true, { 'a.md': 'vault text', 'b.md': 'more' });
+    await index.indexVault({ vaultId: 'vault-1', rootPath: '/vault', notes: [vaultNote('a.md'), vaultNote('b.md')], folders: [] });
+    index.hackmdFallback.write('note:n1', { id: 'n1', title: 'Mine', content: 'mine text', etag: null });
+    index.hackmdFallback.write('team:atlas:note:n2', { id: 'n2', title: 'Team', content: 'team text', etag: null });
+
+    expect(index.getNote({ type: 'local', vaultId: 'vault-1' }, 'a.md')).toMatchObject({ title: 'a.md', content: 'vault text' });
+    expect(index.getNote({ type: 'local', vaultId: 'vault-2' }, 'a.md')).toBeNull();
+    expect(index.getNote({ type: 'hackmd', teamPath: null }, 'n1')).toMatchObject({ title: 'Mine', content: 'mine text' });
+    expect(index.getNote({ type: 'hackmd', teamPath: null }, 'n2')).toBeNull();
+    expect(index.getNote({ type: 'hackmd', teamPath: 'atlas' }, 'n2')).toMatchObject({ title: 'Team' });
+    expect(index.indexedWorkspaces()).toEqual({
+      local: [{ vaultId: 'vault-1', noteCount: 2 }],
+      hackmd: [{ teamPath: 'atlas', noteCount: 1 }, { teamPath: null, noteCount: 1 }],
+    });
+
+    index.setKeepHackmdNotes(false);
+    expect(index.getNote({ type: 'hackmd', teamPath: null }, 'n1')).toBeNull();
+    expect(index.indexedWorkspaces().hackmd).toEqual([]);
+    await index.close();
+  });
+
   it('resolves vault links by path and lists the notes linking back', async () => {
     const { index } = await service(true, { 'notes/a.md': 'See [B](./b.md).', 'notes/b.md': 'B body' });
     await index.indexVault({ vaultId: 'vault-1', rootPath: '/vault', notes: [vaultNote('notes/a.md'), vaultNote('notes/b.md')], folders: [] });

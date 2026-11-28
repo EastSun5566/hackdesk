@@ -44,6 +44,16 @@ Opening a Local Vault does not upload its files. Other features can use the netw
   for these writing requests. The provider's account terms and data controls apply;
   see the [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) and
   [Anthropic privacy policy](https://www.anthropic.com/legal/privacy).
+- **Agent access:** Off by default. Turning it on in **Settings → AI** lets coding
+  agents on this computer use a local API that listens only on `127.0.0.1`, with a
+  token in `~/.hackdesk/agent-bridge.json` that only your user account can read and
+  that changes each time HackDesk starts. Requests a modern browser sends from a
+  web page are refused. An
+  agent can list workspaces, search and read your Local Vault notes and the offline
+  copies of HackMD notes you opened, read the open tabs including unsaved text and
+  your selection, open drafts, and propose changes you accept or discard. HackDesk
+  sends nothing to the network for this; what an agent reads goes to that agent and
+  its provider under your terms with them. See [Work with coding agents](./agents.md).
 - **Offline copies and search:** HackDesk keeps the HackMD notes you open, the
   workspace lists it showed, and a text index of the active Local Vault in
   `~/.hackdesk/cache`, readable only by your user account and not encrypted, like

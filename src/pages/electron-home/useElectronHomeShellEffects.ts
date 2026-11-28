@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 
+import { toast } from '@/components/ui/toast';
+import type { AgentEditorSnapshot, AgentProposalInput, AgentProposalShown } from '@/lib/agent-bridge';
 import type { ElectronActionId, HackDeskElectronAPI } from '@/lib/electron-api';
 
 import {
@@ -40,6 +42,10 @@ export type ElectronHomeShellEffectsOptions = {
   api?: HackDeskElectronAPI;
   expandedFolderIds: Set<string>;
   openQuickCaptureDraft: (content: string) => QuickCaptureDraftResult;
+  /** What the window shows, for a coding agent that asks through the agent bridge. */
+  getAgentEditorSnapshot: () => AgentEditorSnapshot;
+  /** Offers a coding agent's proposed text for an open tab to the user. */
+  showAgentProposal: (input: AgentProposalInput) => AgentProposalShown;
   runAction: (actionId: ElectronActionId, options?: { quiet?: boolean }) => unknown;
   /** Where the open folder keeps its expanded folders (see getFolderStateStorageKey). */
   folderStateKey: string | null;
@@ -49,6 +55,8 @@ export function useElectronHomeShellEffects({
   api,
   expandedFolderIds,
   openQuickCaptureDraft,
+  getAgentEditorSnapshot,
+  showAgentProposal,
   runAction,
   folderStateKey,
 }: ElectronHomeShellEffectsOptions) {
@@ -73,7 +81,26 @@ export function useElectronHomeShellEffects({
         return;
       }
 
+      if (command.type === 'agent:editor-snapshot' || command.type === 'agent:create-draft' || command.type === 'agent:propose-edit') {
+        // Past its expiry the agent has already been told the window did not answer.
+        if (command.expiresAt <= Date.now()) return;
+        if (command.type === 'agent:editor-snapshot') {
+          void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, snapshot: getAgentEditorSnapshot() });
+          return;
+        }
+        if (command.type === 'agent:propose-edit') {
+          const { proposalId, tabId, baseContent, content } = command;
+          const shown = showAgentProposal({ proposalId, tabId, baseContent, content });
+          void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...shown });
+          return;
+        }
+        const result = openQuickCaptureDraft(command.content);
+        if (result.accepted) toast.info('A coding agent opened a new draft.');
+        void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...result });
+        return;
+      }
+
       runAction(command.type, { quiet: command.fromShortcut });
     });
-  }, [api, openQuickCaptureDraft, runAction]);
+  }, [api, getAgentEditorSnapshot, openQuickCaptureDraft, runAction, showAgentProposal]);
 }

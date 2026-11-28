@@ -8,6 +8,9 @@ import type { WorkspaceScope } from './types';
 import { FOLDER_EXPANDED_PREFIX, readStringArrayStorage } from './ui-preferences';
 import { getQuickCaptureDraftError, useElectronHomeShellEffects } from './useElectronHomeShellEffects';
 
+const emptySnapshot = () => ({ workspace: null, tabs: [], activeTab: null });
+const noProposal = () => ({ shown: false as const, reason: 'missing' as const, error: 'No tab.' });
+
 function createApiMock() {
   let commandListener: Parameters<NonNullable<HackDeskElectronAPI['app']['onCommand']>>[0] | null = null;
   const unsubscribe = vi.fn();
@@ -18,6 +21,7 @@ function createApiMock() {
         return unsubscribe;
       }),
       resolveQuickCaptureSubmission: vi.fn(async () => undefined),
+      resolveAgentRequest: vi.fn(async () => undefined),
     },
   } as unknown as HackDeskElectronAPI;
 
@@ -30,6 +34,12 @@ function createApiMock() {
       requestId: 'capture-request',
       expiresAt,
     }),
+    emitAgentCommand: (command:
+      | { type: 'agent:editor-snapshot' }
+      | { type: 'agent:create-draft'; content: string }
+      | { type: 'agent:propose-edit'; proposalId: string; tabId: string; baseContent: string; content: string }, expiresAt = Date.now() + 1000) => (
+      commandListener?.({ ...command, requestId: 'agent-request', expiresAt })
+    ),
     unsubscribe,
   };
 }
@@ -46,6 +56,8 @@ describe('useElectronHomeShellEffects', () => {
     renderHook(() => useElectronHomeShellEffects({
       expandedFolderIds: new Set(['folder-a']),
       openQuickCaptureDraft: vi.fn(() => ({ accepted: true as const })),
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
       runAction: vi.fn(),
       folderStateKey: scopeStorageKey,
     }));
@@ -60,6 +72,8 @@ describe('useElectronHomeShellEffects', () => {
       api,
       expandedFolderIds: new Set(),
       openQuickCaptureDraft: vi.fn(() => ({ accepted: true as const })),
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
       runAction,
       folderStateKey: 'personal',
     }));
@@ -87,6 +101,8 @@ describe('useElectronHomeShellEffects', () => {
       api,
       expandedFolderIds: new Set(),
       openQuickCaptureDraft,
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
       runAction,
       folderStateKey: 'personal',
     }));
@@ -110,6 +126,8 @@ describe('useElectronHomeShellEffects', () => {
       api,
       expandedFolderIds: new Set(),
       openQuickCaptureDraft,
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
       runAction: vi.fn(),
       folderStateKey: 'personal',
     }));
@@ -124,6 +142,114 @@ describe('useElectronHomeShellEffects', () => {
       accepted: false,
       error: 'Quick Hack did not reach HackDesk. Your text is still here.',
     });
+  });
+
+  it('answers an agent snapshot request with what the window shows', () => {
+    const { api, emitAgentCommand } = createApiMock();
+    const snapshot = { workspace: 'hackmd:personal', tabs: [], activeTab: null };
+    const runAction = vi.fn();
+    renderHook(() => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft: vi.fn(() => ({ accepted: true as const })),
+      getAgentEditorSnapshot: () => snapshot,
+      showAgentProposal: noProposal,
+      runAction,
+      folderStateKey: 'personal',
+    }));
+
+    act(() => {
+      emitAgentCommand({ type: 'agent:editor-snapshot' });
+    });
+
+    expect(api.app.resolveAgentRequest).toHaveBeenCalledWith({ requestId: 'agent-request', type: 'agent:editor-snapshot', snapshot });
+    expect(runAction).not.toHaveBeenCalled();
+  });
+
+  it('opens an agent draft through the Quick Hack draft path and reports a refusal', () => {
+    const { api, emitAgentCommand } = createApiMock();
+    const openQuickCaptureDraft = vi.fn()
+      .mockReturnValueOnce({ accepted: true as const })
+      .mockReturnValueOnce({ accepted: false as const, error: 'Choose My Workspace or a team before capturing here.' });
+    renderHook(() => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft,
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
+      runAction: vi.fn(),
+      folderStateKey: 'personal',
+    }));
+
+    act(() => {
+      emitAgentCommand({ type: 'agent:create-draft', content: '# From the agent' });
+      emitAgentCommand({ type: 'agent:create-draft', content: '# Refused' });
+    });
+
+    expect(openQuickCaptureDraft).toHaveBeenNthCalledWith(1, '# From the agent');
+    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(1, { requestId: 'agent-request', type: 'agent:create-draft', accepted: true });
+    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(2, {
+      requestId: 'agent-request',
+      type: 'agent:create-draft',
+      accepted: false,
+      error: 'Choose My Workspace or a team before capturing here.',
+    });
+  });
+
+  it('offers an agent proposal to the user and answers whether it was shown', () => {
+    const { api, emitAgentCommand } = createApiMock();
+    const showAgentProposal = vi.fn()
+      .mockReturnValueOnce({ shown: true })
+      .mockReturnValueOnce({ shown: false, reason: 'stale', error: 'The tab text changed.' });
+    renderHook(() => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft: vi.fn(() => ({ accepted: true as const })),
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal,
+      runAction: vi.fn(),
+      folderStateKey: 'personal',
+    }));
+    const proposal = { type: 'agent:propose-edit' as const, proposalId: 'p1', tabId: 't1', baseContent: 'old', content: 'new' };
+
+    act(() => {
+      emitAgentCommand(proposal);
+      emitAgentCommand(proposal);
+    });
+
+    expect(showAgentProposal).toHaveBeenCalledWith({ proposalId: 'p1', tabId: 't1', baseContent: 'old', content: 'new' });
+    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(1, { requestId: 'agent-request', type: 'agent:propose-edit', shown: true });
+    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(2, {
+      requestId: 'agent-request',
+      type: 'agent:propose-edit',
+      shown: false,
+      reason: 'stale',
+      error: 'The tab text changed.',
+    });
+  });
+
+  it('ignores agent requests that expired before they arrived', () => {
+    const { api, emitAgentCommand } = createApiMock();
+    const openQuickCaptureDraft = vi.fn(() => ({ accepted: true as const }));
+    const getAgentEditorSnapshot = vi.fn(emptySnapshot);
+    renderHook(() => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft,
+      getAgentEditorSnapshot,
+      showAgentProposal: noProposal,
+      runAction: vi.fn(),
+      folderStateKey: 'personal',
+    }));
+
+    act(() => {
+      emitAgentCommand({ type: 'agent:editor-snapshot' }, Date.now() - 1);
+      emitAgentCommand({ type: 'agent:create-draft', content: '# Late' }, Date.now() - 1);
+    });
+
+    expect(getAgentEditorSnapshot).not.toHaveBeenCalled();
+    expect(openQuickCaptureDraft).not.toHaveBeenCalled();
+    expect(api.app.resolveAgentRequest).not.toHaveBeenCalled();
   });
 
   it('returns stable quick capture guard reasons without opening other UI', () => {

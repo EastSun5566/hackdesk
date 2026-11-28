@@ -26,6 +26,7 @@ import { defaultAiSettings, type AiCustomCommand, type AiSettings } from '@/lib/
 
 import { AiCommandDialog } from './AiCommandDialog';
 import { createAiCustomCommand, updateAiCustomCommands } from './ai-commands';
+import { AgentAccessSection } from './AgentAccessSection';
 import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 
 const DEFAULT_MODEL_VALUE = '__default__';
@@ -420,6 +421,8 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
           onChange={customCommands => setAiSettings(current => (current ? { ...current, customCommands } : current))}
         />
       ) : null}
+
+      <AgentAccessSection active={active} resetSignal={resetSignal} />
     </SettingsPage>
   );
 }

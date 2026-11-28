@@ -83,6 +83,15 @@ describe('Electron settings', () => {
     expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).keyboardNavigation).toEqual(keyboardNavigation);
   });
 
+  it('keeps agent access off until it is turned on, and keeps it across other updates', async () => {
+    expect((await getSafeSettings()).agentBridge).toEqual({ enabled: false });
+    const saved = await updateStoredSettings({ agentBridge: { enabled: true } });
+    expect(saved.agentBridge).toEqual({ enabled: true });
+    await updateStoredSettings({ title: 'Renamed' });
+    expect((await getSafeSettings()).agentBridge).toEqual({ enabled: true });
+    expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).agentBridge).toEqual({ enabled: true });
+  });
+
   it('persists Quick Hack keep-open and shortcuts through the settings update', async () => {
     const defaults = { keepOpen: false, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h' };
     expect((await getSafeSettings()).quickCapture).toEqual(defaults);

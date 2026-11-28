@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+import type { AgentProposalDecision, AgentRequestAck } from '../../../src/lib/agent-bridge';
 import type {
   ConfirmDialogOptions,
   CreateFolderInput,
@@ -210,6 +211,12 @@ const api: HackDeskElectronAPI = {
     stop: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStop, requestId),
     cancel: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationCancel, requestId),
   },
+  agentBridge: {
+    getInfo: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeGetInfo),
+    installSkill: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeInstallSkill),
+    removeSkill: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeRemoveSkill),
+    resetAccess: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeResetAccess),
+  },
   noteIndex: {
     search: (input: NoteSearchInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexSearch, input),
     findPassages: (input: NotePassagesInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexFindPassages, input),
@@ -313,6 +320,8 @@ const api: HackDeskElectronAPI = {
     resolveQuickCaptureSubmission: (ack: QuickCaptureSubmissionAck) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveQuickCaptureSubmission, ack)
     ),
+    resolveAgentRequest: (ack: AgentRequestAck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveAgentRequest, ack),
+    reportAgentProposal: (decision: AgentProposalDecision) => ipcRenderer.invoke(ELECTRON_CHANNELS.appReportAgentProposal, decision),
     openPresentation: (deck: PresentationDeck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appOpenPresentation, deck),
     onCommand: (callback: (command: HackDeskCommandPaletteCommand) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, command: HackDeskCommandPaletteCommand) => {

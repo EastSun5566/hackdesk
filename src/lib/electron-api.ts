@@ -1,3 +1,4 @@
+import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
@@ -66,12 +67,13 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
   ai?: AppSettings['ai'];
   dictation?: AppSettings['dictation'];
   offline?: AppSettings['offline'];
+  agentBridge?: AppSettings['agentBridge'];
   quickCapture?: AppSettings['quickCapture'];
   appIcon?: AppSettings['appIcon'];
   shouldShowHackmdOnboarding: boolean;
 };
 
-export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'ai' | 'dictation' | 'offline' | 'appIcon'>> & {
+export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'ai' | 'dictation' | 'offline' | 'agentBridge' | 'appIcon'>> & {
   /** Each Quick Hack setting saves on its own; the ones left out keep their saved values. */
   quickCapture?: Partial<AppSettings['quickCapture']>;
   hackmdApiToken?: string;
@@ -496,7 +498,13 @@ export type HackDeskCommandPaletteCommand =
     content: string;
     requestId: string;
     expiresAt: number;
-  };
+  }
+  /** A coding agent asks, through the agent bridge, what the window shows. */
+  | { type: 'agent:editor-snapshot'; requestId: string; expiresAt: number }
+  /** A coding agent asks, through the agent bridge, for a new draft with its text. */
+  | { type: 'agent:create-draft'; content: string; requestId: string; expiresAt: number }
+  /** A coding agent proposes new text for an open tab, for the user to accept or discard. */
+  | ({ type: 'agent:propose-edit'; requestId: string; expiresAt: number } & AgentProposalInput);
 
 export type HackDeskCloseRequestSource = 'window-button' | 'app-quit';
 
@@ -627,6 +635,15 @@ export type HackDeskElectronAPI = {
     cancel: (requestId: string) => Promise<void>;
   };
   /** Optional for renderer hot reloads against an older preload. */
+  agentBridge?: {
+    getInfo: () => Promise<AgentBridgeInfo>;
+    /** Writes HackDesk's skill for Claude Code and for Codex and other agents. */
+    installSkill: () => Promise<AgentBridgeInfo>;
+    removeSkill: () => Promise<AgentBridgeInfo>;
+    /** Restarts the bridge with a new token, so agents holding the old one are cut off. */
+    resetAccess: () => Promise<AgentBridgeInfo>;
+  };
+  /** Optional for renderer hot reloads against an older preload. */
   noteIndex?: {
     /** Searches note text: every note of a Local Vault, or the HackMD notes opened before. */
     search: (input: NoteSearchInput) => Promise<NoteSearchResponse>;
@@ -710,6 +727,9 @@ export type HackDeskElectronAPI = {
     submitQuickCapture?: (content: string) => Promise<QuickCaptureSubmitResult>;
     hideQuickCapture?: () => Promise<void>;
     resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;
+    resolveAgentRequest?: (ack: AgentRequestAck) => Promise<void>;
+    /** Reports what the user did with an agent's proposal. */
+    reportAgentProposal?: (decision: AgentProposalDecision) => Promise<void>;
     openPresentation?: (deck: PresentationDeck) => Promise<void>;
   };
 };
