@@ -81,8 +81,11 @@ export type AgentRequestAck =
   | ({ requestId: string; type: 'agent:create-draft' } & AgentDraftResult)
   | ({ requestId: string; type: 'agent:propose-edit' } & AgentProposalShown);
 
-/** One agent's skill folder: whether HackDesk's skill is there, or another skill already uses the name. */
-export type AgentSkillTarget = { id: 'claude' | 'agents'; label: string; installed: boolean; conflict: boolean };
+/**
+ * One agent's skill folder: whether that agent is on this computer, whether HackDesk's skill is
+ * there, and whether another skill already uses the name.
+ */
+export type AgentSkillTarget = { id: string; label: string; detected: boolean; installed: boolean; conflict: boolean };
 
 /** What Settings shows about agent access. */
 export type AgentBridgeInfo = {

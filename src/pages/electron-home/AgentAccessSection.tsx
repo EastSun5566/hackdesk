@@ -8,8 +8,10 @@ import { defaultAgentBridgeSettings } from '@/lib/settings';
 
 import { SettingsActionRow, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 
+const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
+
 function joinLabels(targets: AgentSkillTarget[]) {
-  return targets.map(target => target.label).join(' and ');
+  return listFormat.format(targets.map(target => target.label));
 }
 
 function describeSkills(skills: AgentSkillTarget[]) {
@@ -20,6 +22,11 @@ function describeSkills(skills: AgentSkillTarget[]) {
     conflicts.length ? `Another skill named hackdesk is already there for ${joinLabels(conflicts)}; HackDesk left it alone.` : '',
   ];
   return parts.filter(Boolean).join(' ');
+}
+
+/** Whether Install would put the skill somewhere it is not yet: an agent found here without it. */
+function hasMissingSkill(skills: AgentSkillTarget[]) {
+  return skills.some(target => target.detected && !target.installed && !target.conflict);
 }
 
 /** Whether coding agents on this computer may use HackDesk, and the skill that shows them how. */
@@ -69,7 +76,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   const bridge = api.agentBridge;
   const on = enabled ?? defaultAgentBridgeSettings.enabled;
   const anyInstalled = info?.skills.some(target => target.installed) ?? false;
-  const allInstalled = info?.skills.every(target => target.installed || target.conflict) ?? false;
+  const missing = info ? hasMissingSkill(info.skills) : true;
 
   return (
     <SettingsSection
@@ -112,7 +119,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
                 Remove Skill
               </Button>
             ) : null}
-            {!allInstalled || anyInstalled ? (
+            {missing || anyInstalled ? (
               <Button variant="secondary" size="sm" disabled={busy || !info} onClick={() => void run(() => bridge.installSkill())}>
                 {anyInstalled ? 'Update Skill' : 'Install Skill'}
               </Button>

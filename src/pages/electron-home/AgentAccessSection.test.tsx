@@ -5,9 +5,11 @@ import type { AgentBridgeInfo, AgentSkillTarget } from '@/lib/agent-bridge';
 
 import { AgentAccessSection } from './AgentAccessSection';
 
-const skill = (id: 'claude' | 'agents', state: Partial<AgentSkillTarget> = {}): AgentSkillTarget => ({
+const LABELS: Record<string, string> = { claude: 'Claude Code', cursor: 'Cursor', agents: 'Codex and other agents' };
+const skill = (id: string, state: Partial<AgentSkillTarget> = {}): AgentSkillTarget => ({
   id,
-  label: id === 'claude' ? 'Claude Code' : 'Codex and other agents',
+  label: LABELS[id] ?? id,
+  detected: true,
   installed: false,
   conflict: false,
   ...state,
@@ -84,6 +86,25 @@ describe('AgentAccessSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Skill' }));
     await waitFor(() => expect(agentBridge.removeSkill).toHaveBeenCalledOnce());
     expect(await screen.findByText(/Not installed/)).toBeTruthy();
+  });
+
+  it('lists every agent it installed for, and offers no install with nothing left to install', async () => {
+    installApi({ info: { running: false, skills: [
+      skill('claude', { installed: true }),
+      skill('cursor', { installed: true }),
+      skill('gemini', { detected: false }),
+      skill('agents', { installed: true }),
+    ] } });
+    render(<AgentAccessSection active />);
+    expect(await screen.findByText('Installed for Claude Code, Cursor, and Codex and other agents.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Update Skill' })).toBeTruthy();
+  });
+
+  it('offers Install only while an agent found here lacks the skill', async () => {
+    installApi({ info: { running: false, skills: [skill('claude', { conflict: true }), skill('cursor', { detected: false })] } });
+    render(<AgentAccessSection active />);
+    expect(await screen.findByText(/Not installed/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Install Skill' })).toBeNull();
   });
 
   it('says when another skill named hackdesk is in the way', async () => {

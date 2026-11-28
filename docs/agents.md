@@ -12,7 +12,7 @@ Agent access is off by default.
 ## Turn it on
 
 1. Open **Settings → AI** and turn on **Let coding agents use HackDesk** under **Agent access**.
-2. Choose **Install Skill**. HackDesk adds a skill named `hackdesk` that shows agents how to connect: in `~/.claude/skills` for Claude Code and in `~/.agents/skills` for Codex and other agents that read that folder. If another skill named `hackdesk` is already there, HackDesk leaves it alone.
+2. Choose **Install Skill**. HackDesk adds a skill named `hackdesk` that shows agents how to connect. It always goes in `~/.agents/skills`, which Codex, Cline, Pi, Zed and other agents read, and in the skill folder of each of these agents found on your computer: Claude Code, Cursor, Gemini CLI, OpenCode, GitHub Copilot, Windsurf, Amp and Droid. If another skill named `hackdesk` is already in a folder, HackDesk leaves it alone. After installing another agent, choose **Update Skill** to add it there too.
 3. Start a new agent session and ask about your notes, for example: "Find my notes about the release plan in HackDesk and summarize them."
 
 Keep HackDesk open while the agent works. On Windows and Linux, closing the last window quits HackDesk; on macOS, HackDesk keeps running in the background with no windows, but drafts and proposals need an open window.

@@ -136,6 +136,8 @@ test('Settings turns agent access on and off and installs the skill for each age
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
   }));
+  // Claude Code is on this computer; Cursor is not.
+  await mkdir(join(home, '.claude'));
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
@@ -163,6 +165,7 @@ test('Settings turns agent access on and off and installs the skill for each age
     await expect(settings.getByText('Installed for Claude Code and Codex and other agents.')).toBeVisible();
     expect(await readFile(join(home, '.claude', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('name: hackdesk');
     expect(await readFile(join(home, '.agents', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('agent-bridge.json');
+    expect(await readFile(join(home, '.cursor', 'skills', 'hackdesk', 'SKILL.md'), 'utf8').catch(() => null)).toBeNull();
 
     await settings.getByRole('button', { name: 'Remove Skill' }).click();
     await expect(settings.getByText(/Not installed/)).toBeVisible();

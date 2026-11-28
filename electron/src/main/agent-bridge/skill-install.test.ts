@@ -10,8 +10,8 @@ const exists = (path: string) => stat(path).then(() => true, () => false);
 
 describe('agent skill install', () => {
   let home: string;
-  const claudeSkill = () => join(home, '.claude', 'skills', 'hackdesk', 'SKILL.md');
-  const agentsSkill = () => join(home, '.agents', 'skills', 'hackdesk', 'SKILL.md');
+  const skillFile = (...folders: string[]) => join(home, ...folders, 'skills', 'hackdesk', 'SKILL.md');
+  const state = async (id: string) => (await getAgentSkillTargets(home)).find(target => target.id === id);
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), 'hackdesk-skill-'));
@@ -21,43 +21,61 @@ describe('agent skill install', () => {
     await rm(home, { recursive: true, force: true });
   });
 
-  it('reports nothing installed in a fresh home', async () => {
-    expect(await getAgentSkillTargets(home)).toEqual([
-      { id: 'claude', label: 'Claude Code', installed: false, conflict: false },
-      { id: 'agents', label: 'Codex and other agents', installed: false, conflict: false },
-    ]);
+  it('knows the shared agents folder in any home, and only the agents whose own folder exists', async () => {
+    await mkdir(join(home, '.cursor'));
+    await mkdir(join(home, '.config', 'opencode'), { recursive: true });
+
+    const targets = await getAgentSkillTargets(home);
+
+    expect(targets.filter(target => target.detected).map(target => target.label)).toEqual(['Cursor', 'OpenCode', 'Codex and other agents']);
+    expect(targets.every(target => !target.installed && !target.conflict)).toBe(true);
   });
 
-  it('installs the skill for Claude Code and for Codex and other agents, and updates its own copy', async () => {
-    await mkdir(join(home, '.agents', 'skills', 'hackdesk'), { recursive: true });
-    await writeFile(agentsSkill(), `old text\n${AGENT_SKILL_MARKER}\n`);
+  it('installs the skill for the agents found here, and nowhere else', async () => {
+    await mkdir(join(home, '.claude'));
+    await mkdir(join(home, '.gemini'));
 
     const targets = await installAgentSkills(home);
 
-    expect(targets.map(target => target.installed)).toEqual([true, true]);
-    expect(await readFile(claudeSkill(), 'utf8')).toBe(AGENT_SKILL);
-    expect(await readFile(agentsSkill(), 'utf8')).toBe(AGENT_SKILL);
+    expect(targets.filter(target => target.installed).map(target => target.id)).toEqual(['claude', 'gemini', 'agents']);
+    expect(await readFile(skillFile('.claude'), 'utf8')).toBe(AGENT_SKILL);
+    expect(await readFile(skillFile('.gemini'), 'utf8')).toBe(AGENT_SKILL);
+    expect(await readFile(skillFile('.agents'), 'utf8')).toBe(AGENT_SKILL);
+    expect(await exists(join(home, '.cursor'))).toBe(false);
+    expect(await exists(join(home, '.config'))).toBe(false);
+  });
+
+  it('updates an older copy of its own skill', async () => {
+    await mkdir(join(home, '.cursor', 'skills', 'hackdesk'), { recursive: true });
+    await writeFile(skillFile('.cursor'), `old text\n${AGENT_SKILL_MARKER}\n`);
+    expect(await state('cursor')).toMatchObject({ detected: true, installed: true });
+
+    await installAgentSkills(home);
+
+    expect(await readFile(skillFile('.cursor'), 'utf8')).toBe(AGENT_SKILL);
   });
 
   it('leaves another skill named hackdesk alone, on install and on remove', async () => {
     await mkdir(join(home, '.claude', 'skills', 'hackdesk'), { recursive: true });
-    await writeFile(claudeSkill(), '# Someone else’s hackdesk skill\n');
+    await writeFile(skillFile('.claude'), '# Someone else’s hackdesk skill\n');
 
-    expect((await installAgentSkills(home))[0]).toMatchObject({ installed: false, conflict: true });
-    expect(await readFile(claudeSkill(), 'utf8')).toBe('# Someone else’s hackdesk skill\n');
+    await installAgentSkills(home);
+    expect(await state('claude')).toMatchObject({ detected: true, installed: false, conflict: true });
+    expect(await readFile(skillFile('.claude'), 'utf8')).toBe('# Someone else’s hackdesk skill\n');
 
     await removeAgentSkills(home);
-    expect(await readFile(claudeSkill(), 'utf8')).toBe('# Someone else’s hackdesk skill\n');
-    expect(await exists(agentsSkill())).toBe(false);
+    expect(await readFile(skillFile('.claude'), 'utf8')).toBe('# Someone else’s hackdesk skill\n');
+    expect(await exists(skillFile('.agents'))).toBe(false);
   });
 
-  it('removes its folder, unless something else was put in it', async () => {
+  it('removes its skill wherever it is, and the folder unless something else was put in it', async () => {
+    await mkdir(join(home, '.claude'));
     await installAgentSkills(home);
     await writeFile(join(home, '.agents', 'skills', 'hackdesk', 'notes.txt'), 'mine');
 
     const targets = await removeAgentSkills(home);
 
-    expect(targets.map(target => target.installed)).toEqual([false, false]);
+    expect(targets.some(target => target.installed)).toBe(false);
     expect(await exists(join(home, '.claude', 'skills', 'hackdesk'))).toBe(false);
     expect(await readdir(join(home, '.agents', 'skills', 'hackdesk'))).toEqual(['notes.txt']);
   });
