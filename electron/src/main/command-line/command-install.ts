@@ -40,7 +40,8 @@ async function readText(path: string) {
 async function appImageScript(options: CommandInstallOptions & { appImage: string }) {
   const script = await readFile(bundledScript(options), 'utf8');
   if (!script.includes(APP_PLACEHOLDER)) throw new Error('This HackDesk’s hackdesk command cannot be installed.');
-  return script.replace(APP_PLACEHOLDER, `HACKDESK_APP_DEFAULT=${quoteForShell(options.appImage)}`);
+  // A function, so `$&` and the like in the path are not read as replacement patterns.
+  return script.replace(APP_PLACEHOLDER, () => `HACKDESK_APP_DEFAULT=${quoteForShell(options.appImage)}`);
 }
 
 async function sameFile(a: string, b: string) {

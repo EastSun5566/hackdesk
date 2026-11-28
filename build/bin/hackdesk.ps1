@@ -201,8 +201,9 @@ function Invoke-Editor([object[]]$Rest) {
 function Invoke-Draft([object[]]$Rest) {
   if ($Rest.Count -gt 1) { Fail 'draft: one file at a time.' }
   $source = if ($Rest.Count -eq 1) { [string]$Rest[0] } else { '-' }
-  $content = Read-Text $source
+  # Checked before reading, so a closed HackDesk is reported instead of waiting for input.
   Initialize-Bridge
+  $content = Read-Text $source
   $null = Invoke-Bridge '/v1/drafts' 'POST' (@{ content = $content } | ConvertTo-Json -Compress)
   Write-Line('HackDesk opened a new draft.')
 }
@@ -225,9 +226,9 @@ function Invoke-Propose([object[]]$Rest) {
   if (-not $source) { $source = '-' }
   if (-not $base) { Fail 'propose: --base <file> must hold the text you changed, as hackdesk editor --content printed it.' }
   if ($base -eq '-' -and $source -eq '-') { Fail "propose: the base and the new text can't both come from standard input." }
+  Initialize-Bridge
   $baseContent = Read-Text $base
   $content = Read-Text $source
-  Initialize-Bridge
   if (-not $tab) {
     $active = @((Invoke-Bridge '/v1/editor' | ConvertFrom-Json).tabs | Where-Object { $_.active }) | Select-Object -First 1
     if (-not $active) { Fail 'no tab is open in HackDesk.' }

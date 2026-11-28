@@ -444,16 +444,11 @@ open_path() {
       # terminal leaves it open. A running HackDesk takes the path and this second copy exits.
       detach=nohup
       command -v setsid >/dev/null 2>&1 && detach=setsid
-      # An AppImage cannot carry Chromium's setuid sandbox helper, so HackDesk's own launcher
-      # starts it with --no-sandbox; without it, it may abort before reaching the running copy.
-      case $app in
-        *.AppImage) set -- --no-sandbox ;;
-        *) set -- ;;
-      esac
+      # An AppImage's own launcher adds --no-sandbox only where user namespaces are unavailable.
       if [ -n "$target" ]; then
-        "$detach" "$app" "$@" "$target" </dev/null >/dev/null 2>&1 &
+        "$detach" "$app" "$target" </dev/null >/dev/null 2>&1 &
       else
-        "$detach" "$app" "$@" </dev/null >/dev/null 2>&1 &
+        "$detach" "$app" </dev/null >/dev/null 2>&1 &
       fi
       ;;
   esac

@@ -34,7 +34,7 @@ HackDesk comes with a `hackdesk` command for your terminal and for agents. It op
 | `hackdesk <file>.md` | Opens the note. For a file outside your vaults, HackDesk asks to add its folder first. |
 | `hackdesk open <path>` | The same, for a folder named like one of the commands below. |
 
-On macOS you can also open a Markdown file or a folder with HackDesk from Finder's **Open With** menu; HackDesk never makes itself the default app for them.
+On macOS you can also open a Markdown (`.md`) file from Finder's **Open With** menu, or drop a folder or `.md` file on HackDesk's Dock icon. HackDesk does not ask to be the default app for either.
 
 ### Commands for agents
 

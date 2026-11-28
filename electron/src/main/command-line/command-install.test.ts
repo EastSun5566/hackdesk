@@ -57,7 +57,7 @@ describe.skipIf(process.platform === 'win32')('the hackdesk command on macOS and
   });
 
   it('copies the script with the AppImage’s path in it, since the AppImage’s files come and go', async () => {
-    const appImage = join(root, "Hack'Desk.AppImage");
+    const appImage = join(root, "Hack'Desk $&.AppImage");
     await writeFile(appImage, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(join(root, 'opened.txt'))}\n`, { mode: 0o755 });
     const linux = { ...options, platform: 'linux' as const, appImage };
     await expect(installCommand(linux)).resolves.toMatchObject({ installed: true });

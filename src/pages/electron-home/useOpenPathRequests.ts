@@ -7,10 +7,13 @@ import type { LocalVaultSnapshot } from '@/lib/local-vault';
 /** A note to open once its folder shows: the folder's own id, as `shownVaultId` names it. */
 type NoteToOpen = { vaultId: string; noteId: string };
 
-type OpenRequest =
-  | { step: 'start'; target: HackDeskOpenTarget }
-  | { step: 'running'; id: number }
-  | { step: 'note'; note: NoteToOpen };
+/** The request being opened: waiting on a switch or a confirmation, or on its folder's notes. */
+type ActiveRequest =
+  | { step: 'running' }
+  | { step: 'note'; note: NoteToOpen; since: number };
+
+/** How long a note waits for its folder once the switch is done, before a later request may skip it. */
+const NOTE_WAIT_MS = 10_000;
 
 export type OpenPathRequestsOptions = {
   /** The window has settled on its workspace and no folder is opening, so a request can start. */
@@ -33,7 +36,8 @@ const errorMessage = (error: unknown, fallback: string) => (error instanceof Err
 /**
  * Opens what the hackdesk command, Finder or another launch asked for, in this window: switches to
  * a configured vault, or asks to add a folder that is no vault yet, then opens the asked-for note.
- * A newer request replaces one still waiting.
+ * Requests open one after another, so several files handed over at once (a Finder selection) all
+ * open.
  */
 export function useOpenPathRequests({
   ready,
@@ -45,64 +49,72 @@ export function useOpenPathRequests({
   addLocalVaultFolder,
   openNote,
 }: OpenPathRequestsOptions) {
-  // The request lives in a ref, which the effect advances; `version` re-runs the effect when a
+  // The requests live in refs, which the effect advances; `version` re-runs the effect when a
   // request arrives or an asynchronous step ends.
-  const request = useRef<OpenRequest | null>(null);
-  const lastId = useRef(0);
+  const queue = useRef<HackDeskOpenTarget[]>([]);
+  const active = useRef<ActiveRequest | null>(null);
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
-    const current = request.current;
-    if (!current || !ready || current.step === 'running') return;
-    if (current.step === 'note') {
-      const { note } = current;
-      if (shownVaultId !== note.vaultId) return;
-      const title = findNoteTitle(note.noteId);
-      if (title !== undefined) {
-        request.current = null;
-        openNote({ ...note, title });
-      } else if (!loading) {
-        request.current = null;
-        toast.error('HackDesk could not find that note in the folder.');
-      }
-      return;
-    }
-
-    const { target } = current;
-    const id = ++lastId.current;
-    request.current = { step: 'running', id };
-    // What comes next replaces this request only while no newer one has replaced it.
-    const settle = (next: OpenRequest | null) => {
-      if (request.current?.step !== 'running' || request.current.id !== id) return;
-      request.current = next;
+    const settle = (next: ActiveRequest | null) => {
+      active.current = next;
       setVersion(value => value + 1);
     };
-    if (target.kind === 'vault') {
-      const switched = isShowingVault(target.vaultId) ? Promise.resolve() : switchLocalVault(target.vaultId);
-      switched.then(
-        () => settle(target.note ? { step: 'note', note: target.note } : null),
+    while (ready) {
+      const current = active.current;
+      if (current?.step === 'running') return;
+      if (current?.step === 'note') {
+        const { note } = current;
+        if (shownVaultId !== note.vaultId) {
+          // The user went elsewhere before the note showed: let the next request go ahead.
+          if (queue.current.length === 0 || Date.now() - current.since < NOTE_WAIT_MS) return;
+          active.current = null;
+          continue;
+        }
+        const title = findNoteTitle(note.noteId);
+        if (title !== undefined) {
+          active.current = null;
+          openNote({ ...note, title });
+        } else if (!loading) {
+          active.current = null;
+          toast.error('HackDesk could not find that note in the folder.');
+        } else {
+          return;
+        }
+        continue;
+      }
+
+      const target = queue.current.shift();
+      if (!target) return;
+      active.current = { step: 'running' };
+      if (target.kind === 'vault') {
+        const switched = isShowingVault(target.vaultId) ? Promise.resolve() : switchLocalVault(target.vaultId);
+        switched.then(
+          () => settle(target.note ? { step: 'note', note: target.note, since: Date.now() } : null),
+          (error: unknown) => {
+            settle(null);
+            toast.error(errorMessage(error, 'HackDesk could not open that folder.'));
+          },
+        );
+        return;
+      }
+      addLocalVaultFolder(target.path).then(
+        (snapshot) => {
+          const note = snapshot && target.notePath ? snapshot.notes.find(candidate => candidate.relativePath === target.notePath) : undefined;
+          settle(snapshot && note ? { step: 'note', note: { vaultId: snapshot.vaultId, noteId: note.id }, since: Date.now() } : null);
+          if (snapshot && target.notePath && !note) toast.error('HackDesk could not find that note in the folder.');
+        },
         (error: unknown) => {
           settle(null);
-          toast.error(errorMessage(error, 'HackDesk could not open that folder.'));
+          toast.error(errorMessage(error, 'HackDesk could not add that folder.'));
         },
       );
       return;
     }
-    addLocalVaultFolder(target.path).then(
-      (snapshot) => {
-        const note = snapshot && target.notePath ? snapshot.notes.find(candidate => candidate.relativePath === target.notePath) : undefined;
-        settle(snapshot && note ? { step: 'note', note: { vaultId: snapshot.vaultId, noteId: note.id } } : null);
-        if (snapshot && target.notePath && !note) toast.error('HackDesk could not find that note in the folder.');
-      },
-      (error: unknown) => {
-        settle(null);
-        toast.error(errorMessage(error, 'HackDesk could not add that folder.'));
-      },
-    );
   }, [addLocalVaultFolder, findNoteTitle, isShowingVault, loading, openNote, ready, shownVaultId, switchLocalVault, version]);
 
   return useCallback((target: HackDeskOpenTarget) => {
-    request.current = { step: 'start', target };
+    queue.current.push(target);
     setVersion(value => value + 1);
   }, []);
 }

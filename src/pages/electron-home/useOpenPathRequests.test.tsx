@@ -105,17 +105,38 @@ describe('useOpenPathRequests', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('That local folder is no longer configured.'));
   });
 
-  it('lets a newer request replace one still opening', async () => {
+  it('opens requests that arrive together one after another, like a Finder selection', async () => {
     let finishFirst!: () => void;
     const switchLocalVault = vi.fn((vaultId: string) => (vaultId === 'entry-1' ? new Promise<void>(done => { finishFirst = done; }) : Promise.resolve()));
     const { options, hook, rerender } = setup({ switchLocalVault });
-    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'folder-1', noteId: 'n1' } }));
-    await waitFor(() => expect(switchLocalVault).toHaveBeenCalledWith('entry-1'));
-    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-2' }));
-    await waitFor(() => expect(switchLocalVault).toHaveBeenCalledWith('entry-2'));
+    act(() => {
+      hook.result.current({ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'folder-1', noteId: 'n1' } });
+      hook.result.current({ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'folder-1', noteId: 'n2' } });
+    });
+    await waitFor(() => expect(switchLocalVault).toHaveBeenCalledTimes(1));
     await act(async () => finishFirst());
-    rerender({ shownVaultId: 'folder-1', findNoteTitle: () => 'Weekly' });
-    await new Promise(done => setTimeout(done, 10));
-    expect(options.openNote).not.toHaveBeenCalled();
+    rerender({ shownVaultId: 'folder-1', isShowingVault: id => id === 'entry-1', findNoteTitle: id => ({ n1: 'One', n2: 'Two' })[id] });
+    await waitFor(() => expect(options.openNote).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(options.openNote).mock.calls.map(([note]) => note.title)).toEqual(['One', 'Two']);
+    expect(switchLocalVault).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a later request go ahead of a note whose folder the user left', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { options, hook, rerender } = setup();
+      act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'folder-1', noteId: 'n1' } }));
+      await waitFor(() => expect(options.switchLocalVault).toHaveBeenCalledWith('entry-1'));
+      rerender({ shownVaultId: 'folder-0' });
+      act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-2' }));
+      await new Promise(done => setTimeout(done, 10));
+      expect(options.switchLocalVault).not.toHaveBeenCalledWith('entry-2');
+      vi.advanceTimersByTime(11_000);
+      act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-3' }));
+      await waitFor(() => expect(options.switchLocalVault).toHaveBeenCalledWith('entry-2'));
+      expect(options.openNote).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
