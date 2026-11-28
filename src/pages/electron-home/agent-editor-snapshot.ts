@@ -8,13 +8,18 @@ import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 
 const ACTIVE_EDITOR_SELECTOR = '[data-active-pane="true"] [data-hackdesk-focus="editor"] .cm-content';
 
+/** The active pane's editor, when one is open. */
+export function findActiveEditorView(root: ParentNode = document) {
+  const element = root.querySelector<HTMLElement>(ACTIVE_EDITOR_SELECTOR);
+  return element ? EditorView.findFromDOM(element) : null;
+}
+
 /**
  * The selection in the active pane's editor, when that editor shows `content`; otherwise null, so
  * offsets never point into other text.
  */
 export function readActiveEditorSelection(content: string, root: ParentNode = document): AgentEditorSelection | null {
-  const element = root.querySelector<HTMLElement>(ACTIVE_EDITOR_SELECTOR);
-  const view = element ? EditorView.findFromDOM(element) : null;
+  const view = findActiveEditorView(root);
   if (!view || view.state.doc.toString() !== content) return null;
   const { from, to } = view.state.selection.main;
   return { from, to, text: view.state.sliceDoc(from, to) };

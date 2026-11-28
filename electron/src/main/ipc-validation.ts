@@ -581,7 +581,24 @@ export const agentRequestAckSchema = z.union([
     accepted: z.literal(false),
     error: nonEmptyStringSchema,
   }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:propose-edit'),
+    shown: z.literal(true),
+  }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:propose-edit'),
+    shown: z.literal(false),
+    reason: z.enum(['missing', 'stale', 'busy']),
+    error: nonEmptyStringSchema,
+  }),
 ]);
+
+export const agentProposalDecisionSchema = z.strictObject({
+  proposalId: nonEmptyStringSchema,
+  status: z.enum(['accepted', 'discarded', 'expired']),
+});
 
 export const quickCapturePinnedSchema = z.boolean();
 

@@ -1,4 +1,4 @@
-import type { AgentRequestAck } from './agent-bridge';
+import type { AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
@@ -502,7 +502,9 @@ export type HackDeskCommandPaletteCommand =
   /** A coding agent asks, through the agent bridge, what the window shows. */
   | { type: 'agent:editor-snapshot'; requestId: string; expiresAt: number }
   /** A coding agent asks, through the agent bridge, for a new draft with its text. */
-  | { type: 'agent:create-draft'; content: string; requestId: string; expiresAt: number };
+  | { type: 'agent:create-draft'; content: string; requestId: string; expiresAt: number }
+  /** A coding agent proposes new text for an open tab, for the user to accept or discard. */
+  | ({ type: 'agent:propose-edit'; requestId: string; expiresAt: number } & AgentProposalInput);
 
 export type HackDeskCloseRequestSource = 'window-button' | 'app-quit';
 
@@ -717,6 +719,8 @@ export type HackDeskElectronAPI = {
     hideQuickCapture?: () => Promise<void>;
     resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;
     resolveAgentRequest?: (ack: AgentRequestAck) => Promise<void>;
+    /** Reports what the user did with an agent's proposal. */
+    reportAgentProposal?: (decision: AgentProposalDecision) => Promise<void>;
     openPresentation?: (deck: PresentationDeck) => Promise<void>;
   };
 };

@@ -1,11 +1,19 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { IncomingHttpHeaders } from 'node:http';
 import { z } from 'zod';
 
 import { LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../../src/lib/note-errors';
 import { MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../../src/lib/note-index';
-import { MAX_AGENT_NOTE_LENGTH, type AgentDraftResult, type AgentEditorSnapshot } from '../../../../src/lib/agent-bridge';
+import {
+  MAX_AGENT_NOTE_LENGTH,
+  type AgentDraftResult,
+  type AgentEditorSnapshot,
+  type AgentProposalInput,
+  type AgentProposalRefusal,
+  type AgentProposalShown,
+} from '../../../../src/lib/agent-bridge';
 import type { AgentBridgeNotes } from './notes';
+import type { AgentProposals } from './proposals';
 
 export const AGENT_BRIDGE_API_VERSION = 1;
 
@@ -43,12 +51,15 @@ export type AgentBridgeWindowResult<T> =
 export type AgentBridgeEditor = {
   snapshot(): Promise<AgentBridgeWindowResult<AgentEditorSnapshot>>;
   createDraft(content: string): Promise<AgentBridgeWindowResult<AgentDraftResult>>;
+  propose(input: AgentProposalInput): Promise<AgentBridgeWindowResult<AgentProposalShown>>;
 };
 
 export type AgentBridgeDependencies = {
   getStatus: () => AgentBridgeStatus;
   notes: AgentBridgeNotes;
   editor: AgentBridgeEditor;
+  proposals: AgentProposals;
+  createId?: () => string;
 };
 
 const workspaceSchema = z.string().min(1).max(300);
@@ -62,6 +73,17 @@ const noteIdSchema = z.string().min(1).max(200);
 const draftBodySchema = z.strictObject({
   content: z.string().max(MAX_AGENT_NOTE_LENGTH).refine(content => content.trim().length > 0, 'Write something for the draft.'),
 });
+const proposalBodySchema = z.strictObject({
+  tabId: z.string().min(1).max(200),
+  baseContent: z.string().max(MAX_AGENT_NOTE_LENGTH),
+  content: z.string().max(MAX_AGENT_NOTE_LENGTH),
+}).refine(body => body.content !== body.baseContent, { message: 'The proposed text is the same as the current text.', path: ['content'] });
+const PROPOSAL_PATH = /^\/v1\/proposals\/([^/]+)$/;
+const PROPOSAL_REFUSALS: Record<AgentProposalRefusal, { status: number; code: string }> = {
+  missing: { status: 404, code: 'tab_not_found' },
+  stale: { status: 409, code: 'stale' },
+  busy: { status: 409, code: 'proposal_pending' },
+};
 const NOTE_PATH = /^\/v1\/notes\/([^/]+)$/;
 
 function errorResponse(status: number, code: string, message: string): AgentBridgeResponse {
@@ -132,9 +154,15 @@ function windowUnavailable(result: { status: 'no-window' | 'timed-out' }) {
     : errorResponse(504, 'timeout', 'The HackDesk window did not answer in time.');
 }
 
-const METHODS: Record<string, string> = { '/v1/drafts': 'POST' };
+const METHODS: Record<string, string> = { '/v1/drafts': 'POST', '/v1/proposals': 'POST' };
 
-async function route(request: AgentBridgeRequest, pathname: string, params: URLSearchParams, { getStatus, notes, editor }: AgentBridgeDependencies): Promise<AgentBridgeResponse> {
+async function route(request: AgentBridgeRequest, pathname: string, params: URLSearchParams, {
+  getStatus,
+  notes,
+  editor,
+  proposals,
+  createId = randomUUID,
+}: AgentBridgeDependencies): Promise<AgentBridgeResponse> {
   if (pathname === '/v1/status') return { status: 200, body: getStatus() };
 
   if (pathname === '/v1/editor') {
@@ -159,6 +187,33 @@ async function route(request: AgentBridgeRequest, pathname: string, params: URLS
     if (isResponse(query)) return query;
     const result = await notes.search(query.workspace, query.q, query.limit);
     return result ? { status: 200, body: result } : workspaceNotFound();
+  }
+
+  if (pathname === '/v1/proposals') {
+    const body = parseJsonBody(proposalBodySchema, request);
+    if (isResponse(body)) return body;
+    const proposalId = createId();
+    // Recorded first, so a decision can never arrive for a proposal not known yet.
+    proposals.add(proposalId);
+    const result = await editor.propose({ proposalId, ...body });
+    if (result.status !== 'answered') {
+      proposals.remove(proposalId);
+      return windowUnavailable(result);
+    }
+    const shown = result.value;
+    if (shown.shown) return { status: 202, body: { proposalId, status: 'pending' } };
+    proposals.remove(proposalId);
+    const refusal = PROPOSAL_REFUSALS[shown.reason];
+    return errorResponse(refusal.status, refusal.code, shown.error);
+  }
+
+  const proposalPath = PROPOSAL_PATH.exec(pathname);
+  if (proposalPath) {
+    const proposalId = decodeURIComponent(proposalPath[1]);
+    const status = proposals.status(proposalId);
+    return status
+      ? { status: 200, body: { proposalId, status } }
+      : errorResponse(404, 'proposal_not_found', 'HackDesk has no proposal with that id; it may be too old.');
   }
 
   const notePath = NOTE_PATH.exec(pathname);

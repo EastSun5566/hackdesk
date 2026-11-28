@@ -88,6 +88,7 @@ import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateSt
 import { getActiveLocalVaultPath } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentBridgeNotes } from './agent-bridge/notes';
+import { createAgentProposals } from './agent-bridge/proposals';
 import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
 import { createAgentBridge } from './agent-bridge/server';
 import { createAiService } from './ai/ai-service';
@@ -172,6 +173,7 @@ import {
   quickCapturePinnedSchema,
   quickCaptureSubmissionAckSchema,
   agentRequestAckSchema,
+  agentProposalDecisionSchema,
   saveTextFileInputSchema,
   settingsUpdateSchema,
   themeSurfaceInputSchema,
@@ -303,6 +305,7 @@ export function registerIpcHandlers(
     log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
   });
   setHackmdDurableFallback(noteIndex.hackmdFallback);
+  const agentProposals = createAgentProposals();
   const agentBridge = createAgentBridge({
     credentialsPath: join(getHackDeskRootPath(), AGENT_BRIDGE_CREDENTIALS_NAME),
     getStatus: () => ({ app: 'HackDesk', version: app.getVersion(), apiVersion: AGENT_BRIDGE_API_VERSION }),
@@ -317,7 +320,14 @@ export function registerIpcHandlers(
         const { ack } = outcome;
         return { status: 'answered', value: ack.accepted ? { accepted: true } : { accepted: false, error: ack.error } };
       },
+      propose: async (input) => {
+        const outcome = await windowManager.requestForAgent('agent:propose-edit', input);
+        if (outcome.status !== 'answered') return outcome;
+        const { ack } = outcome;
+        return { status: 'answered', value: ack.shown ? { shown: true } : { shown: false, reason: ack.reason, error: ack.error } };
+      },
     },
+    proposals: agentProposals,
     notes: createAgentBridgeNotes({
       noteIndex,
       readSettings: readStoredSettings,
@@ -925,6 +935,10 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.appResolveAgentRequest, (_event, ack: unknown) => {
     windowManager.resolveAgentRequest(validateIpcInput(ELECTRON_CHANNELS.appResolveAgentRequest, agentRequestAckSchema, ack));
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.appReportAgentProposal, (_event, decision: unknown) => {
+    const { proposalId, status } = validateIpcInput(ELECTRON_CHANNELS.appReportAgentProposal, agentProposalDecisionSchema, decision);
+    agentProposals.settle(proposalId, status);
   });
   ipcMain.handle(ELECTRON_CHANNELS.appOpenPresentation, (_event, deck: PresentationDeck) => {
     windowManager.showPresentationWindow(validateIpcInput(ELECTRON_CHANNELS.appOpenPresentation, presentationDeckSchema, deck));

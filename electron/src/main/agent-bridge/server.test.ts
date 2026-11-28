@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createAgentProposals } from './proposals';
 import { createAgentBridge } from './server';
 
 function get(port: number, token: string, path = '/v1/status') {
@@ -36,6 +37,7 @@ const notes = {
 const editor = {
   snapshot: async () => ({ status: 'no-window' as const }),
   createDraft: vi.fn(async () => ({ status: 'answered' as const, value: { accepted: true as const } })),
+  propose: async () => ({ status: 'no-window' as const }),
 };
 
 function post(port: number, token: string, path: string, body: string) {
@@ -71,6 +73,7 @@ describe('agent bridge server', () => {
       getStatus: () => ({ app: 'HackDesk', version: '2.0.0', apiVersion: 1 }),
       notes,
       editor,
+      proposals: createAgentProposals(),
       log,
     });
   });
@@ -169,6 +172,7 @@ describe('agent bridge server', () => {
       getStatus: () => ({ app: 'HackDesk', version: '2.0.0', apiVersion: 1 }),
       notes,
       editor,
+      proposals: createAgentProposals(),
       log,
     });
     // A file where the folder should be makes the write fail.

@@ -979,6 +979,18 @@ describe('registerIpcHandlers', () => {
     expect(() => handler?.({}, { requestId: 'agent-request', type: 'agent:create-draft' })).toThrow(/Invalid app:resolve-agent-request payload/);
   });
 
+  it('records what the user decided on a proposal, validated', () => {
+    registerIpcHandlers(windowManager);
+    const { proposals } = createAgentBridgeMock.mock.calls.at(-1)![0] as { proposals: import('./agent-bridge/proposals').AgentProposals };
+    proposals.add('p1');
+    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appReportAgentProposal);
+
+    expect(() => handler?.({}, { proposalId: 'p1', status: 'pending' })).toThrow(/Invalid app:report-agent-proposal payload/);
+    handler?.({}, { proposalId: 'p1', status: 'accepted' });
+
+    expect(proposals.status('p1')).toBe('accepted');
+  });
+
   it('asks the window for the agent bridge and passes on only what it answered', async () => {
     registerIpcHandlers(windowManager);
     const { editor } = createAgentBridgeMock.mock.calls.at(-1)![0] as { editor: import('./agent-bridge/router').AgentBridgeEditor };
@@ -994,6 +1006,11 @@ describe('registerIpcHandlers', () => {
 
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'no-window' });
     await expect(editor.createDraft('# Draft')).resolves.toEqual({ status: 'no-window' });
+
+    const proposal = { proposalId: 'p1', tabId: 't1', baseContent: 'old', content: 'new' };
+    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:propose-edit', shown: false, reason: 'busy', error: 'Busy.' } });
+    await expect(editor.propose(proposal)).resolves.toEqual({ status: 'answered', value: { shown: false, reason: 'busy', error: 'Busy.' } });
+    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:propose-edit', proposal);
   });
 
   it('validates and forwards quick capture submission acknowledgements', () => {

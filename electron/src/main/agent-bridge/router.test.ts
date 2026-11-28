@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../../src/lib/note-errors';
 import type { AgentBridgeNotes } from './notes';
+import { createAgentProposals } from './proposals';
 import { handleAgentBridgeRequest, type AgentBridgeEditor } from './router';
 
 const context = { port: 4100, token: 'secret-token' };
@@ -14,11 +15,15 @@ const notes = {
 const editor = {
   snapshot: vi.fn<AgentBridgeEditor['snapshot']>(),
   createDraft: vi.fn<AgentBridgeEditor['createDraft']>(),
+  propose: vi.fn<AgentBridgeEditor['propose']>(),
 };
+let proposals = createAgentProposals();
 const dependencies = {
   getStatus: () => ({ app: 'HackDesk' as const, version: '2.0.0', apiVersion: 1 as const }),
   notes,
   editor,
+  get proposals() { return proposals; },
+  createId: () => 'proposal-1',
 };
 
 function request(headers: IncomingHttpHeaders = {}, url = '/v1/status', method = 'GET', body?: string) {
@@ -41,6 +46,7 @@ const get = (url: string) => request({}, url);
 
 beforeEach(() => {
   vi.resetAllMocks();
+  proposals = createAgentProposals();
 });
 
 describe('agent bridge router: access', () => {
@@ -221,5 +227,52 @@ describe('agent bridge router: editor', () => {
     expect((await get('/v1/drafts')).status).toBe(405);
     expect((await request({ 'content-type': 'application/json' }, '/v1/editor', 'POST', '{}')).status).toBe(405);
     expect(editor.createDraft).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent bridge router: proposals', () => {
+  const propose = (body: unknown) => request({ 'content-type': 'application/json' }, '/v1/proposals', 'POST', JSON.stringify(body));
+  const body = { tabId: 'tab-1', baseContent: '# Plan\n\nold', content: '# Plan\n\nnew' };
+
+  it('offers a proposal to the window and reports it pending, then what the user decided', async () => {
+    editor.propose.mockResolvedValue({ status: 'answered', value: { shown: true } });
+
+    await expect(propose(body)).resolves.toEqual({ status: 202, body: { proposalId: 'proposal-1', status: 'pending' } });
+    expect(editor.propose).toHaveBeenCalledWith({ proposalId: 'proposal-1', ...body });
+    await expect(get('/v1/proposals/proposal-1')).resolves.toEqual({ status: 200, body: { proposalId: 'proposal-1', status: 'pending' } });
+
+    proposals.settle('proposal-1', 'accepted');
+    await expect(get('/v1/proposals/proposal-1')).resolves.toEqual({ status: 200, body: { proposalId: 'proposal-1', status: 'accepted' } });
+  });
+
+  it('passes on why the window did not show it, and forgets it', async () => {
+    for (const [reason, status, code] of [['missing', 404, 'tab_not_found'], ['stale', 409, 'stale'], ['busy', 409, 'proposal_pending']] as const) {
+      editor.propose.mockResolvedValueOnce({ status: 'answered', value: { shown: false, reason, error: `${reason} reason` } });
+      expect(await propose(body), reason).toEqual({ status, body: { error: { code, message: `${reason} reason` } } });
+    }
+    editor.propose.mockResolvedValueOnce({ status: 'no-window' });
+    expect((await propose(body)).status).toBe(409);
+    editor.propose.mockResolvedValueOnce({ status: 'timed-out' });
+    expect((await propose(body)).status).toBe(504);
+
+    expect((await get('/v1/proposals/proposal-1')).status).toBe(404);
+  });
+
+  it('rejects a proposal without a tab and both texts, or one that changes nothing', async () => {
+    for (const invalid of [
+      { tabId: 'tab-1', content: 'new' },
+      { baseContent: 'old', content: 'new' },
+      { tabId: 'tab-1', baseContent: 'same', content: 'same' },
+      { ...body, extra: true },
+    ]) {
+      expect((await propose(invalid)).status, JSON.stringify(invalid)).toBe(400);
+    }
+    expect((await request({ 'content-type': 'text/plain' }, '/v1/proposals', 'POST', JSON.stringify(body))).status).toBe(415);
+    expect((await get('/v1/proposals')).status).toBe(405);
+    expect(editor.propose).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a proposal it does not know', async () => {
+    expect(await get('/v1/proposals/unknown')).toEqual({ status: 404, body: { error: expect.objectContaining({ code: 'proposal_not_found' }) } });
   });
 });

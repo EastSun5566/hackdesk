@@ -53,7 +53,30 @@ export type AgentEditorSnapshot = {
 
 export type AgentDraftResult = { accepted: true } | { accepted: false; error: string };
 
+/** A proposed replacement for an open tab's text, which the user accepts or discards in HackDesk. */
+export type AgentProposalInput = {
+  proposalId: string;
+  tabId: string;
+  /** The tab's text the agent based its change on; a tab whose text differs is not offered. */
+  baseContent: string;
+  content: string;
+};
+
+/** Why the window did not show a proposal. */
+export type AgentProposalRefusal = 'missing' | 'stale' | 'busy';
+
+export type AgentProposalShown = { shown: true } | { shown: false; reason: AgentProposalRefusal; error: string };
+
+/**
+ * What became of a proposal: still waiting, put into the editor (unsaved), discarded, or no longer
+ * applicable because the note changed before the user accepted it.
+ */
+export type AgentProposalStatus = 'pending' | 'accepted' | 'discarded' | 'expired';
+
+export type AgentProposalDecision = { proposalId: string; status: Exclude<AgentProposalStatus, 'pending'> };
+
 /** The renderer's answer to an agent request the main process sent it. */
 export type AgentRequestAck =
   | { requestId: string; type: 'agent:editor-snapshot'; snapshot: AgentEditorSnapshot }
-  | ({ requestId: string; type: 'agent:create-draft' } & AgentDraftResult);
+  | ({ requestId: string; type: 'agent:create-draft' } & AgentDraftResult)
+  | ({ requestId: string; type: 'agent:propose-edit' } & AgentProposalShown);

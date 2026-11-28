@@ -8,8 +8,8 @@ import { handleAgentBridgeRequest, type AgentBridgeDependencies } from './router
 
 type RunningBridge = { server: Server; port: number; token: string };
 
-/** Enough for the longest note an agent may send, in UTF-8, with room for the JSON around it. */
-const MAX_BODY_BYTES = 4 * MAX_AGENT_NOTE_LENGTH + 1024;
+/** Enough for a proposal's two longest texts, in UTF-8, with room for the JSON around them. */
+const MAX_BODY_BYTES = 8 * MAX_AGENT_NOTE_LENGTH + 1024;
 
 /** The body as text, or null once it passes the limit; the rest is drained, not kept. */
 function readBody(request: IncomingMessage) {

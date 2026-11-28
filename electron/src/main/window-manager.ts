@@ -107,6 +107,7 @@ type MainWindowRequestAcks = {
   'quick-capture:create-draft': QuickCaptureSubmissionAck;
   'agent:editor-snapshot': Extract<AgentRequestAck, { type: 'agent:editor-snapshot' }>;
   'agent:create-draft': Extract<AgentRequestAck, { type: 'agent:create-draft' }>;
+  'agent:propose-edit': Extract<AgentRequestAck, { type: 'agent:propose-edit' }>;
 };
 export type AgentRequestType = AgentRequestAck['type'];
 export type AgentRequestOutcome<T extends AgentRequestType> =
@@ -743,9 +744,10 @@ export class WindowManager {
   }
 
   resolveAgentRequest(ack: AgentRequestAck) {
-    const answered = ack.type === 'agent:editor-snapshot'
-      ? this.answerMainWindowRequest('agent:editor-snapshot', ack.requestId, ack)
-      : this.answerMainWindowRequest('agent:create-draft', ack.requestId, ack);
+    let answered: boolean;
+    if (ack.type === 'agent:editor-snapshot') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    else if (ack.type === 'agent:create-draft') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    else answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     if (!answered) {
       writeLog('main', 'received unknown agent request acknowledgement', { requestId: ack.requestId, type: ack.type }, 'warn');
     }
