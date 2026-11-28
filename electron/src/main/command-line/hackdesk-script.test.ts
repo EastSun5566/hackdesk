@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -269,7 +269,8 @@ describe.each(availableRunners())('the hackdesk command under $name', (runner) =
 
 describe.runIf(process.platform === 'win32')('hackdesk.cmd', () => {
   it('runs the PowerShell script with the arguments it was given', () => {
-    const output = execFileSync('cmd.exe', ['/d', '/s', '/c', `""${join(BIN, 'hackdesk.cmd')}" --help"`], { encoding: 'utf8', windowsVerbatimArguments: true });
-    expect(output).toContain('hackdesk propose --base <file>');
+    const result = spawnSync(process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe', ['/d', '/s', '/c', `""${join(BIN, 'hackdesk.cmd')}" --help"`], { encoding: 'utf8', windowsVerbatimArguments: true });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('hackdesk propose --base <file>');
   });
 });
