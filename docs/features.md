@@ -135,7 +135,7 @@ Choose a numbered source to open its note. Follow-up questions keep the conversa
 
 ### Work with coding agents
 
-Coding agents such as Claude Code or Codex can search and read your notes, open drafts, and propose changes you accept or discard. Turn on **Agent access** in **Settings → AI**; it is off by default. See [Work with coding agents](./agents.md).
+Coding agents such as Claude Code or Codex can search and read your notes, open drafts, and propose changes you accept or discard. Turn on **Agent access** in **Settings → AI**; it is off by default. The `hackdesk` command, installed from the same place, opens a folder or note from a terminal (`hackdesk .`) and gives agents shorter commands. See [Work with coding agents](./agents.md).
 
 ## Dictate
 

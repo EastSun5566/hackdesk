@@ -13,6 +13,27 @@ ${AGENT_SKILL_MARKER}
 
 HackDesk, the HackMD desktop app, serves a local API while it is open and **Settings → AI → Agent access** is on.
 
+## The hackdesk command
+
+When \`command -v hackdesk\` finds it (the user installs it from **Settings → AI → Agent access**), use it: it finds the port and token itself, and turns Markdown into the JSON the API wants.
+
+\`\`\`sh
+hackdesk workspaces                      # JSON, as GET /v1/workspaces below
+hackdesk search release plan             # JSON matches in the active workspace; --workspace <id>, --limit <n>
+hackdesk read <noteId> > note.md         # the note's Markdown; --workspace <id> as in search, --json for all fields
+hackdesk editor                          # the open tabs, as GET /v1/editor
+hackdesk editor --content > base.md      # the active tab's text, unsaved edits included
+hackdesk draft new.md                    # opens a new, unsaved draft (or pipe the text in)
+hackdesk propose --base base.md new.md   # offers new.md for the active tab (--tab <tabId> for another)
+\`\`\`
+
+- \`propose\` waits until the user accepts or discards the change, then prints \`accepted\`, \`discarded\` or \`expired\`. If your shell would time out first, add \`--no-wait\`: it prints the proposal id, and \`hackdesk proposal <id>\` prints what became of it.
+- \`--base\` must hold the text you changed, exactly as \`hackdesk editor --content\` printed it.
+- An error prints HackDesk's message and exits with status 1.
+- \`hackdesk <folder>\` opens a folder in HackDesk on the user's screen; run it only when they ask.
+
+Without the command, use the API below.
+
 ## Connect
 
 Read \`~/.hackdesk/agent-bridge.json\` (on Windows, \`%USERPROFILE%\\.hackdesk\\agent-bridge.json\`). It holds \`port\` and \`token\`, both new each time HackDesk starts. If the file is missing or the connection is refused, ask the user to open HackDesk and turn on Agent access.

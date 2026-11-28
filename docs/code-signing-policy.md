@@ -53,7 +53,9 @@ Opening a Local Vault does not upload its files. Other features can use the netw
   copies of HackMD notes you opened, read the open tabs including unsaved text and
   your selection, open drafts, and propose changes you accept or discard. HackDesk
   sends nothing to the network for this; what an agent reads goes to that agent and
-  its provider under your terms with them. See [Work with coding agents](./agents.md).
+  its provider under your terms with them. The optional `hackdesk` command uses the
+  same local API with the same token; installing it only adds a link (on Linux, a
+  copy of the script) at `~/.local/bin/hackdesk`. See [Work with coding agents](./agents.md).
 - **Offline copies and search:** HackDesk keeps the HackMD notes you open, the
   workspace lists it showed, and a text index of the active Local Vault in
   `~/.hackdesk/cache`, readable only by your user account and not encrypted, like
