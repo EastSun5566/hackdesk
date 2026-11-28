@@ -1,0 +1,2 @@
+build/bin/hackdesk text eol=lf
+build/bin/*.cmd text eol=crlf

@@ -145,7 +145,7 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm exec vitest run electron/src/main/local-vault-service.test.ts electron/src/main/settings.test.ts electron/src/main/renderer-url.test.ts scripts/electron-build.test.ts scripts/electron-dev.test.ts scripts/electron-bundle.test.ts scripts/third-party-notices.test.ts scripts/check-packaged-contents.test.ts
+      - run: pnpm exec vitest run electron/src/main/local-vault-service.test.ts electron/src/main/settings.test.ts electron/src/main/renderer-url.test.ts scripts/electron-build.test.ts scripts/electron-dev.test.ts scripts/electron-bundle.test.ts scripts/third-party-notices.test.ts scripts/check-packaged-contents.test.ts electron/src/main/command-line/hackdesk-script.test.ts electron/src/main/command-line/command-install.test.ts
       - run: pnpm run package:check
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
