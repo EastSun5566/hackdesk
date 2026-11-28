@@ -10,6 +10,7 @@ import type {
   NotePassagesResponse,
   NoteSearchInput,
   NoteSearchResponse,
+  NoteSearchScope,
   ResolveNoteLinkInput,
 } from '../../../../src/lib/note-index';
 import { hackmdNoteKeys, localLinkKey, parseEmbedRef, parseHackmdUrl, resolveLocalLink } from '../../../../src/lib/note-links';
@@ -115,6 +116,31 @@ export function createNoteIndexService({ path, readNotes, keepHackmdNotes = true
         source: scope.type === 'local' ? 'local' : 'hackmd',
         workspace: scope.type === 'local' ? scope.vaultId : scope.teamPath ?? PERSONAL_WORKSPACE,
       });
+    },
+
+    /** The copy this computer keeps of one note in the scope; HackMD copies only while they are kept. */
+    getNote(scope: NoteSearchScope, noteId: string) {
+      if (scope.type === 'hackmd' && !keepHackmd) return null;
+      const { store } = open();
+      if (!store) return null;
+      return scope.type === 'local'
+        ? store.getNote('local', scope.vaultId, noteId)
+        : store.getNote('hackmd', scope.teamPath ?? PERSONAL_WORKSPACE, noteId);
+    },
+
+    /** How many notes each vault and each HackMD workspace has indexed; HackMD only while notes are kept. */
+    indexedWorkspaces() {
+      const { store } = open();
+      if (!store) return { local: [], hackmd: [] };
+      return {
+        local: store.workspaceCounts('local').map(({ workspace, count }) => ({ vaultId: workspace, noteCount: count })),
+        hackmd: keepHackmd
+          ? store.workspaceCounts('hackmd').map(({ workspace, count }) => ({
+              teamPath: workspace === PERSONAL_WORKSPACE ? null : workspace,
+              noteCount: count,
+            }))
+          : [],
+      };
     },
 
     /** The passages of the scope's notes that best answer a question, for Ask Your Notes. */

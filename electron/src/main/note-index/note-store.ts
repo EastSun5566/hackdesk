@@ -187,6 +187,12 @@ export function openNoteStore(path: string, { log = () => undefined }: { log?: (
     /** Note ID → revision for one workspace, to find what changed. */
     revisions,
 
+    /** How many notes each workspace of `source` keeps. */
+    workspaceCounts(source: NoteSource) {
+      return db.prepare('select workspace, count(*) as count from notes where source = ? group by workspace order by workspace')
+        .all(source) as { workspace: string; count: number }[];
+    },
+
     noteKeys(source: NoteSource) {
       return db.prepare('select workspace, note_id as noteId from notes where source = ?').all(source) as { workspace: string; noteId: string }[];
     },
