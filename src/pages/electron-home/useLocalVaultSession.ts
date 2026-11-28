@@ -3,6 +3,7 @@ import type { MutableRefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
 import type {
+  ChooseLocalVaultResult,
   LocalVaultActivateResult,
   LocalVaultSnapshot,
   LocalVaultForgetResult,
@@ -54,6 +55,11 @@ function parentDirectory(path: string) {
 export type LocalVaultSessionApi = Omit<HackDeskElectronAPI, 'localVault'> & {
   localVault: HackDeskElectronAPI['localVault'] & {
     switchVault: (vaultId: string) => Promise<LocalVaultActivateResult>;
+    /**
+     * Adds a folder someone asked HackDesk to open from outside (the hackdesk command, Finder),
+     * once the user confirms it as they would a picked one.
+     */
+    addFolder: (path: string) => Promise<ChooseLocalVaultResult>;
     openStandaloneVault: (vaultId: string) => Promise<LocalVaultActivateResult>;
     forgetVault: (vaultId: string) => Promise<LocalVaultForgetResult>;
     updateWorkspace: (mutation: LocalWorkspaceMutation) => Promise<LocalWorkspaceMutationResult>;
@@ -167,10 +173,21 @@ export function useLocalVaultSession(
         setChanging(false);
       }
     };
+    /** Asks the user to confirm the folder, then adds and opens it. */
+    const addConfirmedFolder = async (path: string): Promise<ChooseLocalVaultResult> => {
+      if (!(await confirmVaultFolder(api, path))) return { canceled: true };
+      const picked = await api.localVault.choosePath({ path });
+      if (picked.settings) {
+        queryClient.setQueryData(['electron', 'settings'], picked.settings);
+      }
+      if (picked.snapshot) queryClient.setQueryData(getLocalVaultSnapshotQueryKey(getActiveLocalVaultPath(picked.settings)), picked.snapshot);
+      return picked;
+    };
     return {
       ...guarded,
       localVault: {
         ...guarded.localVault,
+        addFolder: (path: string) => transition(() => addConfirmedFolder(path)),
         choose: () => transition(async () => {
           if (pickFolder) {
             // Start beside the current vault, among its siblings: the folder to add is usually a
@@ -181,15 +198,7 @@ export function useLocalVaultSession(
               activePath ? parentDirectory(activePath) : undefined,
               current?.localVault.vaults.map((vault) => vault.path) ?? [],
             );
-            if (!path || !(await confirmVaultFolder(api, path))) {
-              return { canceled: true };
-            }
-            const picked = await api.localVault.choosePath({ path });
-            if (picked.settings) {
-              queryClient.setQueryData(['electron', 'settings'], picked.settings);
-            }
-            if (picked.snapshot) queryClient.setQueryData(getLocalVaultSnapshotQueryKey(getActiveLocalVaultPath(picked.settings)), picked.snapshot);
-            return picked;
+            return path ? addConfirmedFolder(path) : { canceled: true };
           }
           const result = await api.localVault.choose();
           if (!result.canceled && result.settings) {

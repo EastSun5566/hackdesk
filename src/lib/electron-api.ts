@@ -504,7 +504,23 @@ export type HackDeskCommandPaletteCommand =
   /** A coding agent asks, through the agent bridge, for a new draft with its text. */
   | { type: 'agent:create-draft'; content: string; requestId: string; expiresAt: number }
   /** A coding agent proposes new text for an open tab, for the user to accept or discard. */
-  | ({ type: 'agent:propose-edit'; requestId: string; expiresAt: number } & AgentProposalInput);
+  | ({ type: 'agent:propose-edit'; requestId: string; expiresAt: number } & AgentProposalInput)
+  /** The hackdesk command, Finder or another launch asks this window to open a folder or a note. */
+  | { type: 'app:open-path'; target: HackDeskOpenTarget };
+
+/** What a folder or Markdown file someone asked HackDesk to open is to it. */
+export type HackDeskOpenTarget =
+  /**
+   * A configured vault, by its settings entry id, and the note to open in it when a file was asked
+   * for: `note.vaultId` is the folder's own id, the one a window shows it by. A folder inside a
+   * vault opens that vault.
+   */
+  | { kind: 'vault'; vaultId: string; note?: { vaultId: string; noteId: string } }
+  /**
+   * A folder that is not a vault yet, which the user must confirm before HackDesk adds it (adding
+   * one writes HackDesk's manifest into it). `notePath` is the asked-for file in it, relative.
+   */
+  | { kind: 'new-folder'; path: string; notePath?: string };
 
 export type HackDeskCloseRequestSource = 'window-button' | 'app-quit';
 
@@ -642,6 +658,9 @@ export type HackDeskElectronAPI = {
     removeSkill: () => Promise<AgentBridgeInfo>;
     /** Restarts the bridge with a new token, so agents holding the old one are cut off. */
     resetAccess: () => Promise<AgentBridgeInfo>;
+    /** Links ~/.local/bin/hackdesk to HackDesk's command (macOS, Linux). */
+    installCommand?: () => Promise<AgentBridgeInfo>;
+    removeCommand?: () => Promise<AgentBridgeInfo>;
   };
   /** Optional for renderer hot reloads against an older preload. */
   noteIndex?: {

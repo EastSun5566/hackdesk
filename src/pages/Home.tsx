@@ -89,6 +89,7 @@ import { useWorkbenchShortcuts } from './electron-home/useWorkbenchShortcuts';
 import { useWorkbenchTabLifecycle } from './electron-home/useWorkbenchTabLifecycle';
 import { useHomeLocalVaultActions } from './electron-home/useHomeLocalVaultActions';
 import { localVaultFolderName } from './electron-home/workspace-root-labels';
+import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
@@ -1111,12 +1112,30 @@ export function Home() {
     applyContent: applyAgentProposal,
   });
 
+  const localSnapshot = vaultSession.snapshot;
+  const configuredVaults = settings?.localVault.vaults;
+  const requestOpenPath = useOpenPathRequests({
+    ready: settingsReady && !vaultSession.isChanging && (startup.workspaceResolved || usingInitialDrafts),
+    isShowingVault: useCallback((vaultId: string) => (
+      scope.type === 'local' && !!localSnapshot && configuredVaults?.find(vault => vault.id === vaultId)?.path === localSnapshot.rootPath
+    ), [configuredVaults, localSnapshot, scope.type]),
+    shownVaultId: scope.type === 'local' ? vaultSession.vaultId : null,
+    loading: isWorkspaceLoading || isWorkspaceFetching,
+    findNoteTitle: useCallback((noteId: string) => noteSummariesById.get(noteId)?.note.title, [noteSummariesById]),
+    switchLocalVault,
+    addLocalVaultFolder: localVaultActions.addLocalVaultFolder,
+    openNote: useCallback(({ vaultId, noteId, title }: { vaultId: string; noteId: string; title: string }) => {
+      openNoteTarget({ vaultId, noteId, teamPath: LOCAL_VAULT_TEAM_PATH, title, shortId: noteId, lastOpenedAtMillis: Date.now() });
+    }, [openNoteTarget]),
+  });
+
   useElectronHomeShellEffects({
     api,
     expandedFolderIds,
     openQuickCaptureDraft,
     getAgentEditorSnapshot,
     showAgentProposal: agentProposal.show,
+    openPath: requestOpenPath,
     runAction,
     folderStateKey: workspaceState.folderStateKey,
   });
