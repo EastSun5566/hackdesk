@@ -169,7 +169,7 @@ const skillInstallMock = vi.hoisted(() => {
 });
 vi.mock('./agent-bridge/skill-install', () => skillInstallMock);
 const commandInstallMock = vi.hoisted(() => {
-  const command = { method: 'link', location: '/home/test/.local/bin/hackdesk', installed: false, outdated: false, conflict: false };
+  const command = { method: 'link', location: '/home/test/.local/bin/hackdesk', installed: false, outdated: false, conflict: false, blocked: null };
   return {
     command,
     getCommandInfo: vi.fn(async () => command),

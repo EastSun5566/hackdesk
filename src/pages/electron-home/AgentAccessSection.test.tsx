@@ -39,7 +39,7 @@ function installApi({ enabled = false, info = { running: false, skills: [skill('
 }
 
 const command = (state: Partial<HackDeskCommandInfo> = {}): HackDeskCommandInfo => ({
-  method: 'link', location: '/Users/me/.local/bin/hackdesk', installed: false, outdated: false, conflict: false, ...state,
+  method: 'link', location: '/Users/me/.local/bin/hackdesk', installed: false, outdated: false, conflict: false, blocked: null, ...state,
 });
 
 describe('AgentAccessSection', () => {
@@ -156,6 +156,14 @@ describe('AgentAccessSection', () => {
     render(<AgentAccessSection active />);
     expect(await screen.findByText(/Another program’s file is at/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Command$/ })).toBeNull();
+  });
+
+  it('says to move HackDesk before installing a command that would break', async () => {
+    const blocked = 'HackDesk is running from a temporary copy macOS made. Move HackDesk to your Applications folder and open it from there, then install the command.';
+    installApi({ info: { running: false, skills: [skill('agents')], command: command({ blocked }) } });
+    render(<AgentAccessSection active />);
+    expect(await screen.findByText(blocked)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Install Command' })).toBeNull();
   });
 
   it('on Windows, gives the folder to add to PATH instead of changing it', async () => {

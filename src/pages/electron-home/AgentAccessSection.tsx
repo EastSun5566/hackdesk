@@ -31,6 +31,7 @@ function describeCommand(command: HackDeskCommandInfo) {
       ? 'hackdesk is in your PATH. Run hackdesk . in a folder to open it, or hackdesk --help.'
       : `Opens folders and notes from a terminal, and lets agents use HackDesk without curl. Add ${command.location} to your PATH to use it.`;
   }
+  if (command.blocked) return command.blocked;
   if (command.installed) return `Installed at ${command.location}. Run hackdesk . in a folder to open it, or hackdesk --help. If your shell can’t find it, add ~/.local/bin to PATH.`;
   if (command.outdated) return `${command.location} belongs to another copy of HackDesk. Update it to use this one.`;
   if (command.conflict) return `Another program’s file is at ${command.location}; HackDesk left it alone.`;
@@ -160,7 +161,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
                   Remove Command
                 </Button>
               ) : null}
-              {command.conflict || command.installed ? null : (
+              {command.conflict || command.installed || command.blocked ? null : (
                 <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => installCommand())}>
                   {command.outdated ? 'Update Command' : 'Install Command'}
                 </Button>

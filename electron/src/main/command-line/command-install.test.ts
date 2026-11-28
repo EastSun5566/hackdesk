@@ -28,7 +28,7 @@ afterEach(async () => {
 
 describe.skipIf(process.platform === 'win32')('the hackdesk command on macOS and Linux', () => {
   it('links ~/.local/bin/hackdesk to the script inside HackDesk, and removes it', async () => {
-    await expect(getCommandInfo(options)).resolves.toEqual({ method: 'link', location: target(), installed: false, outdated: false, conflict: false });
+    await expect(getCommandInfo(options)).resolves.toEqual({ method: 'link', location: target(), installed: false, outdated: false, conflict: false, blocked: null });
     await expect(installCommand(options)).resolves.toMatchObject({ installed: true });
     expect(await readlink(target())).toBe(join(options.bundledFolder, 'hackdesk'));
     await expect(removeCommand(options)).resolves.toMatchObject({ installed: false, outdated: false });
@@ -72,6 +72,18 @@ describe.skipIf(process.platform === 'win32')('the hackdesk command on macOS and
     await expect(removeCommand(linux)).resolves.toMatchObject({ installed: false });
   });
 
+  it('refuses to link a copy of HackDesk that macOS runs from a temporary place', async () => {
+    const translocated = join(root, 'AppTranslocation', 'ABC', 'd', 'HackDesk.app', 'Contents', 'Resources', 'bin');
+    await mkdir(translocated, { recursive: true });
+    await copyFile(SCRIPT, join(translocated, 'hackdesk'));
+    const fromDownloads = { ...options, bundledFolder: translocated };
+    await expect(getCommandInfo(fromDownloads)).resolves.toMatchObject({ installed: false, blocked: expect.stringContaining('Move HackDesk to your Applications folder') });
+    await expect(installCommand(fromDownloads)).rejects.toThrow('temporary copy');
+    await expect(lstat(target())).rejects.toThrow();
+    // Linux has no such copies.
+    await expect(getCommandInfo({ ...fromDownloads, platform: 'linux' })).resolves.toMatchObject({ blocked: null });
+  });
+
   it('offers nothing when this build has no command', async () => {
     await expect(getCommandInfo({ ...options, bundledFolder: join(root, 'nowhere') })).resolves.toBeNull();
   });
@@ -82,7 +94,7 @@ describe('the hackdesk command on Windows', () => {
 
   it('asks the user to add the folder to PATH, and sees when they did', async () => {
     await writeFile(join(options.bundledFolder, 'hackdesk.cmd'), '@echo off\r\n');
-    await expect(getCommandInfo(windows('C:\\Windows'))).resolves.toEqual({ method: 'path', location: options.bundledFolder, installed: false, outdated: false, conflict: false });
+    await expect(getCommandInfo(windows('C:\\Windows'))).resolves.toEqual({ method: 'path', location: options.bundledFolder, installed: false, outdated: false, conflict: false, blocked: null });
     const listed = process.platform === 'win32' ? `C:\\Windows;"${options.bundledFolder.toUpperCase()}\\"` : `C:\\Windows;${options.bundledFolder}/`;
     await expect(getCommandInfo(windows(listed))).resolves.toMatchObject({ installed: true });
     await expect(installCommand(windows(''))).rejects.toThrow('add HackDesk’s command folder to PATH');

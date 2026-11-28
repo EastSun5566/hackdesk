@@ -103,6 +103,11 @@ export type HackDeskCommandInfo = {
   outdated: boolean;
   /** Something else is there, which HackDesk leaves alone. */
   conflict: boolean;
+  /**
+   * Why Install would make a command that stops working, or null. On macOS: HackDesk runs from a
+   * temporary copy (opened straight from Downloads) or from its disk image.
+   */
+  blocked: string | null;
 };
 
 /** What Settings shows about agent access. */

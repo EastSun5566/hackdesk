@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
 import { access, chmod, lstat, mkdir, readFile, readlink, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, join, normalize, resolve } from 'node:path';
 
@@ -74,13 +75,31 @@ function isInPath(folder: string, envPath: string | undefined, platform: NodeJS.
     .some(entry => entry.trim() !== '' && fold(normalize(entry.trim().replace(/^"|"$/g, '')).replace(/[\\/]+$/, '')) === fold(wanted));
 }
 
+const MOVE_TO_APPLICATIONS = 'Move HackDesk to your Applications folder and open it from there, then install the command.';
+
+/**
+ * On macOS, why a link to this HackDesk would break: macOS runs an app opened straight from a
+ * download from a temporary read-only copy (App Translocation) that is gone once it quits, and an
+ * app opened from its disk image is gone once the image is ejected. Null when the place lasts.
+ */
+async function macAppLocationProblem(bundledFolder: string) {
+  if (bundledFolder.includes('/AppTranslocation/')) {
+    return `HackDesk is running from a temporary copy macOS made. ${MOVE_TO_APPLICATIONS}`;
+  }
+  // A disk image mounts read-only under /Volumes; an app kept on an external drive stays writable.
+  if (bundledFolder.startsWith('/Volumes/') && await access(bundledFolder, constants.W_OK).then(() => false, () => true)) {
+    return `HackDesk is running from its disk image. ${MOVE_TO_APPLICATIONS}`;
+  }
+  return null;
+}
+
 /** Where the hackdesk command is and whether it is this HackDesk's; null when this build has none. */
 export async function getCommandInfo(options: CommandInstallOptions): Promise<HackDeskCommandInfo | null> {
   if (options.platform === 'win32') {
     const available = await access(join(options.bundledFolder, 'hackdesk.cmd')).then(() => true, () => false);
     if (!available) return null;
     const installed = isInPath(options.bundledFolder, options.envPath, options.platform);
-    return { method: 'path', location: options.bundledFolder, installed, outdated: false, conflict: false };
+    return { method: 'path', location: options.bundledFolder, installed, outdated: false, conflict: false, blocked: null };
   }
   const available = await access(bundledScript(options)).then(() => true, () => false);
   if (!available) return null;
@@ -91,6 +110,7 @@ export async function getCommandInfo(options: CommandInstallOptions): Promise<Ha
     installed: state === 'installed',
     outdated: state === 'outdated',
     conflict: state === 'conflict',
+    blocked: options.platform === 'darwin' ? await macAppLocationProblem(options.bundledFolder) : null,
   };
 }
 
@@ -101,6 +121,8 @@ export async function getCommandInfo(options: CommandInstallOptions): Promise<Ha
  */
 export async function installCommand(options: CommandInstallOptions) {
   if (options.platform === 'win32') throw new Error('On Windows, add HackDesk’s command folder to PATH yourself.');
+  const blocked = options.platform === 'darwin' ? await macAppLocationProblem(options.bundledFolder) : null;
+  if (blocked) throw new Error(blocked);
   const state = await inspect(options);
   if (state === 'conflict') throw new Error(`Another program’s file is at ${commandPath(options.home)}. HackDesk left it alone.`);
   const target = commandPath(options.home);
