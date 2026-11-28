@@ -169,9 +169,16 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     expect(result).toMatchObject({ code: 0, stdout: 'HackDesk opened a new draft.\n' });
     expect(requests[0]).toMatchObject({ method: 'POST', contentType: expect.stringMatching(/^application\/json(;|$)/) });
     expect(JSON.parse(requests[0]!.body)).toEqual({ content: AWKWARD });
-    // A literal - names standard input too, which PowerShell must pass through as an argument.
-    expect((await run(['draft', '-'], { input: AWKWARD })).code).toBe(0);
-    expect(JSON.parse(requests[1]!.body)).toEqual({ content: AWKWARD });
+    // A literal - names standard input too. Windows PowerShell's -File does not always pass a lone
+    // - through, so there it must at least fail out loud rather than send something else.
+    const dash = await run(['draft', '-'], { input: AWKWARD });
+    if (runner.name === 'powershell.exe' && dash.code !== 0) {
+      expect(dash.stderr).not.toBe('');
+      expect(requests).toHaveLength(1);
+    } else {
+      expect(dash).toMatchObject({ code: 0, stderr: '' });
+      expect(JSON.parse(requests[1]!.body)).toEqual({ content: AWKWARD });
+    }
   });
 
   it('keeps a final newline and an empty line from a file', async () => {

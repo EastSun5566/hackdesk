@@ -66,8 +66,14 @@ export function useOpenPathRequests({
       if (current?.step === 'note') {
         const { note } = current;
         if (shownVaultId !== note.vaultId) {
-          // The user went elsewhere before the note showed: let the next request go ahead.
-          if (queue.current.length === 0 || Date.now() - current.since < NOTE_WAIT_MS) return;
+          // The user went elsewhere before the note showed: once the wait is over, the next
+          // request goes ahead. The timer re-runs the effect then, even on an idle window.
+          if (queue.current.length === 0) return;
+          const remaining = current.since + NOTE_WAIT_MS - Date.now();
+          if (remaining > 0) {
+            const timer = setTimeout(() => setVersion(value => value + 1), remaining);
+            return () => clearTimeout(timer);
+          }
           active.current = null;
           continue;
         }

@@ -131,8 +131,8 @@ describe('useOpenPathRequests', () => {
       act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-2' }));
       await new Promise(done => setTimeout(done, 10));
       expect(options.switchLocalVault).not.toHaveBeenCalledWith('entry-2');
-      vi.advanceTimersByTime(11_000);
-      act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-3' }));
+      // Nothing else happens in the window: the wait itself lets the next request go.
+      await act(async () => { vi.advanceTimersByTime(11_000); });
       await waitFor(() => expect(options.switchLocalVault).toHaveBeenCalledWith('entry-2'));
       expect(options.openNote).not.toHaveBeenCalled();
     } finally {
