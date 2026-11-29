@@ -115,6 +115,16 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     expect(result.stderr).toContain('HackDesk is not answering');
   });
 
+  it.runIf(!runner.name.includes('powershell') && runner.name !== 'pwsh')('says when curl is too old for the token header', async () => {
+    await startBridge();
+    const fakeBin = join(home, 'old-curl');
+    await mkdir(fakeBin);
+    await writeFile(join(fakeBin, 'curl'), '#!/bin/sh\necho "curl 7.29.0 (x86_64-redhat-linux-gnu) libcurl/7.29.0"\n', { mode: 0o755 });
+    const result = await run(['status'], { env: { PATH: `${fakeBin}:${process.env.PATH ?? '/usr/bin:/bin'}` } });
+    expect(result).toMatchObject({ code: 1, stderr: 'hackdesk: agent commands need curl 7.55 or later; this one is 7.29.\n' });
+    expect(requests).toEqual([]);
+  });
+
   it('prints the answer and sends the token as a header', async () => {
     await startBridge();
     routes.set('/v1/status', { body: { app: 'HackDesk', apiVersion: 1 } });

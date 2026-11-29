@@ -207,6 +207,16 @@ load_bridge() {
     fail "$file is not what HackDesk writes. Turn agent access off and on again in HackDesk."
   fi
   command -v curl >/dev/null 2>&1 || fail "agent commands need curl."
+  # The token goes to curl as a header file on a file descriptor: -H @file is curl 7.55 or later.
+  version=$(curl --version 2>/dev/null | sed -n '1s/^curl \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
+  if [ -n "$version" ]; then
+    major=${version% *}
+    minor=${version#* }
+    if [ "$major" -lt 7 ] || { [ "$major" -eq 7 ] && [ "$minor" -lt 55 ]; }; then
+      fail "agent commands need curl 7.55 or later; this one is $major.$minor."
+    fi
+  fi
+  [ -d /dev/fd ] || fail "agent commands need /dev/fd, which this system does not have."
 }
 
 # call <path> [curl options...]: sends one request and prints the answer's body. An error answer
