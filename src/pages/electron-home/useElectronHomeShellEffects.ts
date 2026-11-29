@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 
 import { toast } from '@/components/ui/toast';
 import type { AgentEditorSnapshot, AgentProposalInput, AgentProposalShown } from '@/lib/agent-bridge';
-import type { ElectronActionId, HackDeskElectronAPI } from '@/lib/electron-api';
+import type { ElectronActionId, HackDeskElectronAPI, HackDeskOpenTarget } from '@/lib/electron-api';
 
 import {
   FOLDER_EXPANDED_PREFIX,
@@ -46,6 +46,8 @@ export type ElectronHomeShellEffectsOptions = {
   getAgentEditorSnapshot: () => AgentEditorSnapshot;
   /** Offers a coding agent's proposed text for an open tab to the user. */
   showAgentProposal: (input: AgentProposalInput) => AgentProposalShown;
+  /** Opens a folder or note asked for from outside (the hackdesk command, Finder). */
+  openPath: (target: HackDeskOpenTarget) => void;
   runAction: (actionId: ElectronActionId, options?: { quiet?: boolean }) => unknown;
   /** Where the open folder keeps its expanded folders (see getFolderStateStorageKey). */
   folderStateKey: string | null;
@@ -57,6 +59,7 @@ export function useElectronHomeShellEffects({
   openQuickCaptureDraft,
   getAgentEditorSnapshot,
   showAgentProposal,
+  openPath,
   runAction,
   folderStateKey,
 }: ElectronHomeShellEffectsOptions) {
@@ -81,6 +84,11 @@ export function useElectronHomeShellEffects({
         return;
       }
 
+      if (command.type === 'app:open-path') {
+        openPath(command.target);
+        return;
+      }
+
       if (command.type === 'agent:editor-snapshot' || command.type === 'agent:create-draft' || command.type === 'agent:propose-edit') {
         // Past its expiry the agent has already been told the window did not answer.
         if (command.expiresAt <= Date.now()) return;
@@ -102,5 +110,5 @@ export function useElectronHomeShellEffects({
 
       runAction(command.type, { quiet: command.fromShortcut });
     });
-  }, [api, getAgentEditorSnapshot, openQuickCaptureDraft, runAction, showAgentProposal]);
+  }, [api, getAgentEditorSnapshot, openPath, openQuickCaptureDraft, runAction, showAgentProposal]);
 }

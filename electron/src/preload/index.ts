@@ -216,6 +216,8 @@ const api: HackDeskElectronAPI = {
     installSkill: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeInstallSkill),
     removeSkill: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeRemoveSkill),
     resetAccess: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeResetAccess),
+    installCommand: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeInstallCommand),
+    removeCommand: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeRemoveCommand),
   },
   noteIndex: {
     search: (input: NoteSearchInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexSearch, input),

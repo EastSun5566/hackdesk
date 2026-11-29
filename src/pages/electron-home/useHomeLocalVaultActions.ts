@@ -6,7 +6,7 @@ import { toast } from '@/components/ui/toast';
 import type { ElectronSafeSettings } from '@/lib/electron-api';
 import type { LocalVaultSessionApi } from './useLocalVaultSession';
 import { getActiveLocalVaultPath, getActiveLocalWorkspace } from '@/lib/settings';
-import type { LocalWorkspaceMutationResult } from '@/lib/local-vault';
+import type { LocalVaultSnapshot, LocalWorkspaceMutationResult } from '@/lib/local-vault';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
@@ -30,6 +30,11 @@ function localScopeLabel(settings: ElectronSafeSettings | undefined, vaultId?: s
 
 export type HomeLocalVaultActions = {
   chooseLocalVault: () => Promise<boolean>;
+  /**
+   * Adds and opens a folder asked for from outside, once the user confirms it; resolves with its
+   * snapshot, or null when the user declined.
+   */
+  addLocalVaultFolder: (path: string) => Promise<LocalVaultSnapshot | null>;
   switchLocalVault: (vaultId: string) => Promise<void>;
   openStandaloneLocalVault: (vaultId: string) => Promise<void>;
   forgetLocalVault: (vaultId?: string) => Promise<void>;
@@ -81,6 +86,14 @@ export function useHomeLocalVaultActions({
     setWorkspaceScope({ type: 'local', label: localScopeLabel(result.settings, result.snapshot?.vaultId), vaultId: result.snapshot?.vaultId });
     return true;
   }, [api, queryClient, setWorkspaceScope]);
+
+  const addLocalVaultFolder = useCallback(async (path: string) => {
+    if (!api) throw new Error('Electron API is unavailable.');
+    const result = await api.localVault.addFolder(path);
+    if (result.canceled) return null;
+    setWorkspaceScope({ type: 'local', label: localScopeLabel(result.settings, result.snapshot?.vaultId), vaultId: result.snapshot?.vaultId });
+    return result.snapshot ?? null;
+  }, [api, setWorkspaceScope]);
 
   const switchLocalVault = useCallback(async (vaultId: string) => {
     if (!api) {
@@ -253,6 +266,7 @@ export function useHomeLocalVaultActions({
   return {
     chooseLocalVault,
     reorderLocalWorkspaceFolders,
+    addLocalVaultFolder,
     switchLocalVault,
     openStandaloneLocalVault,
     createLocalWorkspace: createLocalWorkspaceAction,

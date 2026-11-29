@@ -17,6 +17,41 @@ Agent access is off by default.
 
 Keep HackDesk open while the agent works. On Windows and Linux, closing the last window quits HackDesk; on macOS, HackDesk keeps running in the background with no windows, but drafts and proposals need an open window.
 
+## Use HackDesk from a terminal
+
+HackDesk comes with a `hackdesk` command for your terminal and for agents. It opens folders and notes in HackDesk, and gives agents shorter commands than the API: it finds the port and token for them and turns Markdown into the JSON HackDesk expects.
+
+**macOS and Linux:** choose **Install Command** under **Agent access** in **Settings → AI**. HackDesk links `~/.local/bin/hackdesk` to the script inside the app, so no administrator password is needed; on Linux it writes a copy that names the AppImage. If your shell can't find `hackdesk` afterwards, add `~/.local/bin` to `PATH` in your shell's startup file, for example `export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc`. On macOS, move HackDesk to your Applications folder first: an app opened straight from Downloads or from its disk image runs from a temporary place, so HackDesk won't link to it. If you move HackDesk or start a new AppImage, choose **Update Command**. **Remove Command** deletes only what HackDesk installed; it never replaces another program's `hackdesk`.
+
+**Windows:** HackDesk does not change your `PATH` itself. Choose **Copy Folder Path** and add that folder to `Path` under your user variables in **Edit environment variables for your account** (search for it in the Start menu), then open a new terminal. The command runs in Command Prompt and PowerShell.
+
+### Open folders and notes
+
+| Command | What it does |
+| --- | --- |
+| `hackdesk` | Opens HackDesk. |
+| `hackdesk .` or `hackdesk <folder>` | Opens the folder in the window in front. A folder already in **Settings → Vault** opens at once; a folder inside one opens that vault. Any other folder becomes a vault only after you confirm, because HackDesk then keeps its notes' IDs in a `.hackdesk` folder inside it. |
+| `hackdesk <file>.md` | Opens the note. For a file outside your vaults, HackDesk asks to add its folder first. |
+| `hackdesk open <path>` | The same, for a folder named like one of the commands below. |
+
+On macOS you can also open a Markdown (`.md`) file from Finder's **Open With** menu, or drop a folder or `.md` file on HackDesk's Dock icon. HackDesk does not ask to be the default app for either.
+
+### Commands for agents
+
+These need HackDesk open with agent access on. Each prints JSON or Markdown, and an error prints HackDesk's message and exits with status 1.
+
+| Command | What it does |
+| --- | --- |
+| `hackdesk status` | HackDesk's version and agent API version. |
+| `hackdesk workspaces` | The workspaces agents can read. |
+| `hackdesk search <text>` | Searches the active workspace; `--workspace <id>` picks another, `--limit <n>` caps the results. |
+| `hackdesk read <note id>` | Prints the note's Markdown; `--json` prints every field. |
+| `hackdesk editor` | The open tabs; `--content` prints the active tab's text, unsaved edits included. |
+| `hackdesk draft [<file>]` | Opens a new, unsaved draft with the file's text, or the text piped in. |
+| `hackdesk propose --base <file> [<file>]` | Proposes new text for the active tab (`--tab <id>` for another); `--base` holds the text the change started from. It waits until you accept or discard the change and prints the outcome; `--no-wait` prints an id for `hackdesk proposal <id>` instead. |
+
+The skill HackDesk installs teaches agents these commands, and the API for when the command is not installed.
+
 ## What agents can do
 
 | Agents can | Details |

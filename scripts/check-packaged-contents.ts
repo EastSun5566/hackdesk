@@ -39,7 +39,12 @@ export const PACKAGED_APP_ICON_FILES = [
   'trayTemplate@2x.png',
 ];
 
-export async function checkPackagedContents(resources: string, { requireSpeechHelper = false } = {}) {
+/** The hackdesk command each platform ships in resources/bin (see build/bin). */
+export function packagedCommandFiles(platform: NodeJS.Platform) {
+  return platform === 'win32' ? ['bin/hackdesk.cmd', 'bin/hackdesk.ps1'] : ['bin/hackdesk'];
+}
+
+export async function checkPackagedContents(resources: string, { requireSpeechHelper = false, platform = process.platform } = {}) {
   const archive = join(resources, 'app.asar');
   const contents = inspectArchive(archive);
   assert(!contents.files.some(name => name.split('/').includes('node_modules')), 'Packaged npm files duplicate bundled dependencies');
@@ -64,6 +69,12 @@ export async function checkPackagedContents(resources: string, { requireSpeechHe
   for (const name of PACKAGED_APP_ICON_FILES) {
     await access(join(resources, 'assets/app-icons', name)).catch(() => {
       throw new Error(`Missing packaged app icon: ${name}`);
+    });
+  }
+  for (const name of packagedCommandFiles(platform)) {
+    // On Windows, X_OK means only that the file exists.
+    await access(join(resources, name), constants.X_OK).catch(() => {
+      throw new Error(`Missing packaged command: ${name}`);
     });
   }
   if (requireSpeechHelper) {

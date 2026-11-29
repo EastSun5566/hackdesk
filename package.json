@@ -105,17 +105,49 @@
         {
           "from": "build/native/hackdesk-speech",
           "to": "native/hackdesk-speech"
+        },
+        {
+          "from": "build/bin/hackdesk",
+          "to": "bin/hackdesk"
         }
       ],
       "extendInfo": {
         "NSMicrophoneUsageDescription": "HackDesk listens only while you dictate into a note. Speech is recognized on this Mac.",
-        "NSSpeechRecognitionUsageDescription": "HackDesk turns your dictation into text on this Mac."
+        "NSSpeechRecognitionUsageDescription": "HackDesk turns your dictation into text on this Mac.",
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "Folder",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "None",
+            "LSItemContentTypes": [
+              "public.folder"
+            ]
+          },
+          {
+            "CFBundleTypeName": "Markdown Document",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "net.daringfireball.markdown"
+            ]
+          }
+        ]
       }
     },
     "win": {
       "icon": "build/icon.ico",
       "target": [
         "nsis"
+      ],
+      "extraResources": [
+        {
+          "from": "build/bin/hackdesk.cmd",
+          "to": "bin/hackdesk.cmd"
+        },
+        {
+          "from": "build/bin/hackdesk.ps1",
+          "to": "bin/hackdesk.ps1"
+        }
       ],
       "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
@@ -124,6 +156,12 @@
       "category": "Office",
       "target": [
         "AppImage"
+      ],
+      "extraResources": [
+        {
+          "from": "build/bin/hackdesk",
+          "to": "bin/hackdesk"
+        }
       ],
       "artifactName": "${productName}-${version}-${arch}.${ext}"
     }

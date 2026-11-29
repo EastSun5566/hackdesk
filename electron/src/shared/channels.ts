@@ -80,6 +80,8 @@ export const ELECTRON_CHANNELS = {
   agentBridgeInstallSkill: 'agent-bridge:install-skill',
   agentBridgeRemoveSkill: 'agent-bridge:remove-skill',
   agentBridgeResetAccess: 'agent-bridge:reset-access',
+  agentBridgeInstallCommand: 'agent-bridge:install-command',
+  agentBridgeRemoveCommand: 'agent-bridge:remove-command',
   noteIndexSearch: 'note-index:search',
   noteIndexFindPassages: 'note-index:find-passages',
   noteIndexStatus: 'note-index:status',

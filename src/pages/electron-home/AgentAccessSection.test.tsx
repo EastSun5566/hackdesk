@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentBridgeInfo, AgentSkillTarget } from '@/lib/agent-bridge';
+import type { AgentBridgeInfo, AgentSkillTarget, HackDeskCommandInfo } from '@/lib/agent-bridge';
 
 import { AgentAccessSection } from './AgentAccessSection';
 
@@ -15,7 +15,7 @@ const skill = (id: string, state: Partial<AgentSkillTarget> = {}): AgentSkillTar
   ...state,
 });
 
-function installApi({ enabled = false, info = { running: false, skills: [skill('claude'), skill('agents')] } }: { enabled?: boolean; info?: AgentBridgeInfo } = {}) {
+function installApi({ enabled = false, info = { running: false, skills: [skill('claude'), skill('agents')], command: null } }: { enabled?: boolean; info?: AgentBridgeInfo } = {}) {
   let current = info;
   const settings = {
     get: vi.fn(async () => ({ agentBridge: { enabled } })),
@@ -24,16 +24,23 @@ function installApi({ enabled = false, info = { running: false, skills: [skill('
       return { agentBridge: update.agentBridge };
     }),
   };
-  const installed = { running: true, skills: [skill('claude', { installed: true }), skill('agents', { installed: true })] };
+  const installed = { running: true, skills: [skill('claude', { installed: true }), skill('agents', { installed: true })], command: null };
   const agentBridge = {
     getInfo: vi.fn(async () => current),
     installSkill: vi.fn(async () => (current = { ...current, skills: installed.skills })),
     removeSkill: vi.fn(async () => (current = { ...current, skills: info.skills })),
     resetAccess: vi.fn(async () => current),
+    installCommand: vi.fn(async () => (current = { ...current, command: { ...current.command!, installed: true, outdated: false } })),
+    removeCommand: vi.fn(async () => (current = { ...current, command: { ...current.command!, installed: false, outdated: false } })),
   };
-  window.hackdeskAPI = { settings, agentBridge } as never;
-  return { settings, agentBridge };
+  const app = { writeClipboardText: vi.fn(async () => undefined) };
+  window.hackdeskAPI = { settings, agentBridge, app } as never;
+  return { settings, agentBridge, app };
 }
+
+const command = (state: Partial<HackDeskCommandInfo> = {}): HackDeskCommandInfo => ({
+  method: 'link', location: '/Users/me/.local/bin/hackdesk', installed: false, outdated: false, conflict: false, blocked: null, ...state,
+});
 
 describe('AgentAccessSection', () => {
   afterEach(() => {
@@ -56,7 +63,7 @@ describe('AgentAccessSection', () => {
   });
 
   it('resets access with a new token while it runs', async () => {
-    const { agentBridge } = installApi({ enabled: true, info: { running: true, skills: [skill('claude'), skill('agents')] } });
+    const { agentBridge } = installApi({ enabled: true, info: { running: true, skills: [skill('claude'), skill('agents')], command: null } });
     render(<AgentAccessSection active />);
     const reset = await screen.findByRole('button', { name: 'Reset Access' });
     await waitFor(() => expect(reset).not.toBeDisabled());
@@ -67,7 +74,7 @@ describe('AgentAccessSection', () => {
   });
 
   it('says when access is on but could not start', async () => {
-    installApi({ enabled: true, info: { running: false, skills: [skill('claude'), skill('agents')] } });
+    installApi({ enabled: true, info: { running: false, skills: [skill('claude'), skill('agents')], command: null } });
     render(<AgentAccessSection active />);
     expect(await screen.findByText(/could not start agent access/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reset Access' })).toBeDisabled();
@@ -94,21 +101,21 @@ describe('AgentAccessSection', () => {
       skill('cursor', { installed: true }),
       skill('gemini', { detected: false }),
       skill('agents', { installed: true }),
-    ] } });
+    ], command: null } });
     render(<AgentAccessSection active />);
     expect(await screen.findByText('Installed for Claude Code, Cursor, and Codex and other agents.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Update Skill' })).toBeTruthy();
   });
 
   it('offers Install only while an agent found here lacks the skill', async () => {
-    installApi({ info: { running: false, skills: [skill('claude', { conflict: true }), skill('cursor', { detected: false })] } });
+    installApi({ info: { running: false, skills: [skill('claude', { conflict: true }), skill('cursor', { detected: false })], command: null } });
     render(<AgentAccessSection active />);
     expect(await screen.findByText(/Not installed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Install Skill' })).toBeNull();
   });
 
   it('says when another skill named hackdesk is in the way', async () => {
-    installApi({ info: { running: false, skills: [skill('claude', { conflict: true }), skill('agents', { installed: true })] } });
+    installApi({ info: { running: false, skills: [skill('claude', { conflict: true }), skill('agents', { installed: true })], command: null } });
     render(<AgentAccessSection active />);
     expect(await screen.findByText(
       'Installed for Codex and other agents. Another skill named hackdesk is already there for Claude Code; HackDesk left it alone.',
@@ -116,7 +123,7 @@ describe('AgentAccessSection', () => {
   });
 
   it('turns access off from the page Reset', async () => {
-    const { settings } = installApi({ enabled: true, info: { running: true, skills: [skill('claude'), skill('agents')] } });
+    const { settings } = installApi({ enabled: true, info: { running: true, skills: [skill('claude'), skill('agents')], command: null } });
     const { rerender } = render(<AgentAccessSection active />);
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Let coding agents use HackDesk' })).toBeChecked());
 
@@ -124,5 +131,47 @@ describe('AgentAccessSection', () => {
 
     await waitFor(() => expect(settings.update).toHaveBeenCalledWith({ agentBridge: { enabled: false } }));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Let coding agents use HackDesk' })).not.toBeChecked());
+  });
+
+  it('installs and removes the hackdesk command', async () => {
+    const { agentBridge } = installApi({ info: { running: false, skills: [skill('agents')], command: command() } });
+    render(<AgentAccessSection active />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Install Command' }));
+    await waitFor(() => expect(agentBridge.installCommand).toHaveBeenCalledOnce());
+    expect(await screen.findByText(/^Installed at \/Users\/me\/\.local\/bin\/hackdesk\./)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Install Command' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Command' }));
+    await waitFor(() => expect(agentBridge.removeCommand).toHaveBeenCalledOnce());
+    expect(await screen.findByRole('button', { name: 'Install Command' })).toBeTruthy();
+  });
+
+  it('updates another HackDesk’s command, and leaves another program’s file alone', async () => {
+    installApi({ info: { running: false, skills: [skill('agents')], command: command({ outdated: true }) } });
+    const { unmount } = render(<AgentAccessSection active />);
+    expect(await screen.findByRole('button', { name: 'Update Command' })).toBeTruthy();
+    unmount();
+
+    installApi({ info: { running: false, skills: [skill('agents')], command: command({ conflict: true }) } });
+    render(<AgentAccessSection active />);
+    expect(await screen.findByText(/Another program’s file is at/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Command$/ })).toBeNull();
+  });
+
+  it('says to move HackDesk before installing a command that would break', async () => {
+    const blocked = 'HackDesk is running from a temporary copy macOS made. Move HackDesk to your Applications folder and open it from there, then install the command.';
+    installApi({ info: { running: false, skills: [skill('agents')], command: command({ blocked }) } });
+    render(<AgentAccessSection active />);
+    expect(await screen.findByText(blocked)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Install Command' })).toBeNull();
+  });
+
+  it('on Windows, gives the folder to add to PATH instead of changing it', async () => {
+    const folder = 'C:\\Users\\me\\AppData\\Local\\Programs\\HackDesk\\resources\\bin';
+    const { app } = installApi({ info: { running: false, skills: [skill('agents')], command: command({ method: 'path', location: folder }) } });
+    render(<AgentAccessSection active />);
+    expect(await screen.findByText(new RegExp(`Add ${folder.replaceAll('\\', '\\\\')} to your PATH`))).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Folder Path' }));
+    await waitFor(() => expect(app.writeClipboardText).toHaveBeenCalledWith(folder));
   });
 });

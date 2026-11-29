@@ -1,9 +1,9 @@
 import { createRequire } from 'node:module';
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { checkPackagedContents, PACKAGED_APP_ICON_FILES } from './check-packaged-contents';
+import { checkPackagedContents, PACKAGED_APP_ICON_FILES, packagedCommandFiles } from './check-packaged-contents';
 
 const packagerRequire = createRequire(createRequire(import.meta.resolve('electron-builder')).resolve('app-builder-lib'));
 const { createPackage, getRawHeader } = packagerRequire('@electron/asar') as {
@@ -34,6 +34,8 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
   }
   await mkdir(join(resources, 'assets/app-icons'), { recursive: true });
   for (const name of PACKAGED_APP_ICON_FILES) await writeFile(join(resources, 'assets/app-icons', name), 'icon');
+  await mkdir(join(resources, 'bin'));
+  for (const name of packagedCommandFiles(process.platform)) await writeFile(join(resources, name), '#!/bin/sh\n', { mode: 0o755 });
   const archive = join(resources, 'app.asar');
   await createPackage(source, archive);
   // createPackage resolves before its write stream flushes, so wait for the whole archive.
@@ -54,6 +56,15 @@ it('requires every runtime app icon', async () => {
   const resources = await fixture();
   await rm(join(resources, 'assets/app-icons/nightly-square.png'));
   await expect(checkPackagedContents(resources)).rejects.toThrow('Missing packaged app icon: nightly-square.png');
+});
+it('requires the hackdesk command, executable where that means something', async () => {
+  const resources = await fixture();
+  await rm(join(resources, 'bin/hackdesk.cmd'), { force: true });
+  await expect(checkPackagedContents(resources, { platform: 'win32' })).rejects.toThrow('Missing packaged command: bin/hackdesk.cmd');
+  if (process.platform !== 'win32') {
+    await chmod(join(resources, 'bin/hackdesk'), 0o644);
+    await expect(checkPackagedContents(resources, { platform: 'darwin' })).rejects.toThrow('Missing packaged command: bin/hackdesk');
+  }
 });
 it('requires an executable dictation helper when asked to', async () => {
   const resources = await fixture();

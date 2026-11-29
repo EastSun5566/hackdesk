@@ -92,6 +92,7 @@ import { createAgentProposals } from './agent-bridge/proposals';
 import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
 import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills } from './agent-bridge/skill-install';
+import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
 import { createAiService } from './ai/ai-service';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
 import { createNoteIndexService } from './note-index/note-index-service';
@@ -343,9 +344,17 @@ export function registerIpcHandlers(
       void agentBridge.setEnabled(settings.agentBridge.enabled);
     })
     .catch(() => undefined);
+  const commandOptions = (): CommandInstallOptions => ({
+    home: app.getPath('home'),
+    platform: process.platform,
+    bundledFolder: app.isPackaged ? join(process.resourcesPath, 'bin') : join(__dirname, '../../build/bin'),
+    appImage: process.env.APPIMAGE || undefined,
+    envPath: process.env.PATH,
+  });
   const agentBridgeInfo = async () => {
     await agentBridge.settled();
-    return { running: agentBridge.getPort() !== null, skills: await getAgentSkillTargets(app.getPath('home')) };
+    const [skills, command] = await Promise.all([getAgentSkillTargets(app.getPath('home')), getCommandInfo(commandOptions())]);
+    return { running: agentBridge.getPort() !== null, skills, command };
   };
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeGetInfo, agentBridgeInfo);
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeInstallSkill, async () => {
@@ -358,6 +367,14 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeResetAccess, async () => {
     await agentBridge.restart();
+    return agentBridgeInfo();
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeInstallCommand, async () => {
+    await installCommand(commandOptions());
+    return agentBridgeInfo();
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeRemoveCommand, async () => {
+    await removeCommand(commandOptions());
     return agentBridgeInfo();
   });
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexSearch, (_event, input) => (

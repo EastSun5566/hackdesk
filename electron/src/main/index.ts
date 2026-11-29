@@ -1,7 +1,7 @@
 import type { ElectronSafeSettings } from '../../../src/lib/electron-api';
 import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
 import type { QuickCaptureSettings } from '../../../src/lib/settings';
-import { app, type BrowserWindow } from 'electron';
+import { app, dialog, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -11,7 +11,9 @@ import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { registerIpcHandlers } from './ipc-handlers';
 import { preferSecretServiceOnUnrecognizedDesktop } from './linux-password-store';
+import { scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
+import { createPathOpener } from './open-paths';
 import { registerRendererProtocol } from './renderer-protocol';
 import { readStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
@@ -38,13 +40,38 @@ app.setAppUserModelId(APP_ID);
 initLogging();
 initCrashReporter();
 
+const pathOpener = createPathOpener({
+  readVaults: async () => (await readStoredSettings()).localVault.vaults,
+  findNote: async (vaultRoot, relativePath) => {
+    const snapshot = await scanLocalVault(vaultRoot);
+    const note = snapshot.notes.find(candidate => candidate.relativePath === relativePath);
+    return note ? { vaultId: snapshot.vaultId, noteId: note.id } : null;
+  },
+  defaultApp: Boolean(process.defaultApp),
+  // The window in front opens it; a folder that is no vault yet waits for the user to confirm it there.
+  open: target => windowManager.sendCommandToMainWindow({ type: 'app:open-path', target }),
+  refuse: (message) => {
+    windowManager.showAndFocusMainWindow();
+    return dialog.showMessageBox({ type: 'warning', message, buttons: ['OK'] });
+  },
+  log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
+});
+
+// macOS hands over files and folders (open -a, Finder's Open With, the dock icon) as open-file
+// events, the first ones before the app is ready.
+app.on('open-file', (event, path) => {
+  event.preventDefault();
+  pathOpener.openPaths([path]);
+});
+
 const gotLock = app.requestSingleInstanceLock();
 
 if (!gotLock) {
   writeLog('main', 'second instance exiting');
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (_event, argv, workingDirectory) => {
+    if (pathOpener.openCommandLine(argv, workingDirectory)) return;
     if (!startupComplete) return;
     writeLog('main', 'second instance requested focus');
     windowManager.showAndFocusMainWindow();
@@ -143,6 +170,7 @@ app.whenReady().then(async () => {
   updateDockMenu(storedSettings, openWorkspaceWindow);
   windowManager.createMainWindow();
   startupComplete = true;
+  pathOpener.start(process.argv, process.cwd());
   if (app.commandLine.hasSwitch('quick-capture')) {
     windowManager.showQuickCaptureWindow();
   }
