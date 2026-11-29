@@ -37,7 +37,7 @@ Work with HackMD notes and local Markdown vaults.
 
 ## Install
 
-[Download HackDesk v2.0.0-beta.13](https://github.com/EastSun5566/hackdesk/releases/tag/v2.0.0-beta.13) for macOS, Windows, or Linux. On macOS, v2 requires macOS 13 or later. Beta builds are unsigned and use manual updates.
+[Download HackDesk v2.0.0-beta.14](https://github.com/EastSun5566/hackdesk/releases/tag/v2.0.0-beta.14) for macOS, Windows, or Linux. On macOS, v2 requires macOS 13 or later. Beta builds are unsigned and use manual updates.
 
 Save open notes before upgrading. Back up app data before downgrading: beta.12 cannot read the new multi-folder settings, and versions before beta.10 cannot restore newer tabs, panes, or unsaved drafts.
 
@@ -64,7 +64,7 @@ xattr -dr com.apple.quarantine "/Applications/HackDesk.app"
 
 [Get started](docs/intro.md) · [Work with notes](docs/features.md) · [Quick Hack](docs/quick-hack.md) · [Keyboard navigation](docs/keyboard-navigation.md) · [Customize HackDesk](docs/config.md)
 
-The [documentation website](https://hackdesk.eastsun.me) covers beta.13. Screenshots identify the build used for each demonstration.
+The [documentation website](https://hackdesk.eastsun.me) covers beta.14. Screenshots identify the build used for each demonstration.
 
 ## Contributing
 
