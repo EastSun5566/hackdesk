@@ -1112,13 +1112,8 @@ export function Home() {
     applyContent: applyAgentProposal,
   });
 
-  const localSnapshot = vaultSession.snapshot;
-  const configuredVaults = settings?.localVault.vaults;
   const requestOpenPath = useOpenPathRequests({
     ready: settingsReady && !vaultSession.isChanging && (startup.workspaceResolved || usingInitialDrafts),
-    isShowingVault: useCallback((vaultId: string) => (
-      scope.type === 'local' && !!localSnapshot && configuredVaults?.find(vault => vault.id === vaultId)?.path === localSnapshot.rootPath
-    ), [configuredVaults, localSnapshot, scope.type]),
     shownVaultId: scope.type === 'local' ? vaultSession.vaultId : null,
     loading: isWorkspaceLoading || isWorkspaceFetching,
     findNoteTitle: useCallback((noteId: string) => noteSummariesById.get(noteId)?.note.title, [noteSummariesById]),

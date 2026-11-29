@@ -12,6 +12,7 @@ let vault: string;
 let vaults: LocalVaultEntry[];
 let opened: HackDeskOpenTarget[];
 let refused: string[];
+const readFolderId = vi.fn(async (root: string) => (root === vault ? 'manifest-1' : null));
 const findNote = vi.fn(async (_root: string, relativePath: string) => (relativePath === 'Plans/Weekly.md' ? { vaultId: 'manifest-1', noteId: 'note-weekly' } : null));
 
 beforeEach(async () => {
@@ -36,6 +37,7 @@ function createOpener({ defaultApp = false } = {}) {
   return createPathOpener({
     readVaults: async () => vaults,
     findNote,
+    readFolderId,
     defaultApp,
     open: target => opened.push(target),
     refuse: async message => refused.push(message),
@@ -57,7 +59,7 @@ describe('command lines', () => {
     const opener = createOpener();
     opener.start(['HackDesk'], '/');
     expect(opener.openCommandLine(['/opt/HackDesk/hackdesk', '--allow-file-access-from-files', '-psn_0_1', 'vault'], root)).toBe(true);
-    await vi.waitFor(() => expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1' }]));
+    await vi.waitFor(() => expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1' }]));
   });
 
   it('only reports a second launch without paths, so the window just comes forward', () => {
@@ -71,7 +73,7 @@ describe('command lines', () => {
     // Playwright's launch: only the app folder, which must not open as a vault.
     opener.start(['electron', root, `--user-data-dir=${root}/u`, `--hackdesk-home=${root}`], '/');
     expect(opener.openCommandLine(['electron', '.', '--hackdesk-home=/h', 'vault/Plans/Weekly.md'], root)).toBe(true);
-    await vi.waitFor(() => expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'manifest-1', noteId: 'note-weekly' } }]));
+    await vi.waitFor(() => expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1', note: { vaultId: 'manifest-1', noteId: 'note-weekly' } }]));
   });
 
   it('holds paths that arrive before the first window, then opens them with the first launch’s', async () => {
@@ -84,7 +86,7 @@ describe('command lines', () => {
     await vi.waitFor(() => expect(opened).toHaveLength(3));
     expect(opened).toEqual(expect.arrayContaining([
       { kind: 'new-folder', path: join(root, 'elsewhere') },
-      { kind: 'vault', vaultId: 'entry-1' },
+      { kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1' },
       { kind: 'new-folder', path: join(root, 'elsewhere'), notePath: 'Loose.md' },
     ]));
   });
@@ -93,13 +95,13 @@ describe('command lines', () => {
 describe('what a path opens', () => {
   it('opens a configured vault, also from a folder inside it', async () => {
     await open(vault, join(vault, 'Plans'));
-    expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1' }, { kind: 'vault', vaultId: 'entry-1' }]);
+    expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1' }, { kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1' }]);
     expect(findNote).not.toHaveBeenCalled();
   });
 
   it('opens a note of a configured vault by its id', async () => {
     await open(join(vault, 'Plans', 'Weekly.md'));
-    expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'manifest-1', noteId: 'note-weekly' } }]);
+    expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1', note: { vaultId: 'manifest-1', noteId: 'note-weekly' } }]);
     expect(findNote).toHaveBeenCalledWith(vault, 'Plans/Weekly.md');
   });
 
@@ -108,7 +110,7 @@ describe('what a path opens', () => {
     await symlink(vault, link);
     vaults = [{ id: 'outer', path: root }, { id: 'inner', path: link }];
     await open(join(vault, 'Plans'));
-    expect(opened).toEqual([{ kind: 'vault', vaultId: 'inner' }]);
+    expect(opened).toEqual([{ kind: 'vault', vaultId: 'inner', folderId: 'manifest-1' }]);
   });
 
   it('offers to add a folder that is no vault yet', async () => {
@@ -116,6 +118,12 @@ describe('what a path opens', () => {
     await open(folder);
     await open(join(folder, 'Loose.md'));
     expect(opened).toEqual([{ kind: 'new-folder', path: folder }, { kind: 'new-folder', path: folder, notePath: 'Loose.md' }]);
+  });
+
+  it('names a vault by its folder’s own id, and leaves it out for a folder not scanned yet', async () => {
+    vaults = [{ id: 'fresh', path: join(root, 'elsewhere') }];
+    await open(join(root, 'elsewhere'));
+    expect(opened).toEqual([{ kind: 'vault', vaultId: 'fresh' }]);
   });
 
   it('ignores a configured vault whose folder is gone', async () => {

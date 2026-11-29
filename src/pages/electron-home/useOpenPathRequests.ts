@@ -18,9 +18,7 @@ const NOTE_WAIT_MS = 10_000;
 export type OpenPathRequestsOptions = {
   /** The window has settled on its workspace and no folder is opening, so a request can start. */
   ready: boolean;
-  /** Whether the window shows this configured vault (a settings entry id) now. */
-  isShowingVault: (vaultId: string) => boolean;
-  /** The id of the local folder the window shows, or null. */
+  /** The id of the local folder the window shows (its own id, not the settings entry's), or null. */
   shownVaultId: string | null;
   /** Whether the shown folder is still loading its notes. */
   loading: boolean;
@@ -41,7 +39,6 @@ const errorMessage = (error: unknown, fallback: string) => (error instanceof Err
  */
 export function useOpenPathRequests({
   ready,
-  isShowingVault,
   shownVaultId,
   loading,
   findNoteTitle,
@@ -94,7 +91,9 @@ export function useOpenPathRequests({
       if (!target) return;
       active.current = { step: 'running' };
       if (target.kind === 'vault') {
-        const switched = isShowingVault(target.vaultId) ? Promise.resolve() : switchLocalVault(target.vaultId);
+        // Compared by the folder's own id, so a vault configured through a link still matches.
+        const showing = target.folderId !== undefined && target.folderId === shownVaultId;
+        const switched = showing ? Promise.resolve() : switchLocalVault(target.vaultId);
         switched.then(
           () => settle(target.note ? { step: 'note', note: target.note, since: Date.now() } : null),
           (error: unknown) => {
@@ -117,7 +116,7 @@ export function useOpenPathRequests({
       );
       return;
     }
-  }, [addLocalVaultFolder, findNoteTitle, isShowingVault, loading, openNote, ready, shownVaultId, switchLocalVault, version]);
+  }, [addLocalVaultFolder, findNoteTitle, loading, openNote, ready, shownVaultId, switchLocalVault, version]);
 
   return useCallback((target: HackDeskOpenTarget) => {
     queue.current.push(target);

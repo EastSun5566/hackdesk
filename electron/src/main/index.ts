@@ -11,7 +11,7 @@ import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { registerIpcHandlers } from './ipc-handlers';
 import { preferSecretServiceOnUnrecognizedDesktop } from './linux-password-store';
-import { scanLocalVault } from './local-vault-service';
+import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { createPathOpener } from './open-paths';
 import { registerRendererProtocol } from './renderer-protocol';
@@ -42,6 +42,7 @@ initCrashReporter();
 
 const pathOpener = createPathOpener({
   readVaults: async () => (await readStoredSettings()).localVault.vaults,
+  readFolderId: async vaultRoot => (await readLocalVaultIdentity(vaultRoot))?.vaultId ?? null,
   findNote: async (vaultRoot, relativePath) => {
     const snapshot = await scanLocalVault(vaultRoot);
     const note = snapshot.notes.find(candidate => candidate.relativePath === relativePath);

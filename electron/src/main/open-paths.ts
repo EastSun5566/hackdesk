@@ -21,6 +21,8 @@ type ResolveOpenPathDependencies = {
   vaults: readonly LocalVaultEntry[];
   /** The note at `relativePath` (with `/`) in the vault at `vaultRoot`, or null when the vault does not show it. */
   findNote: (vaultRoot: string, relativePath: string) => Promise<{ vaultId: string; noteId: string } | null>;
+  /** The id a configured vault's folder keeps in its manifest, or null when it has none yet. */
+  readFolderId: (vaultRoot: string) => Promise<string | null>;
 };
 
 const isInside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
@@ -29,7 +31,7 @@ const isInside = (root: string, path: string) => path === root || path.startsWit
  * What HackDesk does with a path it was asked to open: open a configured vault (and the note, for
  * a file), offer to add a folder that is no vault yet, or refuse. Nothing is written here.
  */
-async function resolveOpenPath(path: string, { vaults, findNote }: ResolveOpenPathDependencies): Promise<OpenPathResolution> {
+async function resolveOpenPath(path: string, { vaults, findNote, readFolderId }: ResolveOpenPathDependencies): Promise<OpenPathResolution> {
   let real: string;
   let isFile: boolean;
   try {
@@ -54,12 +56,15 @@ async function resolveOpenPath(path: string, { vaults, findNote }: ResolveOpenPa
   if (!match) {
     return { kind: 'open', target: isFile ? { kind: 'new-folder', path: folder, notePath: basename(real) } : { kind: 'new-folder', path: folder } };
   }
-  if (!isFile) return { kind: 'open', target: { kind: 'vault', vaultId: match.vault.id } };
+  if (!isFile) {
+    const folderId = await readFolderId(match.root);
+    return { kind: 'open', target: folderId ? { kind: 'vault', vaultId: match.vault.id, folderId } : { kind: 'vault', vaultId: match.vault.id } };
+  }
   const note = await findNote(match.root, relative(match.root, real).split(sep).join('/'));
   if (!note) {
     return { kind: 'refused', message: `HackDesk doesn’t show “${basename(real)}” in that vault: it may be in a hidden folder or reached through a link.` };
   }
-  return { kind: 'open', target: { kind: 'vault', vaultId: match.vault.id, note } };
+  return { kind: 'open', target: { kind: 'vault', vaultId: match.vault.id, folderId: note.vaultId, note } };
 }
 
 type PathOpenerDependencies = Omit<ResolveOpenPathDependencies, 'vaults'> & {
@@ -77,12 +82,12 @@ type PathOpenerDependencies = Omit<ResolveOpenPathDependencies, 'vaults'> & {
  * Opens the folders and files asked for from outside: open-file events (macOS), the first launch's
  * command line and a second launch's. Paths that arrive before the first window opened wait for it.
  */
-export function createPathOpener({ readVaults, findNote, defaultApp, open, refuse, log }: PathOpenerDependencies) {
+export function createPathOpener({ readVaults, findNote, readFolderId, defaultApp, open, refuse, log }: PathOpenerDependencies) {
   let ready = false;
   const pending: string[] = [];
 
   async function openPath(path: string) {
-    const resolution = await resolveOpenPath(path, { vaults: await readVaults(), findNote });
+    const resolution = await resolveOpenPath(path, { vaults: await readVaults(), findNote, readFolderId });
     if (resolution.kind === 'refused') await refuse(resolution.message);
     else open(resolution.target);
   }
