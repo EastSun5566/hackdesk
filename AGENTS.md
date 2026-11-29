@@ -3,47 +3,30 @@
 HackDesk is the Electron desktop app for HackMD. The renderer is React + Vite (`src/`), and the
 main process lives in `electron/src/`. See `CONTRIBUTING.md` for setup.
 
-## Verify changes without the full E2E suite
+## Verify changes
 
-CI runs everything on every push (`.github/workflows/build.yml`, "Quality and package smoke"), and
-a run usually takes about 6 minutes: three E2E shards of about 3 minutes each, with the unit job
-(about 4 minutes) as the slowest. So don't run the whole Playwright suite or the whole `pnpm test`
-locally to "be safe"; let CI do that.
+Run focused tests while working. The [Quality and package smoke workflow](.github/workflows/build.yml)
+runs the full unit and E2E suites on pull requests and pushes to `main`.
 
-Locally, while iterating, run only what the change touches:
+- Run unit tests by file or directory, for example
+  `pnpm exec vitest run src/components/hackmd-live-preview`. Keep the full test output so failures are visible.
+- For an E2E spec, run `pnpm run build`, then
+  `pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/<spec>.spec.ts`.
 
-- Unit tests for the files you changed: `pnpm exec vitest run src/components/hackmd-live-preview`
-  (a directory or file path). Don't pipe test output through `tail`; it cuts off the failure names.
-- One E2E spec when the change needs it: `pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/<spec>.spec.ts`.
-  Run `pnpm run build` first; specs launch the built app.
+Before every push, run `pnpm run check:static`. It runs the same checks as CI's `static` job,
+including Knip for unused exports and dependencies.
 
-**Before every push**, run `pnpm run check:static` (under a minute). It is what CI's `static` job
-runs: all `typecheck:*` projects, `lint:ts`, knip (`check:deps`, unused exports and dependencies),
-the workflow lint and the HackMD contract check. Knip is the one most often missed; it has failed
-CI for an export only a test used.
+Use `gh pr checks <pr>` to check CI. Wait for all checks to pass. If a runner never picks up a job
+("The job was not acquired by Runner"), rerun it with `gh run rerun <run-id> --failed`.
 
-Waiting for CI: `gh pr checks <pr>` shows the state; don't block on `gh pr checks --watch` in the
-foreground (it outlives tool timeouts, and exits early while checks are still queued). A PR is
-ready when every check is green. macOS runners are scarce: a macOS job can wait 10 minutes for one,
-and a job that no runner picked up ("The job was not acquired by Runner") is not a code failure.
-Rerun it with `gh run rerun <run-id> --failed`.
+If a test times out during a parallel build or test run, rerun it alone. For slow jsdom tests, profile
+with `--cpu-prof` in the renderer project's `execArgv` before changing components. Scope expensive
+queries such as `*ByRole` with `within()` when searching a large tree such as the Settings dialog.
 
-Test timeouts while other agents or builds are running on the machine are load, not flakiness.
-`SettingsDialog.*.test.tsx` renders the whole dialog in every test, so it is the first to time out.
-Rerun the file alone before concluding a test is flaky.
-
-A slow jsdom test is usually slow DOM queries on a large tree, not React rendering: profile it before
-memoizing components (`--cpu-prof` in the renderer project's `execArgv`).
-`src/test/jsdom-fast-queries.ts` already makes `*ByLabelText` cheap; `*ByRole` costs about 20 ms per
-query on the Settings dialog, so scope it with `within()` in hot loops.
-
-Two cases need more than that:
-
-- A change to an app-wide flow (startup, workspace scope, tabs, settings) can break specs that look
-  unrelated, so passing a subset does not make it done. It is done when the whole suite passes, in CI
-  or locally (`pnpm run build`, then the Playwright command above without a spec, about seven minutes).
-- Refactoring a flow: land its characterization tests first, and show each one fails when the code it
-  pins is removed. Then the refactor is checked by tests known to catch a regression.
+- For app-wide flows such as startup, workspaces, tabs, and settings, verify the full E2E suite in CI
+  or locally. To run it locally, omit the spec path from the command above.
+- Before refactoring a flow, land characterization tests. Verify that each test fails when the
+  behavior it covers is removed.
 
 ## See a rendering change in the running app
 
@@ -62,25 +45,27 @@ server, so every run reflects the current source; it never touches your real set
   command prompt with completions, `--keys "Space"` for a pending key).
 - Look at both screenshots before calling a visual change done.
 
-Gotcha: the dev server must be reached as `localhost`, not `127.0.0.1` (Vite may listen on `::1` only),
-or the window stays blank.
+Use `localhost` for the dev server. Vite may bind only to the IPv6 loopback address (`::1`).
 
 The default shots are page screenshots of the editor. They never include what macOS draws behind
 the page: the vibrancy material of a translucent window or sidebar, the frame and traffic lights.
 For any change to translucency, the sidebar's sticky rows or the window frame, use
 `pnpm render:preview --window --translucency <subtle|medium|clear>`. It shows the window on screen
 and captures it as the screen shows it; it needs an awake, unlocked screen and Screen Recording
-permission. Don't explain away a difference in a page screenshot as "the real window will look
-softer". If you cannot capture the real window, say so in the handoff, and the PR is not ready to
-merge until someone has looked at it on a real Mac.
+permission. If you cannot capture the window, note that in the PR and have someone verify the change
+on a Mac before merging.
 
-## Running the app from a T3 worktree
+## Run the app in a Git worktree
 
-A new worktree needs its own `pnpm install`. If Electron fails to launch with a missing binary or
-`Library not loaded: @rpath/Electron Framework`, its download is missing or truncated: run
-`rm -rf node_modules/electron/dist && node node_modules/electron/install.js`. The macOS-only
-`app-lifecycle.spec.ts` needs a window that can take focus, so it doesn't pass in a background or
-sandboxed agent session; leave it to CI (it runs in the macOS package-smoke job).
+Run `pnpm install` in each new worktree. If Electron fails to launch because its binary or
+`@rpath/Electron Framework` is missing, reinstall the Electron binary from the worktree root.
+
+```sh
+rm -rf node_modules/electron/dist && node node_modules/electron/install.js
+```
+
+`app-lifecycle.spec.ts` requires a macOS desktop session where the app can take window focus. If
+your environment cannot provide that, use the macOS package-smoke job in CI.
 
 ## The editor's rendering pipeline
 

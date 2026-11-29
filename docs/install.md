@@ -9,9 +9,9 @@ import { data } from './release.data.ts'
 
 # Install HackDesk
 
-Download the v2 beta for your platform. Betas are unsigned and use manual updates. For older installations, see [legacy releases](#legacy-releases).
+Betas are unsigned and use manual updates.
 
-Want help installing? Give your agent the [agent installation guide](./install-agent.md).
+[Install with an agent](./install-agent.md) · [Legacy releases](#legacy-releases)
 
 <div v-if="data.notice" class="warning custom-block">
   <p class="custom-block-title">Download information</p>
@@ -34,8 +34,6 @@ Read the [official release listing](https://api.github.com/repos/EastSun5566/hac
 </template>
 <p v-else>No beta download is available in this listing. Check <a :href="data.releasesUrl" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
 
-These guides cover beta.14. Screenshots identify the build used for each demonstration. Main previews may differ.
-
 ### macOS
 
 V2 requires macOS 13 or later. Choose the Apple silicon or Intel disk image and move HackDesk to Applications.
@@ -50,17 +48,19 @@ If macOS still blocks launch, try opening HackDesk once. Then open **System Sett
 
 #### Download with GitHub CLI
 
-Install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`, then download and extract the Apple silicon ZIP:
+Install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`. Set `version` to the published beta shown above and `arch` to `arm64` for Apple silicon or `x64` for Intel.
 
 ```sh
-gh release download v2.0.0-beta.14 --repo EastSun5566/hackdesk \
-  --pattern 'HackDesk-2.0.0-beta.14-arm64.zip' --dir ./hackdesk-beta14
-ditto -x -k ./hackdesk-beta14/HackDesk-2.0.0-beta.14-arm64.zip ./hackdesk-beta14
+version=2.0.0-beta.14
+arch=arm64
+archive="HackDesk-$version-$arch.zip"
+directory="./hackdesk-beta-$version-$arch"
+gh release download "v$version" --repo EastSun5566/hackdesk \
+  --pattern "$archive" --dir "$directory" &&
+  ditto -x -k "$directory/$archive" "$directory"
 ```
 
-For Intel Macs, replace `arm64` with `x64` in both commands. Quit HackDesk, then move the extracted `HackDesk.app` to Applications.
-
-Pass the beta tag explicitly. Downloads made by `gh` normally do not have the browser's quarantine attribute; the app is still unsigned. If macOS blocks launch, use the steps above.
+Quit HackDesk, then move the extracted `HackDesk.app` to Applications. If macOS blocks launch, follow the steps above.
 
 ### Windows
 
@@ -81,9 +81,7 @@ Save open notes, quit HackDesk, and download the next beta manually. V2 reuses t
 
 If upgrading from beta.4 or earlier, save all edits before closing the old version. Beta.4 cannot restore unsaved edits to existing notes after restart.
 
-Beta.10 uses a newer workspace layout. Older betas cannot restore its tabs, panes, or unsaved drafts. Save your work and back up your settings before downgrading.
-
-Beta.13 migrates local-folder settings to support multiple folders and workspaces. Beta.12 cannot read those settings. Back up app data before downgrading.
+Save your work and back up your app data before downgrading. Versions before beta.10 cannot restore newer tabs, panes, or drafts. Versions before beta.13 cannot read the new multi-folder settings.
 
 V0.1.x does not update to v2 automatically. Install the v2 beta separately, following the platform steps above.
 

@@ -5,17 +5,15 @@ outline: deep
 
 # Get started
 
-[Install HackDesk](./install.md), write a note, and choose where to save it.
+[Install HackDesk](./install.md) to write in a local folder or a HackMD workspace.
 
 ## Write your first note
-
-Starting with beta.11, you can write before setting up a workspace. In earlier betas, open a Local Vault or connect HackMD first.
 
 1. Write in the draft that opens on first launch. Its first line becomes the title when saved.
 2. Press **Cmd+S** on macOS or **Ctrl+S** on Windows/Linux.
 3. Choose **Local Vault** to select a Markdown folder, or **HackMD** to connect your account.
 
-Your other initial drafts move into the same workspace but remain unsaved. Canceling setup keeps your text. Drafts reopen when you restart HackDesk; a recovery copy does not replace saving.
+Your other drafts move into the same workspace as unsaved tabs. Canceling setup keeps your text. Drafts reopen when you restart HackDesk.
 
 ## Open a Local Vault
 
@@ -47,6 +45,6 @@ HackDesk validates the token and encrypts it with the operating system. Do not i
 3. Write your note. The first line becomes its title when saved.
 4. Press **Cmd+S** / **Ctrl+S**, or choose **Save** in the note toolbar.
 
-Saving writes a Markdown file in a Local Vault or sends the note to HackMD. The dot on the tab clears when the save finishes. A recovery copy protects unsaved work; it does not replace saving.
+Saving writes a Markdown file in a Local Vault or sends the note to HackMD. The dot on the tab clears when the save finishes.
 
 Next, [arrange notes in panes](./features.md#arrange-tabs-and-panes), [capture a draft with Quick Hack](./quick-hack.md), or [learn the keyboard controls](./keyboard-navigation.md).
