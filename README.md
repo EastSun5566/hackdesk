@@ -37,7 +37,7 @@ Work with HackMD notes and local Markdown vaults.
 
 ## Install
 
-[Download HackDesk v2.0.0-beta.13](https://github.com/EastSun5566/hackdesk/releases/tag/v2.0.0-beta.13) for macOS, Windows, or Linux. On macOS, v2 requires macOS 13 or later. Beta builds are unsigned and use manual updates.
+[Download HackDesk v2.0.0-beta.14](https://github.com/EastSun5566/hackdesk/releases/tag/v2.0.0-beta.14) for macOS, Windows, or Linux. On macOS, v2 requires macOS 13 or later. Beta builds are unsigned and use manual updates.
 
 Save open notes before upgrading. Back up app data before downgrading: beta.12 cannot read the new multi-folder settings, and versions before beta.10 cannot restore newer tabs, panes, or unsaved drafts.
 

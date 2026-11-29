@@ -34,7 +34,7 @@ Read the [official release listing](https://api.github.com/repos/EastSun5566/hac
 </template>
 <p v-else>No beta download is available in this listing. Check <a :href="data.releasesUrl" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
 
-These guides cover beta.13. Screenshots identify the build used for each demonstration. Main previews may differ.
+These guides cover beta.14. Screenshots identify the build used for each demonstration. Main previews may differ.
 
 ### macOS
 
@@ -53,9 +53,9 @@ If macOS still blocks launch, try opening HackDesk once. Then open **System Sett
 Install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`, then download and extract the Apple silicon ZIP:
 
 ```sh
-gh release download v2.0.0-beta.13 --repo EastSun5566/hackdesk \
-  --pattern 'HackDesk-2.0.0-beta.13-arm64.zip' --dir ./hackdesk-beta13
-ditto -x -k ./hackdesk-beta13/HackDesk-2.0.0-beta.13-arm64.zip ./hackdesk-beta13
+gh release download v2.0.0-beta.14 --repo EastSun5566/hackdesk \
+  --pattern 'HackDesk-2.0.0-beta.14-arm64.zip' --dir ./hackdesk-beta14
+ditto -x -k ./hackdesk-beta14/HackDesk-2.0.0-beta.14-arm64.zip ./hackdesk-beta14
 ```
 
 For Intel Macs, replace `arm64` with `x64` in both commands. Quit HackDesk, then move the extracted `HackDesk.app` to Applications.

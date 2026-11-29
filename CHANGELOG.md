@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [2.0.0-beta.14](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.13...v2.0.0-beta.14) (2026-11-29)
+
+### Terminal and coding agents
+
+* Run `hackdesk .` to open a folder or `hackdesk notes.md` to open a Markdown file from the terminal. On macOS, you can also open Markdown files from Finder or drop folders and notes onto the HackDesk Dock icon.
+* Enable **Agent access** under **Settings → AI** to let local coding agents search and read notes, open drafts, and propose edits you review in HackDesk. Agent access is off by default. See [Work with coding agents](https://hackdesk.eastsun.me/agents) for setup.
+
+### Editor
+
+* Render Mermaid diagrams in live preview with colors that follow your theme. Use `$$…$$` for KaTeX math in diagram labels.
+* Match HackMD's alert titles, metadata tags, and spoilers. Keep undefined reference links and unfinished container markers visible, and complete alerts and containers while typing.
+* Remove the auto-paired closing marker when you type `* ` to start a list. Improve Helix and Vim prompts, completions, and pending-key hints.
+
+### Workspaces and appearance
+
+* Restore each HackMD account's own workspace, tabs, drafts, and recent notes. Use **Remove from History** to hide a recent note from the list until you open it again. Team workspaces stay under **More** until you pin them.
+* Improve folder moves and drop targets. Resize the sidebar and snap back to its preferred width.
+* Use HackDesk's window controls on Windows and Linux, and press `Alt` to show the menu. Use the Secret Service keyring on more Linux desktops.
+
+### Beta notes
+
+* Beta installers are unsigned and require manual updates. Save open notes and quit HackDesk before replacing it.
+* After upgrading, HackDesk assigns the previous shared HackMD workspace state to the first active account and keeps a backup. Local folders remain available across accounts.
+
 ## [2.0.0-beta.13](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.12...v2.0.0-beta.13) (2026-11-20)
 
 ### Workspaces and panes
