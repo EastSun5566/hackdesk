@@ -20,7 +20,6 @@ function snapshot(notes: { id: string; relativePath: string }[]): LocalVaultSnap
 function setup(overrides: Partial<OpenPathRequestsOptions> = {}) {
   const options: OpenPathRequestsOptions = {
     ready: true,
-    isShowingVault: () => false,
     shownVaultId: null,
     loading: false,
     findNoteTitle: () => undefined,
@@ -46,10 +45,18 @@ describe('useOpenPathRequests', () => {
   });
 
   it('leaves a vault the window already shows as it is', async () => {
-    const { options, hook } = setup({ isShowingVault: id => id === 'entry-1' });
-    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-1' }));
+    const { options, hook } = setup({ shownVaultId: 'folder-1' });
+    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-1', folderId: 'folder-1' }));
     await new Promise(done => setTimeout(done, 10));
     expect(options.switchLocalVault).not.toHaveBeenCalled();
+  });
+
+  it('switches when the folder shown is another, or its id is not known yet', async () => {
+    const { options, hook } = setup({ shownVaultId: 'folder-1' });
+    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-2', folderId: 'folder-2' }));
+    await waitFor(() => expect(options.switchLocalVault).toHaveBeenCalledWith('entry-2'));
+    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-1' }));
+    await waitFor(() => expect(options.switchLocalVault).toHaveBeenCalledWith('entry-1'));
   });
 
   it('waits until the window has settled on its workspace', async () => {
@@ -75,8 +82,8 @@ describe('useOpenPathRequests', () => {
   });
 
   it('says so when the folder has loaded without the note', async () => {
-    const { options, hook } = setup({ isShowingVault: () => true, shownVaultId: 'folder-1' });
-    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'folder-1', noteId: 'gone' } }));
+    const { options, hook } = setup({ shownVaultId: 'folder-1' });
+    act(() => hook.result.current({ kind: 'vault', vaultId: 'entry-1', folderId: 'folder-1', note: { vaultId: 'folder-1', noteId: 'gone' } }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('HackDesk could not find that note in the folder.'));
     expect(options.openNote).not.toHaveBeenCalled();
   });
@@ -110,12 +117,12 @@ describe('useOpenPathRequests', () => {
     const switchLocalVault = vi.fn((vaultId: string) => (vaultId === 'entry-1' ? new Promise<void>(done => { finishFirst = done; }) : Promise.resolve()));
     const { options, hook, rerender } = setup({ switchLocalVault });
     act(() => {
-      hook.result.current({ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'folder-1', noteId: 'n1' } });
-      hook.result.current({ kind: 'vault', vaultId: 'entry-1', note: { vaultId: 'folder-1', noteId: 'n2' } });
+      hook.result.current({ kind: 'vault', vaultId: 'entry-1', folderId: 'folder-1', note: { vaultId: 'folder-1', noteId: 'n1' } });
+      hook.result.current({ kind: 'vault', vaultId: 'entry-1', folderId: 'folder-1', note: { vaultId: 'folder-1', noteId: 'n2' } });
     });
     await waitFor(() => expect(switchLocalVault).toHaveBeenCalledTimes(1));
     await act(async () => finishFirst());
-    rerender({ shownVaultId: 'folder-1', isShowingVault: id => id === 'entry-1', findNoteTitle: id => ({ n1: 'One', n2: 'Two' })[id] });
+    rerender({ shownVaultId: 'folder-1', findNoteTitle: id => ({ n1: 'One', n2: 'Two' })[id] });
     await waitFor(() => expect(options.openNote).toHaveBeenCalledTimes(2));
     expect(vi.mocked(options.openNote).mock.calls.map(([note]) => note.title)).toEqual(['One', 'Two']);
     expect(switchLocalVault).toHaveBeenCalledTimes(1);

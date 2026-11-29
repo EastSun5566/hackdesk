@@ -512,10 +512,10 @@ export type HackDeskCommandPaletteCommand =
 export type HackDeskOpenTarget =
   /**
    * A configured vault, by its settings entry id, and the note to open in it when a file was asked
-   * for: `note.vaultId` is the folder's own id, the one a window shows it by. A folder inside a
-   * vault opens that vault.
+   * for. `folderId` (and `note.vaultId`) is the folder's own id, the one a window shows it by;
+   * absent for a folder HackDesk has not scanned yet. A folder inside a vault opens that vault.
    */
-  | { kind: 'vault'; vaultId: string; note?: { vaultId: string; noteId: string } }
+  | { kind: 'vault'; vaultId: string; folderId?: string; note?: { vaultId: string; noteId: string } }
   /**
    * A folder that is not a vault yet, which the user must confirm before HackDesk adds it (adding
    * one writes HackDesk's manifest into it). `notePath` is the asked-for file in it, relative.
