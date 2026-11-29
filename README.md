@@ -64,7 +64,7 @@ xattr -dr com.apple.quarantine "/Applications/HackDesk.app"
 
 [Get started](docs/intro.md) · [Work with notes](docs/features.md) · [Quick Hack](docs/quick-hack.md) · [Keyboard navigation](docs/keyboard-navigation.md) · [Customize HackDesk](docs/config.md)
 
-The [documentation website](https://hackdesk.eastsun.me) covers beta.13. Screenshots identify the build used for each demonstration.
+The [documentation website](https://hackdesk.eastsun.me) covers beta.14. Screenshots identify the build used for each demonstration.
 
 ## Contributing
 
