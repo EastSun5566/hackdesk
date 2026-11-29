@@ -38,11 +38,13 @@ Without the command, use the API below.
 
 Read \`~/.hackdesk/agent-bridge.json\` (on Windows, \`%USERPROFILE%\\.hackdesk\\agent-bridge.json\`). It holds \`port\` and \`token\`, both new each time HackDesk starts. If the file is missing or the connection is refused, ask the user to open HackDesk and turn on Agent access.
 
-Send every request to \`http://127.0.0.1:<port>\` with the header \`Authorization: Bearer <token>\`:
+Send every request to \`http://127.0.0.1:<port>\` with the header \`Authorization: Bearer <token>\`. Give curl the header on standard input, never as an argument: other users of the computer can see a program's arguments.
 
 \`\`\`sh
-curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:$PORT/v1/status"
+printf 'Authorization: Bearer %s\\n' "$TOKEN" | curl -s -H @- "http://127.0.0.1:$PORT/v1/status"
 \`\`\`
+
+Standard input then carries the header, so send a request body from a file: \`--data-binary @body.json\`.
 
 Keep the token out of your replies and out of files.
 
