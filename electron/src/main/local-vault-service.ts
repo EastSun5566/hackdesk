@@ -159,8 +159,29 @@ function getOversizedMarkdownMessage(relativePath: string) {
   return `Markdown file exceeds 10 MiB: ${relativePath}`;
 }
 
-async function readScannedFile(vaultRoot: string, entry: ScanEntry) {
-  await assertCanonicalInsideVault(vaultRoot, entry.absolutePath);
+/**
+ * Checks the folders a scan reads notes from. The full check (every path segment) runs once per
+ * folder; before each note is read, one `realpath` of its folder confirms no segment has since been
+ * swapped for a symlink, so a swap is caught per note, as before, at one call instead of one per
+ * segment. A note's own `lstat` below already rejects a symlinked file.
+ */
+function createScanFolderCheck(vaultRoot: string) {
+  const checked = new Map<string, Promise<void>>();
+  return async (absolutePath: string) => {
+    const folder = dirname(absolutePath);
+    let check = checked.get(folder);
+    if (!check) {
+      check = assertCanonicalInsideVault(vaultRoot, folder);
+      checked.set(folder, check);
+    }
+    await check;
+    // The walk never follows symlinks, so a folder it listed is its own canonical path.
+    if (await realpath(folder) !== folder) throw new UnstableVaultScanError('Local vault changed during scanning.');
+  };
+}
+
+async function readScannedFile(entry: ScanEntry, checkFolder: (absolutePath: string) => Promise<void>) {
+  await checkFolder(entry.absolutePath);
   const before = await lstat(entry.absolutePath, { bigint: true });
   if (!before.isFile() || before.isSymbolicLink()) throw new UnstableVaultScanError('Local vault changed during scanning.');
   // One oversized file must not hide the rest of the vault.
@@ -342,35 +363,66 @@ async function writeManifest(vaultRoot: string, manifest: VaultManifest) {
   await atomicWriteFile(path, content);
 }
 
-async function scanMarkdownFiles(vaultRoot: string, current = vaultRoot): Promise<ScanEntry[]> {
-  const entries = await readdir(current, { withFileTypes: true });
-  const scanned: ScanEntry[] = [];
-
-  for (const entry of entries) {
-    if (entry.isDirectory() && IGNORED_DIRS.has(entry.name)) {
-      continue;
+/** Runs at most `concurrency` tasks at once; a finished task hands its slot to the next waiting one. */
+function createLimiter(concurrency: number) {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active < concurrency) active += 1;
+    else await new Promise<void>((resolveSlot) => waiting.push(resolveSlot));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active -= 1;
     }
+  };
+}
 
-    const absolutePath = join(current, entry.name);
-    const itemStat = await lstat(absolutePath);
-    if (itemStat.isSymbolicLink()) {
-      continue;
-    }
+type VaultTree = { files: ScanEntry[]; folders: LocalFolder[] };
 
-    if (itemStat.isDirectory()) {
-      scanned.push(...await scanMarkdownFiles(vaultRoot, absolutePath));
-      continue;
-    }
+const EMPTY_TREE: VaultTree = { files: [], folders: [] };
 
-    if (itemStat.isFile() && extname(entry.name).toLowerCase() === MARKDOWN_EXTENSION) {
-      scanned.push({
-        absolutePath,
-        relativePath: toVaultRelativePath(vaultRoot, absolutePath),
-      });
-    }
-  }
-
-  return scanned;
+/**
+ * Lists a vault's notes and folders in one walk. The entry types `readdir` reports already say what
+ * is a file, a folder or a symlink, so only folders are stat'ed (for their dates). Each call is a
+ * round trip on a network or FSKit volume, so folders are read in parallel; the results keep the
+ * order of a depth-first walk, so the manifest stays stable from one scan to the next.
+ */
+async function scanVaultTree(vaultRoot: string): Promise<VaultTree> {
+  const limit = createLimiter(SCAN_CONCURRENCY);
+  const walk = async (current: string): Promise<VaultTree> => {
+    const entries = await limit(() => readdir(current, { withFileTypes: true }));
+    const parts = await Promise.all(entries.map(async (entry): Promise<VaultTree> => {
+      const absolutePath = join(current, entry.name);
+      if (entry.isFile()) {
+        return extname(entry.name).toLowerCase() === MARKDOWN_EXTENSION
+          ? { files: [{ absolutePath, relativePath: toVaultRelativePath(vaultRoot, absolutePath) }], folders: [] }
+          : EMPTY_TREE;
+      }
+      // Symlinks are neither files nor folders here, so they are skipped like before.
+      if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) return EMPTY_TREE;
+      const itemStat = await limit(() => lstat(absolutePath));
+      // Replaced (by a symlink, say) since it was listed.
+      if (!itemStat.isDirectory()) return EMPTY_TREE;
+      const relativePath = toVaultRelativePath(vaultRoot, absolutePath);
+      const folder: LocalFolder = {
+        id: `local-folder:${relativePath}`,
+        name: entry.name,
+        relativePath,
+        parentPath: dirname(relativePath) === '.' ? null : dirname(relativePath).split(sep).join('/'),
+        createdAtMillis: itemStat.birthtimeMs,
+        updatedAtMillis: itemStat.mtimeMs,
+      };
+      const children = await walk(absolutePath);
+      return { files: children.files, folders: [folder, ...children.folders] };
+    }));
+    return { files: parts.flatMap((part) => part.files), folders: parts.flatMap((part) => part.folders) };
+  };
+  const tree = await walk(vaultRoot);
+  tree.folders.sort((left, right) => left.relativePath.localeCompare(right.relativePath, undefined, { sensitivity: 'base' }));
+  return tree;
 }
 
 /** How many entries a folder is measured up to before HackDesk asks whether it is meant. */
@@ -401,36 +453,6 @@ export async function measureLocalVaultFolder(root: string, limit = LOCAL_VAULT_
     }
   }
   return { notes, entries, exceedsLimit: false };
-}
-
-async function scanFolders(vaultRoot: string, current = vaultRoot): Promise<LocalFolder[]> {
-  const entries = await readdir(current, { withFileTypes: true });
-  const folders: LocalFolder[] = [];
-
-  for (const entry of entries) {
-    if (!entry.isDirectory() || IGNORED_DIRS.has(entry.name)) {
-      continue;
-    }
-
-    const absolutePath = join(current, entry.name);
-    const itemStat = await lstat(absolutePath);
-    if (itemStat.isSymbolicLink()) {
-      continue;
-    }
-
-    const relativePath = toVaultRelativePath(vaultRoot, absolutePath);
-    folders.push({
-      id: `local-folder:${relativePath}`,
-      name: entry.name,
-      relativePath,
-      parentPath: dirname(relativePath) === '.' ? null : dirname(relativePath).split(sep).join('/'),
-      createdAtMillis: itemStat.birthtimeMs,
-      updatedAtMillis: itemStat.mtimeMs,
-    });
-    folders.push(...await scanFolders(vaultRoot, absolutePath));
-  }
-
-  return folders.sort((left, right) => left.relativePath.localeCompare(right.relativePath, undefined, { sensitivity: 'base' }));
 }
 
 function createNoteSummary(
@@ -571,8 +593,9 @@ async function requireTargetVaultRoot(vaultId: string | undefined) {
 
 async function scanLocalVaultOnce(vaultRoot: string): Promise<LocalVaultSnapshot> {
   const manifest = await readManifest(vaultRoot);
-  const files = await scanMarkdownFiles(vaultRoot);
-  const scanned = await mapScanItems(files, (entry) => readScannedFile(vaultRoot, entry));
+  const { files, folders } = await scanVaultTree(vaultRoot);
+  const checkFolder = createScanFolderCheck(vaultRoot);
+  const scanned = await mapScanItems(files, (entry) => readScannedFile(entry, checkFolder));
   const loaded = scanned.filter((item): item is ReadScannedFile => !('skipped' in item));
   const skipped = scanned.filter((item): item is SkippedScannedFile => 'skipped' in item);
   const oldByIdentity = new Map<string, [string, ManifestNote][]>();
@@ -613,7 +636,6 @@ async function scanLocalVaultOnce(vaultRoot: string): Promise<LocalVaultSnapshot
   const notes = loaded.map(({ entry, contentHash, fileStat }) => (
     createNoteSummary(nextManifest, entry, contentHash, fileStat)
   ));
-  const folders = await scanFolders(vaultRoot);
   // Validate again before publishing so a file moved after its read cannot receive an old ID.
   await mapScanItems(loaded, async ({ entry, fileStat }) => {
     if (!sameFileState(fileStat, await lstat(entry.absolutePath, { bigint: true }))) {
