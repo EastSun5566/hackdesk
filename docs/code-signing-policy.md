@@ -26,7 +26,7 @@ manual approval by the release approver. Production signing is not enabled yet.
 
 ## Privacy and network behavior
 
-Opening a Local Vault does not upload its files. Other features can use the network as described below. The documentation website is separate from the desktop app.
+Opening a Local Vault keeps its files on your computer.
 
 - **HackMD:** Connecting an account sends its API token to `api.hackmd.io` for
   authentication. With a token configured, HackDesk can automatically fetch account
@@ -47,11 +47,10 @@ Opening a Local Vault does not upload its files. Other features can use the netw
 - **Agent access:** Off by default. Turning it on in **Settings → AI** lets coding
   agents on this computer use a local API that listens only on `127.0.0.1`, with a
   token in `~/.hackdesk/agent-bridge.json` that only your user account can read and
-  that changes each time HackDesk starts. Requests a modern browser sends from a
-  web page are refused. An
-  agent can list workspaces, search and read your Local Vault notes and the offline
-  copies of HackMD notes you opened, read the open tabs including unsaved text and
-  your selection, open drafts, and propose changes you accept or discard. HackDesk
+  that changes each time HackDesk starts. HackDesk rejects requests from web
+  pages. An agent can list workspaces, search and read Local Vault notes and
+  cached HackMD notes, and see your open tabs. It can also read the active note,
+  including unsaved text and your selection, open drafts, and propose edits. HackDesk
   sends nothing to the network for this; what an agent reads goes to that agent and
   its provider under your terms with them. The optional `hackdesk` command uses the
   same local API with the same token; installing it only adds a link (on Linux, a
@@ -78,11 +77,9 @@ Opening a Local Vault does not upload its files. Other features can use the netw
   V2 betas and main previews use manual downloads. The
   [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)
   applies to release downloads, update requests, and GitHub interactions.
-- **Diagnostics:** The desktop app keeps logs and crash dumps on the local machine;
-  crash-report uploads are disabled. Exporting a debug archive saves it locally.
-  Sharing that archive or attaching files to an issue is the user's choice; inspect
-  its contents before sharing. No desktop analytics integration is configured in
-  the current v2 source.
+- **Diagnostics:** Logs, crash dumps, and exported debug archives stay on your
+  computer. Inspect an archive before sharing it. The v2 desktop app has no
+  analytics integration.
 - **Documentation website:** `hackdesk.eastsun.me` loads Google Analytics in the
   browser. This is separate from the desktop app; visiting the website can send
   browsing information to Google. See

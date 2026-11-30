@@ -3,7 +3,6 @@ import { CornerUpLeft, FolderOpen, FolderPlus, Home, Loader2, Search } from 'luc
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -186,9 +185,6 @@ export function FolderPickerDialog({ api, open, initialPath, addedPaths = [], on
         }}>
         <DialogHeader>
           <DialogTitle>Choose a Vault Folder</DialogTitle>
-          <DialogDescription>
-            Open the folder that holds your Markdown files, then choose it. You confirm it once before HackDesk reads it.
-          </DialogDescription>
         </DialogHeader>
         <div className="flex min-w-0 items-center gap-1.5">
           <Button

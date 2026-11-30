@@ -206,7 +206,7 @@ describe('CommandPaletteDialog', () => {
 
     const input = screen.getByRole('combobox', { name: 'Search commands' });
     expect(input).toHaveAttribute('placeholder', 'Search commands…');
-    expect(screen.getByRole('dialog', { name: 'Command Palette' })).toHaveAccessibleDescription('Search and run commands.');
+    expect(screen.getByRole('dialog', { name: 'Command Palette' })).toBeVisible();
     expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual(['Commands']);
     expect(screen.queryByText('Recent notes')).not.toBeInTheDocument();
     expect(screen.queryByText('Workspaces')).not.toBeInTheDocument();
@@ -228,9 +228,7 @@ describe('CommandPaletteDialog', () => {
   it('shows only notes and folders in Quick Open mode', () => {
     renderPalette({ state: { mode: 'quick-open', open: true, search: '' } });
 
-    expect(screen.getByRole('dialog', { name: 'Quick Open' })).toHaveAccessibleDescription(
-      'Search notes and folders. Press Escape for commands.',
-    );
+    expect(screen.getByRole('dialog', { name: 'Quick Open' })).toHaveAccessibleDescription('Press Esc for commands.');
     expect(screen.getByRole('combobox', { name: 'Search notes and folders' })).toHaveAttribute(
       'placeholder',
       'Search notes and folders…',

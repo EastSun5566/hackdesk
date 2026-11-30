@@ -53,7 +53,6 @@ export function EditorSettingsPanel({
 
       <SettingsSection
         title="Mode"
-        description="How keys move and edit in the editor."
         onRevert={onRevertMode}
         revertLabel={`Reset editor mode to ${defaultSettings.editor.mode}`}
       >

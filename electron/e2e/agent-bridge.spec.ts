@@ -176,7 +176,7 @@ test('Agent setup enables access and installs selected tools, and turning it off
     await setup.getByRole('button', { name: 'Enable Agent Access' }).click();
     await expect(setup).toBeHidden();
     await expect(setupButton).toBeFocused();
-    await expect(settings.getByText(/On while HackDesk is open/)).toBeVisible();
+    await expect(settings.getByText(/Active while HackDesk is open/)).toBeVisible();
     const { port, token } = await readCredentials(credentialsPath);
     expect((await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
 
@@ -193,7 +193,7 @@ test('Agent setup enables access and installs selected tools, and turning it off
 
     await settings.getByRole('button', { name: 'Remove Skill' }).click();
     // The AI provider rows in the same dialog can also read "Not installed".
-    await expect(settings.getByText('Tells agents how to use HackDesk. Not installed.', { exact: true })).toBeVisible();
+    await expect(settings.getByText('Skill not installed.', { exact: true })).toBeVisible();
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await expect.poll(credentialsExist).toBe(false);

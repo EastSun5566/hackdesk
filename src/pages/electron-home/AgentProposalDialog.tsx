@@ -23,7 +23,7 @@ export function AgentProposalDialog({ proposal, onAccept, onDiscard }: {
     <DialogContent size="comparison" onKeyDown={event => event.stopPropagation()}>
       <DialogHeader variant="beside-close" className="shrink-0">
         <DialogTitle>An agent proposed changes to {proposal.title || 'this note'}</DialogTitle>
-        <DialogDescription>Accept puts the change in the editor, unsaved; you can undo it or save it as usual.</DialogDescription>
+        <DialogDescription>Accepted changes stay unsaved until you save the note.</DialogDescription>
       </DialogHeader>
       <div className="min-h-0 overflow-auto p-1">
         <NoteComparisonView input={input} beforeLabel="Current" afterLabel="Agent's version" />

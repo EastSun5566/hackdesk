@@ -4,11 +4,9 @@ description: Choose, verify, and install an official HackDesk beta with a coding
 
 # Install with an agent
 
-Give your agent this request:
+Use this prompt to install HackDesk with an agent.
 
 > Read https://hackdesk.eastsun.me/install-agent.md and help me install the latest published HackDesk v2 beta for my operating system and processor. Check the official download and preserve my existing notes and settings.
-
-The [documentation index](/llms.txt) links to Markdown guides. [llms-full.txt](/llms-full.txt) contains the complete guides.
 
 ## Choose a release
 
@@ -23,7 +21,7 @@ The [documentation index](/llms.txt) links to Markdown guides. [llms-full.txt](/
 | Windows, x64 | `-x64.exe` | Run the installer. |
 | Linux, x64 | `-x86_64.AppImage` | Make the downloaded AppImage executable, then launch it. |
 
-Windows and Linux releases provide x64 builds. Do not substitute one for a native ARM build.
+Choose a build that matches the processor. The Windows and Linux beta builds are x64.
 
 ## Download and verify
 
@@ -52,7 +50,7 @@ On macOS, extract a ZIP with:
 ditto -x -k PATH_TO_DOWNLOAD NEW_EXTRACTION_DIRECTORY
 ```
 
-Move the extracted app to Applications. Betas are unsigned. Explain any macOS quarantine or Windows SmartScreen warning before proceeding; follow the [platform installation steps](./install.md). Do not disable Gatekeeper globally. Downloads made by `gh` normally avoid browser quarantine, but remain unsigned.
+Move the extracted app to Applications. Betas are unsigned. Explain any macOS quarantine or Windows SmartScreen warning, then follow the [platform steps](./install.md). Keep Gatekeeper enabled.
 
 On Linux, run `chmod +x PATH_TO_DOWNLOAD`, then launch the AppImage. Do not add `--no-sandbox` to work around a launch failure.
 

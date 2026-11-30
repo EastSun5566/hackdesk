@@ -27,18 +27,18 @@ Read the [official release listing](https://api.github.com/repos/EastSun5566/hac
 </llm-only>
 
 <template v-if="data.beta">
-<p>The current published beta is v{{ data.beta.version }}. Choose your platform:</p>
+<p>HackDesk v{{ data.beta.version }}</p>
 <ul>
   <li v-for="link in data.beta.links" :key="link.url"><a :href="link.url" target="_blank" rel="noreferrer">{{ link.label }}</a></li>
 </ul>
 </template>
-<p v-else>No beta download is available in this listing. Check <a :href="data.releasesUrl" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
+<p v-else>Find the beta on <a :href="data.releasesUrl" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
 
 ### macOS
 
 V2 requires macOS 13 or later. Choose the Apple silicon or Intel disk image and move HackDesk to Applications.
 
-For an unsigned build downloaded from the official repository, remove its quarantine attribute:
+For an unsigned build from the official repository, remove the quarantine attribute.
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/HackDesk.app"
@@ -68,7 +68,7 @@ Download and run the x64 installer. An unsigned beta can show a Microsoft Defend
 
 ### Linux
 
-Download the x64 AppImage and allow it to run. Replace the example name with your downloaded file:
+Make the x64 AppImage executable. Replace the example filename with your download.
 
 ```sh
 chmod +x ./hackdesk_download.AppImage
@@ -79,19 +79,17 @@ chmod +x ./hackdesk_download.AppImage
 
 Save open notes, quit HackDesk, and download the next beta manually. V2 reuses the settings folder at `~/.hackdesk` or `%USERPROFILE%\.hackdesk`.
 
-If upgrading from beta.4 or earlier, save all edits before closing the old version. Beta.4 cannot restore unsaved edits to existing notes after restart.
-
 Save your work and back up your app data before downgrading. Versions before beta.10 cannot restore newer tabs, panes, or drafts. Versions before beta.13 cannot read the new multi-folder settings.
 
 V0.1.x does not update to v2 automatically. Install the v2 beta separately, following the platform steps above.
 
 ## Try a main preview
 
-[GitHub Releases](https://github.com/EastSun5566/hackdesk/releases) also lists `main-<commit>` previews after CI passes. These builds include newer changes, are unsigned, and require manual installation and updates. Choose a published beta when you do not need a specific main change.
+Find unsigned `main-<commit>` builds on [GitHub Releases](https://github.com/EastSun5566/hackdesk/releases). Install and update them manually.
 
 ## Legacy releases
 
-The stable download channel currently contains the older v0.1 series. Its installers and package-manager entries are separate from v2 beta downloads.
+Use these downloads for HackDesk v0.1.
 
 <template v-if="data.stable">
 <p>The listed stable release is v{{ data.stable.version }}.</p>
@@ -103,7 +101,7 @@ The stable download channel currently contains the older v0.1 series. Its instal
 
 ### macOS legacy install
 
-The Homebrew cask currently installs v0.1.5, not the v2 beta. Trust the official tap, install it, then remove quarantine:
+The Homebrew cask installs v0.1.5. Trust the official tap, install the app, then remove quarantine.
 
 ```sh
 brew trust --tap eastsun5566/hackdesk && brew install --cask eastsun5566/hackdesk/hackdesk
@@ -114,7 +112,7 @@ If needed, use the **Open Anyway** steps above. Only use these overrides for off
 
 ### Windows legacy install
 
-For the older Windows package, use:
+Install v0.1 with WinGet.
 
 ```sh
 winget install EastSun5566.HackDesk

@@ -61,7 +61,7 @@ export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { activ
       <SettingsSwitchRow
         id="settings-quick-capture-keep-open"
         label="Keep open after capture"
-        description="Each Quick Hack starts pinned, ready for the next idea. The pin in the popup changes this until it closes."
+        description="Start Quick Hack pinned. Use the pin to change it for this session."
         checked={settings?.keepOpen ?? defaultQuickCaptureSettings.keepOpen}
         disabled={busy || !settings}
         onCheckedChange={checked => void save({ keepOpen: checked })}

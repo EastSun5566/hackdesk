@@ -159,7 +159,7 @@ describe('AgentAccessSection', () => {
 
     await waitFor(() => expect(settings.update).toHaveBeenCalledWith({ agentBridge: { enabled: true } }));
     await waitFor(() => expect(toggle).toBeChecked());
-    expect(await screen.findByText(/On while HackDesk is open/)).toBeTruthy();
+    expect(await screen.findByText(/Active while HackDesk is open/)).toBeTruthy();
   });
 
   it('resets access with a new token while it runs', async () => {
@@ -176,14 +176,14 @@ describe('AgentAccessSection', () => {
   it('says when access is on but could not start', async () => {
     installApi({ enabled: true, info: { running: false, skills: [skill('claude'), skill('agents')], command: null } });
     render(<AgentAccessSection active />);
-    expect(await screen.findByText(/could not start agent access/)).toBeTruthy();
+    expect(await screen.findByText(/Could not start access/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reset Access' })).toBeDisabled();
   });
 
   it('installs, updates and removes the skill', async () => {
     const { agentBridge } = installApi();
     render(<AgentAccessSection active />);
-    expect(await screen.findByText(/Not installed/)).toBeTruthy();
+    expect(await screen.findByText(/Skill not installed/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Install Skill' }));
     await waitFor(() => expect(agentBridge.installSkill).toHaveBeenCalledOnce());
@@ -192,7 +192,7 @@ describe('AgentAccessSection', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Skill' }));
     await waitFor(() => expect(agentBridge.removeSkill).toHaveBeenCalledOnce());
-    expect(await screen.findByText(/Not installed/)).toBeTruthy();
+    expect(await screen.findByText(/Skill not installed/)).toBeTruthy();
   });
 
   it('lists every agent it installed for, and offers no install with nothing left to install', async () => {
@@ -210,7 +210,7 @@ describe('AgentAccessSection', () => {
   it('offers Install only while an agent found here lacks the skill', async () => {
     installApi({ info: { running: false, skills: [skill('claude', { conflict: true }), skill('cursor', { detected: false })], command: null } });
     render(<AgentAccessSection active />);
-    expect(await screen.findByText(/Not installed/)).toBeTruthy();
+    expect(await screen.findByText(/Skill not installed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Install Skill' })).toBeNull();
   });
 

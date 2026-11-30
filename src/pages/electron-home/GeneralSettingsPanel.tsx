@@ -30,7 +30,7 @@ export function GeneralSettingsPanel({
         <SettingsRow
           label="Window title"
           htmlFor={SETTINGS_TITLE_ID}
-          description={titleInvalid ? 'Give the window a title; an empty title never saves.' : undefined}
+          description={titleInvalid ? 'Enter a window title.' : undefined}
         >
           <SettingsInput
             id={SETTINGS_TITLE_ID}

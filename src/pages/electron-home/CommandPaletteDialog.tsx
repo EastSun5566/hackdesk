@@ -439,11 +439,6 @@ export function CommandPaletteDialog({
   const hasAppearanceResults = themeModeResults.length > 0 || themePresetResults.length > 0;
   const showFinderAction = isCommands && shouldShowFinderQuickAction(search);
   const dialogTitle = isQuickOpen ? 'Quick Open' : state.mode === 'choose-note-folder' ? 'Choose Note Location' : state.mode === 'move-folder' ? 'Move Folder' : isMoveNote ? 'Move Note to Folder' : 'Command Palette';
-  const dialogDescription = isQuickOpen
-    ? 'Search notes and folders. Press Escape for commands.'
-    : isMoveNote
-      ? 'Choose a destination folder.'
-      : 'Search and run commands.';
   const searchLabel = isQuickOpen
     ? 'Search notes and folders'
     : isMoveNote
@@ -476,7 +471,7 @@ export function CommandPaletteDialog({
       <DialogContent placement="top" layout="flush" motion="quick" className="max-w-xl overflow-hidden" showCloseButton={false}>
         <DialogHeader className="sr-only">
           <DialogTitle>{dialogTitle}</DialogTitle>
-          <DialogDescription>{dialogDescription}</DialogDescription>
+          {isQuickOpen ? <DialogDescription>Press Esc for commands.</DialogDescription> : null}
         </DialogHeader>
         <Command variant="palette" loop key={`${state.mode}:${state.open}`} label={searchLabel} shouldFilter={false} defaultValue={state.mode === 'choose-note-folder' ? `folder ${folderResults.find((folder) => folder.id === selectedFolderId)?.label ?? ''}` : undefined}>
           <CommandInput

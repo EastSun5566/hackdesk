@@ -124,7 +124,7 @@ export function AdvancedSettingsPanel({
         <SettingsSwitchRow
           id="settings-split-status-line"
           label="Split status line"
-          description="Keep sidebar keys under the sidebar and editor status under the editor, instead of swapping the line on focus."
+          description="Show sidebar shortcuts and editor status side by side."
           checked={splitStatusLine}
           onCheckedChange={setSplitStatusLine}
         />
@@ -133,7 +133,7 @@ export function AdvancedSettingsPanel({
       <SettingsSection title="Reset">
         <SettingsActionRow
           label="Reset all settings"
-          description="Puts every preference back to its default and signs out of HackMD."
+          description="Restores defaults and signs you out of HackMD."
           action={(
             <Button
               ref={resetButtonRef}
