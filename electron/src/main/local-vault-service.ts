@@ -160,19 +160,23 @@ function getOversizedMarkdownMessage(relativePath: string) {
 }
 
 /**
- * Checks each folder a scan reads notes from once, instead of every note's full path: the same
- * check, since a note's own `lstat` below already rejects a symlinked file.
+ * Checks the folders a scan reads notes from. The full check (every path segment) runs once per
+ * folder; before each note is read, one `realpath` of its folder confirms no segment has since been
+ * swapped for a symlink, so a swap is caught per note, as before, at one call instead of one per
+ * segment. A note's own `lstat` below already rejects a symlinked file.
  */
 function createScanFolderCheck(vaultRoot: string) {
   const checked = new Map<string, Promise<void>>();
-  return (absolutePath: string) => {
+  return async (absolutePath: string) => {
     const folder = dirname(absolutePath);
     let check = checked.get(folder);
     if (!check) {
       check = assertCanonicalInsideVault(vaultRoot, folder);
       checked.set(folder, check);
     }
-    return check;
+    await check;
+    // The walk never follows symlinks, so a folder it listed is its own canonical path.
+    if (await realpath(folder) !== folder) throw new UnstableVaultScanError('Local vault changed during scanning.');
   };
 }
 

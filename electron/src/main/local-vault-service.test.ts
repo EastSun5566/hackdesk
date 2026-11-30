@@ -1,7 +1,8 @@
 import { link, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { writeFileSync } from 'node:fs';
+import { renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const electronMock = vi.hoisted(() => ({
@@ -157,6 +158,38 @@ describe('LocalVaultService', () => {
     // Once by the walk and once by the check of the deepest folder, not once per note below it.
     expect(calls('lstat', (path) => path === join(root, 'Projects'))).toBe(2);
     expect(calls('realpath', (path) => path.endsWith('.md'))).toBe(0);
+    // Once by the folder check, then once per note to catch a folder swapped for a symlink mid-scan.
+    expect(calls('realpath', (path) => path === join(root, 'Projects', 'Deep', 'Deeper'))).toBe(4);
+  });
+
+  it('skips notes whose folder is swapped for a symlink after the folder was checked', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'hackdesk-local-outside-'));
+    try {
+      await mkdir(join(vaultPath, 'Notes'), { recursive: true });
+      for (const name of ['One.md', 'Two.md', 'Three.md']) {
+        await writeFile(join(vaultPath, 'Notes', name), 'inside');
+        await writeFile(join(outside, name), 'outside');
+      }
+      const folder = join(await realpath(vaultPath), 'Notes');
+      let swapped = false;
+      // The folder check passes, then the folder is swapped before any of its notes is read.
+      fsProbe.realpathOverride.mockImplementation((path) => {
+        if (swapped || path !== folder) return undefined;
+        swapped = true;
+        renameSync(folder, join(vaultPath, 'Moved'));
+        symlinkSync(outside, folder, process.platform === 'win32' ? 'junction' : 'dir');
+        return folder;
+      });
+
+      const snapshot = await scanLocalVault(vaultPath);
+
+      expect(swapped).toBe(true);
+      expect(snapshot.notes.map((note) => note.relativePath).sort()).toEqual(['Moved/One.md', 'Moved/Three.md', 'Moved/Two.md']);
+      const outsideHash = createHash('sha256').update('outside').digest('hex');
+      expect(snapshot.notes.some((note) => note.revision.contentHash === outsideHash)).toBe(false);
+    } finally {
+      await rm(outside, { force: true, recursive: true });
+    }
   });
 
   it('creates notes with collision-safe names and preserves stable IDs after reads', async () => {
