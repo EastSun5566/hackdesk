@@ -802,13 +802,6 @@ export function Home() {
     switchWorkspaceScope,
   } = useElectronHomeCommandPalette({
     localVaultId: vaultSession.vaultId,
-    localVaultEntryId: settingsQuery.data?.localVault.activeVaultId ?? null,
-    localVaults: settingsQuery.data?.localVault.vaults ?? [],
-    onSwitchLocalVault: (vaultId: string) => {
-      void localVaultActions.switchLocalVault(vaultId).catch((error) => {
-        toast.error(error instanceof Error ? error.message : 'Failed to switch local vault.');
-      });
-    },
     displayScope,
     expandNavigator,
     focusNavigator: () => focusZone('navigator'),
@@ -1399,7 +1392,6 @@ export function Home() {
     selectedFolderLabel,
     onOnboardingConnected: handleOnboardingConnected,
     settings,
-    user,
   });
 
   const leaderLevel = overlays.leaderPath && getLeaderLevel(overlays.leaderPath, {

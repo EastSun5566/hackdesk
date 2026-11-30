@@ -94,9 +94,9 @@ describe('Home quick open, recent notes and workspace switching', () => {
     await findRenderedNoteTitle('Product Plan');
     await editNote();
     await screen.findByRole('status', { name: 'Sync state: Unsaved' });
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and commands…'), { target: { value: 'design' } });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
+    fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'design' } });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Design Spec/ }));
 
     expect(await findRenderedNoteTitle('Design Spec')).toBeInTheDocument();
@@ -105,7 +105,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(await findRenderedNoteTitle('Product Plan')).toBeInTheDocument();
   });
 
-  it('quick-opens a folder from the command palette', async () => {
+  it('quick-opens a folder', async () => {
     const folderNote = { ...note, id: 'folder-note', title: 'Folder Note', shortId: 'folder-note', folderPaths: [folder] };
     const rootNote = { ...note, id: 'root-note', title: 'Root Note', shortId: 'root-note', folderPaths: [] };
     const api = createApi({
@@ -118,10 +118,10 @@ describe('Home quick open, recent notes and workspace switching', () => {
 
     renderHome(api);
     await findNoteRow('Folder Note');
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
 
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and commands…'), { target: { value: 'Projects' } });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
+    fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'Projects' } });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Projects/ }));
 
     await selectCurrentFolderScope();
@@ -133,7 +133,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(queryNoteRow('Root Note')).not.toBeInTheDocument();
   });
 
-  it('quick-opens the Root folder from the command palette', async () => {
+  it('quick-opens the Root folder', async () => {
     const folderNote = { ...note, id: 'folder-note', title: 'Folder Note', shortId: 'folder-note', folderPaths: [folder] };
     const rootNote = { ...note, id: 'root-note', title: 'Root Note', shortId: 'root-note', folderPaths: [] };
     const api = createApi({
@@ -146,10 +146,10 @@ describe('Home quick open, recent notes and workspace switching', () => {
 
     renderHome(api);
     await findNoteRow('Root Note');
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
 
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and commands…'), { target: { value: 'Root' } });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
+    fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'Root' } });
     const folders = await within(palette).findByRole('group', { name: 'Folders' });
     fireEvent.click(within(folders).getByRole('option', { name: /^Root/ }));
 
@@ -179,7 +179,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
 
     const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and commands…'), { target: { value: 'Design' } });
+    fireEvent.change(within(palette).getByPlaceholderText('Search commands…'), { target: { value: 'Design' } });
     fireEvent.click(await within(palette).findByText('Show Finder Results for “Design”'));
 
     expect(screen.queryByRole('dialog', { name: 'Command Palette' })).not.toBeInTheDocument();
@@ -189,7 +189,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(queryNoteRow('Product Plan')).not.toBeInTheDocument();
   });
 
-  it('records selected notes and shows them in command palette recent notes', async () => {
+  it('records selected notes and shows them in Quick Open recent notes', async () => {
     const notes = [
       { ...note, id: 'note-product', title: 'Product Plan', shortId: 'product', updatedAtMillis: 3000 },
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
@@ -211,14 +211,12 @@ describe('Home quick open, recent notes and workspace switching', () => {
       teamPath: null,
     });
 
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
 
-    expect(within(palette).getByText('Recent notes')).toBeInTheDocument();
-    expect(within(palette).getByText('Workspaces')).toBeInTheDocument();
-    expect(within(palette).getByText('Quick Actions')).toBeInTheDocument();
-    expect(within(palette).queryByText('Notes')).not.toBeInTheDocument();
-    expect(within(palette).queryByText('Folders')).not.toBeInTheDocument();
+    expect(Array.from(palette.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual([
+      'Recent notes',
+    ]);
     expect(within(palette).getAllByText('Product Plan')).toHaveLength(1);
   });
 
@@ -251,9 +249,9 @@ describe('Home quick open, recent notes and workspace switching', () => {
 
     renderHome(api);
     await findNoteRow('Product Plan', { timeout: 5_000 });
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
 
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     const recentGroup = within(palette).getByText('Recent notes').closest('[cmdk-group]')!;
     fireEvent.click(within(recentGroup as HTMLElement).getByRole('option', { name: /Design Spec/ }));
 
@@ -298,8 +296,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
     await findRenderedNoteTitle('Product Plan');
     await editNote();
     await screen.findByRole('status', { name: 'Sync state: Unsaved' });
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     fireEvent.click(within(palette).getAllByText('Design Spec')[0]);
 
     expect(await findRenderedNoteTitle('Design Spec')).toBeInTheDocument();
@@ -349,8 +347,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
 
     renderHome(api);
     await waitFor(() => expect(getSnapshot).toHaveBeenCalledOnce());
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     expect(within(palette).queryByText('Local Recent')).not.toBeInTheDocument();
 
     expect(JSON.parse(window.localStorage.getItem(ELECTRON_RECENT_NOTES_STORAGE_KEY) ?? '[]')).toEqual([
@@ -418,16 +416,16 @@ describe('Home quick open, recent notes and workspace switching', () => {
 
     renderHome(api);
     await findNoteRow('Test note', { timeout: 5_000 });
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
 
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     fireEvent.click(within(palette).getByText('Team Recent'));
 
     await waitFor(() => expect(api.hackmd.listTeamNotes).toHaveBeenCalledWith('team-workspace'));
     expect(await findRenderedNoteTitle('Team Recent')).toBeInTheDocument();
   });
 
-  it('switches workspaces from command palette workspace results', async () => {
+  it('switches workspaces from the switcher that Cmd+Shift+O opens', async () => {
     const api = createApi({
       hackmd: {
         ...createApi().hackmd,
@@ -451,11 +449,10 @@ describe('Home quick open, recent notes and workspace switching', () => {
 
     renderHome(api);
     await findNoteRow('Test note', { timeout: 5_000 });
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    fireEvent.keyDown(window, { key: 'o', metaKey: true, shiftKey: true });
 
-    const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and commands…'), { target: { value: 'team-workspace' } });
-    fireEvent.click(await within(palette).findByText('Team Workspace'));
+    const switcher = await screen.findByRole('dialog', { name: 'Workspaces' });
+    fireEvent.click(await within(switcher).findByText('Team Workspace'));
 
     await waitFor(() => expect(api.hackmd.listTeamNotes).toHaveBeenCalledWith('team-workspace'));
     expect(JSON.parse(window.localStorage.getItem(LAST_WORKSPACE_SCOPE_KEY) ?? '{}')).toMatchObject({
@@ -477,7 +474,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
 
     const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and commands…'), { target: { value: 'history' } });
+    fireEvent.change(within(palette).getByPlaceholderText('Search commands…'), { target: { value: 'history' } });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Go to History/ }));
 
     await waitFor(() => expect(api.hackmd.listHistory).toHaveBeenCalledWith(40));

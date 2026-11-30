@@ -15,9 +15,6 @@ import type { OverlayControls } from './workbench-overlays';
 
 export type ElectronHomeCommandPaletteOptions = {
   localVaultId?: string | null;
-  localVaultEntryId?: string | null;
-  localVaults?: { id: string; path: string }[];
-  onSwitchLocalVault?: (vaultId: string) => void;
   displayScope: WorkspaceScope;
   expandNavigator: () => void;
   focusNavigator: () => void;
@@ -42,9 +39,6 @@ export type ElectronHomeCommandPaletteOptions = {
 
 export function useElectronHomeCommandPalette({
   localVaultId,
-  localVaultEntryId,
-  localVaults,
-  onSwitchLocalVault,
   displayScope,
   expandNavigator,
   focusNavigator,
@@ -97,11 +91,8 @@ export function useElectronHomeCommandPalette({
     handleQuickOpenFolder,
     handleQuickOpenNote,
     handleQuickOpenRecentNote,
-    handleQuickOpenWorkspace,
   } = useWorkbenchQuickOpen({
     localVaultId,
-    localVaultEntryId,
-    onSwitchLocalVault,
     expandNavigator,
     focusNavigator,
     isWorkspaceFetching,
@@ -133,12 +124,10 @@ export function useElectronHomeCommandPalette({
 
   return {
     commandPaletteProps: {
-      localVaults,
       folderTree: tree,
       onSelectFolder: handleQuickOpenFolder,
       onSelectNote: handleQuickOpenNote,
       onSelectRecentNote: handleQuickOpenRecentNote,
-      onSelectWorkspace: handleQuickOpenWorkspace,
       onShowFinderResults: handleShowFinderResults,
       onStateChange: (next: CommandPaletteState) => overlayControls.set('palette', next),
       recentNotes,
@@ -146,7 +135,6 @@ export function useElectronHomeCommandPalette({
       selectedFolderId,
       selectedNoteId,
       state: palette,
-      teams,
     },
     openPalette,
     openQuickOpen,

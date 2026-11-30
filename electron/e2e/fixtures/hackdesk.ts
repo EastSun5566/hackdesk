@@ -176,7 +176,7 @@ export async function runCommand(page: Page, label: string) {
   // Only an open palette counts. The one closed by the previous command can still be in the page
   // while it finishes closing, and in a window without focus that can take seconds.
   const palette = page.locator('[role="dialog"]:not([data-closed])');
-  const search = palette.getByRole('combobox', { name: 'Search notes, folders, and commands' });
+  const search = palette.getByRole('combobox', { name: 'Search commands' });
   // Right after launch the window can take the key before its shortcuts are listening.
   await expect(async () => {
     if (!(await search.isVisible())) await page.keyboard.press(`${primary}+Shift+P`);

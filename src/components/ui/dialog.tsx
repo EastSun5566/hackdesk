@@ -38,14 +38,20 @@ const DialogClose = React.forwardRef<
 ));
 DialogClose.displayName = 'DialogClose';
 
+const dialogOverlayMotionClassNames = {
+  default: 'ease-out data-[closed]:ease-in data-[open]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[open]:fade-in-0 motion-reduce:animate-none',
+  quick: 'duration-100 ease-out data-[open]:animate-in data-[open]:fade-in-0 motion-reduce:animate-none',
+} as const;
+
 const DialogOverlay = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Backdrop>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Backdrop>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Backdrop> & { motion?: keyof typeof dialogOverlayMotionClassNames }
+>(({ className, motion = 'default', ...props }, ref) => (
   <DialogPrimitive.Backdrop
     ref={ref}
     className={cn(
-      'fixed inset-0 bg-background-overlay ease-out data-[closed]:ease-in data-[open]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[open]:fade-in-0 motion-reduce:animate-none',
+      'fixed inset-0 bg-background-overlay',
+      dialogOverlayMotionClassNames[motion],
       OVERLAY_LAYER_CLASS,
       className,
     )}
@@ -76,6 +82,13 @@ const dialogLayoutClassNames = {
   default: '',
   // Edge to edge: the dialog's sections bring their own padding and dividers.
   flush: 'gap-0 p-0',
+} as const;
+
+const dialogMotionClassNames = {
+  default: 'duration-150 ease-out data-[closed]:ease-in data-[open]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[open]:fade-in-0 data-[closed]:zoom-out-95 data-[open]:zoom-in-95 motion-reduce:animate-none',
+  // For a dialog opened and dismissed many times a minute, such as the command palette: a short
+  // fade in, and gone at once on close so whatever it ran shows without waiting for it.
+  quick: 'duration-100 ease-out data-[open]:animate-in data-[open]:fade-in-0 motion-reduce:animate-none',
 } as const;
 
 const dialogPlacementClassNames = {
@@ -116,8 +129,9 @@ const DialogContent = React.forwardRef<
     size?: keyof typeof dialogSizeClassNames;
     placement?: keyof typeof dialogPlacementClassNames;
     layout?: keyof typeof dialogLayoutClassNames;
+    motion?: keyof typeof dialogMotionClassNames;
   }
->(({ className, children, showCloseButton = true, size = 'default', placement = 'center', layout = 'default', finalFocus, ...props }, ref) => {
+>(({ className, children, showCloseButton = true, size = 'default', placement = 'center', layout = 'default', motion = 'default', finalFocus, ...props }, ref) => {
   const popupRef = React.useRef<HTMLDivElement | null>(null);
   const setPopupRef = React.useCallback((element: HTMLDivElement | null) => {
     popupRef.current = element;
@@ -127,13 +141,14 @@ const DialogContent = React.forwardRef<
   const defaultFinalFocus = useDefaultFinalFocus(popupRef);
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay motion={motion} />
       <DialogPrimitive.Viewport className={cn('fixed inset-0 grid place-items-center', OVERLAY_LAYER_CLASS)}>
         <DialogPrimitive.Popup
           ref={setPopupRef}
           finalFocus={finalFocus ?? defaultFinalFocus}
           className={cn(
-            'relative grid w-full gap-4 rounded-lg border border-border-default bg-background-raised p-5 text-text-default duration-150 ease-out data-[closed]:ease-in data-[open]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[open]:fade-in-0 data-[closed]:zoom-out-95 data-[open]:zoom-in-95 motion-reduce:animate-none',
+            'relative grid w-full gap-4 rounded-lg border border-border-default bg-background-raised p-5 text-text-default',
+            dialogMotionClassNames[motion],
             ELEVATED_SURFACE_CLASS,
             dialogSizeClassNames[size],
             dialogPlacementClassNames[placement],
