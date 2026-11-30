@@ -36,7 +36,6 @@ export function AppearanceSettingsPanel({
     <SettingsPage>
       <SettingsSection
         title="Theme"
-        description="Every change applies at once."
         onRevert={onRevertTheme}
         revertLabel="Reset theme to system mode and the default preset"
       >
@@ -48,7 +47,7 @@ export function AppearanceSettingsPanel({
         />
       </SettingsSection>
       <SettingsSection title="Code blocks" onRevert={() => setCodeTheme(DEFAULT_CODE_THEME)} revertLabel="Match code colors to the app theme">
-        <SettingsRow label="Syntax colors" htmlFor="settings-code-theme" description="Colors for code in notes, in light and dark mode. The block keeps the theme's background.">
+        <SettingsRow label="Syntax colors" htmlFor="settings-code-theme">
           <Select value={codeTheme} onValueChange={(value) => { if (isCodeThemeId(value)) setCodeTheme(value); }}>
             <SelectTrigger id="settings-code-theme" aria-label="Syntax colors" className="w-full">
               <SelectLabelValue value={codeTheme} labels={Object.fromEntries(CODE_THEMES.map((theme) => [theme.id, theme.name]))} />
@@ -64,13 +63,12 @@ export function AppearanceSettingsPanel({
         <SettingsSwitchRow
           id="settings-tree-guides"
           label="Indent guides"
-          description="Lines that connect a folder to what it contains."
           checked={showTreeGuides}
           onCheckedChange={setTreeGuides}
         />
         {/* Only the macOS window has a material behind it to show through. */}
         {platform === 'darwin' ? (
-          <SettingsRow label="Translucency" htmlFor="settings-sidebar-translucency" description="Lets what is behind the window show through the sidebar and frame, blurred. Notes stay opaque.">
+          <SettingsRow label="Translucency" htmlFor="settings-sidebar-translucency" description="Applies to the sidebar and window frame.">
             <Select value={translucency} onValueChange={(value) => { if (isSidebarTranslucency(value)) setSidebarTranslucency(value); }}>
               <SelectTrigger id="settings-sidebar-translucency" aria-label="Translucency" className="w-full">
                 <SelectLabelValue value={translucency} labels={SIDEBAR_TRANSLUCENCY_LABELS} />
@@ -86,7 +84,6 @@ export function AppearanceSettingsPanel({
         <SettingsSwitchRow
           id="settings-status-line"
           label="Status line"
-          description="The line along the bottom of the window, with keys you can press."
           checked={showStatusLine}
           onCheckedChange={setStatusLineVisible}
         />

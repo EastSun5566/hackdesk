@@ -223,7 +223,7 @@ describe('SettingsDialog: appearance, title, app icon', () => {
 
     const title = screen.getByLabelText('Window title');
     fireEvent.change(title, { target: { value: '' } });
-    expect(screen.getByText(/an empty title never saves/i)).toBeVisible();
+    expect(screen.getByText('Enter a window title.')).toBeVisible();
     fireEvent.submit(title.closest('form')!);
     expect(onSave).not.toHaveBeenCalled();
     fireEvent.blur(title);

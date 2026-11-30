@@ -5,40 +5,38 @@ outline: deep
 
 # Work with coding agents
 
-Coding agents on your computer, such as Claude Code or Codex, can use HackDesk while it is open. They can search and read your notes, see the note you are editing, open drafts, and propose changes. An agent never saves a note: you review each change in HackDesk and save it yourself.
-
-Agent access is off by default.
+Agent access is off by default. Turn it on to let local coding agents read notes, open drafts, and propose edits while HackDesk runs. You review proposals and save changes.
 
 ## Turn it on
 
 1. Open **Settings → AI → Agent access** and choose **Set Up Agent Access…**.
-2. Review what programs running under your account can read. Choose which tools to install and select **Enable Agent Access**. The Skill teaches agents how to connect, and the optional `hackdesk` command gives them shorter commands. With both choices cleared, agents can still use the local API.
-3. Start a new agent session and ask about your notes, for example: "Find my notes about the release plan in HackDesk and summarize them."
+2. Review the access summary, select any tools you want, and choose **Enable Agent Access**.
+3. Start a new agent session. For example, ask it to find and summarize your release notes in HackDesk.
 
-HackDesk puts the Skill in `~/.agents/skills` and in the supported agent folders it finds on your computer. Choose **Update Skill** after installing another supported agent. To open folders and notes from the terminal, follow the [command setup for your platform](#use-hackdesk-from-a-terminal). Agent access can stay off.
+Both tools are optional. The skill teaches the agent to connect through the local API or the `hackdesk` command. HackDesk installs the skill in `~/.agents/skills` and in the supported agent folders it finds. Choose **Update Skill** after installing another supported agent.
 
-Keep HackDesk open while the agent works. On Windows and Linux, closing the last window quits HackDesk; on macOS, HackDesk keeps running in the background with no windows, but drafts and proposals need an open window.
+Keep a HackDesk window open for drafts and proposals. On macOS, agents can still read notes while HackDesk runs without a window.
 
-To stop access, turn off **Let coding agents use HackDesk**. It stays off after a restart, and any installed tools remain available for next time.
+Turn off **Let coding agents use HackDesk** to stop access. HackDesk remembers your choice after restart.
 
 ## Use HackDesk from a terminal
 
-HackDesk comes with a `hackdesk` command for your terminal and for agents. It opens folders and notes in HackDesk, and gives agents shorter commands than the API: it finds the port and token for them and turns Markdown into the JSON HackDesk expects.
+Use `hackdesk .` to open the current folder. Opening folders and notes from a terminal works with Agent access off.
 
-**macOS and Linux:** choose **Install Command** under **Agent access** in **Settings → AI**. HackDesk links `~/.local/bin/hackdesk` to the script inside the app, so no administrator password is needed; on Linux it writes a copy that names the AppImage. If your shell can't find `hackdesk` afterwards, add `~/.local/bin` to `PATH` in your shell's startup file, for example `export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc`. On macOS, move HackDesk to your Applications folder first: an app opened straight from Downloads or from its disk image runs from a temporary place, so HackDesk won't link to it. If you move HackDesk or start a new AppImage, choose **Update Command**. **Remove Command** deletes only what HackDesk installed; it never replaces another program's `hackdesk`.
+On macOS, move HackDesk to Applications first. On macOS or Linux, open **Settings → AI → Agent access** and choose **Install Command**. If your shell cannot find `hackdesk`, add `~/.local/bin` to `PATH`. For example, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc`. Choose **Update Command** if you move the app or switch to a new AppImage.
 
-**Windows:** HackDesk does not change your `PATH` itself. Choose **Copy Folder Path** and add that folder to `Path` under your user variables in **Edit environment variables for your account** (search for it in the Start menu), then open a new terminal. The command runs in Command Prompt and PowerShell.
+On Windows, choose **Copy Folder Path** in the same settings. In **Edit environment variables for your account**, add that folder to your user `Path`, then open a new Command Prompt or PowerShell window.
 
 ### Open folders and notes
 
 | Command | What it does |
 | --- | --- |
 | `hackdesk` | Opens HackDesk. |
-| `hackdesk .` or `hackdesk <folder>` | Opens the folder in the window in front. A folder already in **Settings → Vault** opens at once; a folder inside one opens that vault. Any other folder becomes a vault only after you confirm, because HackDesk then keeps its notes' IDs in a `.hackdesk` folder inside it. |
+| `hackdesk .` or `hackdesk <folder>` | Opens the folder or its vault. Confirm before adding a new vault. HackDesk stores note IDs in a `.hackdesk` folder inside it. |
 | `hackdesk <file>.md` | Opens the note. For a file outside your vaults, HackDesk asks to add its folder first. |
-| `hackdesk open <path>` | The same, for a folder named like one of the commands below. |
+| `hackdesk open <path>` | Opens a path even if its name matches a command. |
 
-On macOS you can also open a Markdown (`.md`) file from Finder's **Open With** menu, or drop a folder or `.md` file on HackDesk's Dock icon. HackDesk does not ask to be the default app for either.
+On macOS, open a Markdown file through Finder’s **Open With** menu, or drop it on the HackDesk Dock icon. You can also drop a folder on the icon.
 
 ### Commands for agents
 
@@ -53,8 +51,6 @@ These need HackDesk open with agent access on. Each prints JSON or Markdown, and
 | `hackdesk editor` | The open tabs; `--content` prints the active tab's text, unsaved edits included. |
 | `hackdesk draft [<file>]` | Opens a new, unsaved draft with the file's text, or the text piped in. |
 | `hackdesk propose --base <file> [<file>]` | Proposes new text for the active tab (`--tab <id>` for another); `--base` holds the text the change started from. It waits until you accept or discard the change and prints the outcome; `--no-wait` prints an id for `hackdesk proposal <id>` instead. |
-
-The skill HackDesk installs teaches agents these commands, and the API for when the command is not installed.
 
 ## What agents can do
 
@@ -78,4 +74,4 @@ HackDesk refuses a proposal when the note changed after the agent read it, and s
 - **Reset Access** replaces the token, so agents that hold the old one are cut off.
 - Note text an agent reads goes to that agent and its provider, under the terms you have with them.
 
-Turn off **Let coding agents use HackDesk** to stop all access. **Remove Skill** deletes the skill HackDesk installed.
+**Remove Skill** removes the instructions HackDesk installed.

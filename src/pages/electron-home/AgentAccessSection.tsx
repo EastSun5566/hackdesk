@@ -30,7 +30,7 @@ function describeSkills(skills: AgentSkillTarget[]) {
   const installed = skills.filter(target => target.installed);
   const conflicts = skills.filter(target => target.conflict);
   const parts = [
-    installed.length ? `Installed for ${joinLabels(installed)}.` : 'Tells agents how to use HackDesk. Not installed.',
+    installed.length ? `Installed for ${joinLabels(installed)}.` : 'Skill not installed.',
     conflicts.length ? `Another skill named hackdesk is already there for ${joinLabels(conflicts)}; HackDesk left it alone.` : '',
   ];
   return parts.filter(Boolean).join(' ');
@@ -39,14 +39,14 @@ function describeSkills(skills: AgentSkillTarget[]) {
 function describeCommand(command: HackDeskCommandInfo) {
   if (command.method === 'path') {
     return command.installed
-      ? 'hackdesk is in your PATH. Run hackdesk . in a folder to open it, or hackdesk --help.'
-      : `Opens folders and notes from a terminal, and lets agents use HackDesk without curl. Add ${command.location} to your PATH to use it.`;
+      ? 'hackdesk is on your PATH.'
+      : `Add ${command.location} to your PATH.`;
   }
   if (command.blocked) return command.blocked;
-  if (command.installed) return `Installed at ${command.location}. Run hackdesk . in a folder to open it, or hackdesk --help. If your shell can’t find it, add ~/.local/bin to PATH.`;
+  if (command.installed) return `Installed at ${command.location}.`;
   if (command.outdated) return `${command.location} belongs to another copy of HackDesk. Update it to use this one.`;
   if (command.conflict) return `Another program’s file is at ${command.location}; HackDesk left it alone.`;
-  return 'Opens folders and notes from a terminal with hackdesk ., and lets agents use HackDesk without curl. Installs in ~/.local/bin; no administrator password needed.';
+  return 'Open folders and notes from your terminal.';
 }
 
 /** Whether Install would put the skill somewhere it is not yet: an agent found here without it. */
@@ -159,14 +159,12 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   return (
     <SettingsSection
       title="Agent access"
-      description="Coding agents on this computer, such as Claude Code or Codex."
       onRevert={() => setAccess(defaultAgentBridgeSettings.enabled)}
       revertLabel="Turn agent access off"
     >
       {error && !setup ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
       <SettingsActionRow
-        label="Agent setup"
-        description="Enable access and install the tools your agent can use."
+        label="Setup"
         action={(
           <Button
             ref={setupButton}
@@ -185,7 +183,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
       <SettingsSwitchRow
         id="settings-agent-access"
         label="Let coding agents use HackDesk"
-        description="Agents can search and read your Local Vault notes and the HackMD notes you opened, see the note you are editing, open drafts and propose changes for you to accept. They never save a note."
+        description="Programs running as you can read Local Vault notes, cached HackMD notes, and unsaved edits. They can open drafts and propose edits. You review and save changes."
         checked={on}
         disabled={busy || enabled === null}
         onCheckedChange={setAccess}
@@ -195,8 +193,8 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
           label="Access"
           descriptionRole="status"
           description={info?.running
-            ? 'On while HackDesk is open, for programs running as you. Reset Access cuts off agents that hold the current token.'
-            : 'HackDesk could not start agent access. Turn it off and on again.'}
+            ? 'Active while HackDesk is open. Reset Access replaces the token.'
+            : 'Could not start access. Turn it off and on again.'}
           action={(
             <Button variant="secondary" size="sm" disabled={busy || !info?.running} onClick={() => void run(() => bridge.resetAccess())}>
               Reset Access
@@ -263,8 +261,8 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
             <AlertDialogHeader>
               <AlertDialogTitle>Set Up Agent Access</AlertDialogTitle>
               <AlertDialogDescription>
-                Programs running under your operating system account can read your Local Vault, cached HackMD notes,
-                and the text you are editing. They can open drafts and propose changes. You review proposals and save notes yourself.
+                Programs running as you can read Local Vault notes, cached HackMD notes, and the note you’re editing, including unsaved text.
+                Agents can open drafts and propose edits. You review and save changes.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="grid gap-3 text-sm">

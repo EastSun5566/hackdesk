@@ -67,7 +67,6 @@ export function OfflineSettingsSection({ active, resetSignal = 0 }: { active: bo
   return (
     <SettingsSection
       title="Offline and search"
-      description="Only opened HackMD notes are cached."
       onRevert={revertSection}
       revertLabel="Keep opened HackMD notes offline"
     >
@@ -85,7 +84,7 @@ export function OfflineSettingsSection({ active, resetSignal = 0 }: { active: bo
       <SettingsActionRow
         label="Cached notes"
         descriptionRole="status"
-        description={status ? `${cached} HackMD ${cached === 1 ? 'note' : 'notes'} kept${cached ? ` · ${formatBytes(status.hackmdBytes)}` : ''}` : 'Checking…'}
+        description={status ? `${cached} HackMD ${cached === 1 ? 'note' : 'notes'}${cached ? ` · ${formatBytes(status.hackmdBytes)}` : ''}` : 'Checking…'}
         action={(
           <Button variant="secondary" size="sm" disabled={busy || !cached} onClick={() => void run(() => api.noteIndex!.clear())}>
             Clear Cached Notes

@@ -5,23 +5,21 @@ outline: deep
 
 # Work with notes
 
-Open notes in tabs, arrange them in panes, and save them to a Local Vault or HackMD. To connect a workspace, [get started](./intro.md).
+Work with local Markdown files or HackMD notes in tabs and split panes. If you need to connect a workspace, see [Get started](./intro.md).
 
 <EditorShowcase description="with project plan and release checklist open in separate panes, beside demonstration folders" />
 
-*HackDesk with demonstration notes.*
-
 ## Choose a workspace
 
-Open the workspace switcher at the top of the sidebar:
+Open the workspace switcher at the top of the sidebar or press **Cmd+Shift+O** / **Ctrl+Shift+O**.
 
 - **My Workspace** holds your personal HackMD notes.
 - **Pinned** and **More** list your teams. Hover a team to pin it, or drag a pinned team to reorder it.
 - **Local** holds your Markdown folders, each listed by its folder name. **Add local folder** beside the heading opens another one.
-- **Local workspaces** are named sets of those folders. Opening a set shows every folder in it as its own root in the sidebar, each with its own tree, so the whole set stays in view. Folders keep their order when you open one; drag a folder's row, use **Move Up**/**Move Down** in its context menu, or press **Alt+↑**/**Alt+↓** on it to reorder the set. Create and edit them under **Settings → Vault → Workspaces**.
+- **Local workspaces** show several folders together. Create and edit them in **Settings → Vault → Workspaces**. Reorder folders by dragging them, using **Move Up** or **Move Down**, or pressing **Alt+↑** or **Alt+↓**.
 - **History** shows recent HackMD browsing activity.
 
-Settings and account controls are at the bottom of the sidebar. HackMD workspaces show **My Trash** or **Team Trash** just above the account controls. Press **Cmd+B** on macOS or **Ctrl+B** on Windows/Linux to hide or show the sidebar.
+**My Trash** and **Team Trash** appear above account controls. Toggle the sidebar with **Cmd+B** / **Ctrl+B**.
 
 Switching Local Vaults restores each vault's own tabs and recoverable drafts. Files are not uploaded to HackMD.
 
@@ -35,7 +33,7 @@ Opened HackMD notes remain readable offline, including after a restart. **Cached
 
 Create a folder with **New Folder**. Drag notes and folders to move them, or use **Move Note to Folder…** in the Command Palette. Use a folder's menu to rename or delete it. Local deletion uses the system trash; HackMD deletion affects remote notes.
 
-Press **Cmd+P** / **Ctrl+P** for **Quick Open** to find notes, folders, and workspaces. Press **Cmd+K** / **Ctrl+K** for the **Command Palette** to find actions. If selected text opens AI actions instead, use **Cmd+Shift+P** / **Ctrl+Shift+P**.
+Press **Cmd+P** / **Ctrl+P** to find notes and folders in **Quick Open**. Press **Cmd+Shift+P** / **Ctrl+Shift+P** to find actions in the **Command Palette**.
 
 ## Arrange tabs and panes
 
@@ -47,7 +45,7 @@ Drag a tab's icon or title to reorder it, move it to another pane, or split at a
 2. Open a note in the new pane.
 3. Drag the divider to resize, or choose **Equalize Pane Sizes**.
 
-Split any pane again, up to six panes. Each pane has its own tab strip. Closing a pane's last tab removes that pane; closing the last tab in the workbench leaves it open.
+Split the editor into up to six panes. Closing a pane’s last tab removes that pane if another pane is open.
 
 Choose **Zoom pane**, or press **Cmd+Shift+Enter** / **Ctrl+Shift+Enter**, to fill the editor area with one pane. Repeat to restore the layout. Use **Move Tab to Next Pane** to move a tab between panes.
 
@@ -74,7 +72,7 @@ Templates are notes in a top-level **Templates** folder in the current workspace
 - Choose **New Note from Template…** from the File menu or Command Palette. Edit the new draft, then save it.
 - Choose **Save as Template** from a note's **More actions** menu to copy it into Templates. HackDesk creates the folder if needed.
 
-Template content is copied as written; placeholders are not expanded. Templates saved through HackMD's web app are not exposed by its API. Copy them into the Templates folder to use them here.
+Template content is copied as written; placeholders are not expanded. To use a template from HackMD on the web, copy it into the **Templates** folder.
 
 ## Link and embed notes
 
@@ -135,7 +133,7 @@ Choose a numbered source to open its note. Follow-up questions keep the conversa
 
 ### Work with coding agents
 
-Coding agents such as Claude Code or Codex can search and read your notes, open drafts, and propose changes you accept or discard. Turn on **Agent access** in **Settings → AI**; it is off by default. The `hackdesk` command, installed from the same place, opens a folder or note from a terminal (`hackdesk .`) and gives agents shorter commands. See [Work with coding agents](./agents.md).
+Local agents can read notes, open drafts, and propose edits. Follow [Work with coding agents](./agents.md) to set up access.
 
 ## Dictate
 
@@ -150,6 +148,6 @@ A recording stops after five minutes. Speech recognition runs on your Mac; HackD
 
 Choose **Rename Note** from **More actions** or the Command Palette to change a saved note's title. In a Local Vault, this also renames the file.
 
-Open **Note Details** for comments and backlinks. For HackMD notes, choose **More actions → Note Settings…** for metadata, or **Share Note…** for permissions and links. Press **Escape** to close a dialog or the details panel and return to the note.
+Open **Note Details** for comments and backlinks. For HackMD notes, choose **More actions → Note Settings…** for metadata or **Share Note…** for permissions and links.
 
 For capture outside the main window, use [Quick Hack](./quick-hack.md). For themes, app icons, and editor modes, [customize HackDesk](./config.md).

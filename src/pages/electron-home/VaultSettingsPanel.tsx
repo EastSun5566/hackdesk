@@ -112,7 +112,6 @@ export function VaultSettingsPanel({
       {/* Folders come first: they are what a workspace is made of, and adding one is the first step. */}
       <SettingsSection
         title="Folders"
-        description={isConfigured ? 'Markdown folders on this computer. Notes stay where they are.' : undefined}
         action={isConfigured ? addButton : undefined}
       >
         {vaults.length > 0 ? (
@@ -173,10 +172,7 @@ export function VaultSettingsPanel({
         ) : (
           <div data-settings-flush className="flex flex-col items-center gap-3 px-6 py-8 text-center">
             <HardDrive aria-hidden="true" className="size-6 text-icon-subtle" />
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-text-default">No folders added yet.</p>
-              <p className="text-xs leading-5 text-text-subtle">Pick a folder of Markdown files to read and write notes on this computer.</p>
-            </div>
+            <p className="text-sm font-medium text-text-default">No folders added yet.</p>
             <Button variant="primary" size="sm" disabled={busyAction !== null} onClick={addFolder}>
               {busyAction === 'choose' ? <Spinner /> : <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />}
               Add Folder
@@ -195,7 +191,7 @@ export function VaultSettingsPanel({
       {vaults.length > 1 || workspaces.length > 0 ? (
         <SettingsSection
           title="Workspaces"
-          description="Open several folders together in the sidebar."
+          description="Group folders in the sidebar."
         >
           {workspaces.length > 0 ? (
             <ul data-settings-flush className="m-0 flex list-none flex-col divide-y divide-border-subtle p-0">

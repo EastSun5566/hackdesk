@@ -5,11 +5,11 @@ outline: deep
 
 # Navigate with the keyboard
 
-Use shortcuts for frequent actions, the leader menu to explore commands, and navigation hints to reach visible controls. Change bindings in **Settings → Shortcuts**.
+Use shortcuts, the leader menu, or on-screen hints to work without a mouse.
 
 ## Run commands with a few keys
 
-Press **Space** outside text editing, or **Cmd+J** / **Ctrl+J** anywhere, to open the leader menu. Choose a group, then a command. For example, **Space N N** creates a note; **Cmd+J P S** splits right.
+Press **Space** outside text editing or **Cmd+J** / **Ctrl+J** to open the leader menu. Choose a group, then a command. For example, **Space N N** creates a note. **Cmd+J P S** splits right.
 
 ![Leader menu showing command groups and their keys](/leader-menu.png)
 
@@ -25,15 +25,13 @@ Press **Space** outside text editing, or **Cmd+J** / **Ctrl+J** anywhere, to ope
 | A | AI | A Ask AI, Q Ask Your Notes, D dictate |
 | F | Folder | N new, R rename, X delete |
 
-The menu shows shortcuts and explains unavailable actions. **Backspace** returns to the previous group; **Escape** closes it. **K** opens the Command Palette, **?** shortcut help, and **,** Settings.
-
-Text inputs and editor modes keep their Space key. Use **Cmd+J** / **Ctrl+J** there, including in Helix.
+Press **Backspace** to go back or **Esc** to close the menu. **K** opens the Command Palette, **?** opens shortcut help, and **,** opens Settings.
 
 ## Find commands and shortcuts
 
-Press **Cmd+K** / **Ctrl+K** for the Command Palette. Search for actions, Settings pages, workspaces, or themes. Word order and initials work: `tabs right` or `nn` for New Note.
+Press **Cmd+Shift+P** / **Ctrl+Shift+P** to search commands, Settings pages, and themes. For example, type `nn` to find **New Note**. **Cmd+K** / **Ctrl+K** also opens the Command Palette, or opens AI actions when text is selected and AI is enabled.
 
-With text selected and AI enabled, this shortcut opens AI actions. **Cmd+Shift+P** / **Ctrl+Shift+P** always opens the Command Palette.
+Press **Cmd+P** / **Ctrl+P** for notes and folders. **Esc** moves from Quick Open to the Command Palette. Press it again to close.
 
 Open **Help → Keyboard Shortcuts**, or press `?` outside text editing, to search bindings by region or across all actions.
 
@@ -42,7 +40,9 @@ On Windows and Linux the menu bar is hidden. Press and release **Alt** to show i
 | Action | macOS | Windows / Linux |
 | --- | --- | --- |
 | Quick Open | Cmd+P | Ctrl+P |
-| Command Palette | Cmd+K | Ctrl+K |
+| Command Palette | Cmd+Shift+P | Ctrl+Shift+P |
+| Switch workspace | Cmd+Shift+O | Ctrl+Shift+O |
+| Import Markdown Note | Cmd+O | Ctrl+O |
 | Leader menu | Cmd+J | Ctrl+J |
 | Settings | Cmd+, | Ctrl+, |
 | New note | Cmd+N | Ctrl+N |

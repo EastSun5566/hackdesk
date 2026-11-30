@@ -152,7 +152,6 @@ function ShareDialogContent({
             <PermissionCardRow
               id={readPermissionId}
               label="Read access"
-              description="Who can view this note"
               name="readPermission"
               options={READ_PERMISSION_OPTIONS}
               value={readPermission}
@@ -161,7 +160,6 @@ function ShareDialogContent({
             <PermissionCardRow
               id={writePermissionId}
               label="Write access"
-              description="Who can edit this note"
               name="writePermission"
               options={WRITE_PERMISSION_OPTIONS}
               value={writePermission}
@@ -306,7 +304,6 @@ function ShareDialogContent({
 function PermissionCardRow({
   id,
   label,
-  description,
   name,
   options,
   value,
@@ -314,7 +311,6 @@ function PermissionCardRow({
 }: {
   id: string;
   label: string;
-  description: string;
   name: string;
   options: readonly PermissionOption[];
   value: NotePermissionRole;
@@ -324,7 +320,6 @@ function PermissionCardRow({
     <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:gap-4">
       <div className="sm:w-36 sm:shrink-0">
         <span id={id} className="block font-medium leading-5 text-text-default">{label}</span>
-        <p className="text-xs leading-5 text-text-subtle">{description}</p>
       </div>
       <RadioGroup
         aria-labelledby={id}
