@@ -11,6 +11,7 @@ const fsProbe = vi.hoisted(() => ({
   afterRead: vi.fn<(path: string) => Promise<void>>(),
   beforeMutation: vi.fn<() => void>(),
   realpathOverride: vi.fn<(path: string) => string | undefined>(),
+  call: vi.fn<(name: 'lstat' | 'readdir' | 'realpath', path: string) => void>(),
 }));
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -29,11 +30,22 @@ vi.mock('node:fs/promises', async (importOriginal) => {
       fsProbe.beforeMutation();
       return fs.rename(...args);
     },
-    realpath: async (...args: Parameters<typeof fs.realpath>) => (
-      fsProbe.realpathOverride(String(args[0])) ?? await fs.realpath(...args)
-    ),
+    realpath: async (...args: Parameters<typeof fs.realpath>) => {
+      fsProbe.call('realpath', String(args[0]));
+      return fsProbe.realpathOverride(String(args[0])) ?? await fs.realpath(...args);
+    },
   };
-  return { ...fs, ...mutations, readFile: read, default: { ...fs, ...mutations, readFile: read } };
+  const counted = {
+    lstat: ((...args: Parameters<typeof fs.lstat>) => {
+      fsProbe.call('lstat', String(args[0]));
+      return fs.lstat(...args);
+    }) as typeof fs.lstat,
+    readdir: ((...args: Parameters<typeof fs.readdir>) => {
+      fsProbe.call('readdir', String(args[0]));
+      return fs.readdir(...args);
+    }) as typeof fs.readdir,
+  };
+  return { ...fs, ...mutations, ...counted, readFile: read, default: { ...fs, ...mutations, ...counted, readFile: read } };
 });
 
 vi.mock('electron', () => ({
@@ -76,6 +88,7 @@ describe('LocalVaultService', () => {
     fsProbe.afterRead.mockReset();
     fsProbe.beforeMutation.mockReset();
     fsProbe.realpathOverride.mockReset();
+    fsProbe.call.mockReset();
     homePath = await mkdtemp(join(tmpdir(), 'hackdesk-local-home-'));
     vaultPath = await mkdtemp(join(tmpdir(), 'hackdesk-local-vault-'));
     electronMock.homePath = homePath;
@@ -109,6 +122,41 @@ describe('LocalVaultService', () => {
     });
     expect(snapshot.folders.map((folder) => folder.relativePath)).toEqual(['Projects']);
     expect(manifest).toContain(snapshot.notes[0].id);
+  });
+
+  it('scans with filesystem calls per folder and note, not per file or path segment', async () => {
+    // Every call is a round trip on a network or FSKit volume, so a scan must not stat the files it
+    // skips, walk the tree twice, or check every segment of every note's path.
+    await mkdir(join(vaultPath, 'Projects', 'Deep', 'Deeper'), { recursive: true });
+    await mkdir(join(vaultPath, 'icons'), { recursive: true });
+    for (const name of ['One', 'Two', 'Three']) {
+      await writeFile(join(vaultPath, 'Projects', 'Deep', 'Deeper', `${name}.md`), `# ${name}`);
+    }
+    await writeFile(join(vaultPath, 'Top.md'), '# Top');
+    for (let index = 0; index < 20; index += 1) {
+      await writeFile(join(vaultPath, 'icons', `icon-${index}.svg`), '<svg/>');
+    }
+    await scanLocalVault(vaultPath);
+    const manifest = await readFile(join(vaultPath, '.hackdesk', 'manifest.json'), 'utf8');
+    const root = await realpath(vaultPath);
+    fsProbe.call.mockClear();
+
+    const snapshot = await scanLocalVault(vaultPath);
+
+    expect(snapshot.notes).toHaveLength(4);
+    expect(snapshot.folders.map((folder) => folder.relativePath)).toEqual(['icons', 'Projects', 'Projects/Deep', 'Projects/Deep/Deeper']);
+    // The manifest keeps its order, so an unchanged vault is not rewritten.
+    expect(await readFile(join(vaultPath, '.hackdesk', 'manifest.json'), 'utf8')).toBe(manifest);
+    const calls = (name: string, matches: (path: string) => boolean = () => true) => (
+      fsProbe.call.mock.calls.filter(([callName, path]) => callName === name && matches(path)).length
+    );
+    expect(calls('lstat', (path) => path.endsWith('.svg'))).toBe(0);
+    expect(calls('readdir')).toBe(5);
+    // A note is stat'ed before and after its read, and once more before the snapshot is published.
+    expect(calls('lstat', (path) => path.endsWith('Three.md'))).toBe(3);
+    // Once by the walk and once by the check of the deepest folder, not once per note below it.
+    expect(calls('lstat', (path) => path === join(root, 'Projects'))).toBe(2);
+    expect(calls('realpath', (path) => path.endsWith('.md'))).toBe(0);
   });
 
   it('creates notes with collision-safe names and preserves stable IDs after reads', async () => {
