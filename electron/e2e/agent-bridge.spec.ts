@@ -125,7 +125,7 @@ test('an agent reads notes and the open tab, and its proposal reaches the editor
   }
 });
 
-test('Settings turns agent access on and off and installs the skill for each agent', async () => {
+test('Agent setup enables access and installs selected tools, and turning it off survives restart', async () => {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-agent-settings-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -141,7 +141,8 @@ test('Settings turns agent access on and off and installs the skill for each age
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
-  const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
+  const launch = () => electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
+  const app = await launch();
   const credentialsPath = join(home, '.hackdesk', 'agent-bridge.json');
   const credentialsExist = () => readFile(credentialsPath, 'utf8').then(() => true, () => false);
   try {
@@ -153,7 +154,28 @@ test('Settings turns agent access on and off and installs the skill for each age
     const settings = page.getByRole('dialog', { name: 'Settings' });
     await settings.getByRole('tab', { name: /^AI/ }).click();
     const toggle = settings.getByRole('switch', { name: 'Let coding agents use HackDesk' });
-    await toggle.click();
+    const setupButton = settings.getByRole('button', { name: 'Set Up Agent Access…' });
+    const setup = page.getByRole('alertdialog', { name: 'Set Up Agent Access' });
+    await setupButton.focus();
+    await page.keyboard.press('Enter');
+    await expect(setup.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(setup).toBeHidden();
+    await expect(setupButton).toBeFocused();
+    await expect(toggle).not.toBeChecked();
+    expect(await credentialsExist()).toBe(false);
+
+    await setupButton.click();
+    await expect(setup.getByRole('checkbox', { name: 'Install Agent Skill' })).toBeChecked();
+    const command = setup.getByRole('checkbox', { name: 'Install hackdesk Command' });
+    if (process.platform === 'win32') {
+      await expect(command).toBeDisabled();
+    } else {
+      await expect(command).toBeChecked();
+    }
+    await setup.getByRole('button', { name: 'Enable Agent Access' }).click();
+    await expect(setup).toBeHidden();
+    await expect(setupButton).toBeFocused();
     await expect(settings.getByText(/On while HackDesk is open/)).toBeVisible();
     const { port, token } = await readCredentials(credentialsPath);
     expect((await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
@@ -161,11 +183,13 @@ test('Settings turns agent access on and off and installs the skill for each age
     await settings.getByRole('button', { name: 'Reset Access' }).click();
     await expect.poll(async () => (await readCredentials(credentialsPath)).token).not.toBe(token);
 
-    await settings.getByRole('button', { name: 'Install Skill' }).click();
     await expect(settings.getByText('Installed for Claude Code and Codex and other agents.')).toBeVisible();
     expect(await readFile(join(home, '.claude', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('name: hackdesk');
     expect(await readFile(join(home, '.agents', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('agent-bridge.json');
     expect(await readFile(join(home, '.cursor', 'skills', 'hackdesk', 'SKILL.md'), 'utf8').catch(() => null)).toBeNull();
+    if (process.platform !== 'win32') {
+      expect(await readFile(join(home, '.local', 'bin', 'hackdesk'), 'utf8')).toContain('# The hackdesk command:');
+    }
 
     await settings.getByRole('button', { name: 'Remove Skill' }).click();
     // The AI provider rows in the same dialog can also read "Not installed".
@@ -175,5 +199,19 @@ test('Settings turns agent access on and off and installs the skill for each age
     await expect.poll(credentialsExist).toBe(false);
   } finally {
     await app.close();
+  }
+  const restarted = await launch();
+  try {
+    const page = await restarted.firstWindow();
+    await expect(page.getByRole('treeitem', { name: /^Weekly/ }).first()).toBeVisible();
+    await page.keyboard.press(`${primary}+,`);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: /^AI/ }).click();
+    const toggle = settings.getByRole('switch', { name: 'Let coding agents use HackDesk' });
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
+    expect(await credentialsExist()).toBe(false);
+  } finally {
+    await restarted.close();
   }
 });

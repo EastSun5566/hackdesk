@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import type { AgentBridgeInfo, AgentSkillTarget, HackDeskCommandInfo } from '@/lib/agent-bridge';
 import { getAiErrorMessage } from '@/lib/ai';
 import { writeClipboardText } from '@/lib/clipboard';
@@ -43,6 +54,10 @@ function hasMissingSkill(skills: AgentSkillTarget[]) {
   return skills.some(target => target.detected && !target.installed && !target.conflict);
 }
 
+function canInstallCommand(command: HackDeskCommandInfo | null) {
+  return command?.method === 'link' && !command.installed && !command.conflict && !command.blocked;
+}
+
 /** Whether coding agents on this computer may use HackDesk, and the skill that shows them how. */
 export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolean; resetSignal?: number }) {
   const api = getHackDeskAPI();
@@ -50,6 +65,9 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   const [info, setInfo] = useState<AgentBridgeInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [setup, setSetup] = useState<{ skill: boolean; command: boolean } | null>(null);
+  const setupButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
   const lastResetSignal = useRef(0);
 
   useEffect(() => {
@@ -93,6 +111,50 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   const missing = info ? hasMissingSkill(info.skills) : true;
   const command = info?.command ?? null;
   const { installCommand, removeCommand } = bridge;
+  const skillAvailable = !!info && missing;
+  const commandAvailable = !!installCommand && canInstallCommand(command);
+  const accessStatus = info?.running
+    ? 'Agent access is on.'
+    : on ? 'Agent access is enabled but could not start.' : 'Agent access is off.';
+
+  const completeSetup = () => {
+    if (!setup || busy) return;
+    void run(async () => {
+      let current = await bridge.getInfo();
+      if (!current.running) {
+        try {
+          const saved = await api.settings.update({ agentBridge: { enabled: true } });
+          setEnabled((saved.agentBridge ?? { enabled: true }).enabled);
+          current = await bridge.getInfo();
+          setInfo(current);
+        } catch (cause) {
+          throw new Error(`Could not enable agent access. ${getAiErrorMessage(cause)}`);
+        }
+        if (!current.running) throw new Error('Could not start agent access.');
+      }
+
+      const installs = [
+        { label: 'Agent Skill', install: setup.skill && hasMissingSkill(current.skills) ? bridge.installSkill : undefined },
+        { label: 'hackdesk command', install: setup.command && canInstallCommand(current.command ?? null) ? installCommand : undefined },
+      ];
+      const failures = (await Promise.all(installs.map(async ({ label, install }) => {
+        if (!install) return null;
+        try {
+          await install();
+          return null;
+        } catch (cause) {
+          return `Could not install the ${label}. ${getAiErrorMessage(cause)}`;
+        }
+      }))).filter(Boolean);
+      if (failures.length) {
+        setInfo(await bridge.getInfo().catch(() => current));
+        throw new Error(failures.join(' '));
+      }
+      const next = await bridge.getInfo();
+      setSetup(null);
+      return next;
+    });
+  };
 
   return (
     <SettingsSection
@@ -101,7 +163,25 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
       onRevert={() => setAccess(defaultAgentBridgeSettings.enabled)}
       revertLabel="Turn agent access off"
     >
-      {error ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
+      {error && !setup ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
+      <SettingsActionRow
+        label="Agent setup"
+        description="Enable access and install the tools your agent can use."
+        action={(
+          <Button
+            ref={setupButton}
+            variant="primary"
+            size="sm"
+            disabled={busy || enabled === null || !info}
+            onClick={() => {
+              setError(null);
+              setSetup({ skill: skillAvailable, command: commandAvailable });
+            }}
+          >
+            Set Up Agent Access…
+          </Button>
+        )}
+      />
       <SettingsSwitchRow
         id="settings-agent-access"
         label="Let coding agents use HackDesk"
@@ -170,6 +250,60 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
           )}
         />
       ) : null}
+      <AlertDialog
+        open={setup !== null}
+        onOpenChange={open => {
+          if (open || busy) return;
+          setSetup(null);
+          setError(null);
+        }}
+      >
+        {setup ? (
+          <AlertDialogContent initialFocus={cancelButton} finalFocus={setupButton} aria-busy={busy}>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Set Up Agent Access</AlertDialogTitle>
+              <AlertDialogDescription>
+                Programs running under your operating system account can read your Local Vault, cached HackMD notes,
+                and the text you are editing. They can open drafts and propose changes. You review proposals and save notes yourself.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <div className="grid gap-3 text-sm">
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={setup.skill && skillAvailable}
+                  disabled={busy || !skillAvailable}
+                  onCheckedChange={skill => setSetup({ ...setup, skill })}
+                />
+                Install Agent Skill
+              </label>
+              {!skillAvailable && info ? <p className="text-text-subtle">{describeSkills(info.skills)}</p> : null}
+              <label className="flex items-center gap-2">
+                <Checkbox
+                  checked={setup.command && commandAvailable}
+                  disabled={busy || !commandAvailable}
+                  onCheckedChange={command => setSetup({ ...setup, command })}
+                />
+                Install hackdesk Command
+              </label>
+              {!commandAvailable ? (
+                <p className="text-text-subtle">{command ? describeCommand(command) : 'The hackdesk command is unavailable in this build.'}</p>
+              ) : null}
+              {command?.method === 'path' && !command.installed ? (
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void run(() => writeClipboardText(api, command.location))}>
+                  Copy Folder Path
+                </Button>
+              ) : null}
+            </div>
+            {error ? <p role="alert" className="text-sm text-destructive-default">{error} {accessStatus}</p> : null}
+            <AlertDialogFooter>
+              <AlertDialogCancel ref={cancelButton} disabled={busy}>Cancel</AlertDialogCancel>
+              <AlertDialogAction disabled={busy} onClick={completeSetup}>
+                {busy ? 'Setting Up…' : 'Enable Agent Access'}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        ) : null}
+      </AlertDialog>
     </SettingsSection>
   );
 }

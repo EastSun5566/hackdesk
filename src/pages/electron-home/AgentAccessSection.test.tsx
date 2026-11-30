@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentBridgeInfo, AgentSkillTarget, HackDeskCommandInfo } from '@/lib/agent-bridge';
@@ -45,6 +45,106 @@ const command = (state: Partial<HackDeskCommandInfo> = {}): HackDeskCommandInfo 
 describe('AgentAccessSection', () => {
   afterEach(() => {
     delete window.hackdeskAPI;
+  });
+
+  async function openSetup() {
+    const button = await screen.findByRole('button', { name: 'Set Up Agent Access…' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    return within(await screen.findByRole('alertdialog', { name: 'Set Up Agent Access' }));
+  }
+
+  it('enables access before installing both suggested tools', async () => {
+    const { settings, agentBridge } = installApi({ info: { running: false, skills: [skill('agents')], command: command() } });
+    render(<AgentAccessSection active />);
+    const setup = await openSetup();
+    expect(setup.getByRole('checkbox', { name: 'Install Agent Skill' })).toBeChecked();
+    expect(setup.getByRole('checkbox', { name: 'Install hackdesk Command' })).toBeChecked();
+    expect(settings.update).not.toHaveBeenCalled();
+
+    fireEvent.click(setup.getByRole('button', { name: 'Enable Agent Access' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(settings.update).toHaveBeenCalledExactlyOnceWith({ agentBridge: { enabled: true } });
+    expect(settings.update).toHaveBeenCalledBefore(agentBridge.installSkill);
+    expect(agentBridge.installSkill).toHaveBeenCalledOnce();
+    expect(agentBridge.installCommand).toHaveBeenCalledOnce();
+  });
+
+  it('leaves settings and files alone on cancellation and can enable the API by itself', async () => {
+    const { settings, agentBridge } = installApi({ info: { running: false, skills: [skill('agents')], command: command() } });
+    render(<AgentAccessSection active />);
+    const setup = await openSetup();
+    fireEvent.click(setup.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(settings.update).not.toHaveBeenCalled();
+
+    const retry = await openSetup();
+    fireEvent.click(retry.getByRole('checkbox', { name: 'Install Agent Skill' }));
+    fireEvent.click(retry.getByRole('checkbox', { name: 'Install hackdesk Command' }));
+    fireEvent.click(retry.getByRole('button', { name: 'Enable Agent Access' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(settings.update).toHaveBeenCalledExactlyOnceWith({ agentBridge: { enabled: true } });
+    expect(agentBridge.installSkill).not.toHaveBeenCalled();
+    expect(agentBridge.installCommand).not.toHaveBeenCalled();
+  });
+
+  it('keeps successful work and retries only the failed installation', async () => {
+    const { settings, agentBridge } = installApi({ info: { running: false, skills: [skill('agents')], command: command() } });
+    agentBridge.installSkill.mockRejectedValueOnce(new Error('Could not write skill'));
+    render(<AgentAccessSection active />);
+    const setup = await openSetup();
+    fireEvent.click(setup.getByRole('button', { name: 'Enable Agent Access' }));
+
+    expect(await setup.findByRole('alert')).toHaveTextContent(/Could not install the Agent Skill.*Agent access is on/);
+    expect(setup.getByRole('checkbox', { name: 'Install hackdesk Command' })).toHaveAttribute('aria-disabled', 'true');
+    expect(agentBridge.installCommand).toHaveBeenCalledOnce();
+    fireEvent.click(setup.getByRole('button', { name: 'Enable Agent Access' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(settings.update).toHaveBeenCalledOnce();
+    expect(agentBridge.installSkill).toHaveBeenCalledTimes(2);
+    expect(agentBridge.installCommand).toHaveBeenCalledOnce();
+  });
+
+  it('waits for the bridge to start before installing tools', async () => {
+    const { settings, agentBridge } = installApi();
+    settings.update.mockResolvedValueOnce({ agentBridge: { enabled: true } });
+    render(<AgentAccessSection active />);
+    const setup = await openSetup();
+    fireEvent.click(setup.getByRole('button', { name: 'Enable Agent Access' }));
+
+    expect(await setup.findByRole('alert')).toHaveTextContent(/Could not start agent access.*enabled but could not start/);
+    expect(agentBridge.installSkill).not.toHaveBeenCalled();
+    fireEvent.click(setup.getByRole('button', { name: 'Enable Agent Access' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(settings.update).toHaveBeenCalledTimes(2);
+    expect(agentBridge.installSkill).toHaveBeenCalledOnce();
+  });
+
+  it('explains installed and unavailable items in setup', async () => {
+    const { app, agentBridge, settings } = installApi({ info: {
+      running: false,
+      skills: [skill('agents', { installed: true })],
+      command: command({ method: 'path', location: '/command-folder' }),
+    } });
+    render(<AgentAccessSection active />);
+    const setup = await openSetup();
+    expect(setup.getByRole('checkbox', { name: 'Install Agent Skill' })).toHaveAttribute('aria-disabled', 'true');
+    expect(setup.getByRole('checkbox', { name: 'Install hackdesk Command' })).toHaveAttribute('aria-disabled', 'true');
+    expect(setup.getByText('Installed for Codex and other agents.')).toBeVisible();
+    expect(setup.getByText(/Add \/command-folder to your PATH/)).toBeVisible();
+    const copy = setup.getByRole('button', { name: 'Copy Folder Path' });
+    app.writeClipboardText.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+    fireEvent.click(copy);
+    expect(await setup.findByRole('alert')).toHaveTextContent(/Clipboard unavailable.*Agent access is off/);
+    expect(setup.getByRole('button', { name: 'Enable Agent Access' })).toBeEnabled();
+    fireEvent.click(copy);
+    await waitFor(() => expect(app.writeClipboardText).toHaveBeenCalledWith('/command-folder'));
+    expect(app.writeClipboardText).toHaveBeenCalledTimes(2);
+    expect(settings.update).not.toHaveBeenCalled();
+    expect(agentBridge.installCommand).not.toHaveBeenCalled();
   });
 
   it('turns agent access on and shows that it is running', async () => {
@@ -134,10 +234,11 @@ describe('AgentAccessSection', () => {
   });
 
   it('installs and removes the hackdesk command', async () => {
-    const { agentBridge } = installApi({ info: { running: false, skills: [skill('agents')], command: command() } });
+    const { agentBridge, settings } = installApi({ info: { running: false, skills: [skill('agents')], command: command() } });
     render(<AgentAccessSection active />);
     fireEvent.click(await screen.findByRole('button', { name: 'Install Command' }));
     await waitFor(() => expect(agentBridge.installCommand).toHaveBeenCalledOnce());
+    expect(settings.update).not.toHaveBeenCalled();
     expect(await screen.findByText(/^Installed at \/Users\/me\/\.local\/bin\/hackdesk\./)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Install Command' })).toBeNull();
 
