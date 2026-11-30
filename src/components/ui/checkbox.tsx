@@ -23,8 +23,8 @@ const Checkbox = React.forwardRef<
   >
     <CheckboxPrimitive.Indicator className="flex items-center justify-center">
       {indeterminate
-        ? <Minus aria-hidden="true" className="size-3" strokeWidth={3} />
-        : <Check aria-hidden="true" className="size-3" strokeWidth={3} />}
+        ? <Minus aria-hidden="true" className="size-3" />
+        : <Check aria-hidden="true" className="size-3" />}
     </CheckboxPrimitive.Indicator>
   </CheckboxPrimitive.Root>
 ));
