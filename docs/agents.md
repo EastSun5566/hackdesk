@@ -15,7 +15,7 @@ Agent access is off by default.
 2. Review what programs running under your account can read. Choose which tools to install and select **Enable Agent Access**. The Skill teaches agents how to connect, and the optional `hackdesk` command gives them shorter commands. With both choices cleared, agents can still use the local API.
 3. Start a new agent session and ask about your notes, for example: "Find my notes about the release plan in HackDesk and summarize them."
 
-HackDesk puts the Skill in `~/.agents/skills` and in the supported agent folders it finds on your computer. Choose **Update Skill** after installing another supported agent. Use **Install Command** on its own if you only want to open folders and notes from the terminal.
+HackDesk puts the Skill in `~/.agents/skills` and in the supported agent folders it finds on your computer. Choose **Update Skill** after installing another supported agent. To open folders and notes from the terminal, follow the [command setup for your platform](#use-hackdesk-from-a-terminal). Agent access can stay off.
 
 Keep HackDesk open while the agent works. On Windows and Linux, closing the last window quits HackDesk; on macOS, HackDesk keeps running in the background with no windows, but drafts and proposals need an open window.
 
