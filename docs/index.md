@@ -1,11 +1,12 @@
 ---
 layout: home
 title: HackDesk
-titleTemplate: Desktop editor for HackMD and Markdown
+titleTemplate: A hackable HackMD desktop application
 description: "HackDesk is a desktop app for HackMD notes and local Markdown vaults, with tabs, split panes, Quick Hack capture, and keyboard navigation."
 hero:
   name: HackDesk
-  text: Edit HackMD notes and local Markdown files
+  text: A hackable HackMD desktop application
+  tagline: Work with HackMD notes and local Markdown vaults.
   image:
     light: /logo.png
     dark: /logo-dark.png
@@ -22,6 +23,10 @@ hero:
       link: https://github.com/EastSun5566/hackdesk
 ---
 
-<EditorShowcase description="with a project plan and release checklist open side by side" />
+Open a [Local Vault or HackMD account](./intro.md), [arrange your notes](./features.md), or [navigate with the keyboard](./keyboard-navigation.md).
+
+<EditorShowcase />
+
+*HackDesk with demonstration notes in macOS and Windows / Linux window frames, in light and dark themes.*
 
 [Code signing policy](./code-signing-policy.md)
