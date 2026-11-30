@@ -1,5 +1,4 @@
 import type { ElectronActionDefinition } from './electron-actions';
-import type { TeamSummary } from './electron-api';
 import { sortNoteFinderEntries } from './electron-note-finder';
 import type { ElectronRecentNote } from './electron-recent-notes';
 import { createFuzzySearch, fuzzySearch } from './fuzzy-search';
@@ -13,34 +12,6 @@ export type QuickOpenFolderResult = {
   noteCount: number;
   ancestorIds: string[];
 };
-
-export type QuickOpenWorkspaceResult =
-  | {
-    id: 'personal';
-    type: 'personal';
-    label: string;
-    description: string;
-  }
-  | {
-    id: 'history';
-    type: 'history';
-    label: string;
-    description: string;
-  }
-  | {
-    id: `local:${string}`;
-    type: 'local';
-    label: string;
-    description: string;
-    vaultId: string;
-  }
-  | {
-    id: `team:${string}`;
-    type: 'team';
-    label: string;
-    description: string;
-    teamPath: string;
-  };
 
 const QUICK_OPEN_RESULT_LIMIT = 8;
 
@@ -154,50 +125,6 @@ export function getQuickOpenRecentNoteResults(recentNotes: ElectronRecentNote[],
   }
 
   return recentNotes.slice(0, limit);
-}
-
-export function getQuickOpenWorkspaceResults(
-  teams: TeamSummary[],
-  query: string,
-  limit = QUICK_OPEN_RESULT_LIMIT,
-  localVaults: { id: string; path: string }[] = [],
-): QuickOpenWorkspaceResult[] {
-  const workspaces: QuickOpenWorkspaceResult[] = [
-    {
-      id: 'personal',
-      type: 'personal',
-      label: 'My Workspace',
-      description: 'Personal HackMD notes and folders',
-    },
-    {
-      id: 'history',
-      type: 'history',
-      label: 'History',
-      description: 'Recently visited HackMD notes',
-    },
-    ...localVaults.map((vault): QuickOpenWorkspaceResult => ({
-      id: `local:${vault.id}`,
-      type: 'local',
-      label: vault.path.split(/[\\/]/).filter(Boolean).at(-1) ?? vault.path,
-      description: vault.path,
-      vaultId: vault.id,
-    })),
-    ...teams.map((team): QuickOpenWorkspaceResult => ({
-      id: `team:${team.path}`,
-      type: 'team',
-      label: team.name || team.path,
-      description: team.visibility === 'private' ? `Private team · ${team.path}` : `Public team · ${team.path}`,
-      teamPath: team.path,
-    })),
-  ];
-  return fuzzySearch(workspaces, query, {
-    primary: (workspace) => workspace.label,
-    secondary: (workspace) => [
-      workspace.description,
-      workspace.type,
-      workspace.type === 'team' ? workspace.teamPath : '',
-    ],
-  }).slice(0, limit);
 }
 
 export function getQuickOpenActionResults(

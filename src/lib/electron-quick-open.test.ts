@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ElectronActionDefinition } from './electron-actions';
-import type { FolderSummary, NoteSummary, TeamSummary } from './electron-api';
+import type { FolderSummary, NoteSummary } from './electron-api';
 import {
   getQuickOpenActionResults,
   getQuickOpenFolderResults,
   getQuickOpenNoteResults,
   getQuickOpenRecentNoteResults,
-  getQuickOpenWorkspaceResults,
   shouldShowFinderQuickAction,
 } from './electron-quick-open';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from './hackmd-folders';
@@ -56,18 +55,6 @@ const childFolder: FolderSummary = {
   parentId: 'folder-1',
 };
 
-const team: TeamSummary = {
-  id: 'team-1',
-  ownerId: null,
-  name: 'Team Workspace',
-  logo: null,
-  path: 'team-workspace',
-  description: null,
-  visibility: 'private',
-  createdAtMillis: 1,
-  upgraded: false,
-};
-
 const actions: ElectronActionDefinition[] = [
   {
     id: 'new-note',
@@ -105,14 +92,13 @@ describe('electron quick open', () => {
     expect(getQuickOpenNoteResults(tree, 'projects').map((entry) => entry.note.id)).toEqual(['older']);
   });
 
-  it('tolerates typos across notes, folders, workspaces, and actions', () => {
+  it('tolerates typos across notes, folders, and actions', () => {
     const tree = buildHackmdFolderTree([
       note({ id: 'roadmap', title: 'Roadmap' }),
     ], [childFolder]);
 
     expect(getQuickOpenNoteResults(tree, 'roadmp').map((entry) => entry.note.id)).toEqual(['roadmap']);
     expect(getQuickOpenFolderResults(tree, 'archve').map((entry) => entry.id)).toEqual(['folder-2']);
-    expect(getQuickOpenWorkspaceResults([team], 'histroy').map((entry) => entry.id)).toEqual(['history']);
     expect(getQuickOpenActionResults(actions, 'refesh').map((action) => action.id)).toEqual(['refresh']);
   });
 
@@ -182,25 +168,6 @@ describe('electron quick open', () => {
 
     expect(getQuickOpenRecentNoteResults(recentNotes, '').map((entry) => entry.noteId)).toEqual(['one', 'two']);
     expect(getQuickOpenRecentNoteResults(recentNotes, 'one')).toEqual([]);
-  });
-
-  it('lists and searches workspace switcher results', () => {
-    const vaults = [
-      { id: 'vault-notes', path: '/Users/michael/Notes' },
-      { id: 'vault-b', path: '/Users/michael/B' },
-    ];
-    expect(getQuickOpenWorkspaceResults([team], '', undefined, vaults).map((entry) => entry.id)).toEqual([
-      'personal',
-      'history',
-      'local:vault-notes',
-      'local:vault-b',
-      'team:team-workspace',
-    ]);
-    expect(getQuickOpenWorkspaceResults([team], 'history').map((entry) => entry.id)).toEqual(['history']);
-    expect(getQuickOpenWorkspaceResults([team], 'team-workspace').map((entry) => entry.id)).toEqual(['team:team-workspace']);
-    const notes = getQuickOpenWorkspaceResults([team], 'notes', undefined, vaults);
-    expect(notes.map((entry) => entry.id)).toEqual(['local:vault-notes', 'personal', 'history']);
-    expect(notes[0]).toMatchObject({ type: 'local', label: 'Notes', vaultId: 'vault-notes' });
   });
 
   it('filters actions by label, description, and keywords', () => {

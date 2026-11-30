@@ -85,7 +85,7 @@ test('selected text is fixed inline with ⌘K, previewed, accepted and undone', 
     // Without a selection ⌘K is still the command palette.
     await page.keyboard.press('End');
     await page.keyboard.press(`${mod}+k`);
-    await expect(page.getByRole('combobox', { name: /Search notes, folders, and commands/ })).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Search commands' })).toBeVisible();
   } finally {
     await app.close();
   }

@@ -61,7 +61,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
 
     const palette = await screen.findByRole('dialog', { name: 'Command Palette' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and commands…'), {
+    fireEvent.change(within(palette).getByPlaceholderText('Search commands…'), {
       target: { value: 'vim editor mode' },
     });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Use Vim Editor Mode/ }));
@@ -103,7 +103,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
 
     const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
-    fireEvent.change(within(palette).getByPlaceholderText('Search notes, folders, and workspaces…'), { target: { value: 'design' } });
+    fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'design' } });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Design Spec/ }));
 
     expect(screen.queryByRole('dialog', { name: 'Quick Open' })).not.toBeInTheDocument();

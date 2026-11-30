@@ -99,7 +99,7 @@ describe('electron action registry', () => {
     expect(getResolvedActionShortcut('toggle-hack-mode', undefined, 'win32')).toBe('Ctrl+.');
     expect(getActionLabel(getElectronAction('toggle-hack-mode'), { ...baseContext, hackMode: true })).toBe('Leave Hack Mode');
     expect(getActionLabel(getElectronAction('toggle-hack-mode'), baseContext)).toBe('Enter Hack Mode');
-    expect(getElectronAction('focus-workspace').defaultKeybinding).toBeUndefined();
+    expect(getElectronAction('focus-workspace').defaultKeybinding).toBe('mod+shift+o');
     expect(getElectronAction('export-debug-logs')).toMatchObject({
       label: 'Export Debug Logs',
       menuAccelerator: 'Shift+CmdOrCtrl+L',
@@ -164,8 +164,7 @@ describe('electron action registry', () => {
       shortcut: '⇧⌘E',
       menuAccelerator: 'Shift+CmdOrCtrl+E',
     });
-    expect(getElectronAction('focus-workspace').shortcut).toBeUndefined();
-    expect(getElectronAction('focus-workspace').menuAccelerator).toBeUndefined();
+    expect(getElectronAction('focus-workspace')).toMatchObject({ shortcut: '⇧⌘O', menuAccelerator: 'Shift+CmdOrCtrl+O' });
     expect(getElectronAction('focus-editor').shortcut).toBeUndefined();
     expect(getElectronAction('focus-editor').menuAccelerator).toBeUndefined();
     expect(getElectronAction('focus-inspector').shortcut).toBeUndefined();
@@ -190,7 +189,8 @@ describe('electron action registry', () => {
     expect(getResolvedActionShortcut('open-command-palette', { 'open-command-palette': 'none' }, 'darwin')).toBeUndefined();
     expect(getResolvedActionShortcut('open-quick-open', undefined, 'win32')).toBe('Ctrl+P');
     expect(getResolvedActionShortcut('import-markdown-note', undefined, 'darwin')).toBe('⌘O');
-    expect(getResolvedActionShortcut('focus-workspace', undefined, 'darwin')).toBeUndefined();
+    expect(getResolvedActionShortcut('focus-workspace', undefined, 'darwin')).toBe('⇧⌘O');
+    expect(getResolvedActionShortcut('focus-workspace', undefined, 'win32')).toBe('Ctrl+Shift+O');
   });
 
   it('keeps the native menu schema linked to registered actions', () => {

@@ -290,16 +290,16 @@ test('palette enabled state and contrast survive real CSS in all built-in themes
   const testInfo = test.info();
   const { app, page } = await launchFixture();
   try {
-    await page.keyboard.press(`${primary}+k`);
-    const input = page.getByRole('combobox', { name: 'Search notes, folders, and commands' });
-    await input.fill('workspace');
-    const workspaceOption = page.getByRole('option', { name: /^My Workspace\b/ });
-    await expect(workspaceOption).toHaveAttribute('data-disabled', 'false');
-    await expect(workspaceOption).toHaveCSS('opacity', '1');
-    await expect(workspaceOption).not.toHaveCSS('pointer-events', 'none');
+    await page.keyboard.press(`${primary}+p`);
+    const input = page.getByRole('combobox', { name: 'Search notes and folders' });
+    await input.fill('UI fixture');
+    const noteOption = page.getByRole('option', { name: /^UI fixture\b/ }).first();
+    await expect(noteOption).toHaveAttribute('data-disabled', 'false');
+    await expect(noteOption).toHaveCSS('opacity', '1');
+    await expect(noteOption).not.toHaveCSS('pointer-events', 'none');
     await page.mouse.move(0, 0);
-    await workspaceOption.hover();
-    await expect(workspaceOption).toHaveAttribute('aria-selected', 'true');
+    await noteOption.hover();
+    await expect(noteOption).toHaveAttribute('aria-selected', 'true');
     await page.mouse.move(0, 0);
 
     for (const preset of HACKDESK_THEME_PRESETS) {
@@ -308,8 +308,8 @@ test('palette enabled state and contrast survive real CSS in all built-in themes
           for (const [name, value] of Object.entries(theme)) document.documentElement.style.setProperty(name, value);
         }, resolveHackDeskTheme({ presetId: preset.id, mode }));
         await input.press('Home');
-        await expect(workspaceOption).toHaveAttribute('aria-selected', 'true');
-        const ratios = () => workspaceOption.evaluate((item) => {
+        await expect(noteOption).toHaveAttribute('aria-selected', 'true');
+        const ratios = () => noteOption.evaluate((item) => {
           const channels = (color: string) => color.match(/[\d.]+/g)!.map(Number);
           const luminance = (values: number[]) => values.slice(0, 3).reduce((sum, value, index) => {
             const c = value / 255;
@@ -324,7 +324,7 @@ test('palette enabled state and contrast survive real CSS in all built-in themes
           const selected = channels(getComputedStyle(item).backgroundColor);
           const opacity = selected[3] ?? 1;
           const painted = selected.slice(0, 3).map((c, i) => c * opacity + base[i] * (1 - opacity));
-          return Array.from(item.querySelectorAll('span.block')).map((text) => contrast(getComputedStyle(text).color, painted));
+          return Array.from(item.querySelectorAll('span.truncate')).map((text) => contrast(getComputedStyle(text).color, painted));
         });
         expect((await ratios()).length).toBeGreaterThan(0);
         await expect.poll(async () => Math.min(...await ratios()), { message: `${preset.id} ${mode}` }).toBeGreaterThanOrEqual(4.5);
@@ -334,8 +334,8 @@ test('palette enabled state and contrast survive real CSS in all built-in themes
       for (const [name, value] of Object.entries(theme)) document.documentElement.style.setProperty(name, value);
     }, resolveHackDeskTheme({ presetId: 'hackmd-neo', mode: 'dark' }));
     await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('01-palette.png') });
-    await workspaceOption.click();
-    await expect(page.getByRole('dialog', { name: 'Command Palette' })).not.toBeVisible();
+    await noteOption.click();
+    await expect(page.getByRole('dialog', { name: 'Quick Open' })).not.toBeVisible();
     await page.keyboard.press(`${primary}+k`);
     await page.getByRole('combobox').fill('New Tab');
     await page.keyboard.press('Enter');
@@ -1639,7 +1639,7 @@ test('native help and palette region commands restore Workbench focus', async ()
     await page.keyboard.press('Escape');
     await expect(page.locator('.cm-content')).toBeFocused();
     await page.keyboard.press(`${primary}+k`);
-    await page.getByRole('combobox', { name: 'Search notes, folders, and commands' }).fill('Next Workbench Region');
+    await page.getByRole('combobox', { name: 'Search commands' }).fill('Next Workbench Region');
     await page.getByRole('option', { name: /^Next Workbench Region / }).click();
     await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[data-hackdesk-focus="navigator"]')))).toBe(true);
   } finally { await stopApp(app); }

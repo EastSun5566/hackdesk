@@ -856,7 +856,7 @@ export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [
   {
     id: 'open-quick-open',
     label: 'Quick Open',
-    description: 'Search notes, folders, and workspaces.',
+    description: 'Search notes and folders.',
     keywords: ['notes', 'folders', 'files', 'workspaces', 'search', 'open'],
     category: 'navigation',
     scope: 'global',
@@ -1022,6 +1022,9 @@ export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['workspace', 'team', 'switch', 'local vault', 'history'],
     category: 'navigation',
     scope: 'global',
+    defaultKeybinding: 'mod+shift+o',
+    shortcut: '⇧⌘O',
+    menuAccelerator: 'Shift+CmdOrCtrl+O',
   },
   {
     id: 'focus-navigator',

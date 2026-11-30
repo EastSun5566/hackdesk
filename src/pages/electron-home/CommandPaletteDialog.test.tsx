@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ElectronActionContext } from '@/lib/electron-actions';
-import type { FolderSummary, NoteSummary, TeamSummary } from '@/lib/electron-api';
+import type { FolderSummary, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import * as quickOpen from '@/lib/electron-quick-open';
 import * as noteFinder from '@/lib/electron-note-finder';
@@ -49,18 +49,6 @@ const folder: FolderSummary = {
   name: 'Alpha Folder',
   parentId: null,
   updatedAtMillis: 1,
-};
-
-const team: TeamSummary = {
-  createdAtMillis: 1,
-  description: null,
-  id: 'team-alpha',
-  logo: null,
-  name: 'Alpha Team',
-  ownerId: null,
-  path: 'alpha-team',
-  upgraded: false,
-  visibility: 'private',
 };
 
 function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): NoteSummary {
@@ -109,7 +97,6 @@ function renderPalette(overrides: Partial<CommandPaletteDialogProps> = {}) {
     onSelectFolder: vi.fn(),
     onSelectNote: vi.fn(),
     onSelectRecentNote: vi.fn(),
-    onSelectWorkspace: vi.fn(),
     onShowFinderResults: vi.fn(),
     onStateChange: vi.fn(),
     recentNotes: [
@@ -132,11 +119,8 @@ function renderPalette(overrides: Partial<CommandPaletteDialogProps> = {}) {
     selectedFolderId: 'folder-alpha',
     selectedNoteId: 'exact',
     hasHackmdApiToken: true,
-    localVaults: [{ id: 'vault-notes', path: '/Users/michael/Notes' }],
     platform: 'darwin',
     state: { mode: 'commands', open: true, search: '' },
-    teams: [team],
-    user: { name: 'Michael Lee', username: 'michael', photo: null },
     themeMode: 'system',
     themePresetId: 'hackmd-neo',
     themePresets: HACKDESK_THEME_PRESETS,
@@ -163,14 +147,14 @@ describe('CommandPaletteDialog', () => {
     const sort = vi.spyOn(noteFinder, 'sortNoteFinderEntries');
     const noteSearch = vi.spyOn(quickOpen, 'createQuickOpenNoteSearch');
     const folderSearch = vi.spyOn(quickOpen, 'createQuickOpenFolderSearch');
-    const props = renderPalette({ state: { mode: 'commands', open: false, search: '' } });
+    const props = renderPalette({ state: { mode: 'quick-open', open: false, search: '' } });
     const updated = buildHackmdFolderTree([note({ id: 'fresh', title: 'Fresh note', updatedAtMillis: 500 })]);
-    props.rerender({ folderTree: updated, state: { mode: 'commands', open: false, search: 'fresh' } });
+    props.rerender({ folderTree: updated, state: { mode: 'quick-open', open: false, search: 'fresh' } });
     expect(sort).not.toHaveBeenCalled();
     expect(noteSearch).not.toHaveBeenCalled();
     expect(folderSearch).not.toHaveBeenCalled();
 
-    props.rerender({ folderTree: updated, state: { mode: 'commands', open: true, search: 'fresh' } });
+    props.rerender({ folderTree: updated, state: { mode: 'quick-open', open: true, search: 'fresh' } });
     const option = screen.getByRole('option', { name: /Fresh note/ });
     fireEvent.click(option);
     expect(props.onSelectNote).toHaveBeenCalledWith(updated.allNotes[0]);
@@ -202,6 +186,7 @@ describe('CommandPaletteDialog', () => {
       scope: { type: 'local', label: 'Local Vault' },
       recentNotes: [recent],
       folderTree: buildHackmdFolderTree([localNote]),
+      state: { mode: 'quick-open', open: true, search: '' },
     });
     const result = () => screen.getByRole('option', { name: /^Local plan/ });
     expect(result()).toHaveTextContent('Local Vault');
@@ -216,55 +201,50 @@ describe('CommandPaletteDialog', () => {
     expect(props.onSelectNote).toHaveBeenCalledWith(expect.objectContaining({ note: localNote }));
   });
 
-  it('shows a contextual home without duplicating recent notes', () => {
-    renderPalette({ localVaults: [] });
+  it('lists every command, everyday ones first, on an empty palette', () => {
+    renderPalette();
 
-    const input = screen.getByRole('combobox', { name: 'Search notes, folders, and commands' });
-    expect(input).toHaveAttribute('placeholder', 'Search notes, folders, and commands…');
-    expect(screen.getByRole('dialog', { name: 'Command Palette' })).toHaveAccessibleDescription(
-      'Search notes, folders, workspaces, and commands.',
-    );
-    expect(screen.getByText('Recent notes')).toBeVisible();
-    expect(screen.getByText('Workspaces')).toBeVisible();
-    expect(screen.getByText('Quick Actions')).toBeVisible();
-    expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual([
-      'Recent notes',
-      'Workspaces',
-      'Quick Actions',
-    ]);
+    const input = screen.getByRole('combobox', { name: 'Search commands' });
+    expect(input).toHaveAttribute('placeholder', 'Search commands…');
+    expect(screen.getByRole('dialog', { name: 'Command Palette' })).toHaveAccessibleDescription('Search and run commands.');
+    expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual(['Commands']);
+    expect(screen.queryByText('Recent notes')).not.toBeInTheDocument();
+    expect(screen.queryByText('Workspaces')).not.toBeInTheDocument();
     expect(screen.queryByText('Appearance')).not.toBeInTheDocument();
     expect(screen.queryByText('Account')).not.toBeInTheDocument();
-    expect(screen.queryByText('Current Note')).not.toBeInTheDocument();
-    expect(screen.queryByText('Local')).not.toBeInTheDocument();
-    expect(screen.queryByText('Notes')).not.toBeInTheDocument();
-    expect(screen.queryByText('Folders')).not.toBeInTheDocument();
-    expect(screen.getAllByText('Alpha')).toHaveLength(1);
-    expect(screen.getByText('Current note')).toBeInTheDocument();
-    expect(screen.getByText('Current workspace')).toBeInTheDocument();
-    expect(screen.queryByText('exact-short')).not.toBeInTheDocument();
+    const options = screen.getAllByRole('option');
+    expect(options.length).toBeGreaterThan(20);
+    expect(options[0]).toHaveAccessibleName(/^New Tab/);
+    expect(screen.queryByRole('option', { name: /^Command Palette/ })).not.toBeInTheDocument();
     expect(screen.getByText('⌘N')).toBeVisible();
-    expect(screen.getByTestId('command-palette-personal-avatar')).toHaveTextContent('ML');
-    expect(screen.getByTestId(`command-palette-team-logo-${team.id}`)).toHaveTextContent('A');
   });
 
-  it('shows only notes, folders, and workspaces in Quick Open mode', () => {
+  it('searches commands only, not notes, folders, or workspaces', () => {
+    renderPalette({ state: { mode: 'commands', open: true, search: 'alpha' } });
+
+    expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual(['Finder']);
+  });
+
+  it('shows only notes and folders in Quick Open mode', () => {
     renderPalette({ state: { mode: 'quick-open', open: true, search: '' } });
 
     expect(screen.getByRole('dialog', { name: 'Quick Open' })).toHaveAccessibleDescription(
-      'Search notes, folders, and workspaces.',
+      'Search notes and folders. Press Escape for commands.',
     );
-    expect(screen.getByRole('combobox', { name: 'Search notes, folders, and workspaces' })).toHaveAttribute(
+    expect(screen.getByRole('combobox', { name: 'Search notes and folders' })).toHaveAttribute(
       'placeholder',
-      'Search notes, folders, and workspaces…',
+      'Search notes and folders…',
     );
+    // Workspaces have their own switcher (Switch Workspace… among the commands).
     expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual([
       'Recent notes',
-      'Workspaces',
     ]);
-    expect(screen.queryByText('Quick Actions')).not.toBeInTheDocument();
     expect(screen.queryByText('Appearance')).not.toBeInTheDocument();
     expect(screen.queryByText('Account')).not.toBeInTheDocument();
     expect(screen.queryByText('Local')).not.toBeInTheDocument();
+    expect(screen.getAllByText('Alpha')).toHaveLength(1);
+    expect(screen.getByText('Current note')).toBeInTheDocument();
+    expect(screen.queryByText('exact-short')).not.toBeInTheDocument();
   });
 
   it('keeps Quick Open search limited to note-navigation results', () => {
@@ -273,11 +253,37 @@ describe('CommandPaletteDialog', () => {
     expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual([
       'Notes',
       'Folders',
-      'Workspaces',
     ]);
     expect(screen.queryByText('Actions')).not.toBeInTheDocument();
     expect(screen.queryByText('Finder')).not.toBeInTheDocument();
   });
+
+  it('wraps the keyboard selection around both ends of the list', () => {
+    renderPalette({ state: { mode: 'quick-open', open: true, search: 'alpha' } });
+    const input = screen.getByRole('combobox');
+    const options = screen.getAllByRole('option').filter((option) => option.getAttribute('aria-disabled') !== 'true');
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+
+    fireEvent.keyDown(input, { key: 'ArrowUp' });
+    expect(options.at(-1)).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(options[0]).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('steps back from Quick Open to commands on Escape, and closes on the next Escape', () => {
+    const onStateChange = vi.fn();
+    const props = renderPalette({ onStateChange, state: { mode: 'quick-open', open: true, search: 'alpha' } });
+    expect(screen.getByText('Commands')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
+    expect(onStateChange).toHaveBeenLastCalledWith({ mode: 'commands', open: true, search: '' });
+
+    props.rerender({ state: { mode: 'commands', open: true, search: '' } });
+    expect(screen.getByText('Close')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
+    expect(onStateChange).toHaveBeenLastCalledWith({ mode: 'commands', open: false, search: '' });
+  });
+
+
 
   it('switches from the command palette to Quick Open without closing the dialog', () => {
     const onRunAction = vi.fn();
@@ -317,12 +323,12 @@ describe('CommandPaletteDialog', () => {
   });
 
   it('preserves helper ranking and group order for searched results', () => {
-    renderPalette({ state: { mode: 'commands', open: true, search: 'alpha' } });
+    renderPalette({ state: { mode: 'quick-open', open: true, search: 'alpha' } });
 
     expect(screen.queryByText('Recent notes')).not.toBeInTheDocument();
     const headings = Array.from(document.querySelectorAll('[cmdk-group-heading]'))
       .map((heading) => heading.textContent);
-    expect(headings).toEqual(['Notes', 'Folders', 'Workspaces', 'Finder']);
+    expect(headings).toEqual(['Notes', 'Folders']);
 
     const noteGroup = screen.getByText('Notes').closest('[cmdk-group]');
     expect(noteGroup).not.toBeNull();
@@ -338,7 +344,7 @@ describe('CommandPaletteDialog', () => {
   });
 
   it('keeps hidden short IDs searchable', () => {
-    renderPalette({ state: { mode: 'commands', open: true, search: 'exact-short' } });
+    renderPalette({ state: { mode: 'quick-open', open: true, search: 'exact-short' } });
 
     expect(screen.getByText('Alpha')).toBeVisible();
     expect(screen.queryByText('exact-short')).not.toBeInTheDocument();
@@ -470,29 +476,9 @@ describe('CommandPaletteDialog', () => {
     expect(screen.getByRole('option', { name: /Change Local Vault…/ })).toBeVisible();
   });
 
-  it('switches to a configured vault from Workspaces', () => {
-    const onSelectWorkspace = vi.fn();
-    renderPalette({ onSelectWorkspace, state: { mode: 'commands', open: true, search: 'notes' } });
-
-    const workspaces = screen.getByRole('group', { name: 'Workspaces' });
-    fireEvent.click(within(workspaces).getByRole('option', { name: 'Notes' }));
-
-    expect(onSelectWorkspace).toHaveBeenCalledWith(expect.objectContaining({ type: 'local', vaultId: 'vault-notes' }));
-  });
-
-  it('leaves vaults out of Workspaces until one is set', () => {
-    renderPalette({ localVaults: [], state: { mode: 'quick-open', open: true, search: 'vault' } });
-    expect(screen.queryByRole('option', { name: 'Notes' })).not.toBeInTheDocument();
-  });
-
   it('tolerates typos in action commands', () => {
     renderPalette({ state: { mode: 'commands', open: true, search: 'setings' } });
     expect(screen.getAllByRole('option', { name: /Open Settings/ })[0]).toBeVisible();
-  });
-
-  it('tolerates adjacent transpositions in workspace names', () => {
-    renderPalette({ localVaults: [{ id: 'vault-main', path: '/Users/michael/Vault' }], state: { mode: 'commands', open: true, search: 'vualt' } });
-    expect(screen.getByRole('option', { name: /^Vault/ })).toBeVisible();
   });
 
   it('runs note link and sharing actions, which explain when they do not apply', () => {
@@ -595,7 +581,7 @@ describe('CommandPaletteDialog', () => {
       state: { mode: 'commands', open: true, search: 'new note' },
     });
 
-    const input = screen.getByRole('combobox', { name: 'Search notes, folders, and commands' });
+    const input = screen.getByRole('combobox', { name: 'Search commands' });
     const action = screen.getByRole('option', { name: /^New Note(?! from)/ });
     expect(action).toHaveAttribute('aria-selected', 'true');
     expect(within(action).getByText('⌘N')).toBeVisible();

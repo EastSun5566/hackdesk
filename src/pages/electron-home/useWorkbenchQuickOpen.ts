@@ -1,7 +1,7 @@
 import { useCallback } from 'react';
 import { toast } from '@/components/ui/toast';
 
-import type { QuickOpenFolderResult, QuickOpenWorkspaceResult } from '@/lib/electron-quick-open';
+import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import { recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { TeamSummary } from '@/lib/electron-api';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
@@ -15,8 +15,6 @@ export type WorkbenchQuickOpenOptions = {
   /** The open vault's snapshot id, which recent local notes carry. */
   localVaultId?: string | null;
   /** The open vault's stored id, which workspace results name. */
-  localVaultEntryId?: string | null;
-  onSwitchLocalVault?: (vaultId: string) => void;
   expandNavigator: () => void;
   focusNavigator: () => void;
   isWorkspaceFetching: boolean;
@@ -35,8 +33,6 @@ export type WorkbenchQuickOpenOptions = {
 
 export function useWorkbenchQuickOpen({
   localVaultId,
-  localVaultEntryId,
-  onSwitchLocalVault,
   expandNavigator,
   focusNavigator,
   isWorkspaceFetching,
@@ -114,26 +110,6 @@ export function useWorkbenchQuickOpen({
     tree.allNotes,
   ]);
 
-  const handleQuickOpenWorkspace = useCallback((workspace: QuickOpenWorkspaceResult) => {
-    clearPendingRecentNote();
-    if (workspace.type === 'personal') {
-      setWorkspaceScope({ type: 'personal', label: workspace.label });
-    } else if (workspace.type === 'history') {
-      setWorkspaceScope({ type: 'history', label: workspace.label });
-    } else if (workspace.type === 'local') {
-      // Another vault activates first; it sets the scope itself once ready.
-      if (workspace.vaultId !== localVaultEntryId && onSwitchLocalVault) {
-        onSwitchLocalVault(workspace.vaultId);
-      } else {
-        setWorkspaceScope({ type: 'local', label: workspace.label, vaultId: workspace.vaultId });
-      }
-    } else {
-      setWorkspaceScope({ type: 'team', label: workspace.label, teamPath: workspace.teamPath });
-    }
-
-    focusNavigator();
-  }, [clearPendingRecentNote, focusNavigator, localVaultEntryId, onSwitchLocalVault, setWorkspaceScope]);
-
   const handleQuickOpenFolder = useCallback((folder: QuickOpenFolderResult) => {
     expandNavigator();
     revealFolderIds([...folder.ancestorIds, folder.id]);
@@ -145,6 +121,5 @@ export function useWorkbenchQuickOpen({
     handleQuickOpenFolder,
     handleQuickOpenNote,
     handleQuickOpenRecentNote,
-    handleQuickOpenWorkspace,
   };
 }

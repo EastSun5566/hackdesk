@@ -88,11 +88,11 @@ describe('SettingsDialog: shortcuts and updates', () => {
     renderSettingsDialog();
 
     fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
-    fireEvent.change(screen.getByLabelText('Search shortcuts'), { target: { value: 'workspace' } });
+    fireEvent.change(screen.getByLabelText('Search shortcuts'), { target: { value: 'focus editor' } });
 
-    const row = screen.getByText('Switch Workspace…').closest('li');
+    const row = screen.getByText('Focus Editor').closest('li');
     expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByRole('button', { name: 'Set shortcut for Switch Workspace…' })).toHaveTextContent('Unassigned');
+    expect(within(row as HTMLElement).getByRole('button', { name: 'Set shortcut for Focus Editor' })).toHaveTextContent('Unassigned');
   });
 
   it('shows quick capture global shortcut registration status', async () => {

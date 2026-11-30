@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 
 import type { NoteSummary, TeamSummary } from '@/lib/electron-api';
-import type { QuickOpenFolderResult, QuickOpenWorkspaceResult } from '@/lib/electron-quick-open';
+import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 
@@ -73,7 +73,6 @@ function createOptions(overrides: Partial<WorkbenchQuickOpenOptions> = {}): Work
 
   return {
     localVaultId: 'vault-a',
-    localVaultEntryId: 'vault-a',
     expandNavigator: vi.fn(),
     focusNavigator: vi.fn(),
     isWorkspaceFetching: false,
@@ -155,49 +154,8 @@ describe('useWorkbenchQuickOpen', () => {
     expect(options.focusNavigator).toHaveBeenCalledOnce();
   });
 
-  it('activates another vault when its workspace result is picked', () => {
-    const onSwitchLocalVault = vi.fn();
-    const options = createOptions({ onSwitchLocalVault });
-    const { result } = renderHook(() => useWorkbenchQuickOpen(options));
-
-    result.current.handleQuickOpenWorkspace({
-      description: '/Users/michael/B',
-      id: 'local:vault-b',
-      label: 'B',
-      type: 'local',
-      vaultId: 'vault-b',
-    });
-
-    expect(onSwitchLocalVault).toHaveBeenCalledWith('vault-b');
-    expect(options.setWorkspaceScope).not.toHaveBeenCalled();
-    expect(options.focusNavigator).toHaveBeenCalledOnce();
-  });
-
-  it('switches scope directly when the picked vault is already active', () => {
-    const onSwitchLocalVault = vi.fn();
-    const options = createOptions({ onSwitchLocalVault });
-    const { result } = renderHook(() => useWorkbenchQuickOpen(options));
-
-    result.current.handleQuickOpenWorkspace({
-      description: '/Users/michael/Notes',
-      id: 'local:vault-a',
-      label: 'Notes',
-      type: 'local',
-      vaultId: 'vault-a',
-    });
-
-    expect(onSwitchLocalVault).not.toHaveBeenCalled();
-    expect(options.setWorkspaceScope).toHaveBeenCalledWith({ type: 'local', label: 'Notes', vaultId: 'vault-a' });
-  });
-
-  it('opens workspace and folder quick-open results through navigator focus', () => {
+  it('opens folder quick-open results through navigator focus', () => {
     const options = createOptions();
-    const workspace: QuickOpenWorkspaceResult = {
-      description: 'History',
-      id: 'history',
-      label: 'History',
-      type: 'history',
-    };
     const folder: QuickOpenFolderResult = {
       ancestorIds: ['parent'],
       id: 'folder-a',
@@ -207,15 +165,12 @@ describe('useWorkbenchQuickOpen', () => {
     };
     const { result } = renderHook(() => useWorkbenchQuickOpen(options));
 
-    result.current.handleQuickOpenWorkspace(workspace);
     result.current.handleQuickOpenFolder(folder);
 
-    expect(options.clearPendingRecentNote).toHaveBeenCalledOnce();
-    expect(options.setWorkspaceScope).toHaveBeenCalledWith({ type: 'history', label: 'History' });
     expect(options.expandNavigator).toHaveBeenCalledOnce();
     expect(options.revealFolderIds).toHaveBeenCalledWith(['parent', 'folder-a']);
     expect(options.setSelectedFolderId).toHaveBeenCalledWith('folder-a');
-    expect(options.focusNavigator).toHaveBeenCalledTimes(2);
+    expect(options.focusNavigator).toHaveBeenCalledOnce();
   });
 
   it('reveals note quick-open results directly', () => {

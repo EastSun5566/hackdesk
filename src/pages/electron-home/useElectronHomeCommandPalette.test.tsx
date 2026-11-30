@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 
 import type { NoteSummary, TeamSummary } from '@/lib/electron-api';
-import type { QuickOpenFolderResult, QuickOpenWorkspaceResult } from '@/lib/electron-quick-open';
+import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 
@@ -130,14 +130,8 @@ describe('useElectronHomeCommandPalette', () => {
     expect(options.removeRecentNoteEntry).not.toHaveBeenCalled();
   });
 
-  it('switches workspaces and reveals folders through command palette props', () => {
+  it('reveals folders through command palette props', () => {
     const options = createOptions();
-    const workspace: QuickOpenWorkspaceResult = {
-      description: 'History',
-      id: 'history',
-      label: 'History',
-      type: 'history',
-    };
     const folder: QuickOpenFolderResult = {
       ancestorIds: ['parent'],
       id: 'folder-a',
@@ -148,15 +142,13 @@ describe('useElectronHomeCommandPalette', () => {
     const { result } = renderHook(() => useElectronHomeCommandPalette(options));
 
     act(() => {
-      result.current.commandPaletteProps.onSelectWorkspace(workspace);
       result.current.commandPaletteProps.onSelectFolder(folder);
     });
 
-    expect(options.setWorkspaceScope).toHaveBeenCalledWith({ type: 'history', label: 'History' });
     expect(options.expandNavigator).toHaveBeenCalledOnce();
     expect(options.revealFolderIds).toHaveBeenCalledWith(['parent', 'folder-a']);
     expect(options.setSelectedFolderId).toHaveBeenCalledWith('folder-a');
-    expect(options.focusNavigator).toHaveBeenCalledTimes(2);
+    expect(options.focusNavigator).toHaveBeenCalledOnce();
   });
 
   it('queues a team recent note before switching scope', () => {

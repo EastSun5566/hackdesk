@@ -64,7 +64,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 
 import {
   Command,
@@ -90,16 +90,14 @@ import {
   getCommandPaletteActions,
   type ElectronActionContext,
 } from '@/lib/electron-actions';
-import type { ElectronActionId, TeamSummary, UserSummary } from '@/lib/electron-api';
+import type { ElectronActionId } from '@/lib/electron-api';
 import {
   getQuickOpenActionResults,
   createQuickOpenFolderSearch,
   createQuickOpenNoteSearch,
   getQuickOpenRecentNoteResults,
-  getQuickOpenWorkspaceResults,
   shouldShowFinderQuickAction,
   type QuickOpenFolderResult,
-  type QuickOpenWorkspaceResult,
 } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { fuzzySearch } from '@/lib/fuzzy-search';
@@ -110,13 +108,55 @@ import type { ThemeMode, ThemePreset, ThemePresetId } from '@/lib/themes';
 import type { CommandPaletteState, WorkspaceScope } from './types';
 import { HighlightedText } from './HighlightedText';
 import { SETTINGS_TABS, type SettingsTab } from './SettingsDialogConfig';
-import { PersonalWorkspaceIcon, TeamWorkspaceIcon } from './WorkspaceIcon';
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { NoteIcon } from './note-kind';
 
-const COMMAND_ITEM_ICON_CLASS = 'mr-3 text-command-item-meta';
-const COMMAND_ITEM_TITLE_CLASS = 'block truncate font-medium text-command-item-title';
-const COMMAND_ITEM_META_CLASS = 'block truncate text-xs text-command-item-meta';
+const KEY_HINT_CLASS = 'rounded-sm border border-border-default px-1 leading-4 text-text-subtle';
+
+/**
+ * One result row: icon, title, details and an accessory (a shortcut or a check) in columns on a single
+ * line, so every kind of result has the same height and the list never jumps as results change.
+ */
+function PaletteItem({
+  icon,
+  title,
+  meta,
+  shortcut,
+  current,
+  className,
+  ...props
+}: Omit<ComponentPropsWithoutRef<typeof CommandItem>, 'children' | 'title'> & {
+  icon: ReactNode;
+  title: ReactNode;
+  meta?: ReactNode;
+  shortcut?: string | null;
+  /** Marks the current note, folder or setting; read out by screen readers. */
+  current?: string | null;
+}) {
+  return (
+    <CommandItem variant="row" className={className} {...props}>
+      <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center text-command-item-meta">{icon}</span>
+      <span className="min-w-0 flex-1 truncate font-medium text-command-item-title">{title}</span>
+      {meta ? <span className="max-w-2/5 shrink-0 truncate text-xs text-command-item-meta">{meta}</span> : null}
+      {shortcut ? <CommandShortcut className="ml-0 shrink-0">{shortcut}</CommandShortcut> : null}
+      {current ? (
+        <span className="inline-flex shrink-0 items-center text-primary-default">
+          <Check aria-hidden="true" className="h-4 w-4" />
+          <span className="sr-only">{current}</span>
+        </span>
+      ) : null}
+    </CommandItem>
+  );
+}
+
+function KeyHint({ keys, label }: { keys: string; label: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5">
+      <kbd className={KEY_HINT_CLASS}>{keys}</kbd>
+      {label}
+    </span>
+  );
+}
 
 const THEME_MODE_COMMANDS: Array<{
   mode: ThemeMode;
@@ -294,18 +334,26 @@ const ACTION_ICONS: Record<ElectronActionId, ReactNode> = {
   'clear-offline-copies': <DatabaseZap className="h-4 w-4" />,
 };
 
+const EVERYDAY_COMMAND_CATEGORIES = new Set(['create', 'note', 'folder', 'view']);
+
+/** Every command but the palette itself, everyday ones (create, note, folder, view) first. */
+function listAllCommands() {
+  const actions = getCommandPaletteActions().filter((action) => action.id !== 'open-command-palette');
+  return [
+    ...actions.filter((action) => EVERYDAY_COMMAND_CATEGORIES.has(action.category)),
+    ...actions.filter((action) => !EVERYDAY_COMMAND_CATEGORIES.has(action.category)),
+  ];
+}
+
 export function CommandPaletteDialog({
   state,
   context,
   folderTree,
   recentNotes,
-  teams,
-  user,
   scope,
   selectedNoteId,
   selectedFolderId,
   hasHackmdApiToken,
-  localVaults = [],
   themeMode,
   themePresetId,
   themePresets,
@@ -322,20 +370,16 @@ export function CommandPaletteDialog({
   onSelectNote,
   onSelectRecentNote,
   onSelectFolder,
-  onSelectWorkspace,
   onShowFinderResults,
 }: {
   state: CommandPaletteState;
   context: ElectronActionContext;
   folderTree: HackmdFolderTree;
   recentNotes: ElectronRecentNote[];
-  teams: TeamSummary[];
-  user?: Pick<UserSummary, 'name' | 'username' | 'photo'>;
   scope: WorkspaceScope;
   selectedNoteId: string | null;
   selectedFolderId: string | null;
   hasHackmdApiToken: boolean;
-  localVaults?: { id: string; path: string }[];
   themeMode: ThemeMode;
   themePresetId: ThemePresetId;
   themePresets: ThemePreset[];
@@ -352,56 +396,60 @@ export function CommandPaletteDialog({
   onSelectNote: (entry: FolderTreeNote) => void;
   onSelectRecentNote: (entry: ElectronRecentNote) => void;
   onSelectFolder: (folder: QuickOpenFolderResult) => void;
-  onSelectWorkspace: (workspace: QuickOpenWorkspaceResult) => void;
   onShowFinderResults: (query: string) => void;
 }) {
   const { characterShortcutsEnabled } = useContext(ActionShortcutContext);
   const pendingContextAction = useRef<ElectronActionId | null>(null);
-  const isQuickOpen = state.mode === 'quick-open';
   const isMoveNote = state.mode === 'move-note' || state.mode === 'move-folder' || state.mode === 'choose-note-folder';
-  // Searches beyond notes, folders and workspaces belong to the full palette.
+  // Two pickers: Quick Open (⌘P) finds notes and folders; the palette (⌘K) runs commands. Workspaces have
+  // their own switcher in the sidebar (Switch Workspace… among the commands).
+  const isQuickOpen = state.mode === 'quick-open';
   const isCommands = state.mode === 'commands';
-  const trimmedSearch = state.search.trim();
+  const search = state.search;
+  const trimmedSearch = search.trim();
   const hasQuery = trimmedSearch.length > 0;
   const noteSearch = useMemo(
-    () => state.open && !isMoveNote ? createQuickOpenNoteSearch(folderTree, recentNotes) : null,
-    [state.open, isMoveNote, folderTree, recentNotes],
+    () => state.open && isQuickOpen ? createQuickOpenNoteSearch(folderTree, recentNotes) : null,
+    [state.open, isQuickOpen, folderTree, recentNotes],
   );
   const folderSearch = useMemo(
-    () => state.open && context.scopeType !== 'history' ? createQuickOpenFolderSearch(folderTree) : null,
-    [state.open, context.scopeType, folderTree],
+    () => state.open && !isCommands && context.scopeType !== 'history' ? createQuickOpenFolderSearch(folderTree) : null,
+    [state.open, isCommands, context.scopeType, folderTree],
   );
-  const noteResults = useMemo(() => noteSearch?.(state.search) ?? [], [noteSearch, state.search]);
+  const noteResults = useMemo(() => noteSearch?.(search) ?? [], [noteSearch, search]);
   // Moving lists every folder; searching shows the best few.
   const folderResults = useMemo(
-    () => folderSearch?.(state.search, isMoveNote ? folderTree.nodesById.size + 1 : undefined) ?? [],
-    [folderSearch, folderTree.nodesById.size, isMoveNote, state.search],
+    () => folderSearch?.(search, isMoveNote ? folderTree.nodesById.size + 1 : undefined) ?? [],
+    [folderSearch, folderTree.nodesById.size, isMoveNote, search],
   );
-  const recentResults = state.open && !isMoveNote ? getQuickOpenRecentNoteResults(recentNotes, state.search) : [];
-  const workspaceResults = state.open && !isMoveNote ? getQuickOpenWorkspaceResults(teams, state.search, undefined, localVaults) : [];
-  const actionResults = state.open && isCommands
-    ? getQuickOpenActionResults(getCommandPaletteActions(), state.search, undefined, (action) => getActionLabel(action, context))
-    : [];
-  const accountResults = state.open && hasQuery && isCommands ? getAccountCommands(state.search, hasHackmdApiToken) : [];
-  const settingsResults = state.open && hasQuery && isCommands ? getSettingsCommands(state.search) : [];
-  const themeModeResults = state.open && hasQuery && isCommands ? getThemeModeCommands(state.search, themeMode) : [];
+  const recentResults = state.open && isQuickOpen ? getQuickOpenRecentNoteResults(recentNotes, search) : [];
+  const actionResults = !state.open || !isCommands
+    ? []
+    : hasQuery
+      ? getQuickOpenActionResults(getCommandPaletteActions(), search, undefined, (action) => getActionLabel(action, context))
+      // Nothing typed yet: every command, everyday ones first.
+      : listAllCommands();
+  const accountResults = state.open && hasQuery && isCommands ? getAccountCommands(search, hasHackmdApiToken) : [];
+  const settingsResults = state.open && hasQuery && isCommands ? getSettingsCommands(search) : [];
+  const themeModeResults = state.open && hasQuery && isCommands ? getThemeModeCommands(search, themeMode) : [];
   const themePresetResults = state.open && hasQuery && isCommands
-    ? getThemePresetCommands(state.search, themePresets, themePresetId)
+    ? getThemePresetCommands(search, themePresets, themePresetId)
     : [];
   const hasAccountResults = accountResults.length > 0;
   const hasAppearanceResults = themeModeResults.length > 0 || themePresetResults.length > 0;
-  const showFinderAction = isCommands && shouldShowFinderQuickAction(state.search);
+  const showFinderAction = isCommands && shouldShowFinderQuickAction(search);
   const dialogTitle = isQuickOpen ? 'Quick Open' : state.mode === 'choose-note-folder' ? 'Choose Note Location' : state.mode === 'move-folder' ? 'Move Folder' : isMoveNote ? 'Move Note to Folder' : 'Command Palette';
   const dialogDescription = isQuickOpen
-    ? 'Search notes, folders, and workspaces.'
+    ? 'Search notes and folders. Press Escape for commands.'
     : isMoveNote
       ? 'Choose a destination folder.'
-      : 'Search notes, folders, workspaces, and commands.';
+      : 'Search and run commands.';
   const searchLabel = isQuickOpen
-    ? 'Search notes, folders, and workspaces'
+    ? 'Search notes and folders'
     : isMoveNote
       ? 'Search folders'
-      : 'Search notes, folders, and commands';
+      : 'Search commands';
+  const emptyMessage = isQuickOpen ? 'No notes or folders found.' : isMoveNote ? 'No folders found.' : 'No commands found.';
 
   const closePalette = () => onStateChange({ mode: 'commands', open: false, search: '' });
 
@@ -415,20 +463,27 @@ export function CommandPaletteDialog({
         pendingContextAction.current = null;
         onRunAction(action);
       }}
-      onOpenChange={(open) => onStateChange(
-        open ? { ...state, open } : { mode: 'commands', open: false, search: '' },
-      )}
+      onOpenChange={(open, details) => {
+        // Escape steps back from Quick Open to the commands before it closes the palette.
+        if (!open && details.reason === 'escape-key' && isQuickOpen) {
+          details.cancel();
+          onStateChange({ mode: 'commands', open: true, search: '' });
+          return;
+        }
+        onStateChange(open ? { ...state, open } : { mode: 'commands', open: false, search: '' });
+      }}
     >
-      <DialogContent placement="top" layout="flush" className="max-w-xl overflow-hidden" showCloseButton={false}>
+      <DialogContent placement="top" layout="flush" motion="quick" className="max-w-xl overflow-hidden" showCloseButton={false}>
         <DialogHeader className="sr-only">
           <DialogTitle>{dialogTitle}</DialogTitle>
           <DialogDescription>{dialogDescription}</DialogDescription>
         </DialogHeader>
-        <Command key={`${state.mode}:${state.open}`} label={searchLabel} shouldFilter={false} defaultValue={state.mode === 'choose-note-folder' ? `folder ${folderResults.find((folder) => folder.id === selectedFolderId)?.label ?? ''}` : undefined}>
+        <Command variant="palette" loop key={`${state.mode}:${state.open}`} label={searchLabel} shouldFilter={false} defaultValue={state.mode === 'choose-note-folder' ? `folder ${folderResults.find((folder) => folder.id === selectedFolderId)?.label ?? ''}` : undefined}>
           <CommandInput
+            variant="palette"
             autoFocus
             value={state.search}
-            onValueChange={(search) => onStateChange({ ...state, search })}
+            onValueChange={(nextSearch) => onStateChange({ ...state, search: nextSearch })}
             placeholder={`${searchLabel}…`}
             trailing={(
               <DialogClose size="field" aria-label={`Close ${dialogTitle.toLowerCase()}`}>
@@ -436,43 +491,35 @@ export function CommandPaletteDialog({
               </DialogClose>
             )}
           />
-          <CommandList className="overscroll-contain">
-            <CommandEmpty>{isQuickOpen ? 'No notes, folders, or workspaces found.' : isMoveNote ? 'No folders found.' : 'No commands found.'}</CommandEmpty>
+          <CommandList variant="palette">
+            <CommandEmpty variant="fill">{emptyMessage}</CommandEmpty>
             {!hasQuery && recentResults.length > 0 ? (
-              <CommandGroup heading="Recent notes">
+              <CommandGroup heading="Recent notes" variant="palette">
                 {recentResults.map((entry) => {
                   const workspaceLabel = entry.teamPath === LOCAL_VAULT_TEAM_PATH
                     ? 'Local Vault'
                     : entry.teamPath ? `Team: ${entry.teamPath}` : 'My Workspace';
 
                   return (
-                    <CommandItem
+                    <PaletteItem
                       key={`recent:${entry.teamPath ?? 'personal'}:${entry.noteId}`}
                       value={`recent note ${entry.title} ${workspaceLabel} ${entry.shortId}`}
                       onSelect={() => {
                         onSelectRecentNote(entry);
                         closePalette();
                       }}
-                    >
-                      <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}><History className="h-4 w-4" /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className={COMMAND_ITEM_TITLE_CLASS}>{entry.title || 'Untitled'}</span>
-                        <span className={COMMAND_ITEM_META_CLASS}>{workspaceLabel}</span>
-                      </span>
-                      {selectedNoteId === entry.noteId ? (
-                        <span className="ml-auto inline-flex shrink-0 items-center text-primary-default">
-                          <Check aria-hidden="true" className="h-4 w-4" />
-                          <span className="sr-only">Current note</span>
-                        </span>
-                      ) : null}
-                    </CommandItem>
+                      icon={<History className="h-4 w-4" />}
+                      title={entry.title || 'Untitled'}
+                      meta={workspaceLabel}
+                      current={selectedNoteId === entry.noteId ? 'Current note' : null}
+                    />
                   );
                 })}
               </CommandGroup>
             ) : null}
 
             {hasQuery && noteResults.length > 0 ? (
-              <CommandGroup heading="Notes">
+              <CommandGroup heading="Notes" variant="palette">
                 {noteResults.map((entry) => {
                   const workspaceLabel = context.scopeType === 'history'
                     ? 'History'
@@ -486,35 +533,27 @@ export function CommandPaletteDialog({
                   ].filter(Boolean).join(' · ');
 
                   return (
-                    <CommandItem
+                    <PaletteItem
                       key={`note:${entry.note.id}:${entry.folderLabel}`}
                       value={`note ${entry.note.title} ${metadata} ${entry.note.shortId}`}
                       onSelect={() => {
                         onSelectNote(entry);
                         closePalette();
                       }}
-                    >
-                      <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}><NoteIcon note={entry.note} className="h-4 w-4" /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={entry.note.title || 'Untitled'} query={trimmedSearch} /></span>
-                        <span className={COMMAND_ITEM_META_CLASS}><HighlightedText text={metadata} query={trimmedSearch} acronym={false} /></span>
-                      </span>
-                      {selectedNoteId === entry.note.id ? (
-                        <span className="ml-auto inline-flex shrink-0 items-center text-primary-default">
-                          <Check aria-hidden="true" className="h-4 w-4" />
-                          <span className="sr-only">Current note</span>
-                        </span>
-                      ) : null}
-                    </CommandItem>
+                      icon={<NoteIcon note={entry.note} className="h-4 w-4" />}
+                      title={<HighlightedText text={entry.note.title || 'Untitled'} query={trimmedSearch} />}
+                      meta={<HighlightedText text={metadata} query={trimmedSearch} acronym={false} />}
+                      current={selectedNoteId === entry.note.id ? 'Current note' : null}
+                    />
                   );
                 })}
               </CommandGroup>
             ) : null}
 
             {(hasQuery || isMoveNote) && folderResults.length > 0 ? (
-              <CommandGroup heading={state.mode === 'choose-note-folder' ? 'Choose folder' : isMoveNote ? 'Move to' : 'Folders'}>
+              <CommandGroup heading={state.mode === 'choose-note-folder' ? 'Choose folder' : isMoveNote ? 'Move to' : 'Folders'} variant="palette">
                 {folderResults.map((folder) => (
-                  <CommandItem
+                  <PaletteItem
                     key={`folder:${folder.id}`}
                     value={`folder ${folder.label}`}
                     onSelect={() => {
@@ -522,77 +561,24 @@ export function CommandPaletteDialog({
                       else onSelectFolder(folder);
                       closePalette();
                     }}
-                  >
-                    <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}><Folder className="h-4 w-4" /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={folder.name} query={trimmedSearch} /></span>
-                      <span className={COMMAND_ITEM_META_CLASS}>
-                        {folder.label}{folder.noteCount > 0 ? ` · ${folder.noteCount} ${folder.noteCount === 1 ? 'note' : 'notes'}` : ''}
-                      </span>
-                    </span>
-                    {(!isMoveNote || state.mode === 'choose-note-folder') && selectedFolderId === folder.id ? (
-                      <span className="ml-auto inline-flex shrink-0 items-center text-primary-default">
-                        <Check aria-hidden="true" className="h-4 w-4" />
-                        <span className="sr-only">Current folder</span>
-                      </span>
-                    ) : null}
-                  </CommandItem>
+                    icon={<Folder className="h-4 w-4" />}
+                    title={<HighlightedText text={folder.name} query={trimmedSearch} />}
+                    meta={`${folder.label}${folder.noteCount > 0 ? ` · ${folder.noteCount} ${folder.noteCount === 1 ? 'note' : 'notes'}` : ''}`}
+                    current={(!isMoveNote || state.mode === 'choose-note-folder') && selectedFolderId === folder.id ? 'Current folder' : null}
+                  />
                 ))}
               </CommandGroup>
             ) : null}
 
-            {workspaceResults.length > 0 ? (
-              <CommandGroup heading="Workspaces">
-                {workspaceResults.map((workspace) => {
-                  const selected = workspace.type === scope.type
-                    && (workspace.type !== 'team' || (scope.type === 'team' && scope.teamPath === workspace.teamPath));
-                  const team = workspace.type === 'team'
-                    ? teams.find((candidate) => candidate.path === workspace.teamPath)
-                    : undefined;
-
-                  return (
-                    <CommandItem
-                      key={`workspace:${workspace.id}`}
-                      value={`workspace ${workspace.label} ${workspace.description}`}
-                      onSelect={() => {
-                        onSelectWorkspace(workspace);
-                        closePalette();
-                      }}
-                    >
-                      <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}>
-                        {workspace.type === 'history'
-                          ? <History className="h-4 w-4" />
-                          : workspace.type === 'local'
-                            ? <Folder className="h-4 w-4" />
-                            : team
-                            ? <TeamWorkspaceIcon team={team} className="size-5" testId={`command-palette-team-logo-${team.id}`} />
-                            : <PersonalWorkspaceIcon user={user} className="size-5" testId="command-palette-personal-avatar" />}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={workspace.label} query={trimmedSearch} /></span>
-                        {workspace.type === 'team' ? <span className={COMMAND_ITEM_META_CLASS}><HighlightedText text={workspace.description} query={trimmedSearch} acronym={false} /></span> : null}
-                      </span>
-                      {selected ? (
-                        <span className="ml-auto inline-flex shrink-0 items-center text-primary-default">
-                          <Check aria-hidden="true" className="h-4 w-4" />
-                          <span className="sr-only">Current workspace</span>
-                        </span>
-                      ) : null}
-                    </CommandItem>
-                  );
-                })}
-              </CommandGroup>
-            ) : null}
-
             {actionResults.length > 0 ? (
-              <CommandGroup heading={hasQuery ? 'Actions' : 'Quick Actions'}>
+              <CommandGroup heading={hasQuery ? 'Actions' : 'Commands'} variant="palette">
                 {actionResults.map((action) => {
                   const disabledReason = getActionDisabledReason(action, context);
                   const actionLabel = getActionLabel(action, context);
                   const shortcut = getResolvedActionShortcut(action.id, shortcuts, platform, characterShortcutsEnabled);
 
                   return (
-                    <CommandItem
+                    <PaletteItem
                       key={action.id}
                       value={`${action.label} ${actionLabel} ${action.keywords.join(' ')}`}
                       disabled={Boolean(disabledReason)}
@@ -613,23 +599,20 @@ export function CommandPaletteDialog({
                         }
                         closePalette();
                       }}
-                    >
-                      <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}>{ACTION_ICONS[action.id]}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={actionLabel} query={trimmedSearch} /></span>
-                        {disabledReason ? <span className={COMMAND_ITEM_META_CLASS}>{disabledReason}</span> : null}
-                      </span>
-                      {shortcut ? <CommandShortcut>{shortcut}</CommandShortcut> : null}
-                    </CommandItem>
+                      icon={ACTION_ICONS[action.id]}
+                      title={<HighlightedText text={actionLabel} query={trimmedSearch} />}
+                      meta={disabledReason}
+                      shortcut={shortcut}
+                    />
                   );
                 })}
               </CommandGroup>
             ) : null}
 
             {hasAccountResults ? (
-              <CommandGroup heading="Account">
+              <CommandGroup heading="Account" variant="palette">
                 {accountResults.map((command) => (
-                  <CommandItem
+                  <PaletteItem
                     key={`account:${command.id}`}
                     value={`${command.label} ${command.description} ${command.keywords.join(' ')}`}
                     onSelect={() => {
@@ -641,40 +624,34 @@ export function CommandPaletteDialog({
 
                       closePalette();
                     }}
-                  >
-                    <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}>{command.icon}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={command.label} query={trimmedSearch} /></span>
-                    </span>
-                  </CommandItem>
+                    icon={command.icon}
+                    title={<HighlightedText text={command.label} query={trimmedSearch} />}
+                  />
                 ))}
               </CommandGroup>
             ) : null}
 
             {settingsResults.length > 0 ? (
-              <CommandGroup heading="Settings">
+              <CommandGroup heading="Settings" variant="palette">
                 {settingsResults.map((command) => (
-                  <CommandItem
+                  <PaletteItem
                     key={`settings:${command.id}`}
                     value={`${command.label} ${command.description} ${command.keywords.join(' ')}`}
                     onSelect={() => {
                       closePalette();
                       onOpenSettingsTab(command.id);
                     }}
-                  >
-                    <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}>{command.icon}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={command.label} query={trimmedSearch} /></span>
-                    </span>
-                  </CommandItem>
+                    icon={command.icon}
+                    title={<HighlightedText text={command.label} query={trimmedSearch} />}
+                  />
                 ))}
               </CommandGroup>
             ) : null}
 
             {hasAppearanceResults ? (
-              <CommandGroup heading="Appearance">
+              <CommandGroup heading="Appearance" variant="palette">
                 {themeModeResults.map((command) => (
-                  <CommandItem
+                  <PaletteItem
                     key={`theme-mode:${command.mode}`}
                     value={`${command.label} ${command.description} ${command.mode} ${command.keywords.join(' ')}`}
                     disabled={command.active}
@@ -686,21 +663,13 @@ export function CommandPaletteDialog({
                       onSelectThemeMode(command.mode);
                       closePalette();
                     }}
-                  >
-                    <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}>{command.icon}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={command.label} query={trimmedSearch} /></span>
-                    </span>
-                    {command.active ? (
-                      <span className="ml-auto inline-flex shrink-0 items-center text-primary-default">
-                        <Check aria-hidden="true" className="h-4 w-4" />
-                        <span className="sr-only">Current appearance</span>
-                      </span>
-                    ) : null}
-                  </CommandItem>
+                    icon={command.icon}
+                    title={<HighlightedText text={command.label} query={trimmedSearch} />}
+                    current={command.active ? 'Current appearance' : null}
+                  />
                 ))}
                 {themePresetResults.map((command) => (
-                  <CommandItem
+                  <PaletteItem
                     key={`theme-preset:${command.id}`}
                     value={`${command.label} ${command.description} ${command.id} theme appearance palette`}
                     disabled={command.active}
@@ -712,39 +681,33 @@ export function CommandPaletteDialog({
                       onSelectThemePreset(command.id);
                       closePalette();
                     }}
-                  >
-                    <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}><Palette className="h-4 w-4" /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className={COMMAND_ITEM_TITLE_CLASS}><HighlightedText text={command.label} query={trimmedSearch} /></span>
-                    </span>
-                    {command.active ? (
-                      <span className="ml-auto inline-flex shrink-0 items-center text-primary-default">
-                        <Check aria-hidden="true" className="h-4 w-4" />
-                        <span className="sr-only">Current theme</span>
-                      </span>
-                    ) : null}
-                  </CommandItem>
+                    icon={<Palette className="h-4 w-4" />}
+                    title={<HighlightedText text={command.label} query={trimmedSearch} />}
+                    current={command.active ? 'Current theme' : null}
+                  />
                 ))}
               </CommandGroup>
             ) : null}
 
             {showFinderAction ? (
-              <CommandGroup heading="Finder">
-                <CommandItem
+              <CommandGroup heading="Finder" variant="palette">
+                <PaletteItem
                   value={`show finder results ${trimmedSearch}`}
                   onSelect={() => {
                     onShowFinderResults(trimmedSearch);
                     closePalette();
                   }}
-                >
-                  <span aria-hidden="true" className={COMMAND_ITEM_ICON_CLASS}><Search className="h-4 w-4" /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className={COMMAND_ITEM_TITLE_CLASS}>{`Show Finder Results for “${trimmedSearch}”`}</span>
-                  </span>
-                </CommandItem>
+                  icon={<Search className="h-4 w-4" />}
+                  title={`Show Finder Results for “${trimmedSearch}”`}
+                />
               </CommandGroup>
             ) : null}
           </CommandList>
+          <div aria-hidden="true" className="flex h-8 shrink-0 items-center gap-4 border-t border-border-subtle px-4 text-2xs text-text-subtle">
+            <KeyHint keys="↑↓" label="Navigate" />
+            <KeyHint keys="↵" label="Select" />
+            <span className="ml-auto"><KeyHint keys="esc" label={isQuickOpen ? 'Commands' : 'Close'} /></span>
+          </div>
         </Command>
       </DialogContent>
     </Dialog>
