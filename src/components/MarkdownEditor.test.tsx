@@ -1269,6 +1269,37 @@ describe('MarkdownEditor', () => {
     ].join('\n')));
   });
 
+  it('keeps column alignment and cells beyond the header when Tab appends a table row', async () => {
+    const ref = createRef<MarkdownEditorHandle>();
+    const markdown = [
+      'Intro',
+      '',
+      '| Name | Value |',
+      '| :--- | ---: |',
+      '| a | 1 | extra | more |',
+    ].join('\n');
+
+    render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const lastCell = await waitFor(() => {
+      const cells = editor.querySelectorAll<HTMLElement>('.cm-hackmd-table-cell-source');
+      expect(cells[3]).toBeDefined();
+      return cells[3];
+    });
+
+    lastCell.focus();
+    fireEvent.keyDown(lastCell, { key: 'Tab' });
+
+    await waitFor(() => expect(ref.current?.getMarkdown()).toBe([
+      'Intro',
+      '',
+      '| Name | Value |',
+      '| :--- | ---: |',
+      '| a | 1 | extra | more |',
+      '|  |  |',
+    ].join('\n')));
+  });
+
   it('does not rewrite markdown when preview affordances are only focused or clicked', async () => {
     const ref = createRef<MarkdownEditorHandle>();
     const onChange = vi.fn();

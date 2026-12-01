@@ -653,7 +653,7 @@ function appendRow(view: EditorView, wrap: HTMLElement): void {
     return;
   }
 
-  const model = readModelFromDom(wrap);
+  const model = mergeShownCells(parseTable(view.state, range), readModelFromDom(wrap));
   model.rows.push(model.header.map(() => ''));
   view.dispatch({
     changes: { from: range.from, to: range.to, insert: serializeTable(model) },
