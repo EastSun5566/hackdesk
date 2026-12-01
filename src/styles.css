@@ -143,6 +143,17 @@
   ::file-selector-button {
     border-color: var(--border-default, currentcolor);
   }
+
+  /* Every lucide icon draws the same line weight at any size. Lucide's stroke width is in viewBox
+     units, so a 14px icon beside an 18px one would draw a thinner line; a non-scaling stroke is
+     measured in CSS pixels instead. Override --icon-stroke-width on an icon or a container. */
+  .lucide {
+    stroke-width: var(--icon-stroke-width, 1.25px);
+  }
+
+  .lucide * {
+    vector-effect: non-scaling-stroke;
+  }
 }
 
 /* How far the pinned workspace row's bottom edge lies inside the rows scrolling under it; animated by
