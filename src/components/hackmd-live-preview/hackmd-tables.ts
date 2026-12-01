@@ -29,6 +29,8 @@ import { treeGrowthEffect } from './tree-progress';
 
 export type TableModel = {
   header: string[];
+  /** The delimiter row's cells as written (`:---`, `---:`); missing cells are written as `---`. */
+  delimiter?: string[];
   rows: string[][];
 };
 
@@ -75,12 +77,15 @@ export function serializeTable(model: TableModel): string {
   const columnCount = model.header.length;
   const lines: string[] = [
     `| ${model.header.map(escapeCell).join(' | ')} |`,
-    `| ${model.header.map(() => '---').join(' | ')} |`,
+    `| ${model.header.map((_, index) => model.delimiter?.[index] || '---').join(' | ')} |`,
   ];
 
   for (const row of model.rows) {
     const cells: string[] = [];
-    for (let index = 0; index < columnCount; index += 1) {
+    // Body rows may be wider than the header; the widget does not show the extra cells, but the
+    // source keeps them.
+    const width = Math.max(columnCount, row.length);
+    for (let index = 0; index < width; index += 1) {
       cells.push(escapeCell(row[index] ?? ''));
     }
     lines.push(`| ${cells.join(' | ')} |`);
@@ -113,7 +118,24 @@ function parseTable(state: EditorState, tableNode: { from: number; to: number })
 
   return {
     header,
+    delimiter: splitRowCells(lines[1]),
     rows: lines.slice(2).map(splitRowCells),
+  };
+}
+
+/**
+ * The widget shows header-width rows without the delimiter, so an edit overlays the shown cells on
+ * the table's current source to keep column alignment and cells beyond the header.
+ */
+function mergeShownCells(source: TableModel | null, shown: TableModel): TableModel {
+  if (!source) {
+    return shown;
+  }
+
+  return {
+    header: shown.header,
+    delimiter: source.delimiter,
+    rows: shown.rows.map((row, index) => [...row, ...(source.rows[index] ?? []).slice(row.length)]),
   };
 }
 
@@ -582,7 +604,7 @@ function dispatchModelFromDom(view: EditorView, cell: HTMLElement): void {
     return;
   }
 
-  const next = serializeTable(readModelFromDom(wrap));
+  const next = serializeTable(mergeShownCells(parseTable(view.state, range), readModelFromDom(wrap)));
   if (view.state.sliceDoc(range.from, range.to) === next) {
     return;
   }

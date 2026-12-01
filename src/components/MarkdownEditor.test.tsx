@@ -1118,7 +1118,7 @@ describe('MarkdownEditor', () => {
       'Intro',
       '',
       '| Option | Description |',
-      '| --- | --- |',
+      '| :----- | ----------: |',
       '| data | file path |',
     ].join('\n'));
   });
@@ -1235,6 +1235,38 @@ describe('MarkdownEditor', () => {
       '| --- | --- |',
       '| field | two lines \\| pipe |',
     ].join('\n'));
+  });
+
+  it('keeps column alignment and cells beyond the header when a table cell is edited', async () => {
+    const ref = createRef<MarkdownEditorHandle>();
+    const markdown = [
+      'Intro',
+      '',
+      '| Name | Value |',
+      '| :--- | ---: |',
+      '| a | 1 | extra | more |',
+      '| b | 2 |',
+    ].join('\n');
+
+    render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const valueCell = await waitFor(() => {
+      const cells = editor.querySelectorAll<HTMLElement>('.cm-hackmd-table-cell-source');
+      expect(cells[5]).toBeDefined();
+      return cells[5];
+    });
+
+    valueCell.textContent = '22';
+    fireEvent.input(valueCell);
+
+    await waitFor(() => expect(ref.current?.getMarkdown()).toBe([
+      'Intro',
+      '',
+      '| Name | Value |',
+      '| :--- | ---: |',
+      '| a | 1 | extra | more |',
+      '| b | 22 |',
+    ].join('\n')));
   });
 
   it('does not rewrite markdown when preview affordances are only focused or clicked', async () => {
