@@ -384,13 +384,31 @@ describe('registerIpcHandlers', () => {
     registration.dispose();
   });
 
-  it('starts the agent bridge from a stored setting that is on, follows changes and stops it on dispose', async () => {
-    settingsMock.readStoredSettings.mockResolvedValueOnce({
+  it('waits for startup to apply stored settings instead of reading them during registration', async () => {
+    settingsMock.readStoredSettings.mockResolvedValue({
       offline: { keepHackmdNotes: true },
       agentBridge: { enabled: true },
     } as never);
     const registration = registerIpcHandlers(windowManager);
-    await vi.waitFor(() => expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(true));
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // Registration runs before settings recovery; a read here would fail on a damaged file and
+    // leave agent access off for the session.
+    expect(settingsMock.readStoredSettings).not.toHaveBeenCalled();
+    expect(agentBridgeMock.setEnabled).not.toHaveBeenCalled();
+    expect(noteIndexMock.setKeepHackmdNotes).not.toHaveBeenCalled();
+    registration.dispose();
+    settingsMock.readStoredSettings.mockReset();
+  });
+
+  it('starts the agent bridge from a stored setting that is on, follows changes and stops it on dispose', async () => {
+    const registration = registerIpcHandlers(windowManager);
+    registration.applyStoredSettings({
+      offline: { keepHackmdNotes: true },
+      agentBridge: { enabled: true },
+    } as never);
+    expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(true);
+    expect(noteIndexMock.setKeepHackmdNotes).toHaveBeenCalledWith(true);
     const update = ipcHandlers.get(ELECTRON_CHANNELS.settingsUpdate);
     agentBridgeMock.setEnabled.mockClear();
 
@@ -403,13 +421,13 @@ describe('registerIpcHandlers', () => {
     expect(agentBridgeMock.dispose).toHaveBeenCalledOnce();
   });
 
-  it('leaves the agent bridge off when the stored setting is off', async () => {
-    settingsMock.readStoredSettings.mockResolvedValueOnce({
+  it('leaves the agent bridge off when the stored setting is off', () => {
+    const registration = registerIpcHandlers(windowManager);
+    registration.applyStoredSettings({
       offline: { keepHackmdNotes: false },
       agentBridge: { enabled: false },
     } as never);
-    registerIpcHandlers(windowManager);
-    await vi.waitFor(() => expect(noteIndexMock.setKeepHackmdNotes).toHaveBeenCalledWith(false));
+    expect(noteIndexMock.setKeepHackmdNotes).toHaveBeenCalledWith(false);
 
     // Off still runs through the bridge, which clears a credentials file left by an earlier crash.
     expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(false);

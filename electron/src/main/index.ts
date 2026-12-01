@@ -150,14 +150,15 @@ function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
 
 app.whenReady().then(async () => {
   registerRendererProtocol();
-  disposeIpcHandlers = registerIpcHandlers(windowManager, {
+  const ipcHandlers = registerIpcHandlers(windowManager, {
     onSettingsUpdated: (settings) => {
       refreshMenus(settings);
       if (settings.quickCapture) applyQuickCaptureSettings(settings.quickCapture);
       if (settings.appIcon) setAppIcon(settings.appIcon);
       updateDockMenu(settings, openWorkspaceWindow);
     },
-  }).dispose;
+  });
+  disposeIpcHandlers = ipcHandlers.dispose;
   windowManager.onMenuStateChanged(rebuildMenus);
   if (!await ensureReadableSettings()) {
     writeLog('main', 'quit from settings recovery; settings file left unchanged');
@@ -165,6 +166,7 @@ app.whenReady().then(async () => {
     return;
   }
   const storedSettings = await readStoredSettings();
+  ipcHandlers.applyStoredSettings(storedSettings);
   setAppIcon(storedSettings.appIcon);
   applyQuickCaptureSettings(storedSettings.quickCapture);
   refreshMenus(storedSettings);

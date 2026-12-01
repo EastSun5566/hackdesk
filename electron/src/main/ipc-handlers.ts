@@ -85,7 +85,7 @@ import {
   setHackmdDurableFallback,
 } from './hackmd-service';
 import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateStoredSettings } from './settings';
-import { getActiveLocalVaultPath } from '../../../src/lib/settings';
+import { getActiveLocalVaultPath, type AppSettings } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentBridgeNotes } from './agent-bridge/notes';
 import { createAgentProposals } from './agent-bridge/proposals';
@@ -338,12 +338,6 @@ export function registerIpcHandlers(
     }),
     log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
   });
-  void Promise.resolve().then(readStoredSettings)
-    .then((settings) => {
-      noteIndex.setKeepHackmdNotes(settings.offline.keepHackmdNotes);
-      void agentBridge.setEnabled(settings.agentBridge.enabled);
-    })
-    .catch(() => undefined);
   const commandOptions = (): CommandInstallOptions => ({
     home: app.getPath('home'),
     platform: process.platform,
@@ -1006,6 +1000,15 @@ export function registerIpcHandlers(
   });
 
   return {
+    /**
+     * Applies stored settings to the long-lived services. Startup calls this once settings recovery
+     * has passed, so a damaged settings file that the user repairs still turns agent access on.
+     */
+    applyStoredSettings: (settings: AppSettings) => {
+      noteIndex.setKeepHackmdNotes(settings.offline.keepHackmdNotes);
+      // Off still runs through the bridge, which clears credentials left by an earlier crash.
+      void agentBridge.setEnabled(settings.agentBridge.enabled);
+    },
     dispose: () => {
       agentBridge.dispose();
       requests.dispose();
