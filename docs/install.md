@@ -48,10 +48,10 @@ If macOS still blocks launch, try opening HackDesk once. Then open **System Sett
 
 #### Download with GitHub CLI
 
-Install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`. Set `version` to the published beta shown above and `arch` to `arm64` for Apple silicon or `x64` for Intel.
+Install [GitHub CLI](https://cli.github.com/) and sign in with `gh auth login`. Replace `PUBLISHED_VERSION` with the beta version shown above, without the leading `v`. Use `arm64` for Apple silicon or `x64` for Intel.
 
 ```sh
-version=2.0.0-beta.14
+version=PUBLISHED_VERSION
 arch=arm64
 archive="HackDesk-$version-$arch.zip"
 directory="./hackdesk-beta-$version-$arch"
