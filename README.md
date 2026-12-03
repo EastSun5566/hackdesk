@@ -35,9 +35,8 @@ HackDesk is a desktop editor for HackMD notes and local Markdown files.
 
 ## Install
 
-[Download HackDesk v2.0.0-beta.14](https://github.com/EastSun5566/hackdesk/releases/tag/v2.0.0-beta.14) for macOS, Windows, or Linux. On macOS, v2 requires macOS 13 or later. Beta builds are unsigned and use manual updates.
+[Download the HackDesk v2 beta](https://hackdesk.eastsun.me/install) for macOS, Windows, or Linux. On macOS, v2 requires macOS 13 or later. Beta builds are unsigned and use manual updates.
 
-- [Installation guide](https://hackdesk.eastsun.me/install) covers platform steps, upgrades, main previews, and legacy releases.
 - [Install with an agent](https://hackdesk.eastsun.me/install-agent) covers selecting and verifying a download.
 - [Code signing policy](docs/code-signing-policy.md) explains signing status.
 

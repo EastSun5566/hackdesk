@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [2.0.0-beta.15](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.14...v2.0.0-beta.15) (2026-12-03)
+
+### Agent access
+
+* Use **Set Up Agent Access…** in **Settings → AI** to enable access and choose whether to install the agent skill and `hackdesk` command. Agent access is off by default. You still review proposals and save changes yourself.
+* Apply Agent access and offline note settings after you repair the settings file and retry startup.
+
+### Navigation and editing
+
+* Find notes and folders with Quick Open (**Cmd+P** / **Ctrl+P**). Run commands with **Cmd+Shift+P** / **Ctrl+Shift+P** and switch workspaces with **Cmd+Shift+O** / **Ctrl+Shift+O**.
+* Scan Local Vault folders with fewer filesystem calls, which helps on network and mounted drives.
+* Preserve column alignment and extra cells when editing a table cell or adding a row with Tab or Enter.
+* Use consistent icon stroke weights across sizes. Shorten settings text, dialog instructions, and user guides.
+
+### Beta notes
+
+* Beta installers are unsigned and use manual updates. Save open notes and quit HackDesk before replacing it.
+* Select Local Vaults from the workspace switcher's **Local** list. The search field filters teams. Press Esc twice to close Quick Open. Follow [#466](https://github.com/EastSun5566/hackdesk/issues/466) for vault search and Esc behavior.
+
 ## [2.0.0-beta.14](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.13...v2.0.0-beta.14) (2026-11-29)
 
 ### Terminal and coding agents
