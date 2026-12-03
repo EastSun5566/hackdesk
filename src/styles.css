@@ -699,6 +699,42 @@
     --background-sidebar: transparent;
   }
 
+  /* Appearance > Translucent notes: the note cards let the material through too, under a tint of the
+     note background so text keeps its contrast. The tint and the opaque note colour are resolved
+     here, on the root. Only the card paints the tint: everything inside that would paint the note
+     background paints nothing instead, or each nested surface (editor, panels, header) would stack
+     another layer of tint. Menus and dialogs are portaled out of the card; what floats over the note
+     text inside it (CodeMirror tooltips, such as the AI chip and panel) gets the opaque colour back,
+     as do Mermaid diagrams, which draw some labels in the note background colour. */
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] {
+    --background-card-translucent: color-mix(in srgb, var(--background-default) 72%, transparent);
+    --background-note-opaque: var(--background-default);
+  }
+
+  /* The dark materials are close to the dark note colours, so the same tint would hide them. */
+  :root.dark[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] {
+    --background-card-translucent: color-mix(in srgb, var(--background-default) 45%, transparent);
+  }
+
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface {
+    --color-background-default: var(--background-card-translucent);
+  }
+
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface > * {
+    --background-default: transparent;
+    --color-background-default: transparent;
+  }
+
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface :is(.cm-tooltip, .cm-hackmd-mermaid-preview) {
+    --background-default: var(--background-note-opaque);
+    --color-background-default: var(--background-note-opaque);
+  }
+
+  /* The note actions shown on hover cover the end of the path under them with the card's tint. */
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface .document-actions-cover {
+    background-color: var(--background-card-translucent);
+  }
+
   /* The pinned workspace root row stays as clear as the rest of the sidebar, and the rows scrolling
      under it are masked out rather than covered. Nothing painted in the page can cover them: the
      material is drawn outside the page, so a surface on the row is a band of another colour, and a

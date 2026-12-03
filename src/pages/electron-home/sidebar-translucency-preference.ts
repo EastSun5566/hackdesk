@@ -7,7 +7,7 @@ import { isWindowTranslucency, WINDOW_TRANSLUCENCY_LEVELS, type WindowTranslucen
 /**
  * How much of the desktop shows through the window frame and sidebar (macOS only, where the window
  * has a vibrancy material behind it; see src/lib/window-translucency.ts). Off by default; kept on
- * this computer. Notes stay opaque.
+ * this computer. Notes stay opaque unless the editor option below is on.
  */
 export const SIDEBAR_TRANSLUCENCY_KEY = 'hackdesk_sidebar_translucency';
 
@@ -22,6 +22,9 @@ export const SIDEBAR_TRANSLUCENCY_LABELS: Record<SidebarTranslucency, string> = 
 };
 
 export const isSidebarTranslucency = isWindowTranslucency;
+
+/** Lets the material show through the note cards too, under a tint of the note background. Off by default. */
+export const EDITOR_TRANSLUCENCY_KEY = 'hackdesk_editor_translucency';
 
 const listeners = new Set<() => void>();
 
@@ -60,6 +63,28 @@ export function setSidebarTranslucency(level: SidebarTranslucency) {
   listeners.forEach((listener) => listener());
 }
 
+export function readEditorTranslucency(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(EDITOR_TRANSLUCENCY_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+/** Takes effect only while the frame is translucent too (styles.css). */
+export function applyEditorTranslucency(enabled = readEditorTranslucency()) {
+  if (typeof document === 'undefined') return;
+  if (enabled) document.documentElement.dataset.editorTranslucency = '';
+  else delete document.documentElement.dataset.editorTranslucency;
+}
+
+export function setEditorTranslucency(enabled: boolean) {
+  trySetStorageItem(window.localStorage, EDITOR_TRANSLUCENCY_KEY, String(enabled));
+  applyEditorTranslucency(enabled);
+  listeners.forEach((listener) => listener());
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -67,4 +92,8 @@ function subscribe(listener: () => void) {
 
 export function useSidebarTranslucency() {
   return useSyncExternalStore(subscribe, readSidebarTranslucency, () => 'off' as const);
+}
+
+export function useEditorTranslucency() {
+  return useSyncExternalStore(subscribe, readEditorTranslucency, () => false);
 }

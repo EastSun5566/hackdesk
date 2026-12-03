@@ -197,7 +197,7 @@ function getEffectiveSyncState({
 // Shown on hover, keyboard focus, or while navigation hints are held.
 // While hidden, the actions lie over the end of the location instead of keeping their width, so a
 // narrow pane still shows the path; once shown, they cover its end with the header background.
-const DOCUMENT_ACTIONS_ON_DEMAND_CLASS = 'absolute inset-y-0 right-4 flex items-center bg-background-default pl-2 opacity-0 transition-opacity group-hover/document-header:opacity-100 group-focus-within/document-header:opacity-100 [html[data-navigation-hints]_&]:opacity-100 [html[data-navigation-hints]_&]:transition-none motion-reduce:transition-none';
+const DOCUMENT_ACTIONS_ON_DEMAND_CLASS = 'document-actions-cover absolute inset-y-0 right-4 flex items-center bg-background-default pl-2 opacity-0 transition-opacity group-hover/document-header:opacity-100 group-focus-within/document-header:opacity-100 [html[data-navigation-hints]_&]:opacity-100 [html[data-navigation-hints]_&]:transition-none motion-reduce:transition-none';
 
 function SyncStateBadge({
   state,
