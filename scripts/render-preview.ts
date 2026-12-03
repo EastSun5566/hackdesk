@@ -11,6 +11,7 @@
  *   pnpm render:preview --find "link"                     # open find (Cmd/Ctrl+F) and type a query
  *   pnpm render:preview --eval "document.querySelectorAll('.cm-line').length"
  *   pnpm render:preview --window --translucency clear     # macOS: the whole window as the screen shows it
+ *   pnpm render:preview --window --translucent-notes      # ...with Appearance > Translucent notes on
  *   pnpm render:preview --page                            # the whole page (title bars, sidebar, panes), not just the editor
  *   pnpm render:preview --editor-mode helix --keys ": c"  # a modal editor mode, then press keys (space-separated)
  *
@@ -77,6 +78,7 @@ const { values } = parseArgs({
     window: { type: 'boolean', default: false },
     page: { type: 'boolean', default: false },
     translucency: { type: 'string' },
+    'translucent-notes': { type: 'boolean', default: false },
     width: { type: 'string', default: '1280' },
     height: { type: 'string', default: '1400' },
   },
@@ -154,7 +156,10 @@ try {
       }
       if (translucency !== undefined) {
         // Kept per computer in localStorage, read when the app starts (sidebar-translucency-preference.ts).
-        await page.evaluate((level) => window.localStorage.setItem('hackdesk_sidebar_translucency', level), translucency);
+        await page.evaluate(({ level, notes }) => {
+          window.localStorage.setItem('hackdesk_sidebar_translucency', level);
+          window.localStorage.setItem('hackdesk_editor_translucency', String(notes));
+        }, { level: translucency, notes: values['translucent-notes'] });
         await page.reload();
       }
 
@@ -204,7 +209,7 @@ try {
       }
       if (values.eval) console.log(`[${mode}]`, await page.evaluate(values.eval));
 
-      const file = path.join(values.out, `${name}-${mode}${values.window ? `-window-${translucency}` : ''}.png`);
+      const file = path.join(values.out, `${name}-${mode}${values.window ? `-window-${translucency}${values['translucent-notes'] ? '-notes' : ''}` : ''}.png`);
       if (values.window) {
         // Capture the window's area of the screen, with the window in front so nothing covers it.
         const bounds = await app.evaluate(async ({ app: electronApp, BrowserWindow }) => {

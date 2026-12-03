@@ -7,9 +7,11 @@ import { SettingsPage, SettingsRow, SettingsSection, SettingsSwitchRow } from '.
 import { setStatusLineVisible, useStatusLineVisible } from './status-line-preference';
 import {
   isSidebarTranslucency,
+  setEditorTranslucency,
   setSidebarTranslucency,
   SIDEBAR_TRANSLUCENCY_LABELS,
   SIDEBAR_TRANSLUCENCY_LEVELS,
+  useEditorTranslucency,
   useSidebarTranslucency,
 } from './sidebar-translucency-preference';
 import { setTreeGuides, useTreeGuides } from './tree-guides-preference';
@@ -31,6 +33,7 @@ export function AppearanceSettingsPanel({
   const showStatusLine = useStatusLineVisible();
   const codeTheme = useCodeTheme();
   const translucency = useSidebarTranslucency();
+  const editorTranslucency = useEditorTranslucency();
 
   return (
     <SettingsPage>
@@ -78,6 +81,16 @@ export function AppearanceSettingsPanel({
               </SelectContent>
             </Select>
           </SettingsRow>
+        ) : null}
+        {platform === 'darwin' ? (
+          <SettingsSwitchRow
+            id="settings-editor-translucency"
+            label="Translucent notes"
+            description="Lets the desktop show through the note editor too."
+            checked={editorTranslucency && translucency !== 'off'}
+            disabled={translucency === 'off'}
+            onCheckedChange={setEditorTranslucency}
+          />
         ) : null}
       </SettingsSection>
       <SettingsSection title="Window" onRevert={onRevertWindow} revertLabel="Show the status line">

@@ -51,7 +51,7 @@ import { holdHintsPreference, leaderSpacePreference } from './keyboard-feature-p
 import { setNewTabOpens } from './new-tab-preference';
 import { setSplitStatusLine } from './split-status-line-preference';
 import { setStatusLineVisible } from './status-line-preference';
-import { setSidebarTranslucency } from './sidebar-translucency-preference';
+import { setEditorTranslucency, setSidebarTranslucency } from './sidebar-translucency-preference';
 import { setTreeGuides } from './tree-guides-preference';
 
 /** What the header Reset button puts back to defaults, per page. */
@@ -327,6 +327,7 @@ function SettingsDialogContent({
       appearanceActions.reset();
       setTreeGuides(true);
       setSidebarTranslucency('off');
+      setEditorTranslucency(false);
       setStatusLineVisible(true);
       setCodeTheme(DEFAULT_CODE_THEME);
     } else if (tab === 'vault') {
@@ -586,6 +587,7 @@ function SettingsDialogContent({
                     onRevertSidebar={() => {
                       setTreeGuides(true);
                       setSidebarTranslucency('off');
+                      setEditorTranslucency(false);
                     }}
                     onRevertWindow={() => setStatusLineVisible(true)}
                   />

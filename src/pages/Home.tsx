@@ -43,7 +43,7 @@ import { useElectronHackmdQueries } from './electron-home/useElectronHackmdQueri
 import { useElectronFocusZones } from './electron-home/useElectronFocusZones';
 import { useElectronHomeCommandPalette } from './electron-home/useElectronHomeCommandPalette';
 import { useElectronHomeModel } from './electron-home/useElectronHomeModel';
-import { applySidebarTranslucency, applyWindowVibrancy } from './electron-home/sidebar-translucency-preference';
+import { applyEditorTranslucency, applySidebarTranslucency, applyWindowVibrancy } from './electron-home/sidebar-translucency-preference';
 import { useElectronHomeRecentNotes } from './electron-home/useElectronHomeRecentNotes';
 import { useElectronHomeRefresh } from './electron-home/useElectronHomeRefresh';
 import { useFolderPicker } from './electron-home/FolderPickerDialog';
@@ -1072,6 +1072,7 @@ export function Home() {
     if (!platform) return;
     applyWindowVibrancy(platform);
     applySidebarTranslucency();
+    applyEditorTranslucency();
   }, [platform]);
 
   const getAgentEditorSnapshot = useCallback(() => buildAgentEditorSnapshot({

@@ -699,6 +699,29 @@
     --background-sidebar: transparent;
   }
 
+  /* Appearance > Translucent notes: the note cards let the material through too, under a tint of the
+     note background so text keeps its contrast. The tint is resolved here, on the root, from the
+     opaque colour. Only the card paints it: everything inside that would paint the note background
+     paints nothing instead, or each nested surface (editor, panels, header) would stack another
+     layer of tint. Popups are portaled out of the card and stay opaque. */
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] {
+    --background-card-translucent: color-mix(in srgb, var(--background-default) 72%, transparent);
+  }
+
+  /* The dark materials are close to the dark note colours, so the same tint would hide them. */
+  :root.dark[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] {
+    --background-card-translucent: color-mix(in srgb, var(--background-default) 45%, transparent);
+  }
+
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface {
+    --color-background-default: var(--background-card-translucent);
+  }
+
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface > * {
+    --background-default: transparent;
+    --color-background-default: transparent;
+  }
+
   /* The pinned workspace root row stays as clear as the rest of the sidebar, and the rows scrolling
      under it are masked out rather than covered. Nothing painted in the page can cover them: the
      material is drawn outside the page, so a surface on the row is a band of another colour, and a
