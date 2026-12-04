@@ -40,7 +40,8 @@ function renderSlide(slide: Slide, markdown: Markdown, purify: typeof DOMPurify)
     FORBID_ATTR: FORBIDDEN_ATTRIBUTES,
     RETURN_DOM_FRAGMENT: true,
   });
-  return fragment.firstElementChild as HTMLElement;
+  // An empty slide keeps the deck's numbering if nothing survives sanitizing.
+  return (fragment?.firstElementChild as HTMLElement | null) ?? document.createElement('section');
 }
 
 /**
