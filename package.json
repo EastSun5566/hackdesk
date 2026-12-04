@@ -188,7 +188,7 @@
     "cmdk": "^1.1.1",
     "codemirror-helix": "0.6.1",
     "codemirror-kakoune": "0.5.0",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "electron-updater": "^6.8.9",
     "font-awesome": "^4.7.0",
     "fuse.js": "^7.5.0",
