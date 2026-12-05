@@ -9,7 +9,10 @@
       "name": "react-doctor",
       "specifier": "oxlint-plugin-react-doctor"
     },
-    "@shadcn/lint"
+    "@shadcn/lint",
+    "@tanstack/eslint-plugin-query",
+    "eslint-plugin-playwright",
+    "eslint-plugin-testing-library"
   ],
   "categories": {
     "correctness": "off"
@@ -161,6 +164,15 @@
       "rules": {
         "no-array-constructor": "error",
         "no-unused-expressions": "error",
+        "jsx-a11y/alt-text": "error",
+        "jsx-a11y/anchor-has-content": "error",
+        "jsx-a11y/anchor-is-valid": "error",
+        "jsx-a11y/aria-props": "error",
+        "jsx-a11y/aria-proptypes": "error",
+        "jsx-a11y/aria-role": "error",
+        "jsx-a11y/aria-unsupported-elements": "error",
+        "jsx-a11y/role-has-required-aria-props": "error",
+        "jsx-a11y/tabindex-no-positive": "error",
         "no-unused-vars": [
           "error",
           {
@@ -185,6 +197,9 @@
         "react/no-unsafe": "off",
         "react/react-in-jsx-scope": "off",
         "react/rules-of-hooks": "error",
+        "react/set-state-in-render": "error",
+        "react/static-components": "error",
+        "react/use-memo": "error",
         "react/exhaustive-deps": "error",
         "typescript/ban-ts-comment": "error",
         "typescript/no-duplicate-enum-values": "error",
@@ -227,7 +242,8 @@
       },
       "plugins": [
         "typescript",
-        "react"
+        "react",
+        "jsx-a11y"
       ],
       "env": {
         "browser": true,
@@ -269,6 +285,34 @@
         "shadcn/no-inline-styles": "off",
         "shadcn/require-static-classes": "off",
         "shadcn/no-restyle": "off"
+      }
+    },
+    {
+      "files": [
+        "src/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "@tanstack/query/no-rest-destructuring": "error",
+        "@tanstack/query/stable-query-client": "error"
+      }
+    },
+    {
+      "files": [
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "rules": {
+        "testing-library/await-async-queries": "error",
+        "testing-library/no-wait-for-side-effects": "error"
+      }
+    },
+    {
+      "files": [
+        "electron/e2e/**/*.spec.ts"
+      ],
+      "rules": {
+        "playwright/missing-playwright-await": "error",
+        "playwright/no-networkidle": "error",
+        "playwright/prefer-web-first-assertions": "error"
       }
     }
   ],
