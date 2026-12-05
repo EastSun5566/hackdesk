@@ -3,7 +3,8 @@
 // validation, the HackMD service, its caches and the preload run unchanged.
 //
 // State lives in <home>/fake-hackmd.json, so it survives restarts and a spec can seed it before
-// launch. Every request is appended to <home>/fake-hackmd-requests.jsonl.
+// launch. Every request is appended to <home>/fake-hackmd-requests.jsonl, and the status of each
+// response to <home>/fake-hackmd-responses.jsonl.
 const { safeStorage } = require('electron');
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -24,6 +25,7 @@ if (!homeArgument) throw new Error('fake-hackmd.cjs needs --hackdesk-home=<dir>.
 const home = homeArgument.slice('--hackdesk-home='.length);
 const statePath = join(home, 'fake-hackmd.json');
 const requestLogPath = join(home, 'fake-hackmd-requests.jsonl');
+const responseLogPath = join(home, 'fake-hackmd-responses.jsonl');
 
 function defaultState() {
   return {
@@ -94,6 +96,17 @@ function readBody(init) {
 }
 
 globalThis.fetch = async (input, init = {}) => {
+  const response = await handle(input, init);
+  const url = new URL(typeof input === 'string' ? input : input.url);
+  appendFileSync(responseLogPath, `${JSON.stringify({
+    method: (init.method ?? 'GET').toUpperCase(),
+    path: url.pathname,
+    status: response.status,
+  })}\n`);
+  return response;
+};
+
+async function handle(input, init) {
   const url = new URL(typeof input === 'string' ? input : input.url);
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = new Headers(init.headers);
@@ -173,6 +186,6 @@ globalThis.fetch = async (input, init = {}) => {
   }
 
   return error(404, `The fake HackMD does not implement ${method} ${path}`);
-};
+}
 
 require('../../dist/main.cjs');

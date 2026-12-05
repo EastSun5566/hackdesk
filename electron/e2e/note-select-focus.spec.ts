@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { expectStays } from './fixtures/expect-stays';
 import { expect, test } from './fixtures/hackdesk';
 
 const editor = (page: Page) => page.locator('[data-active-pane="true"] .cm-content');
@@ -25,6 +26,5 @@ test('picking a note in the sidebar focuses its editor, as the focus preference 
   await expect(editor(page)).toContainText('Body');
   await expect.poll(() => inSidebar(page)).toBe(true);
   // Nothing focuses the editor late.
-  await page.waitForTimeout(500);
-  expect(await inSidebar(page)).toBe(true);
+  await expectStays(() => inSidebar(page), true, 500);
 });

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { expectStays } from './fixtures/expect-stays';
 import { expect, primary, test } from './fixtures/hackdesk';
 
 const editor = (page: Page) => page.locator('[data-active-pane="true"] .cm-content');
@@ -45,7 +46,6 @@ test('a dismissed dialog hands focus back to the open note, unless its command m
   await palette.getByRole('option', { name: /^Focus Sidebar/ }).click();
   await expect(palette).toBeHidden();
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[data-hackdesk-focus="navigator"]')))).toBe(true);
-  // It stays there once the dialog has finished closing.
-  await page.waitForTimeout(500);
-  expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-hackdesk-focus="navigator"]')))).toBe(true);
+  // It stays there while the dialog finishes closing.
+  await expectStays(() => page.evaluate(() => Boolean(document.activeElement?.closest('[data-hackdesk-focus="navigator"]'))), true, 500);
 });

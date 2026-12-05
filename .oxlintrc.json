@@ -312,6 +312,7 @@
       "rules": {
         "playwright/missing-playwright-await": "error",
         "playwright/no-networkidle": "error",
+        "playwright/no-wait-for-timeout": "error",
         "playwright/prefer-web-first-assertions": "error"
       }
     }

@@ -11,6 +11,13 @@ const fakeHackmdEntry = join(repoRoot, 'electron/e2e/fixtures/fake-hackmd.cjs');
 
 export const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
 
+/** One response the fake HackMD sent, in order. */
+export type FakeHackmdResponse = {
+  method: string;
+  path: string;
+  status: number;
+};
+
 export type FakeHackmdRequest = {
   method: string;
   path: string;
@@ -47,6 +54,7 @@ export type HackDesk = {
   settingsPath: string;
   readSettings: () => Promise<Record<string, unknown>>;
   hackmdRequests: () => Promise<FakeHackmdRequest[]>;
+  hackmdResponses: () => Promise<FakeHackmdResponse[]>;
   setHackmdFaults: (faults: FakeHackmdFaults) => Promise<void>;
   /** Quits like a user would and starts again with the same home, vault and fake HackMD state. */
   restart: () => Promise<HackDesk>;
@@ -120,6 +128,10 @@ export const test = base.extend<{ hackdesk: Launch }>({
         hackmdRequests: async () => {
           const log = await readFile(join(home, 'fake-hackmd-requests.jsonl'), 'utf8').catch(() => '');
           return log.split('\n').filter(Boolean).map(line => JSON.parse(line) as FakeHackmdRequest);
+        },
+        hackmdResponses: async () => {
+          const log = await readFile(join(home, 'fake-hackmd-responses.jsonl'), 'utf8').catch(() => '');
+          return log.split('\n').filter(Boolean).map(line => JSON.parse(line) as FakeHackmdResponse);
         },
         setHackmdFaults: (faults) => writeFile(join(home, 'fake-hackmd-faults.json'), JSON.stringify(faults)),
         restart: async () => {

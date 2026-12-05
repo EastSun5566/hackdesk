@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 
+import { expectStays } from './fixtures/expect-stays';
 import { expect, primary, test } from './fixtures/hackdesk';
 
 const notes = [
@@ -82,7 +83,7 @@ test('a failed save does not mark the note again after its tab is closed without
 });
 
 test('a save that fails after its tab closed does not mark the note when it opens again', async ({ hackdesk }) => {
-  const { page, hackmdRequests, setHackmdFaults } = await hackdesk({ settings: { hackmdApiToken: 'fake-hackmd-token' }, fakeHackmd: true, hackmdNotes: notes });
+  const { page, hackmdRequests, hackmdResponses, setHackmdFaults } = await hackdesk({ settings: { hackmdApiToken: 'fake-hackmd-token' }, fakeHackmd: true, hackmdNotes: notes });
   await expect(page.getByRole('treeitem', { name: /^Alpha\b/ })).toBeVisible();
 
   await editInTab(page, 'Alpha', 'Alpha edit');
@@ -96,9 +97,11 @@ test('a save that fails after its tab closed does not mark the note when it open
   await expect(page.getByRole('tab', { name: /^Alpha\b/ })).toHaveCount(0);
   // Let the save fail.
   await expect.poll(async () => (await hackmdRequests()).some(request => request.method === 'PATCH')).toBe(true);
-  await page.waitForTimeout(3500);
+  await expect.poll(async () => (await hackmdResponses()).some(response => response.method === 'PATCH' && response.status === 500), { timeout: 10_000 }).toBe(true);
 
   await page.getByRole('treeitem', { name: /^Alpha\b/ }).dblclick();
   await expect(page.locator('[data-active-pane="true"] .cm-content')).toContainText('Alpha body');
   await expect(tabState(page, 'Alpha')).toHaveAttribute('data-sync-state', 'saved');
+  // The failure arrived before the note opened; it must not mark it a moment later either.
+  await expectStays(() => tabState(page, 'Alpha').getAttribute('data-sync-state'), 'saved', 500);
 });
