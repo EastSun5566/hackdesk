@@ -49,7 +49,10 @@ describe('describeAiProviderStatus', () => {
     expect(describeAiProviderStatus(undefined)).toBe('Checking…');
     expect(describeAiProviderStatus(status('claude', { phase: 'idle', enabled: true }))).toBe('Not checked yet');
     expect(describeAiProviderStatus(status('claude', { phase: 'idle', enabled: false }))).toBe('Off');
+    expect(describeAiProviderStatus(status('claude', { phase: 'checking' }))).toBe('Checking…');
     expect(describeAiProviderStatus(status('claude', { phase: 'not-installed' }))).toBe('Not installed');
+    expect(describeAiProviderStatus(status('claude', { phase: 'sign-in-required' }))).toBe('Sign in required');
+    expect(describeAiProviderStatus(status('claude', { phase: 'failed' }))).toBe('Needs attention');
     expect(describeAiProviderStatus(status('claude', { plan: 'Pro', models: [{ id: 'm', label: 'M', isDefault: true }] }))).toBe('Pro · 1 models');
   });
 });
