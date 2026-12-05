@@ -196,6 +196,8 @@
         "react/no-unknown-property": "error",
         "react/no-unsafe": "off",
         "react/react-in-jsx-scope": "off",
+        "react/immutability": "error",
+        "react/refs": "error",
         "react/rules-of-hooks": "error",
         "react/set-state-in-render": "error",
         "react/static-components": "error",

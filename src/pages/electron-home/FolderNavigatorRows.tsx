@@ -220,6 +220,8 @@ function LiveNoteDragHandle({
   const onPointerDown = disabledDrag ? undefined : pointerDragListener(listeners);
   useLayoutEffect(() => {
     const drag = rowDrag.current;
+    // rowDrag is the row's ref, lent to the handle so the row can start the handle's drag.
+    // oxlint-disable-next-line react/immutability
     drag.start = onPointerDown ?? null;
     const pending = drag.pending;
     drag.pending = null;

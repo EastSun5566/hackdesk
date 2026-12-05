@@ -9,6 +9,7 @@ import { DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT } from '@/lib/quick-capture-shortcut
 import { cn } from '@/lib/utils';
 
 import type { QuickCaptureEditorHandle } from './quick-capture/QuickCaptureEditor';
+import { useLatest } from '@/lib/use-latest';
 
 // CodeMirror loads with the popup, not with the main window's first paint.
 const QuickCaptureEditor = lazy(async () => {
@@ -248,11 +249,10 @@ export function QuickCapture() {
     }
   };
 
-  const submitRef = useRef(submit);
-  submitRef.current = submit;
+  const submitRef = useLatest(submit);
   const submitFromEditor = useCallback(() => {
     void submitRef.current();
-  }, []);
+  }, [submitRef]);
 
   return (
     <main className="flex h-dvh flex-col bg-background-default text-text-default">

@@ -157,6 +157,8 @@ export function useLocalVaultSession(
   const focusSequence = useRef(0);
   const sessionApi = useMemo(() => {
     if (!api) return undefined;
+    // The guard reads the live access only when a call runs (the bound state is passed here).
+    // oxlint-disable-next-line react/refs
     const guarded = guardLocalVaultApi(api, () => access.current, { generation, transitions, vaultId, changing });
     const transition = async <T,>(operation: () => Promise<T>) => {
       if (access.current.changing) throw new Error('Local Vault is already changing. Try again when it is ready.');

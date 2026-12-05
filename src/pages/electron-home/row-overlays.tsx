@@ -17,6 +17,7 @@ import {
 
 import { ContextMenuContent } from '@/components/ui/context-menu';
 import { TooltipContent, TooltipRoot } from '@/components/ui/tooltip';
+import { useLatest } from '@/lib/use-latest';
 
 /**
  * Row context menus and hover cards, one of each per list instead of one per row.
@@ -101,8 +102,7 @@ export function RowOverlayHost({ children }: { children: ReactNode }) {
   const registry = useMemo<Registry>(() => new WeakMap(), []);
   const [menu, setMenu] = useState<MenuState>(CLOSED_MENU);
   const [card, setCard] = useState<CardState>(CLOSED_CARD);
-  const cardOpen = useRef(false);
-  cardOpen.current = card.open;
+  const cardOpen = useLatest(card.open);
   const hoveredRow = useRef<HTMLElement | null>(null);
   const cardTimer = useRef<number | undefined>(undefined);
 
