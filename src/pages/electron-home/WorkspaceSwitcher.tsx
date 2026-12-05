@@ -619,8 +619,7 @@ export function WorkspaceSwitcher() {
             </ul>
             {/* Local folders are the workspace's places too, so they stay above the teams: a long
                 team list must not push the open folder out of reach. */}
-            {/* While finding, the matches below list local workspaces and folders too. */}
-            {filtering ? null : localWorkspaces.length > 0 || localVaults.length > 0 ? (
+            {localWorkspaces.length > 0 || localVaults.length > 0 ? (
               <div className="flex flex-col border-t border-border-subtle pt-1">
                 <div className="flex items-center justify-between pl-2 pr-0.5">
                   <p className="text-2xs font-medium uppercase text-text-subtle">{localWorkspaces.length ? 'Local workspaces' : 'Local folders'}</p>
@@ -655,7 +654,9 @@ export function WorkspaceSwitcher() {
                   </Tooltip>
                   </span>
                 </div>
-                <ul className="max-h-64 list-none space-y-0.5 overflow-y-auto p-0 scroll-py-1">
+                {/* While finding, the matches below list local workspaces and folders, so only the
+                    heading and its buttons stay here. */}
+                {filtering ? null : <ul className="max-h-64 list-none space-y-0.5 overflow-y-auto p-0 scroll-py-1">
                   {localWorkspaces.map((workspace) => {
                     const active = isLocalWorkspaceActive(workspace);
                     const folderCount = workspace.vaultIds
@@ -698,7 +699,7 @@ export function WorkspaceSwitcher() {
                       </li>
                     );
                   })}
-                </ul>
+                </ul>}
               </div>
             ) : (
               <ul className="list-none space-y-0.5 p-0">

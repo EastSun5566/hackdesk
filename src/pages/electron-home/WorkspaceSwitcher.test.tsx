@@ -412,8 +412,9 @@ describe('WorkspaceSwitcher', () => {
     fireEvent.change(filter, { target: { value: 'tra' } });
     const matches = within(dialog).getByRole('list', { name: 'Matching workspaces' });
     expect(within(matches).getAllByRole('button').map((row) => row.textContent)).toEqual(['Travel']);
-    // The full folder list steps aside so a match is not listed twice.
-    expect(within(dialog).queryByText('Local folders')).toBeNull();
+    // The full folder list steps aside so a match is not listed twice, but its buttons stay.
+    expect(within(dialog).getAllByRole('button', { name: /^Travel/ })).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: 'Add local folder' })).toBeInTheDocument();
 
     fireEvent.keyDown(filter, { key: 'Enter' });
     expect(props.onOpenStandaloneLocalVault).toHaveBeenCalledWith('vault-Travel');
