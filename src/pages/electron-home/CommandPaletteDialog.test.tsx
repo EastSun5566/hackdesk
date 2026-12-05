@@ -225,10 +225,17 @@ describe('CommandPaletteDialog', () => {
     expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual(['Finder']);
   });
 
+  it('finds Switch Workspace…, not Quick Open, for "workspaces"', () => {
+    renderPalette({ state: { mode: 'commands', open: true, search: 'workspaces' } });
+
+    // Quick Open no longer lists workspaces; they have their own switcher.
+    expect(screen.getByRole('option', { name: /^Switch Workspace…/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^Quick Open/ })).not.toBeInTheDocument();
+  });
+
   it('shows only notes and folders in Quick Open mode', () => {
     renderPalette({ state: { mode: 'quick-open', open: true, search: '' } });
 
-    expect(screen.getByRole('dialog', { name: 'Quick Open' })).toHaveAccessibleDescription('Press Esc for commands.');
     expect(screen.getByRole('combobox', { name: 'Search notes and folders' })).toHaveAttribute(
       'placeholder',
       'Search notes and folders…',
@@ -268,9 +275,20 @@ describe('CommandPaletteDialog', () => {
     expect(options[0]).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('closes Quick Open on Escape when it was opened directly', () => {
+    const onStateChange = vi.fn();
+    renderPalette({ onStateChange, state: { mode: 'quick-open', open: true, search: 'alpha' } });
+    expect(screen.getByRole('dialog', { name: 'Quick Open' })).not.toHaveAccessibleDescription();
+    expect(screen.getByText('Close')).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
+    expect(onStateChange).toHaveBeenLastCalledWith({ mode: 'commands', open: false, search: '' });
+  });
+
   it('steps back from Quick Open to commands on Escape, and closes on the next Escape', () => {
     const onStateChange = vi.fn();
-    const props = renderPalette({ onStateChange, state: { mode: 'quick-open', open: true, search: 'alpha' } });
+    const props = renderPalette({ onStateChange, state: { mode: 'quick-open', open: true, search: 'alpha', openedFrom: 'commands' } });
+    expect(screen.getByRole('dialog', { name: 'Quick Open' })).toHaveAccessibleDescription('Press Esc for commands.');
     expect(screen.getByText('Commands')).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
     expect(onStateChange).toHaveBeenLastCalledWith({ mode: 'commands', open: true, search: '' });
@@ -294,7 +312,8 @@ describe('CommandPaletteDialog', () => {
 
     fireEvent.click(screen.getByRole('option', { name: /Quick Open/ }));
 
-    expect(onStateChange).toHaveBeenCalledWith({ mode: 'quick-open', open: true, search: '' });
+    // Entered from the commands, so Escape can step back to them.
+    expect(onStateChange).toHaveBeenCalledWith({ mode: 'quick-open', open: true, search: '', openedFrom: 'commands' });
     expect(onRunAction).not.toHaveBeenCalled();
   });
 

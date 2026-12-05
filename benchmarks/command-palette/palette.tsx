@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import type { ComponentProps } from 'react';
 
 import type { ElectronActionContext } from '@/lib/electron-actions';
-import type { FolderSummary, NoteSummary, TeamSummary } from '@/lib/electron-api';
+import type { FolderSummary, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import { HACKDESK_THEME_PRESETS } from '@/lib/themes';
 
@@ -12,13 +12,19 @@ import { CommandPaletteDialog } from '@/pages/electron-home/CommandPaletteDialog
 
 const context: ElectronActionContext = {
   activePaneTabCount: 1,
+  activePaneTabsToLeftCount: 0,
   activePaneTabsToRightCount: 0,
+  activeTabIsDraft: false,
+  bookContentsHidden: false,
+  bookOpen: false,
   canCreate: true,
   canModifySelectedFolder: true,
   editorMode: 'standard',
+  hasLocalVault: true,
   hasToken: true,
   inspectorCollapsed: true,
   isSavingNote: false,
+  keyHintsVisible: false,
   navigationBackCount: 0,
   navigationForwardCount: 0,
   navigatorCollapsed: false,
@@ -29,7 +35,6 @@ const context: ElectronActionContext = {
   scopeType: 'personal',
   selectedFolderId: 'folder-alpha',
   selectedNoteId: 'exact',
-  workspaceRailCollapsed: false,
 };
 
 const folder: FolderSummary = {
@@ -44,38 +49,24 @@ const folder: FolderSummary = {
   updatedAtMillis: 1,
 };
 
-const team: TeamSummary = {
-  createdAtMillis: 1,
-  description: null,
-  id: 'team-alpha',
-  logo: null,
-  name: 'Alpha Team',
-  ownerId: null,
-  path: 'alpha-team',
-  upgraded: false,
-  visibility: 'private',
-};
-
 function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): NoteSummary {
   return {
     content: null,
     createdAtMillis: null,
-    description: input.description ?? '',
-    folderPaths: input.folderPaths ?? [],
-    id: input.id,
+    description: '',
+    folderPaths: [],
     lastChangeUser: null,
     permalink: null,
     publishLink: '',
     publishedAtMillis: null,
     publishType: 'edit',
     readPermission: 'owner',
-    shortId: input.shortId ?? input.id,
-    tags: input.tags ?? [],
+    shortId: input.id,
+    tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: input.teamPath ?? null,
-    title: input.title,
+    teamPath: null,
     titleUpdatedAtMillis: null,
-    updatedAtMillis: input.updatedAtMillis ?? null,
+    updatedAtMillis: null,
     userPath: null,
     writePermission: 'owner',
     ...input,
@@ -88,17 +79,14 @@ function paletteProps(folderTree: CommandPaletteDialogProps['folderTree']) {
   const props: CommandPaletteDialogProps = {
     context,
     folderTree,
+    onMoveNoteToFolder: () => {},
+    onOpenSettingsTab: () => {},
     onRunAction: () => {},
     onConnectHackmd: () => {},
-    onCopyCurrentNoteLink: () => {},
-    onCopyCurrentNoteMarkdownLink: () => {},
-    onOpenLocalFolder: () => {},
     onRequestDisconnectHackmd: () => {},
-    onShareCurrentNote: () => {},
     onSelectFolder: () => {},
     onSelectNote: () => {},
     onSelectRecentNote: () => {},
-    onSelectWorkspace: () => {},
     onShowFinderResults: () => {},
     onStateChange: () => {},
     recentNotes: [
@@ -120,20 +108,14 @@ function paletteProps(folderTree: CommandPaletteDialogProps['folderTree']) {
     scope: { label: 'My Workspace', type: 'personal' },
     selectedFolderId: 'folder-alpha',
     selectedNoteId: 'exact',
-    currentNoteIsRemote: true,
-    hasCurrentNote: true,
     hasHackmdApiToken: true,
-    hasLocalVault: true,
     platform: 'darwin',
-    state: { mode: 'commands', open: true, search: '' },
-    teams: [team],
-    user: { name: 'Michael Lee', username: 'michael', photo: null },
+    state: { mode: 'quick-open', open: true, search: '' },
     themeMode: 'system',
     themePresetId: 'hackmd-neo',
     themePresets: HACKDESK_THEME_PRESETS,
     onSelectThemeMode: () => {},
     onSelectThemePreset: () => {},
-    onSwitchLocalVault: () => {},
   };
 
   return props;
@@ -150,6 +132,7 @@ async function measure(count: number) {
   })), [folder]);
   const props = paletteProps(tree);
   const rows = [];
+  // Notes are searched in Quick Open; the command list only matches commands.
   // One warmup, followed by five measured runs. Keep input references stable.
   for (let run = 0; run < 6; run++) {
     const samples = { closed: [] as number[], open: [] as number[], query: [] as number[] };
@@ -158,7 +141,7 @@ async function measure(count: number) {
       lastRender = 0;
       flushSync(() => root.render(
         <Profiler id="palette" onRender={(_id, _phase, duration) => { lastRender += duration; }}>
-          <CommandPaletteDialog {...props} state={{ mode: 'commands', open, search }} />
+          <CommandPaletteDialog {...props} state={{ mode: 'quick-open', open, search }} />
         </Profiler>,
       ));
       return lastRender;

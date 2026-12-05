@@ -379,9 +379,9 @@ describe('WorkspaceSwitcher', () => {
     const props = renderSwitcher({ teams: [...many, harbor], pinnedTeamIds: ['team-0'] });
     const dialog = await screen.findByRole('dialog', { name: 'Workspaces' });
 
-    const filter = within(dialog).getByRole('textbox', { name: 'Find a team' });
+    const filter = within(dialog).getByRole('textbox', { name: 'Find a workspace' });
     fireEvent.change(filter, { target: { value: 'harb' } });
-    const matches = within(dialog).getByRole('list', { name: 'Matching teams' });
+    const matches = within(dialog).getByRole('list', { name: 'Matching workspaces' });
     expect(within(matches).getAllByRole('button', { name: /Crew|Team/ }).map((row) => row.getAttribute('aria-label'))).toEqual(['Harbor Crew']);
     expect(within(dialog).getByRole('button', { name: 'My Workspace' })).toBeInTheDocument();
 
@@ -389,7 +389,7 @@ describe('WorkspaceSwitcher', () => {
     expect(props.onScopeChange).toHaveBeenCalledWith({ type: 'team', label: 'Harbor Crew', teamPath: 'harbor' });
   });
 
-  it('keeps the first letter typed on a row, moving it into the team filter', async () => {
+  it('keeps the first letter typed on a row, moving it into the workspace filter', async () => {
     const many = Array.from({ length: 9 }, (_, index) => team({ id: `team-${index}`, name: `Team ${index}`, path: `team-${index}` }));
     renderSwitcher({ teams: many });
     const dialog = await screen.findByRole('dialog', { name: 'Workspaces' });
@@ -397,9 +397,55 @@ describe('WorkspaceSwitcher', () => {
     row.focus();
 
     fireEvent.keyDown(row, { key: 'h' });
-    const filter = within(dialog).getByRole('textbox', { name: 'Find a team' });
+    const filter = within(dialog).getByRole('textbox', { name: 'Find a workspace' });
     expect(filter).toHaveFocus();
     expect(filter).toHaveValue('h');
+  });
+
+  it('finds a local folder by name with no teams, and opens the first match with Enter', async () => {
+    const vaults = ['Journal', 'Recipes', 'Research', 'Taxes', 'Travel', 'Work', 'Writing']
+      .map((name) => ({ id: `vault-${name}`, path: `/Users/demo/${name}` }));
+    const props = renderSwitcher({ localVaults: vaults, onOpenStandaloneLocalVault: vi.fn() });
+    const dialog = await screen.findByRole('dialog', { name: 'Workspaces' });
+
+    const filter = within(dialog).getByRole('textbox', { name: 'Find a workspace' });
+    fireEvent.change(filter, { target: { value: 'tra' } });
+    const matches = within(dialog).getByRole('list', { name: 'Matching workspaces' });
+    expect(within(matches).getAllByRole('button').map((row) => row.textContent)).toEqual(['Travel']);
+    // The full folder list steps aside so a match is not listed twice, but its buttons stay.
+    expect(within(dialog).getAllByRole('button', { name: /^Travel/ })).toHaveLength(1);
+    expect(within(dialog).getByRole('button', { name: 'Add local folder' })).toBeInTheDocument();
+
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    expect(props.onOpenStandaloneLocalVault).toHaveBeenCalledWith('vault-Travel');
+    expect(props.onScopeChange).not.toHaveBeenCalled();
+  });
+
+  it('lists matching local workspaces and folders above teams, and Enter opens the local workspace', async () => {
+    const teams = Array.from({ length: 5 }, (_, index) => team({ id: `team-${index}`, name: `Docs Team ${index}`, path: `docs-${index}` }));
+    const props = renderSwitcher({
+      teams,
+      localWorkspaces: [{ id: 'ws-docs', name: 'Docs', vaultIds: ['vault-docs'] }],
+      localVaults: [{ id: 'vault-docs', path: '/Users/demo/docs-site' }],
+      onActivateLocalWorkspace: vi.fn(),
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Workspaces' });
+
+    const filter = within(dialog).getByRole('textbox', { name: 'Find a workspace' });
+    fireEvent.change(filter, { target: { value: 'docs' } });
+    const matches = within(dialog).getByRole('list', { name: 'Matching workspaces' });
+    const labels = within(matches).getAllByRole('listitem').map((item) => item.textContent);
+    expect(labels.slice(0, 2)).toEqual(['Docs', 'docs-site']);
+    expect(labels).toHaveLength(7);
+
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    expect(props.onActivateLocalWorkspace).toHaveBeenCalledWith('ws-docs');
+  });
+
+  it('offers no filter while the whole list is short', async () => {
+    renderSwitcher({ teams: [team()], localVaults: [{ id: 'vault-notes', path: '/Users/demo/Notes' }] });
+    const dialog = await screen.findByRole('dialog', { name: 'Workspaces' });
+    expect(within(dialog).queryByRole('textbox', { name: 'Find a workspace' })).toBeNull();
   });
 });
 
