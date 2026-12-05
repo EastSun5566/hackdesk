@@ -405,6 +405,7 @@ export function CommandPaletteDialog({
   // their own switcher in the sidebar (Switch Workspace… among the commands).
   const isQuickOpen = state.mode === 'quick-open';
   const isCommands = state.mode === 'commands';
+  const escapeReturnsToCommands = isQuickOpen && state.openedFrom === 'commands';
   const search = state.search;
   const trimmedSearch = search.trim();
   const hasQuery = trimmedSearch.length > 0;
@@ -459,8 +460,9 @@ export function CommandPaletteDialog({
         onRunAction(action);
       }}
       onOpenChange={(open, details) => {
-        // Escape steps back from Quick Open to the commands before it closes the palette.
-        if (!open && details.reason === 'escape-key' && isQuickOpen) {
+        // Escape steps back to the commands when Quick Open was entered from them; opened directly
+        // (⌘P / Ctrl+P), it closes and focus returns to where it was.
+        if (!open && details.reason === 'escape-key' && escapeReturnsToCommands) {
           details.cancel();
           onStateChange({ mode: 'commands', open: true, search: '' });
           return;
@@ -471,7 +473,7 @@ export function CommandPaletteDialog({
       <DialogContent placement="top" layout="flush" motion="quick" className="max-w-xl overflow-hidden" showCloseButton={false}>
         <DialogHeader className="sr-only">
           <DialogTitle>{dialogTitle}</DialogTitle>
-          {isQuickOpen ? <DialogDescription>Press Esc for commands.</DialogDescription> : null}
+          {escapeReturnsToCommands ? <DialogDescription>Press Esc for commands.</DialogDescription> : null}
         </DialogHeader>
         <Command variant="palette" loop key={`${state.mode}:${state.open}`} label={searchLabel} shouldFilter={false} defaultValue={state.mode === 'choose-note-folder' ? `folder ${folderResults.find((folder) => folder.id === selectedFolderId)?.label ?? ''}` : undefined}>
           <CommandInput
@@ -583,7 +585,9 @@ export function CommandPaletteDialog({
                         }
 
                         if (action.id === 'open-quick-open' || action.id === 'move-note-to-folder') {
-                          onStateChange({ mode: action.id === 'open-quick-open' ? 'quick-open' : 'move-note', open: true, search: '' });
+                          onStateChange(action.id === 'open-quick-open'
+                            ? { mode: 'quick-open', open: true, search: '', openedFrom: 'commands' }
+                            : { mode: 'move-note', open: true, search: '' });
                           return;
                         }
 
@@ -701,7 +705,7 @@ export function CommandPaletteDialog({
           <div aria-hidden="true" className="flex h-8 shrink-0 items-center gap-4 border-t border-border-subtle px-4 text-2xs text-text-subtle">
             <KeyHint keys="↑↓" label="Navigate" />
             <KeyHint keys="↵" label="Select" />
-            <span className="ml-auto"><KeyHint keys="esc" label={isQuickOpen ? 'Commands' : 'Close'} /></span>
+            <span className="ml-auto"><KeyHint keys="esc" label={escapeReturnsToCommands ? 'Commands' : 'Close'} /></span>
           </div>
         </Command>
       </DialogContent>

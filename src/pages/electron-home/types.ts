@@ -28,6 +28,8 @@ export type CommandPaletteState = {
   mode: 'commands' | 'quick-open' | 'move-note' | 'move-folder' | 'choose-note-folder';
   open: boolean;
   search: string;
+  /** Quick Open entered from the command list, so Escape steps back to it instead of closing. */
+  openedFrom?: 'commands';
   /** Set while the folder picker acts on something other than the selected note; cleared with the palette. */
   target?: FolderPickerTarget;
 };

@@ -27,6 +27,11 @@ test('a dismissed dialog hands focus back to the open note, unless its command m
   await openAndDismiss(page, `${primary}+K`, 'Command Palette');
   await expect(editor(page)).toBeFocused();
 
+  // Quick Open opened directly closes on Escape too, instead of stepping back to the commands.
+  await openAndDismiss(page, `${primary}+P`, 'Quick Open');
+  await expect(page.getByRole('dialog', { name: 'Command Palette' })).toBeHidden();
+  await expect(editor(page)).toBeFocused();
+
   // Opened from the sidebar, a dismissed dialog still returns to the note being written.
   await page.getByRole('treeitem', { name: /^Note/ }).focus();
   await openAndDismiss(page, `${primary}+,`, 'Settings');

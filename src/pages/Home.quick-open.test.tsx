@@ -105,6 +105,18 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(await findRenderedNoteTitle('Product Plan')).toBeInTheDocument();
   });
 
+  it('closes Quick Open opened with Cmd+P on Escape instead of showing the commands', async () => {
+    renderHome(createApi());
+    await findNoteRow(note.title);
+
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
+    fireEvent.keyDown(within(palette).getByRole('combobox'), { key: 'Escape' });
+
+    // Focus going back to the note is covered in electron/e2e/dialog-focus.spec.ts.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('quick-opens a folder', async () => {
     const folderNote = { ...note, id: 'folder-note', title: 'Folder Note', shortId: 'folder-note', folderPaths: [folder] };
     const rootNote = { ...note, id: 'root-note', title: 'Root Note', shortId: 'root-note', folderPaths: [] };
