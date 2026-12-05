@@ -17,16 +17,12 @@ async function packagedBinaryPath(): Promise<string> {
   if (process.env.HACKDESK_PACKAGED_BINARY) return resolve(process.env.HACKDESK_PACKAGED_BINARY);
   const pkg = JSON.parse(await readFile(join(repoRoot, 'package.json'), 'utf8'));
   const output = pkg.build.directories.output;
-  switch (process.platform) {
-    case 'darwin':
-      return join(repoRoot, output, process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents', 'MacOS', productName);
-    case 'win32':
-      return join(repoRoot, output, 'win-unpacked', `${productName}.exe`);
-    case 'linux':
-      return join(repoRoot, output, 'linux-unpacked', pkg.name);
-    default:
-      throw new Error(`Unsupported platform: ${process.platform}`);
+  if (process.platform === 'darwin') {
+    return join(repoRoot, output, process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents', 'MacOS', productName);
   }
+  if (process.platform === 'win32') return join(repoRoot, output, 'win-unpacked', `${productName}.exe`);
+  if (process.platform === 'linux') return join(repoRoot, output, 'linux-unpacked', pkg.name);
+  throw new Error(`Unsupported platform: ${process.platform}`);
 }
 
 // CDP port must match the `--remote-debugging-port` arg below and is reserved

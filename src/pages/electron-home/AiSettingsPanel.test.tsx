@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiProviderId, AiProviderStatus } from '@/lib/ai';
 import { defaultSettings, type AiSettings } from '@/lib/settings';
 
-import { AiSettingsPanel } from './AiSettingsPanel';
+import { AiSettingsPanel, describeAiProviderStatus } from './AiSettingsPanel';
 
 const first = { id: '0b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: 'First', prompt: 'One', delivery: 'replace' as const };
 const second = { id: '1b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: 'Second', prompt: 'Two', delivery: 'insert-below' as const };
@@ -42,6 +42,16 @@ function installApi({ apiKeyInEnvironment = false } = {}) {
 
 afterEach(() => {
   delete window.hackdeskAPI;
+});
+
+describe('describeAiProviderStatus', () => {
+  it('describes each phase, including an idle provider by whether it is on', () => {
+    expect(describeAiProviderStatus(undefined)).toBe('Checking…');
+    expect(describeAiProviderStatus(status('claude', { phase: 'idle', enabled: true }))).toBe('Not checked yet');
+    expect(describeAiProviderStatus(status('claude', { phase: 'idle', enabled: false }))).toBe('Off');
+    expect(describeAiProviderStatus(status('claude', { phase: 'not-installed' }))).toBe('Not installed');
+    expect(describeAiProviderStatus(status('claude', { plan: 'Pro', models: [{ id: 'm', label: 'M', isDefault: true }] }))).toBe('Pro · 1 models');
+  });
 });
 
 describe('AiSettingsPanel', () => {
