@@ -225,6 +225,14 @@ describe('CommandPaletteDialog', () => {
     expect(Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent)).toEqual(['Finder']);
   });
 
+  it('finds Switch Workspace…, not Quick Open, for "workspaces"', () => {
+    renderPalette({ state: { mode: 'commands', open: true, search: 'workspaces' } });
+
+    // Quick Open no longer lists workspaces; they have their own switcher.
+    expect(screen.getByRole('option', { name: /^Switch Workspace…/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /^Quick Open/ })).not.toBeInTheDocument();
+  });
+
   it('shows only notes and folders in Quick Open mode', () => {
     renderPalette({ state: { mode: 'quick-open', open: true, search: '' } });
 
