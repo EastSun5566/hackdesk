@@ -68,15 +68,18 @@ export type WorkspaceAccountStatus = {
   showingCachedFallback: boolean;
 };
 
+type LocalVaultSummary = { id: string; path: string };
+type LocalWorkspaceSummary = { id: string; name: string; vaultIds: string[] };
+
 export type WorkspaceSidebarProps = {
   scope: WorkspaceScope;
   user?: WorkspaceUser;
   teams: TeamSummary[];
   accountStatus?: WorkspaceAccountStatus;
   /** Every known vault folder; the switcher lists each one to switch between them. */
-  localVaults: { id: string; path: string }[];
+  localVaults: LocalVaultSummary[];
   /** Named working sets; one row each, and the sidebar shows every folder in the open set. */
-  localWorkspaces?: { id: string; name: string; vaultIds: string[] }[];
+  localWorkspaces?: LocalWorkspaceSummary[];
   /** The open folder and set by their stored ids, which differ from a snapshot's id. */
   activeLocalVaultId?: string | null;
   activeLocalWorkspaceId?: string | null;
@@ -99,8 +102,9 @@ export type WorkspaceSidebarProps = {
 };
 
 const ROW_SELECTOR = '[data-workspace-row]';
-// With more teams than this, the switcher offers a field to find one by name.
-const TEAM_FILTER_THRESHOLD = 6;
+// With more local workspaces, folders and teams than this, the switcher offers a field to find one
+// by name.
+const FILTER_THRESHOLD = 6;
 
 function WorkspaceRow({
   active,
@@ -515,27 +519,55 @@ export function WorkspaceSwitcher() {
     onSwitcherOpenChange(false);
     onOpenInNewWindow(next);
   } : undefined;
-  const [teamQuery, setTeamQuery] = useState('');
+  const [query, setQuery] = useState('');
   const [expandedLocalWorkspaces, setExpandedLocalWorkspaces] = useState<Set<string>>(new Set());
   // Each opening starts with the whole list.
-  if (!switcherOpen && teamQuery) setTeamQuery('');
-  const teamFilterRef = useRef<HTMLInputElement | null>(null);
-  const teamListRef = useRef<HTMLDivElement | null>(null);
-  const filteredTeams = useMemo(() => {
-    const query = teamQuery.trim().toLowerCase();
-    if (!query) return [];
-    return teams.filter((team) => team.name.toLowerCase().includes(query) || team.path.toLowerCase().includes(query));
-  }, [teamQuery, teams]);
+  if (!switcherOpen && query) setQuery('');
+  const filterRef = useRef<HTMLInputElement | null>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const showFilter = localWorkspaces.length + localVaults.length + teams.length > FILTER_THRESHOLD;
+  const filtering = Boolean(query.trim());
+  // Matches keep the switcher's order: local workspaces, then folders, then teams.
+  const matches = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return { workspaces: [], vaults: [], teams: [] };
+    return {
+      workspaces: localWorkspaces.filter((workspace) => workspace.name.toLowerCase().includes(needle)),
+      vaults: localVaults.filter((vault) => localVaultFolderName(vault.path).toLowerCase().includes(needle)),
+      teams: teams.filter((team) => team.name.toLowerCase().includes(needle) || team.path.toLowerCase().includes(needle)),
+    };
+  }, [localVaults, localWorkspaces, query, teams]);
+  const matchCount = matches.workspaces.length + matches.vaults.length + matches.teams.length;
+  const isLocalWorkspaceActive = (workspace: LocalWorkspaceSummary) => scope.type === 'local'
+    && workspace.id === activeLocalWorkspaceId
+    && (!activeLocalVaultId || workspace.vaultIds.includes(activeLocalVaultId));
+  const activateLocalWorkspace = (workspace: LocalWorkspaceSummary) => {
+    onSwitcherOpenChange(false);
+    onActivateLocalWorkspace?.(workspace.id);
+  };
+  const openLocalVault = (vault: LocalVaultSummary) => {
+    onSwitcherOpenChange(false);
+    if (onOpenStandaloneLocalVault) onOpenStandaloneLocalVault(vault.id);
+    else onSwitchLocalVault(vault.id);
+  };
+  const chooseFirstMatch = () => {
+    const [workspace] = matches.workspaces;
+    if (workspace) return activateLocalWorkspace(workspace);
+    const [vault] = matches.vaults;
+    if (vault) return openLocalVault(vault);
+    const [team] = matches.teams;
+    if (team) choose({ type: 'team', label: team.name, teamPath: team.path });
+  };
 
   const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
-    // Typing a letter anywhere in the switcher starts finding a team.
-    const filter = teamFilterRef.current;
+    // Typing a letter anywhere in the switcher starts finding a workspace.
+    const filter = filterRef.current;
     if (filter && event.target !== filter && event.key.length === 1 && /\S/.test(event.key)
       && !event.metaKey && !event.ctrlKey && !event.altKey && !event.nativeEvent.isComposing) {
       // The keypress began on a row, so the field never receives it: carry the character over,
       // or the first letter of every search would be lost.
       event.preventDefault();
-      setTeamQuery((query) => query + event.key);
+      setQuery((current) => current + event.key);
       filter.focus();
       return;
     }
@@ -587,7 +619,8 @@ export function WorkspaceSwitcher() {
             </ul>
             {/* Local folders are the workspace's places too, so they stay above the teams: a long
                 team list must not push the open folder out of reach. */}
-            {localWorkspaces.length > 0 || localVaults.length > 0 ? (
+            {/* While finding, the matches below list local workspaces and folders too. */}
+            {filtering ? null : localWorkspaces.length > 0 || localVaults.length > 0 ? (
               <div className="flex flex-col border-t border-border-subtle pt-1">
                 <div className="flex items-center justify-between pl-2 pr-0.5">
                   <p className="text-2xs font-medium uppercase text-text-subtle">{localWorkspaces.length ? 'Local workspaces' : 'Local folders'}</p>
@@ -624,8 +657,7 @@ export function WorkspaceSwitcher() {
                 </div>
                 <ul className="max-h-64 list-none space-y-0.5 overflow-y-auto p-0 scroll-py-1">
                   {localWorkspaces.map((workspace) => {
-                    const active = scope.type === 'local' && workspace.id === activeLocalWorkspaceId
-                      && (!activeLocalVaultId || workspace.vaultIds.includes(activeLocalVaultId));
+                    const active = isLocalWorkspaceActive(workspace);
                     const folderCount = workspace.vaultIds
                       .filter((vaultId) => localVaults.some((vault) => vault.id === vaultId))
                       .length;
@@ -638,10 +670,7 @@ export function WorkspaceSwitcher() {
                           icon={<IconBox small><Layers className="size-3.5" /></IconBox>}
                           label={workspace.name}
                           trailing={<span className="text-xs tabular-nums text-text-subtle">{folderCount}</span>}
-                          onClick={() => {
-                            onSwitcherOpenChange(false);
-                            onActivateLocalWorkspace?.(workspace.id);
-                          }}
+                          onClick={() => activateLocalWorkspace(workspace)}
                           onOpenInNewWindow={openOut ? () => openOut({ type: 'local', label: workspace.name, workspaceId: workspace.id }) : undefined}
                           openModifierHint={openModifierHint}
                         />
@@ -662,11 +691,7 @@ export function WorkspaceSwitcher() {
                           active={active}
                           icon={<IconBox small><FolderOpen className="size-3.5" /></IconBox>}
                           label={folderName}
-                          onClick={() => {
-                            onSwitcherOpenChange(false);
-                            if (onOpenStandaloneLocalVault) onOpenStandaloneLocalVault(vault.id);
-                            else onSwitchLocalVault(vault.id);
-                          }}
+                          onClick={() => openLocalVault(vault)}
                           onOpenInNewWindow={openOut ? () => openOut({ type: 'local', label: folderName, vaultId: vault.id }) : undefined}
                           openModifierHint={openModifierHint}
                         />
@@ -693,32 +718,31 @@ export function WorkspaceSwitcher() {
               </ul>
             )}
           </div>
-          {teams.length > 0 ? (
+          {teams.length > 0 || showFilter ? (
             <div className="flex min-h-0 flex-col border-t border-border-subtle">
-              {teams.length > TEAM_FILTER_THRESHOLD ? (
+              {showFilter ? (
                 <label className="mx-1.5 mt-1.5 flex h-8 shrink-0 items-center gap-2 rounded-md border border-border-default px-2 focus-within:border-border-primary-subtler">
                   <Search aria-hidden="true" className="size-3.5 shrink-0 text-icon-default" />
                   <input
-                    ref={teamFilterRef}
-                    value={teamQuery}
-                    onChange={(event) => setTeamQuery(event.target.value)}
+                    ref={filterRef}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing) return;
-                      if (event.key === 'Enter' && filteredTeams[0]) {
+                      if (event.key === 'Enter' && matchCount > 0) {
                         event.preventDefault();
-                        const team = filteredTeams[0];
-                        choose({ type: 'team', label: team.name, teamPath: team.path });
+                        chooseFirstMatch();
                       } else if (event.key === 'ArrowDown') {
                         event.preventDefault();
-                        teamListRef.current?.querySelector<HTMLElement>(ROW_SELECTOR)?.focus();
-                      } else if (event.key === 'Escape' && teamQuery) {
+                        listRef.current?.querySelector<HTMLElement>(ROW_SELECTOR)?.focus();
+                      } else if (event.key === 'Escape' && query) {
                         event.preventDefault();
                         event.stopPropagation();
-                        setTeamQuery('');
+                        setQuery('');
                       }
                     }}
-                    placeholder="Find a team"
-                    aria-label="Find a team"
+                    placeholder="Find a workspace"
+                    aria-label="Find a workspace"
                     autoComplete="off"
                     spellCheck={false}
                     className="min-w-0 flex-1 bg-transparent text-xs text-text-default outline-none placeholder:text-text-subtle"
@@ -727,11 +751,38 @@ export function WorkspaceSwitcher() {
               ) : null}
               {/* The padding belongs to the scrolling list, so rows scroll to the edge instead of
                   being clipped short of it, and keyboard focus scrolls a row clear of the edge. */}
-              <div ref={teamListRef} className="min-h-0 scroll-py-1.5 overflow-y-auto p-1.5 pt-0">
-                {teamQuery.trim() ? (
-                  filteredTeams.length ? (
-                    <ul aria-label="Matching teams" className="mt-1.5 list-none space-y-0.5">
-                      {filteredTeams.map((team) => {
+              <div ref={listRef} className="min-h-0 scroll-py-1.5 overflow-y-auto p-1.5 pt-0">
+                {filtering ? (
+                  matchCount ? (
+                    <ul aria-label="Matching workspaces" className="mt-1.5 list-none space-y-0.5">
+                      {matches.workspaces.map((workspace) => (
+                        <li key={`workspace:${workspace.id}`} className="flex">
+                          <WorkspaceRow
+                            active={isLocalWorkspaceActive(workspace)}
+                            icon={<IconBox small><Layers className="size-3.5" /></IconBox>}
+                            label={workspace.name}
+                            onClick={() => activateLocalWorkspace(workspace)}
+                            onOpenInNewWindow={openOut ? () => openOut({ type: 'local', label: workspace.name, workspaceId: workspace.id }) : undefined}
+                            openModifierHint={openModifierHint}
+                          />
+                        </li>
+                      ))}
+                      {matches.vaults.map((vault) => {
+                        const folderName = localVaultFolderName(vault.path);
+                        return (
+                          <li key={`vault:${vault.id}`} className="flex">
+                            <WorkspaceRow
+                              active={scope.type === 'local' && !activeLocalWorkspaceId && activeLocalVaultId === vault.id}
+                              icon={<IconBox small><FolderOpen className="size-3.5" /></IconBox>}
+                              label={folderName}
+                              onClick={() => openLocalVault(vault)}
+                              onOpenInNewWindow={openOut ? () => openOut({ type: 'local', label: folderName, vaultId: vault.id }) : undefined}
+                              openModifierHint={openModifierHint}
+                            />
+                          </li>
+                        );
+                      })}
+                      {matches.teams.map((team) => {
                         const pinned = navigation.pinnedTeams.some((candidate) => candidate.id === team.id);
                         return (
                           <li key={team.id}>
@@ -751,7 +802,7 @@ export function WorkspaceSwitcher() {
                         );
                       })}
                     </ul>
-                  ) : <p role="status" className="px-2 py-3 text-xs text-text-subtle">No teams match.</p>
+                  ) : <p role="status" className="px-2 py-3 text-xs text-text-subtle">No workspaces match.</p>
                 ) : (
                   <>
                     <PinnedTeams navigation={navigation} onPinnedTeamIdsChange={onPinnedTeamIdsChange} onScopeChange={choose} onOpenInNewWindow={openOut} openModifierHint={openModifierHint} pinnedTeamIds={pinnedTeamIds} platform={platform} scope={scope} />
