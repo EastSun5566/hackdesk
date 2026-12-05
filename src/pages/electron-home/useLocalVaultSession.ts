@@ -88,6 +88,8 @@ export function useLocalVaultSession(
   const [context, setContext] = useState({ path, vaultId: null as string | null, generation: 0 });
   /** The folder focus in flight, if any: the main process has not opened that folder yet. */
   const pendingFocus = useRef<Promise<unknown> | null>(null);
+  // The refs are read when the query runs, to wait for a folder switch; the folder's path is the key.
+  // oxlint-disable-next-line @tanstack/query/exhaustive-deps
   const snapshotQuery = useQuery({
     queryKey: getLocalVaultSnapshotQueryKey(path),
     networkMode: 'always',
