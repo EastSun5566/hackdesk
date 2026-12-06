@@ -88,6 +88,8 @@ export function useLocalVaultSession(
   const [context, setContext] = useState({ path, vaultId: null as string | null, generation: 0 });
   /** The folder focus in flight, if any: the main process has not opened that folder yet. */
   const pendingFocus = useRef<Promise<unknown> | null>(null);
+  // The refs are read when the query runs, to wait for a folder switch; the folder's path is the key.
+  // oxlint-disable-next-line @tanstack/query/exhaustive-deps
   const snapshotQuery = useQuery({
     queryKey: getLocalVaultSnapshotQueryKey(path),
     networkMode: 'always',
@@ -155,6 +157,8 @@ export function useLocalVaultSession(
   const focusSequence = useRef(0);
   const sessionApi = useMemo(() => {
     if (!api) return undefined;
+    // The guard reads the live access only when a call runs (the bound state is passed here).
+    // oxlint-disable-next-line react/refs
     const guarded = guardLocalVaultApi(api, () => access.current, { generation, transitions, vaultId, changing });
     const transition = async <T,>(operation: () => Promise<T>) => {
       if (access.current.changing) throw new Error('Local Vault is already changing. Try again when it is ready.');

@@ -40,7 +40,7 @@ export function describeAiProviderStatus(status: AiProviderStatus | undefined) {
     case 'sign-in-required': return 'Sign in required';
     case 'failed': return 'Needs attention';
     case 'ready': return [status.plan ?? 'Ready', `${status.models.length} models`].join(' · ');
-    default: return status.enabled ? 'Not checked yet' : 'Off';
+    case 'idle': return status.enabled ? 'Not checked yet' : 'Off';
   }
 }
 

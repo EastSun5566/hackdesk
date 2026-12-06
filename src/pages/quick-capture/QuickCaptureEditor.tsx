@@ -1,8 +1,9 @@
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 
 import { quickCaptureMarkdownExtensions } from './quick-capture-markdown';
+import { useLatest } from '@/lib/use-latest';
 
 export type QuickCaptureEditorHandle = {
   focus: () => void;
@@ -42,11 +43,10 @@ export const QuickCaptureEditor = forwardRef<QuickCaptureEditorHandle, QuickCapt
   const { value, label, disabled, invalid, describedBy } = props;
   const parentRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
-  const latest = useRef(props);
-  latest.current = props;
+  const latest = useLatest(props);
   const compartments = useRef({ attributes: new Compartment(), editable: new Compartment() });
 
-  const createState = (doc: string) => EditorState.create({
+  const createState = useCallback((doc: string) => EditorState.create({
     doc,
     selection: { anchor: doc.length },
     extensions: [
@@ -60,7 +60,7 @@ export const QuickCaptureEditor = forwardRef<QuickCaptureEditorHandle, QuickCapt
         if (update.docChanged) latest.current.onChange(update.state.doc.toString());
       }),
     ],
-  });
+  }), [latest]);
 
   useLayoutEffect(() => {
     const view = new EditorView({ state: createState(latest.current.value), parent: parentRef.current! });
@@ -69,8 +69,8 @@ export const QuickCaptureEditor = forwardRef<QuickCaptureEditorHandle, QuickCapt
       view.destroy();
       viewRef.current = null;
     };
-    // The view is created once; later props reach it through the effects below.
-  }, []);
+    // The view is created once (both are stable); later props reach it through the effects below.
+  }, [createState, latest]);
 
   // Text replaced from outside (cleared after a capture) starts a fresh state, so undo cannot
   // bring back a capture that has already been sent.
@@ -79,7 +79,7 @@ export const QuickCaptureEditor = forwardRef<QuickCaptureEditorHandle, QuickCapt
     if (view && view.state.doc.toString() !== value) {
       view.setState(createState(value));
     }
-  }, [value]);
+  }, [createState, value]);
 
   useEffect(() => {
     viewRef.current?.dispatch({

@@ -15,6 +15,7 @@ import {
   type ThemeSeed,
   type ThemeTypography,
 } from '@/lib/themes';
+import { useLatest } from '@/lib/use-latest';
 
 export type ThemeSeedInputs = Record<keyof ThemeSeed, string>;
 export type ThemeTypographyInputs = Record<keyof ThemeTypography, string>;
@@ -198,8 +199,7 @@ export function useThemeAppearanceDraft({
 
   // Typing in a font or colour field previews once the typing pauses: every preview rebuilds the
   // app-wide theme stylesheet, which made each keystroke there lag. Mode and preset preview at once.
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
+  const draftRef = useLatest(draft);
   const previewTimer = useRef<number | undefined>(undefined);
   const cancelScheduledPreview = () => window.clearTimeout(previewTimer.current);
   useEffect(() => cancelScheduledPreview, []);

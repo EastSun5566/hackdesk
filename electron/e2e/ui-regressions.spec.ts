@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { definedEnvironment } from './fixtures/environment';
+import { expectStays } from './fixtures/expect-stays';
 
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings, type EditorMode } from '../../src/lib/settings';
@@ -210,6 +211,8 @@ async function switchWorkspace(page: Page, name: string) {
 // Hints show after the primary key has been held for a moment (HINT_DELAY_MS in KeyboardNavigation).
 async function holdPrimary(page: Page) {
   await page.keyboard.down(primary);
+  // Holding the key for a while is the input itself; there is no event to wait for instead.
+  // oxlint-disable-next-line playwright/no-wait-for-timeout
   await page.waitForTimeout(500);
 }
 
@@ -895,7 +898,8 @@ test('collapsing the sidebar slides its content out to the left without nudging 
     });
     const before = await measure();
     await page.getByRole('button', { name: 'Collapse sidebar' }).click();
-    await page.waitForTimeout(500);
+    // Partway through the slowed collapse.
+    await expect.poll(async () => (await measure()).panelRight).toBeLessThan(before.panelRight - 20);
     const during = await measure();
     expect(during.panelX).toBe(before.panelX);
     expect(during.panelRight).toBeLessThan(before.panelRight);
@@ -920,9 +924,8 @@ test('rows share one hover card and one context menu, and the workspace row keep
     await expect(card).not.toContainText('Alpha');
     // The card stays while the pointer is on it, and goes once the pointer leaves both.
     await card.hover();
-    // Staying open has no event to wait for: give a close, and its exit transition, time to happen.
-    await page.waitForTimeout(500);
-    await expect(card).toHaveAttribute('data-open', '');
+    // Staying open has no event to wait for: keep checking while a close, and its exit transition, could happen.
+    await expectStays(() => card.getAttribute('data-open'), '', 500);
     await expect(card).toContainText('Beta');
     await page.mouse.move(0, 0);
     await expect(card).toHaveCount(0);
@@ -1664,8 +1667,7 @@ test('a quick Cmd chord in a note moves the cursor without flashing navigation h
     await page.keyboard.press('Home');
     await page.keyboard.down(primary);
     await page.keyboard.press(process.platform === 'darwin' ? 'ArrowRight' : 'End');
-    await page.waitForTimeout(600);
-    await expect(overlay).toHaveCount(0);
+    await expectStays(() => overlay.count(), 0, 600);
     await page.keyboard.up(primary);
     await expect(page.locator('.cm-content')).toBeFocused();
   } finally { await stopApp(app); }
@@ -2425,8 +2427,7 @@ test('Note Details floats over the note and Escape returns to it', async () => {
     await expect.poll(() => page.evaluate(() => Boolean(document.activeElement?.closest('[data-hackdesk-focus="inspector"]')))).toBe(true);
     expect(await editorWidth()).toBe(before);
     // Taking focus while it slides in does not scroll the note sideways.
-    await page.waitForTimeout(300);
-    expect(await editorLeft()).toBe(left);
+    await expectStays(editorLeft, left, 300);
     await page.screenshot({ animations: 'disabled', path: test.info().outputPath('25-note-details-overlay.png') });
     await page.keyboard.press('Escape');
     await expect(details).toBeHidden();
@@ -2713,8 +2714,7 @@ test('a note dragged from the sidebar opens in the pane, tab bar or new split it
     await page.mouse.down();
     await page.mouse.move(shortPane.x + shortPane.width / 2, shortPane.y + shortPane.height - 16, { steps: 16 });
     await expect(page.locator('[data-drop-preview-kind="pane-edge"][data-drop-preview-direction="down"]')).toBeVisible();
-    await page.waitForTimeout(800);
-    expect(await scroller.evaluate(element => element.scrollTop)).toBe(0);
+    await expectStays(() => scroller.evaluate(element => element.scrollTop), 0, 800);
     await page.keyboard.press('Escape');
     await page.mouse.up();
     await page.setViewportSize({ width: 1440, height: 900 });

@@ -1,4 +1,6 @@
-import { useMemo, useRef } from 'react';
+import { useMemo, useState } from 'react';
+
+import { useLatest } from './use-latest';
 
 type AnyFunction = (...args: never[]) => unknown;
 
@@ -20,24 +22,28 @@ export function useStableCallbackObject<T extends { [K in keyof T]?: AnyFunction
   return useCallbackWrappers(value) as T;
 }
 
-function useCallbackWrappers(value: object): Record<string, AnyFunction> {
-  const latest = useRef(value);
-  latest.current = value;
-  const wrappers = useRef(new Map<string, AnyFunction>());
+/** One wrapper per key, kept for the component's life, so a key keeps its wrapper as others come and go. */
+function createWrapperCache(latest: { readonly current: object }) {
+  const wrappers = new Map<string, AnyFunction>();
+  return (key: string) => {
+    let wrapper = wrappers.get(key);
+    if (!wrapper) {
+      wrapper = ((...args: never[]) => (latest.current as Record<string, AnyFunction>)[key]?.(...args)) as AnyFunction;
+      wrappers.set(key, wrapper);
+    }
+    return wrapper;
+  };
+}
 
+function useCallbackWrappers(value: object): Record<string, AnyFunction> {
+  const latest = useLatest(value);
+  const [wrapperFor] = useState(() => createWrapperCache(latest));
   const keys = Object.keys(value).filter((key) => typeof (value as Record<string, unknown>)[key] === 'function').join('\0');
   return useMemo(() => {
     const result: Record<string, AnyFunction> = {};
-    for (const key of keys ? keys.split('\0') : []) {
-      let wrapper = wrappers.current.get(key);
-      if (!wrapper) {
-        wrapper = ((...args: never[]) => (latest.current as Record<string, AnyFunction>)[key]?.(...args)) as AnyFunction;
-        wrappers.current.set(key, wrapper);
-      }
-      result[key] = wrapper;
-    }
+    for (const key of keys ? keys.split('\0') : []) result[key] = wrapperFor(key);
     return result;
-  }, [keys]);
+  }, [keys, wrapperFor]);
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

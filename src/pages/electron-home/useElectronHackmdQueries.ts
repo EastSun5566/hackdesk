@@ -6,6 +6,7 @@ import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { useHistoryDismissals, withoutDismissedHistory } from '@/lib/history-dismissals';
 
+import { pickDocumentQueryStates } from './document-query-states';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
 import {
   EMPTY_FOLDER_ORDER,
@@ -175,6 +176,7 @@ export function useElectronHackmdQueries({
       },
       enabled: !!api && hasToken && !!note,
     })),
+    combine: pickDocumentQueryStates,
   });
 
   const documentQueriesByKey = useMemo(() => {

@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, ExternalLink, FilePen, List, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Toolbar } from '@/components/ui/toolbar';
@@ -12,6 +12,10 @@ import type { DocumentSummary } from '@/lib/electron-api';
 import { useBookSessionContext, usePaneTabId, type BookPosition, type BookSession } from './useBookSession';
 
 type OpenBookSession = BookSession & { book: NonNullable<BookSession['book']> };
+
+function sameBookPosition(a: BookPosition | null, b: BookPosition | null) {
+  return a === b || (!!a && !!b && a.isBook === b.isBook && a.chapterIndex === b.chapterIndex);
+}
 
 /** Up and Down move between chapters, as in a list. */
 function moveFocus(event: KeyboardEvent<HTMLElement>) {
@@ -138,9 +142,10 @@ export function BookPane({ document, loading, children }: { document: DocumentSu
   const session = useBookSessionContext();
   const tabId = usePaneTabId();
   const position = session?.book ? session.positionOf(document, tabId) : null;
-  const shownWhileLoaded = useRef<BookPosition | null>(null);
-  if (!loading) shownWhileLoaded.current = position;
-  const shown = loading ? shownWhileLoaded.current : position;
+  // While the next note loads, the contents keep the place of the last note that finished loading.
+  const [shownWhileLoaded, setShownWhileLoaded] = useState(position);
+  if (!loading && !sameBookPosition(shownWhileLoaded, position)) setShownWhileLoaded(position);
+  const shown = loading ? shownWhileLoaded : position;
   const book = session?.book;
 
   return (

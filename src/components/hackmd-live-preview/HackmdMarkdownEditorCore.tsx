@@ -388,6 +388,9 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
       tags: () => noteLinksRef.current?.tags() ?? [],
       userName: () => noteLinksRef.current?.userName() ?? null,
     }));
+    // `runtime` is the CodeMirror view's own mutable state, made once. Only the effects and the
+    // imperative handle below change or read it; render never does, so nothing memoizes it.
+    /* oxlint-disable react/immutability */
     const [runtime] = useState(() => createEditorRuntime(value, editorMode, findKeys, resolvedMode, localImageContext));
     const [aiPanel, setAiPanel] = useState<{ dom: HTMLElement; view: EditorView } | null>(null);
     const [aiSession, setAiSession] = useState<AiInlineState>(IDLE_AI_INLINE);
@@ -682,6 +685,7 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
       runtime.lastInitialRevealText = query;
       revealWithRuntime(runtime, (view) => revealTextInEditor(view, query));
     }, [initialRevealText, runtime, value]);
+    /* oxlint-enable react/immutability */
 
     const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
       if (!hasImageFile(event.dataTransfer)) {

@@ -20,6 +20,7 @@ import type { NoteSummary } from '@/lib/electron-api';
 
 import type { NoteDropTarget, NotePane } from './note-workspace';
 import type { PaneDirection } from './pane-layout';
+import { useLatest } from '@/lib/use-latest';
 
 export type DropOverlayRect = {
   left: number;
@@ -456,10 +457,8 @@ export function WorkspaceTabDndProvider({
   }, [clearDragState, onMoveTabToPane, onReorderTab, onSplitTabToNewPane, panes]);
 
   // The note drop reads the latest panes and callback through refs, so its functions never change.
-  const syncDropStateRef = useRef(syncDropState);
-  syncDropStateRef.current = syncDropState;
-  const onDropNoteRef = useRef(onDropNote);
-  onDropNoteRef.current = onDropNote;
+  const syncDropStateRef = useLatest(syncDropState);
+  const onDropNoteRef = useLatest(onDropNote);
   const noteDrop = useMemo<WorkspaceNoteDrop>(() => ({
     preview: (point) => {
       if (activeDragRef.current) return;
@@ -488,7 +487,7 @@ export function WorkspaceTabDndProvider({
       else onDrop(note, { kind: 'pane', paneId: zone.paneId });
       return true;
     },
-  }), [showDropState]);
+  }), [onDropNoteRef, showDropState, syncDropStateRef]);
 
   const contextValue = useMemo<WorkspaceTabDndState>(() => ({
     inWorkspaceDnd: true,

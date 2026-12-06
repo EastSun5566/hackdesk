@@ -87,9 +87,11 @@ for (const renderer of ['production', 'development'] as const) {
       await openNote(page, 'Note B');
       await loadImage(page, 'Vector', 41);
       await loadImage(page, 'Other', 73);
-      const oldUrl = await page.locator('.cm-hackmd-image-preview img[alt="Vector"]').getAttribute('src');
-      const otherUrl = await page.locator('.cm-hackmd-image-preview img[alt="Other"]').getAttribute('src');
-      expect(oldUrl).not.toBe(otherUrl);
+      const otherImage = page.locator('.cm-hackmd-image-preview img[alt="Other"]');
+      const oldUrl = await page.locator('.cm-hackmd-image-preview img[alt="Vector"]').getAttribute('src') ?? '';
+      const otherUrl = await otherImage.getAttribute('src') ?? '';
+      expect(oldUrl).not.toBe('');
+      await expect(otherImage).not.toHaveAttribute('src', oldUrl);
 
       const leftEditor = page.locator('.cm-content').first();
       await leftEditor.press('Control+End');
@@ -100,7 +102,7 @@ for (const renderer of ['production', 'development'] as const) {
       await expect.poll(() => page.locator('.cm-hackmd-image-preview img[alt="Vector"]').getAttribute('src')).not.toBe(oldUrl);
       await loadImage(page, 'Vector', 41);
       await expect(leftEditor).toContainText('Draft preserved');
-      expect(await page.locator('.cm-hackmd-image-preview img[alt="Other"]').getAttribute('src')).toBe(otherUrl);
+      await expect(otherImage).toHaveAttribute('src', otherUrl);
 
       await mkdir(join(home, 'next-vault'));
       // The picker resolves symlinks (/var → /private/var on macOS), so compare canonical paths.

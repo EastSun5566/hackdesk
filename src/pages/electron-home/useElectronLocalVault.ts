@@ -8,6 +8,7 @@ import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 import { getLocalVaultDocumentQueryKey, watchLocalVaultSnapshots } from './local-vault-query';
 export { getLocalVaultDocumentQueryKey, getLocalVaultSnapshotQueryKey, cacheLocalVaultSnapshot } from './local-vault-query';
+import { pickDocumentQueryStates } from './document-query-states';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
 import { adaptLocalVaultSnapshot, localDocumentRepositoryValue, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 
@@ -97,6 +98,7 @@ export function useElectronLocalVault({
       },
       enabled: !!api && enabled && !!snapshot,
     })),
+    combine: pickDocumentQueryStates,
   });
 
   const documentQueriesByKey = useMemo(() => {

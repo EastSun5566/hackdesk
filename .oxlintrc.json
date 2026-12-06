@@ -1,14 +1,18 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": [
-    "import"
+    "import",
+    "oxc"
   ],
   "jsPlugins": [
     {
       "name": "react-doctor",
       "specifier": "oxlint-plugin-react-doctor"
     },
-    "@shadcn/lint"
+    "@shadcn/lint",
+    "@tanstack/eslint-plugin-query",
+    "eslint-plugin-playwright",
+    "eslint-plugin-testing-library"
   ],
   "categories": {
     "correctness": "off"
@@ -31,6 +35,13 @@
   ],
   "rules": {
     "constructor-super": "error",
+    "eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
     "for-direction": "error",
     "getter-return": "error",
     "import/no-cycle": "error",
@@ -55,11 +66,13 @@
     "no-empty-character-class": "error",
     "no-empty-pattern": "error",
     "no-empty-static-block": "error",
+    "no-eval": "error",
     "no-ex-assign": "error",
     "no-extra-boolean-cast": "error",
     "no-fallthrough": "error",
     "no-func-assign": "error",
     "no-global-assign": "error",
+    "no-implied-eval": "error",
     "no-import-assign": "error",
     "no-invalid-regexp": "error",
     "no-irregular-whitespace": "error",
@@ -88,6 +101,7 @@
     "no-useless-catch": "error",
     "no-useless-escape": "error",
     "no-with": "error",
+    "oxc/missing-throw": "error",
     "react-doctor/no-cascading-set-state": "warn",
     "react-doctor/no-chain-state-updates": "error",
     "react-doctor/no-event-handler": "warn",
@@ -150,6 +164,15 @@
       "rules": {
         "no-array-constructor": "error",
         "no-unused-expressions": "error",
+        "jsx-a11y/alt-text": "error",
+        "jsx-a11y/anchor-has-content": "error",
+        "jsx-a11y/anchor-is-valid": "error",
+        "jsx-a11y/aria-props": "error",
+        "jsx-a11y/aria-proptypes": "error",
+        "jsx-a11y/aria-role": "error",
+        "jsx-a11y/aria-unsupported-elements": "error",
+        "jsx-a11y/role-has-required-aria-props": "error",
+        "jsx-a11y/tabindex-no-positive": "error",
         "no-unused-vars": [
           "error",
           {
@@ -173,7 +196,12 @@
         "react/no-unknown-property": "error",
         "react/no-unsafe": "off",
         "react/react-in-jsx-scope": "off",
+        "react/immutability": "error",
+        "react/refs": "error",
         "react/rules-of-hooks": "error",
+        "react/set-state-in-render": "error",
+        "react/static-components": "error",
+        "react/use-memo": "error",
         "react/exhaustive-deps": "error",
         "typescript/ban-ts-comment": "error",
         "typescript/no-duplicate-enum-values": "error",
@@ -193,6 +221,16 @@
         "typescript/no-wrapper-object-types": "error",
         "typescript/prefer-as-const": "error",
         "typescript/prefer-namespace-keyword": "error",
+        "typescript/return-await": [
+          "error",
+          "error-handling-correctness-only"
+        ],
+        "typescript/switch-exhaustiveness-check": [
+          "error",
+          {
+            "considerDefaultExhaustiveForUnions": false
+          }
+        ],
         "typescript/triple-slash-reference": "error"
       },
       "globals": {
@@ -206,7 +244,8 @@
       },
       "plugins": [
         "typescript",
-        "react"
+        "react",
+        "jsx-a11y"
       ],
       "env": {
         "browser": true,
@@ -236,13 +275,58 @@
         "**/*.test.{ts,tsx}",
         "**/*.spec.ts"
       ],
+      "plugins": [
+        "vitest"
+      ],
       "rules": {
+        "vitest/no-focused-tests": "error",
+        "vitest/require-awaited-expect-poll": "error",
         "shadcn/no-unknown-classes": "off",
         "shadcn/no-raw-colors": "off",
         "shadcn/no-arbitrary-values": "off",
         "shadcn/no-inline-styles": "off",
         "shadcn/require-static-classes": "off",
         "shadcn/no-restyle": "off"
+      }
+    },
+    {
+      "files": [
+        "src/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "@tanstack/query/exhaustive-deps": [
+          "error",
+          {
+            "allowlist": {
+              "variables": [
+                "api"
+              ]
+            }
+          }
+        ],
+        "@tanstack/query/no-rest-destructuring": "error",
+        "@tanstack/query/no-unstable-deps": "error",
+        "@tanstack/query/stable-query-client": "error"
+      }
+    },
+    {
+      "files": [
+        "src/**/*.test.{ts,tsx}"
+      ],
+      "rules": {
+        "testing-library/await-async-queries": "error",
+        "testing-library/no-wait-for-side-effects": "error"
+      }
+    },
+    {
+      "files": [
+        "electron/e2e/**/*.spec.ts"
+      ],
+      "rules": {
+        "playwright/missing-playwright-await": "error",
+        "playwright/no-networkidle": "error",
+        "playwright/no-wait-for-timeout": "error",
+        "playwright/prefer-web-first-assertions": "error"
       }
     }
   ],

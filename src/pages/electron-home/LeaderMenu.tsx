@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ElectronActionId } from '@/lib/electron-api';
 import type { LeaderLevel } from '@/lib/leader-keys';
 import { cn } from '@/lib/utils';
+import { useLatest } from '@/lib/use-latest';
 
 const MODIFIER_KEYS = new Set(['Meta', 'Control', 'Alt', 'Shift', 'CapsLock']);
 
@@ -24,8 +25,7 @@ export function LeaderMenu({
 }) {
   const [notice, setNotice] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const latest = useRef({ level, onPathChange, onClose, onRun });
-  latest.current = { level, onPathChange, onClose, onRun };
+  const latest = useLatest({ level, onPathChange, onClose, onRun });
 
   useEffect(() => {
     const choose = (key: string) => {
@@ -65,7 +65,7 @@ export function LeaderMenu({
       window.removeEventListener('keydown', keydown, true);
       document.removeEventListener('pointerdown', pointerdown, true);
     };
-  }, []);
+  }, [latest]);
 
   return (
     <div

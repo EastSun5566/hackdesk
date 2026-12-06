@@ -53,7 +53,8 @@ async function startDictation(page: Page) {
   const notifications = page.getByLabel('Notifications', { exact: true });
   const inserted = page.locator('.cm-line', { hasText: 'Second line.' });
   await expect(page.locator('.cm-dictation-pill').or(notifications.getByRole('status')).or(inserted).first()).toBeVisible();
-  expect(await notifications.innerText(), 'an error toast').toBe('');
+  // A short timeout: an error toast stays 7 s, so a retrying check must not wait it out.
+  await expect(notifications, 'an error toast').toHaveText('', { timeout: 1000 });
   await expect(inserted, 'stopped at once, as if pressed twice').toHaveCount(0);
 }
 

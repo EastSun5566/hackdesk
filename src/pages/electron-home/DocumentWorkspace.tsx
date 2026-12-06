@@ -139,11 +139,14 @@ function PaneOutlet({ host }: { host: PaneHost }) {
     if (slot) {
       workspace.current = slot.closest<HTMLElement>('[data-document-workspace]');
       movePaneHost(host.element, slot);
+      // The host is the pane's own detached DOM and the scroll it saved; attaching restores and clears it.
+      /* oxlint-disable react/immutability */
       for (const position of host.scroll) {
         position.element.scrollTop = position.top;
         position.element.scrollLeft = position.left;
       }
       host.scroll = [];
+      /* oxlint-enable react/immutability */
     } else if (workspace.current?.isConnected) {
       // Park the editor before React removes its old split, keeping it connected during reparenting.
       // The temporary parent can clamp scroll offsets before the new panel acquires its size.
