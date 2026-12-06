@@ -31,6 +31,7 @@ jobs:
       - run: pnpm run check:static
       - run: pnpm run docs:build
       - run: pnpm run audit:prod
+      - run: pnpm run audit:electron
 
   # Whether this push touches what the Windows signing and installer test exercises; see
   # scripts/signing-changes.ts. It runs beside `static`, so it adds no time to the run.
