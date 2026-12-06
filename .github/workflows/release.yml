@@ -50,6 +50,7 @@ jobs:
       - run: xvfb-run --auto-servernum pnpm run test:smoke
       - run: pnpm run docs:build
       - run: pnpm run audit:prod
+      - run: pnpm run audit:electron
 
   build:
     timeout-minutes: 45
