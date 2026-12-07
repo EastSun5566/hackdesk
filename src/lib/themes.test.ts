@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,6 +9,7 @@ import {
   defaultThemeTypography,
   HACKDESK_THEME_PRESETS,
   isSafeFontStack,
+  MONO_FONT_STACK,
   normalizeThemeSeed,
   normalizeThemeTypography,
   parseStoredThemeSeed,
@@ -370,6 +373,19 @@ describe('HackDesk themes', () => {
     expect(getCjkFallbackFamilies(['zh-Hans-CN', 'en'])[0]).toBe('"PingFang SC"');
     expect(getCjkFallbackFamilies(['zh-HK'])[0]).toBe('"PingFang HK"');
     expect(getCjkFallbackFamilies(['en-US'])).toEqual(CJK_FALLBACK_FAMILIES);
+  });
+
+  it('keeps code in a monospace face when no bundled mono font is installed', () => {
+    const families = withCjkFallback(MONO_FONT_STACK, []).split(', ');
+    const firstCjk = families.indexOf(CJK_FALLBACK_FAMILIES[0]!);
+    // A CJK face before these would draw Latin code in proportional glyphs.
+    for (const face of ['Menlo', 'Consolas', '"DejaVu Sans Mono"']) {
+      expect(families.indexOf(face), face).toBeGreaterThan(-1);
+      expect(families.indexOf(face), face).toBeLessThan(firstCjk);
+    }
+    // The stylesheet's value before the theme applies matches the resolved stack.
+    const css = readFileSync('src/styles.css', 'utf8');
+    expect(css).toContain(`--font-mono: ${families.join(', ')};`);
   });
 
   it('resolves safe font stacks directly', () => {

@@ -63,7 +63,16 @@ const QUOTED_FONT_FAMILY_RE = /^(?:"[^"\\\r\n]+"|'[^'\\\r\n]+')$/;
 export const DEFAULT_UI_FONT_STACK = 'Inter, system-ui, sans-serif';
 // Notes are prose, so the editor reads in the UI's proportional face; code keeps a monospace face.
 export const DEFAULT_EDITOR_FONT_STACK = 'Inter, system-ui, sans-serif';
-export const MONO_FONT_STACK = '"JetBrains Mono", "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, monospace';
+// Each platform's own monospace face is named before the generics, so the CJK faces that
+// withCjkFallback inserts there only draw CJK text. A CJK face before them would draw Latin code
+// too, in its proportional Latin glyphs. JetBrains Mono and Source Code Pro are used when installed.
+export const MONO_FONT_STACK = [
+  '"JetBrains Mono"', '"Source Code Pro"',
+  '"SF Mono"', 'SFMono-Regular', 'Menlo', // macOS
+  'Consolas', '"Cascadia Mono"', // Windows
+  '"DejaVu Sans Mono"', '"Liberation Mono"', // Linux
+  'ui-monospace', 'monospace',
+].join(', ');
 export const DEFAULT_UI_FONT_SIZE = 14;
 export const MIN_UI_FONT_SIZE = 12;
 export const MAX_UI_FONT_SIZE = 18;
