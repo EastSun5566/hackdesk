@@ -389,7 +389,7 @@ describe('HackDesk themes', () => {
     const families = withCjkFallback(withBundledFaces(MONO_FONT_STACK), []).split(', ');
     const firstCjk = families.indexOf(CJK_FALLBACK_FAMILIES[0]!);
     // A CJK face before these would draw Latin code in proportional glyphs.
-    for (const face of ['Menlo', 'Consolas', '"DejaVu Sans Mono"']) {
+    for (const face of ['Menlo', 'Consolas', '"DejaVu Sans Mono"', '"Noto Sans Mono"']) {
       expect(families.indexOf(face), face).toBeGreaterThan(-1);
       expect(families.indexOf(face), face).toBeLessThan(firstCjk);
     }

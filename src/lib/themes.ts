@@ -72,7 +72,7 @@ export const MONO_FONT_STACK = [
   '"Source Code Pro"',
   '"SF Mono"', 'SFMono-Regular', 'Menlo', // macOS
   'Consolas', '"Cascadia Mono"', // Windows
-  '"DejaVu Sans Mono"', '"Liberation Mono"', // Linux
+  '"DejaVu Sans Mono"', '"Liberation Mono"', '"Noto Sans Mono"', // Linux
   'ui-monospace', 'monospace',
 ].join(', ');
 
@@ -878,8 +878,8 @@ export function getCjkFallbackFamilies(languages: readonly string[] = typeof nav
 // Families that resolve to a locale font: on a Japanese-first Mac, ui-monospace is Osaka-Mono,
 // which would draw Chinese text. CJK faces go before these. The system UI font (system-ui and its
 // aliases) is not here: it has no CJK glyphs, so it draws Latin text and passes CJK down the list.
-// Placing CJK faces before it meant a missing first choice (Inter isn't bundled) left a CJK face
-// drawing every Latin letter.
+// Placing CJK faces before it meant a missing first choice (a face the user names but hasn't
+// installed) left a CJK face drawing every Latin letter.
 const GENERIC_FONT_FAMILIES = new Set([
   'serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'ui-serif', 'ui-sans-serif',
   'ui-monospace', 'ui-rounded', 'math', 'emoji', 'fangsong',

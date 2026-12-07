@@ -186,7 +186,7 @@
     --font-sans: var(--font-system);
     --font-keys: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
     --font-editor: var(--font-system);
-    --font-mono: "Source Code Pro Variable", "Source Code Pro", "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "DejaVu Sans Mono", "Liberation Mono", "PingFang TC", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK TC", "Microsoft JhengHei", ui-monospace, monospace;
+    --font-mono: "Source Code Pro Variable", "Source Code Pro", "SF Mono", SFMono-Regular, Menlo, Consolas, "Cascadia Mono", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono", "PingFang TC", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Noto Sans CJK TC", "Microsoft JhengHei", ui-monospace, monospace;
     --font-size-ui: 0.875rem;
     --font-size-editor: 0.9375rem;
 
