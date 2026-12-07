@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -7,11 +9,13 @@ import {
   defaultThemeTypography,
   HACKDESK_THEME_PRESETS,
   isSafeFontStack,
+  MONO_FONT_STACK,
   normalizeThemeSeed,
   normalizeThemeTypography,
   parseStoredThemeSeed,
   resolveHackDeskTheme,
   serializeThemeSeed,
+  withBundledFaces,
   withCjkFallback,
 } from './themes';
 
@@ -370,6 +374,31 @@ describe('HackDesk themes', () => {
     expect(getCjkFallbackFamilies(['zh-Hans-CN', 'en'])[0]).toBe('"PingFang SC"');
     expect(getCjkFallbackFamilies(['zh-HK'])[0]).toBe('"PingFang HK"');
     expect(getCjkFallbackFamilies(['en-US'])).toEqual(CJK_FALLBACK_FAMILIES);
+  });
+
+  it('uses the bundled faces first, also for stacks saved before they shipped', () => {
+    expect(withBundledFaces('Inter, system-ui, sans-serif')).toBe('"Inter Variable", Inter, system-ui, sans-serif');
+    expect(withBundledFaces('"Source Code Pro", ui-monospace, monospace')).toBe('"Source Code Pro Variable", "Source Code Pro", ui-monospace, monospace');
+    expect(withBundledFaces('"FiraCode Nerd Font Mono"')).toBe('"FiraCode Nerd Font Mono"');
+    const theme = resolveHackDeskTheme({ presetId: 'hackmd-neo', mode: 'light', typography: defaultThemeTypography });
+    expect(theme['--font-editor']).toMatch(/^"Inter Variable", Inter, /);
+    expect(theme['--font-mono']).toMatch(/^"Source Code Pro Variable", "Source Code Pro", /);
+  });
+
+  it('keeps code in a monospace face if the bundled one cannot load', () => {
+    const families = withCjkFallback(withBundledFaces(MONO_FONT_STACK), []).split(', ');
+    const firstCjk = families.indexOf(CJK_FALLBACK_FAMILIES[0]!);
+    // A CJK face before these would draw Latin code in proportional glyphs.
+    for (const face of ['Menlo', 'Consolas', '"DejaVu Sans Mono"', '"Noto Sans Mono"']) {
+      expect(families.indexOf(face), face).toBeGreaterThan(-1);
+      expect(families.indexOf(face), face).toBeLessThan(firstCjk);
+    }
+  });
+
+  it('starts with the same stacks in the stylesheet as the default theme resolves', () => {
+    const css = readFileSync('src/styles.css', 'utf8');
+    expect(css).toContain(`--font-system: ${withCjkFallback(withBundledFaces(defaultThemeTypography.uiFontStack), [])};`);
+    expect(css).toContain(`--font-mono: ${withCjkFallback(withBundledFaces(MONO_FONT_STACK), [])};`);
   });
 
   it('resolves safe font stacks directly', () => {
