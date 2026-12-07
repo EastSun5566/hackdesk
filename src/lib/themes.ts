@@ -60,19 +60,36 @@ const FORBIDDEN_FONT_STACK_RE = /[;{}]|url\s*\(|var\s*\(|@import|expression\s*\(
 const UNQUOTED_FONT_FAMILY_RE = /^[-\w. ]+$/;
 const QUOTED_FONT_FAMILY_RE = /^(?:"[^"\\\r\n]+"|'[^'\\\r\n]+')$/;
 
+// Inter and Source Code Pro ship with HackDesk (imported in src/main.tsx), as hackmd.io serves
+// them, so text looks the same on every machine; see withBundledFaces.
 export const DEFAULT_UI_FONT_STACK = 'Inter, system-ui, sans-serif';
 // Notes are prose, so the editor reads in the UI's proportional face; code keeps a monospace face.
 export const DEFAULT_EDITOR_FONT_STACK = 'Inter, system-ui, sans-serif';
 // Each platform's own monospace face is named before the generics, so the CJK faces that
 // withCjkFallback inserts there only draw CJK text. A CJK face before them would draw Latin code
-// too, in its proportional Latin glyphs. JetBrains Mono and Source Code Pro are used when installed.
+// too, in its proportional Latin glyphs.
 export const MONO_FONT_STACK = [
-  '"JetBrains Mono"', '"Source Code Pro"',
+  '"Source Code Pro"',
   '"SF Mono"', 'SFMono-Regular', 'Menlo', // macOS
   'Consolas', '"Cascadia Mono"', // Windows
   '"DejaVu Sans Mono"', '"Liberation Mono"', // Linux
   'ui-monospace', 'monospace',
 ].join(', ');
+
+// The bundled variable faces register under their own names; a stack that names the family, as the
+// defaults and settings saved before they shipped do, uses the bundled face first.
+const BUNDLED_FACES: Record<string, string> = {
+  inter: '"Inter Variable"',
+  'source code pro': '"Source Code Pro Variable"',
+};
+
+/** A stack with the bundled face put before each family HackDesk ships. */
+export function withBundledFaces(stack: string) {
+  return stack.split(',').map((family) => family.trim()).filter(Boolean).flatMap((family) => {
+    const bundled = BUNDLED_FACES[family.replace(/^["']|["']$/g, '').toLowerCase()];
+    return bundled ? [bundled, family] : [family];
+  }).join(', ');
+}
 export const DEFAULT_UI_FONT_SIZE = 14;
 export const MIN_UI_FONT_SIZE = 12;
 export const MAX_UI_FONT_SIZE = 18;
@@ -881,11 +898,11 @@ export function resolveThemeTypography(typography: ThemeTypography): ResolvedHac
   const normalized = normalizeThemeTypography(typography);
 
   return {
-    '--font-system': withCjkFallback(normalized.uiFontStack),
-    '--font-sans': withCjkFallback(normalized.uiFontStack),
-    '--font-editor': withCjkFallback(normalized.editorFontStack),
+    '--font-system': withCjkFallback(withBundledFaces(normalized.uiFontStack)),
+    '--font-sans': withCjkFallback(withBundledFaces(normalized.uiFontStack)),
+    '--font-editor': withCjkFallback(withBundledFaces(normalized.editorFontStack)),
     // Code, front matter and the command line stay monospace whatever the editor face is.
-    '--font-mono': withCjkFallback(MONO_FONT_STACK),
+    '--font-mono': withCjkFallback(withBundledFaces(MONO_FONT_STACK)),
     '--font-size-ui': pxToRem(normalized.uiFontSize),
     '--font-size-editor': pxToRem(normalized.editorFontSize),
     '--font-smoothing': normalized.fontSmoothing,
