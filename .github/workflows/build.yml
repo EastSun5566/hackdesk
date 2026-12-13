@@ -1,4 +1,4 @@
-name: Quality and package smoke
+name: CI
 
 on:
   workflow_dispatch:
@@ -99,14 +99,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: quality-playwright-report-${{ matrix.shard }}
+          name: e2e-report-${{ matrix.shard }}
           path: |
             playwright-report
             test-results
           retention-days: 7
 
-  # One check that passes only when every quality job did, under the name branch protection and
-  # other workflows already know. It runs when a job fails, but not when the run is cancelled.
+  # Combine static, unit and E2E results into one check.
   quality:
     if: ${{ !cancelled() }}
     needs: [static, unit, e2e]
@@ -125,7 +124,7 @@ jobs:
             fi
           done
 
-  package-smoke:
+  package:
     timeout-minutes: 45
     # Gated on the fast static checks only, so packaging runs beside the unit and E2E jobs.
     needs: [static, changes]
@@ -153,7 +152,7 @@ jobs:
           # Fails the build with the reason instead of only the packaged-contents check.
           HACKDESK_REQUIRE_SPEECH_HELPER: ${{ matrix.os == 'macos-latest' && '1' || '' }}
       # About 2.5 minutes, the longest step of the run, so it only runs for signing-related changes.
-      - name: Test Windows signing and installation without SignPath credentials
+      - name: Test signing and installation with a fixture certificate
         if: matrix.os == 'windows-latest' && needs.changes.outputs.signing == 'true'
         timeout-minutes: 15
         shell: pwsh
@@ -172,7 +171,7 @@ jobs:
       # regular E2E run.
       #
       # Linux needs a display; macOS and Windows runners have one.
-      - name: Run packaged-startup spec
+      - name: Test packaged startup
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -184,7 +183,7 @@ jobs:
               --config electron/playwright.packaged.config.ts \
               electron/e2e/packaged-startup.spec.ts
           fi
-      - name: Check the bundled updater against a local feed
+      - name: Test bundled updater
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Linux" ]; then
@@ -195,14 +194,14 @@ jobs:
       # The macOS-only app-lifecycle spec launches the source build that package:check just made.
       # It runs here rather than in its own job so each CI run asks for one macOS runner, not two:
       # macOS runners are scarce, and a job no runner picks up fails the whole run.
-      - name: Run app-lifecycle spec
+      - name: Test macOS app lifecycle
         if: matrix.os == 'macos-latest'
         run: pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/app-lifecycle.spec.ts
-      - name: Upload packaged-startup Playwright report on failure
+      - name: Upload package test reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: packaged-startup-report-${{ matrix.os }}
+          name: package-report-${{ matrix.os }}
           path: |
             playwright-report
             test-results

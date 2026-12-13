@@ -1,8 +1,8 @@
-name: Main prerelease
+name: Main preview
 
 on:
   workflow_run:
-    workflows: ["Quality and package smoke"]
+    workflows: ["CI"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -49,7 +49,7 @@ jobs:
             count="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?event=push&branch=main&head_sha=$SOURCE_SHA&status=success" \
               --jq "[.workflow_runs[] | select(.head_sha == \"$SOURCE_SHA\" and .conclusion == \"success\")] | length")"
             if [[ "$count" -eq 0 ]]; then
-              echo "::error::This main commit has not passed Quality and package smoke."
+              echo "::error::CI has not passed for this commit."
               exit 1
             fi
           fi

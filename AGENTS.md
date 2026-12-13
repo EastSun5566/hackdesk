@@ -5,7 +5,7 @@ main process lives in `electron/src/`. See `CONTRIBUTING.md` for setup.
 
 ## Verify changes
 
-Run focused tests while working. The [Quality and package smoke workflow](.github/workflows/build.yml)
+Run focused tests while working. The [CI workflow](.github/workflows/build.yml)
 runs the full unit and E2E suites on pull requests and pushes to `main`.
 
 - Run unit tests by file or directory, for example
@@ -65,7 +65,7 @@ rm -rf node_modules/electron/dist && node node_modules/electron/install.js
 ```
 
 `app-lifecycle.spec.ts` requires a macOS desktop session where the app can take window focus. If
-your environment cannot provide that, use the macOS package-smoke job in CI.
+your environment cannot provide that, use the macOS `package` job in CI.
 
 ## The editor's rendering pipeline
 
