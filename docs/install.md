@@ -75,6 +75,8 @@ chmod +x ./hackdesk_download.AppImage
 ./hackdesk_download.AppImage
 ```
 
+If it stops with "AppImages require FUSE to run", install FUSE 2. Ubuntu 22.04 and later do not include it by default. On Ubuntu 24.04, run `sudo apt install libfuse2t64`; on Ubuntu 22.04, run `sudo apt install libfuse2`.
+
 ## Update a beta
 
 Save open notes, quit HackDesk, and download the next beta manually. V2 reuses the settings folder at `~/.hackdesk` or `%USERPROFILE%\.hackdesk`.

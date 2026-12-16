@@ -2,7 +2,8 @@ import { chromium, expect, test } from '@playwright/test';
 import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
@@ -23,6 +24,25 @@ async function packagedBinaryPath(): Promise<string> {
   if (process.platform === 'win32') return join(repoRoot, output, 'win-unpacked', `${productName}.exe`);
   if (process.platform === 'linux') return join(repoRoot, output, 'linux-unpacked', pkg.name);
   throw new Error(`Unsupported platform: ${process.platform}`);
+}
+
+/** Whether the renderers below `pid` run with Chromium's sandbox, read from their command lines. */
+async function rendererSandbox(pid: number | undefined): Promise<string> {
+  const { stdout } = await promisify(execFile)('ps', ['-eo', 'pid=,ppid=,args=']);
+  const processes = stdout.trim().split('\n').map((line) => {
+    const [, child, parent, args] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+    return { pid: Number(child), ppid: Number(parent), args: args ?? '' };
+  });
+  const tree = new Set([pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const entry of processes) {
+      if (tree.has(entry.ppid) && !tree.has(entry.pid)) { tree.add(entry.pid); grew = true; }
+    }
+  }
+  const renderers = processes.filter((entry) => tree.has(entry.pid) && entry.args.includes('--type=renderer'));
+  if (renderers.length === 0) return 'no renderer found';
+  return renderers.some((entry) => entry.args.includes('--no-sandbox')) ? 'off (--no-sandbox)' : 'on';
 }
 
 // CDP port must match the `--remote-debugging-port` arg below and is reserved
@@ -56,14 +76,18 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     onboarding: { hackmdTokenSetupDeferred: true },
   }));
 
-  // Only the unpacked Linux CI build bypasses Chromium's OS sandbox.
-  // Keep macOS/Windows launch arguments and packaged Electron fuses intact.
+  // Only the unpacked Linux CI build bypasses Chromium's OS sandbox: its chrome-sandbox helper
+  // is not setuid root. An AppImage starts the way a user starts it: its AppRun turns the sandbox
+  // off by itself where user namespaces are unavailable, so the test adds --no-sandbox only for
+  // root, which Chromium refuses to sandbox. Keep macOS/Windows launch arguments and packaged
+  // Electron fuses intact.
+  const isAppImage = bin.endsWith('.AppImage');
   const spawnArgs = [
     `--user-data-dir=${join(home, 'user-data')}`,
     `--hackdesk-home=${home}`,
     `--remote-debugging-port=${CDP_PORT}`,
   ];
-  if (process.platform === 'linux') {
+  if (process.platform === 'linux' && (!isAppImage || process.getuid?.() === 0)) {
     spawnArgs.unshift('--no-sandbox');
   }
 
@@ -120,6 +144,12 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await page.waitForURL('hackdesk://renderer/index.html#/electron', {
       waitUntil: 'domcontentloaded',
     });
+    if (isAppImage) {
+      // Recorded, not asserted: whether the sandbox can run depends on the machine, not the build.
+      const sandbox = await rendererSandbox(proc.pid);
+      test.info().annotations.push({ type: 'AppImage renderer sandbox', description: sandbox });
+      console.log(`AppImage renderer sandbox: ${sandbox}`);
+    }
     // The packaged app must use the updated runtime, not a stale builder cache.
     expect((await page.evaluate(() => navigator.userAgent)).split(' ')).toContain(`Electron/${electronVersion}`);
     await page.getByRole('treeitem', { name: /Image fixture/ }).first().click();
