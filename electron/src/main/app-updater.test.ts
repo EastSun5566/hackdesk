@@ -38,6 +38,7 @@ function createService({
   isPackaged = true,
   messageBoxResponse = 0,
   version = '2.0.0',
+  isSelfUpdatingBuild = true,
 } = {}) {
   const updater = createUpdater();
   const getUpdater = vi.fn(() => updater);
@@ -46,6 +47,7 @@ function createService({
   const service = new ElectronUpdaterService({
     isPackaged: () => isPackaged,
     getVersion: () => version,
+    isSelfUpdatingBuild: () => isSelfUpdatingBuild,
     getUpdater,
     showMessageBox,
     writeLog,
@@ -90,6 +92,13 @@ describe('ElectronUpdaterService', () => {
     expect(getUpdater).not.toHaveBeenCalled();
     expect(updater.checkForUpdates).not.toHaveBeenCalled();
     expect(updater.downloadUpdate).not.toHaveBeenCalled();
+  });
+
+  it('tells a Linux build that is not an AppImage to update another way instead of reporting up to date', async () => {
+    const { service, getUpdater } = createService({ isSelfUpdatingBuild: false });
+
+    await expect(service.checkForUpdates()).rejects.toThrow('AppImage');
+    expect(getUpdater).not.toHaveBeenCalled();
   });
 
   it('configures the updater and returns up-to-date when no update is available', async () => {

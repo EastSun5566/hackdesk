@@ -35,6 +35,8 @@ type ShowMessageBox = (
 type ElectronUpdaterServiceDependencies = {
   isPackaged: () => boolean;
   getVersion: () => string;
+  /** False for a Linux build that is not an AppImage, which electron-updater cannot replace. */
+  isSelfUpdatingBuild: () => boolean;
   getUpdater: () => UpdaterLike;
   showMessageBox: ShowMessageBox;
   writeLog: typeof writeLog;
@@ -118,6 +120,12 @@ export class ElectronUpdaterService {
       throw new Error('Beta builds use manual updates. Download the latest beta from GitHub Releases.');
     }
 
+    // electron-updater answers "no update" for these instead of failing, which would read as
+    // "up to date" to someone running an old version.
+    if (!this.dependencies.isSelfUpdatingBuild()) {
+      throw new Error('Automatic updates on Linux need the HackDesk AppImage. Update HackDesk the way you installed it.');
+    }
+
     if (this.checking) {
       throw new Error('An update check is already running.');
     }
@@ -174,6 +182,7 @@ export class ElectronUpdaterService {
 const electronUpdaterService = new ElectronUpdaterService({
   isPackaged: () => app.isPackaged,
   getVersion: () => app.getVersion(),
+  isSelfUpdatingBuild: () => process.platform !== 'linux' || Boolean(process.env.APPIMAGE),
   getUpdater: () => autoUpdater,
   showMessageBox: (parentWindow, options) => (
     parentWindow ? dialog.showMessageBox(parentWindow, options) : dialog.showMessageBox(options)
