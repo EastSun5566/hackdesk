@@ -279,6 +279,13 @@ describe('Electron settings', () => {
       expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).hackmdAccountTokensEncrypted).toEqual(blobs);
     });
 
+    it.each(['kwallet', 'kwallet5', 'kwallet6'])('reads a %s token synchronously, which the asynchronous provider cannot read', async (backend) => {
+      electronMock.backend = backend;
+      await updateStoredSettings({ hackmdApiToken: 'kde-secret' });
+      expect(await readHackmdApiToken()).toBe('kde-secret');
+      expect(electronMock.decryptAsync).not.toHaveBeenCalled();
+    });
+
     it.each(['basic_text', 'unknown'])('does not read a saved token from %s storage', async (backend) => {
       await updateStoredSettings({ hackmdApiToken: 'saved-secret' });
       electronMock.decryptAsync.mockClear();

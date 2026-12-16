@@ -38,13 +38,14 @@ function ciphertextOf(value: unknown) {
 }
 
 export async function decryptHackmdToken(value: unknown): Promise<string> {
-  if (process.platform === 'linux') {
+  if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'gnome_libsecret') {
     // A locked keyring makes the synchronous provider ask to unlock on the main thread, which
     // freezes every window until the dialog is answered, and libsecret asks up to three times.
-    // The asynchronous provider asks once and leaves the main thread free; it reads the same
-    // ciphertext. Encryption stays synchronous: only that provider reports basic_text and an
-    // unavailable keyring instead of quietly using a weaker key.
-    if (hasInsecureLinuxBackend()) throw new Error(unavailableMessage);
+    // With the Secret Service, the asynchronous provider asks once, leaves the main thread free
+    // and reads the same ciphertext. With KWallet it uses another key and cannot read what the
+    // synchronous provider wrote, so every other store stays synchronous. Encryption stays
+    // synchronous everywhere: only that provider reports basic_text and an unavailable keyring
+    // instead of quietly using a weaker key.
     try {
       return (await safeStorage.decryptStringAsync(ciphertextOf(value))).result;
     } catch {
