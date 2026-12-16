@@ -1,6 +1,7 @@
 {
   "name": "hackdesk",
   "productName": "HackDesk",
+  "desktopName": "hackdesk.desktop",
   "description": "📝 A hackable HackMD desktop application",
   "private": true,
   "version": "2.0.0-beta.15",
@@ -155,6 +156,7 @@
     "linux": {
       "icon": "build/icon.png",
       "category": "Office",
+      "syncDesktopName": true,
       "target": [
         "AppImage"
       ],

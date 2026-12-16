@@ -1,5 +1,5 @@
 import { chromium, expect, test } from '@playwright/test';
-import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
@@ -43,6 +43,23 @@ async function rendererSandbox(pid: number | undefined): Promise<string> {
   const renderers = processes.filter((entry) => tree.has(entry.pid) && entry.args.includes('--type=renderer'));
   if (renderers.length === 0) return 'no renderer found';
   return renderers.some((entry) => entry.args.includes('--no-sandbox')) ? 'off (--no-sandbox)' : 'on';
+}
+
+/** StartupWMClass of the desktop entry inside an AppImage, which desktops use to tie windows to it. */
+async function appImageStartupWmClass(appImage: string): Promise<string | undefined> {
+  const dir = await mkdtemp(join(tmpdir(), 'hackdesk-appimage-entry-'));
+  await promisify(execFile)(appImage, ['--appimage-extract', '*.desktop'], { cwd: dir });
+  const [entry] = (await readdir(join(dir, 'squashfs-root'))).filter((name) => name.endsWith('.desktop'));
+  const text = await readFile(join(dir, 'squashfs-root', entry), 'utf8');
+  return /^StartupWMClass=(.*)$/m.exec(text)?.[1];
+}
+
+/** WM_CLASS class names of the X11 top-level windows titled `title`, as `xwininfo` lists them. */
+async function x11WindowClasses(title: string): Promise<string[]> {
+  const { stdout } = await promisify(execFile)('xwininfo', ['-root', '-children']);
+  return [...stdout.matchAll(/^\s*0x[0-9a-f]+ "(.*)": \("[^"]*" "([^"]*)"\)/gm)]
+    .filter(([, name]) => name === title)
+    .map(([, , windowClass]) => windowClass);
 }
 
 // CDP port must match the `--remote-debugging-port` arg below and is reserved
@@ -149,6 +166,10 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
       const sandbox = await rendererSandbox(proc.pid);
       test.info().annotations.push({ type: 'AppImage renderer sandbox', description: sandbox });
       console.log(`AppImage renderer sandbox: ${sandbox}`);
+      // Docks and app menus tie a running window to its desktop entry by StartupWMClass, case and
+      // all; desktop integration tools rename the entry, so the file name cannot do it for them.
+      const startupWmClass = await appImageStartupWmClass(bin);
+      await expect.poll(() => x11WindowClasses(productName)).toContain(startupWmClass);
     }
     // The packaged app must use the updated runtime, not a stale builder cache.
     expect((await page.evaluate(() => navigator.userAgent)).split(' ')).toContain(`Electron/${electronVersion}`);

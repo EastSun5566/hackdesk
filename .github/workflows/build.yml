@@ -198,7 +198,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfuse2t64
+          sudo apt-get install -y --no-install-recommends libfuse2t64 x11-utils
           pnpm exec electron-builder --linux AppImage --prepackaged release/electron/linux-unpacked --publish never
           HACKDESK_PACKAGED_BINARY="$(ls release/electron/*.AppImage)" xvfb-run --auto-servernum pnpm exec playwright test \
             --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
