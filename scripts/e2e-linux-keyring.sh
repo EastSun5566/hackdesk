@@ -21,6 +21,9 @@ for spec in "${specs[@]}"; do
     keyrings=$(mktemp -d)
     trap '"'"'rm -rf "$keyrings"'"'"' EXIT
     eval "$(printf %s hackdesk-e2e | XDG_DATA_HOME="$keyrings" gnome-keyring-daemon --unlock --components=secrets | sed "s/^/export /")"
+    # Without desktop variables the app picks the Secret Service, the keyring started here, as it
+    # does on an unrecognized desktop. On KDE, Chromium would otherwise pick KDE Wallet.
+    unset XDG_CURRENT_DESKTOP DESKTOP_SESSION KDE_FULL_SESSION
     HACKDESK_E2E_SYSTEM_KEYRING=1 pnpm exec playwright test --config electron/playwright.config.ts "$1"
   ' bash "$spec"
 done
