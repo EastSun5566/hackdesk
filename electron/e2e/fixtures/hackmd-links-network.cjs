@@ -5,6 +5,7 @@ safeStorage.isEncryptionAvailable = () => true;
 safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
 safeStorage.encryptString = (value) => Buffer.from(value);
 safeStorage.decryptString = (value) => value.toString();
+safeStorage.decryptStringAsync = async (buffer) => ({ result: safeStorage.decryptString(buffer), shouldReEncrypt: false });
 
 const fixture = { lookups: [], external: [] };
 globalThis.linksFixture = fixture;

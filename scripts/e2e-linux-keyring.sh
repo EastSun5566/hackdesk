@@ -9,6 +9,7 @@ set -euo pipefail
 
 specs=(
   electron/e2e/secure-token-storage.spec.ts
+  electron/e2e/linux-keyring-locked.spec.ts
 )
 
 for spec in "${specs[@]}"; do
