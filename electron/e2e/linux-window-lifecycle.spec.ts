@@ -1,0 +1,126 @@
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
+import { execFile, type ChildProcess } from 'node:child_process';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+import { definedEnvironment } from './fixtures/environment';
+
+import { defaultSettings } from '../../src/lib/settings';
+
+const repoRoot = resolve(import.meta.dirname, '../..');
+
+// Linux and Windows have no background mode: HackDesk runs while one of its windows is on screen.
+test.skip(process.platform === 'darwin', 'macOS keeps HackDesk running in the background instead');
+
+const children = new WeakMap<ElectronApplication, ChildProcess>();
+
+type Launched = { app: ElectronApplication; home: string; args: string[]; env: Record<string, string> };
+
+async function launch(): Promise<Launched> {
+  const home = await mkdtemp(join(tmpdir(), 'hackdesk-linux-lifecycle-'));
+  const vault = join(home, 'vault');
+  await mkdir(join(home, '.hackdesk'), { recursive: true });
+  await mkdir(vault);
+  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
+    ...defaultSettings,
+    localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
+    onboarding: { hackmdTokenSetupDeferred: true },
+  }));
+  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
+  const args = [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`];
+  // --quick-capture opens Quick Hack at startup, as the desktop entry's action and the hotkey do.
+  const app = await electron.launch({ args: [...args, '--quick-capture'], cwd: repoRoot, env });
+  children.set(app, app.process());
+  return { app, home, args, env };
+}
+
+/** Shows or closes Quick Hack; closing it hides it, as its close button and Escape do. */
+async function quickHackWindow(app: ElectronApplication, action: 'show' | 'close') {
+  await app.evaluate(({ BrowserWindow }, act) => {
+    BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/quick-capture'))?.[act]();
+  }, action);
+}
+
+async function mainPage(app: ElectronApplication) {
+  await expect.poll(() => app.windows().some(page => page.url().includes('#/electron'))).toBe(true);
+  return app.windows().find(page => page.url().includes('#/electron'))!;
+}
+
+async function quickHackPage(app: ElectronApplication) {
+  await expect.poll(() => app.windows().some(page => page.url().includes('#/quick-capture'))).toBe(true);
+  return app.windows().find(page => page.url().includes('#/quick-capture'))!;
+}
+
+/** Closes every main window with its close button, the way a user does. */
+async function closeMainWindows(app: ElectronApplication) {
+  // Deferred, so the call returns before the app can quit.
+  await app.evaluate(({ BrowserWindow }) => {
+    setImmediate(() => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (window.webContents.getURL().includes('#/electron')) window.close();
+      }
+    });
+  });
+}
+
+function exitOf(app: ElectronApplication) {
+  const child = children.get(app)!;
+  return new Promise<number | null>(done => {
+    if (child.exitCode !== null) done(child.exitCode);
+    else child.once('exit', code => done(code));
+  });
+}
+
+async function stillRunning(app: ElectronApplication, forMs: number) {
+  const outcome = await Promise.race([exitOf(app).then(() => 'exited'), new Promise(done => setTimeout(() => done('running'), forMs))]);
+  return outcome === 'running';
+}
+
+async function kill(app: ElectronApplication) {
+  // After the app exits, Playwright no longer hands out its process: use the one kept at launch.
+  const child = children.get(app)!;
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise(done => child.once('exit', done));
+  child.kill('SIGKILL');
+  await exited;
+}
+
+test('closing the window quits even after Quick Hack was used', async () => {
+  const { app } = await launch();
+  try {
+    const main = await mainPage(app);
+    await quickHackPage(app);
+    await expect(main.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+    await quickHackWindow(app, 'close');
+
+    const exited = exitOf(app);
+    await closeMainWindows(app);
+
+    expect(await exited).toBe(0);
+  } finally { await kill(app); }
+});
+
+test('launching HackDesk again while only Quick Hack is open brings a window back', async () => {
+  const { app, args, env } = await launch();
+  try {
+    const main = await mainPage(app);
+    await expect(main.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+    await quickHackPage(app);
+    await quickHackWindow(app, 'show');
+    await closeMainWindows(app);
+    await expect.poll(() => app.windows().some(page => page.url().includes('#/electron'))).toBe(false);
+    expect(await stillRunning(app, 1000)).toBe(true);
+
+    // A second launch, from the app menu or a terminal, hands over to the running app and exits.
+    const electronBinary = createRequire(import.meta.url)('electron') as unknown as string;
+    const sandbox = process.getuid?.() === 0 ? ['--no-sandbox'] : [];
+    await promisify(execFile)(electronBinary, [...args, ...sandbox], { cwd: repoRoot, env, timeout: 30_000 });
+
+    const reopened = await mainPage(app);
+    await expect(reopened.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+  } finally { await kill(app); }
+});

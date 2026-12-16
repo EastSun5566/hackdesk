@@ -509,6 +509,18 @@ export class WindowManager {
     window.focus();
   }
 
+  /**
+   * Linux and Windows quit when the last window closes. A dismissed Quick Hack is only hidden, so
+   * once it has opened, Electron no longer sees every window closed: without this the app would
+   * keep running with nothing on screen, and on desktops without a tray, nothing to quit from.
+   */
+  private quitWhenNothingIsShown() {
+    if (process.platform === 'darwin' || this.allowAppQuit || this.mainWindows.size > 0) return;
+    if (this.getQuickCaptureWindow()?.isVisible() || this.getPresentationWindow()) return;
+    writeLog('main', 'no window left on screen, quitting');
+    app.quit();
+  }
+
   private setActivationMode(mode: 'regular' | 'accessory') {
     if (process.platform !== 'darwin' || this.activationMode === mode || this.allowAppQuit) {
       return;
@@ -672,6 +684,7 @@ export class WindowManager {
     this.setQuickCapturePinned(this.quickCaptureKeepOpen);
 
     if (process.platform !== 'darwin') {
+      this.quitWhenNothingIsShown();
       return;
     }
 
@@ -859,6 +872,7 @@ export class WindowManager {
       this.presentationWindow = null;
       this.presentationDeck = null;
       this.getMainWindow()?.focus();
+      this.quitWhenNothingIsShown();
     });
 
     void window.loadURL(rendererUrl).catch(error => writeLog('renderer', 'Presentation load failed', error, 'error'));
@@ -1000,6 +1014,7 @@ export class WindowManager {
       if (this.mainWindows.size === 0 && !this.allowAppQuit) {
         this.setActivationMode('accessory');
       }
+      this.quitWhenNothingIsShown();
     });
 
     this.configureWindowPolicy(window);
