@@ -104,6 +104,28 @@ test('closing the window quits even after Quick Hack was used', async () => {
   } finally { await kill(app); }
 });
 
+test('Quick Hack keeps HackDesk running with the window closed, and a capture opens the draft', async () => {
+  const { app } = await launch();
+  try {
+    const main = await mainPage(app);
+    await expect(main.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+    const popup = await quickHackPage(app);
+    await quickHackWindow(app, 'show');
+
+    await closeMainWindows(app);
+    await expect.poll(() => app.windows().some(page => page.url().includes('#/electron'))).toBe(false);
+    expect(await stillRunning(app, 1000)).toBe(true);
+
+    await popup.getByLabel('Quick Hack note').fill('Captured with the window closed');
+    await popup.getByRole('button', { name: 'Capture', exact: true }).click();
+
+    const reopened = await mainPage(app);
+    await expect(reopened.locator('.cm-content')).toContainText('Captured with the window closed');
+    await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .find(window => window.webContents.getURL().includes('#/electron'))?.isVisible())).toBe(true);
+  } finally { await kill(app); }
+});
+
 test('launching HackDesk again while only Quick Hack is open brings a window back', async () => {
   const { app, args, env } = await launch();
   try {

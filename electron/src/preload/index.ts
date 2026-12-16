@@ -83,6 +83,21 @@ function resolveRendererPlatform() {
   return override === 'darwin' || override === 'linux' || override === 'win32' ? override : process.platform;
 }
 
+/**
+ * The main process sends commands once the page has loaded, which can be before React subscribes:
+ * a window opened to take a Quick Hack capture or a file path gets its command that early. Hold
+ * those until the first subscriber, so they are answered instead of lost.
+ */
+const commandListeners = new Set<(command: HackDeskCommandPaletteCommand) => void>();
+const earlyCommands: HackDeskCommandPaletteCommand[] = [];
+ipcRenderer.on(ELECTRON_CHANNELS.appCommand, (_event, command: HackDeskCommandPaletteCommand) => {
+  if (commandListeners.size === 0) {
+    earlyCommands.push(command);
+    return;
+  }
+  for (const listener of commandListeners) listener(command);
+});
+
 const api: HackDeskElectronAPI = {
   getRuntimeEnvironment: () => 'electron',
   platform: resolveRendererPlatform(),
@@ -326,13 +341,10 @@ const api: HackDeskElectronAPI = {
     reportAgentProposal: (decision: AgentProposalDecision) => ipcRenderer.invoke(ELECTRON_CHANNELS.appReportAgentProposal, decision),
     openPresentation: (deck: PresentationDeck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appOpenPresentation, deck),
     onCommand: (callback: (command: HackDeskCommandPaletteCommand) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, command: HackDeskCommandPaletteCommand) => {
-        callback(command);
-      };
-
-      ipcRenderer.on(ELECTRON_CHANNELS.appCommand, listener);
+      commandListeners.add(callback);
+      for (const command of earlyCommands.splice(0)) callback(command);
       return () => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.appCommand, listener);
+        commandListeners.delete(callback);
       };
     },
     onCloseRequest: (callback: (request: HackDeskCloseRequest) => void) => {

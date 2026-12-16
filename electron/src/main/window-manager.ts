@@ -730,6 +730,11 @@ export class WindowManager {
         if (!this.quickCapturePinned) {
           this.hideQuickCaptureWindow();
         }
+        // With every window closed, the draft went to a hidden window. macOS keeps it in the
+        // background; Linux and Windows have no background mode, so show where the draft went.
+        if (process.platform !== 'darwin' && !this.getMainWindows().some(window => window.isVisible())) {
+          this.showAndFocusMainWindow();
+        }
         resolve({ accepted: true });
       });
     });

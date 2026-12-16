@@ -971,6 +971,26 @@ describe('WindowManager close intent', () => {
     expect(hiddenMain.focus).toHaveBeenCalledOnce();
   });
 
+  it('shows the draft on Linux when Quick Hack captured it with every window closed', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    const { manager } = createManagerWithWindow();
+    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    captureWindow.emit('ready-to-show');
+    manager.closeMainWindow();
+    manager.confirmClose();
+
+    const submission = manager.submitQuickCapture('# Linux draft');
+    const hiddenMain = getMockWindow(manager.getMainWindow());
+    const command = hiddenMain.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    await expect(submission).resolves.toEqual({ accepted: true });
+
+    expect(captureWindow.hide).toHaveBeenCalledOnce();
+    expect(hiddenMain.show).toHaveBeenCalledOnce();
+    expect(hiddenMain.focus).toHaveBeenCalledOnce();
+    expect(app.quit).not.toHaveBeenCalled();
+  });
+
   it('returns to main after Quick Hack opened from the main window is accepted', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const { manager, window } = createManagerWithWindow();
