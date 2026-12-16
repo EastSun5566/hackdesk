@@ -139,8 +139,9 @@ test('launching HackDesk again while only Quick Hack is open brings a window bac
 
     // A second launch, from the app menu or a terminal, hands over to the running app and exits.
     const electronBinary = createRequire(import.meta.url)('electron') as unknown as string;
-    const sandbox = process.getuid?.() === 0 ? ['--no-sandbox'] : [];
-    await promisify(execFile)(electronBinary, [...args, ...sandbox], { cwd: repoRoot, env, timeout: 30_000 });
+    // Like Playwright's launcher: CI's Electron has no setuid sandbox helper, and this test is
+    // about the hand-over, not the sandbox (packaged-startup.spec.ts covers that).
+    await promisify(execFile)(electronBinary, [...args, '--no-sandbox'], { cwd: repoRoot, env, timeout: 30_000 });
 
     const reopened = await mainPage(app);
     await expect(reopened.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
