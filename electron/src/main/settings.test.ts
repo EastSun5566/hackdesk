@@ -267,7 +267,8 @@ describe('Electron settings', () => {
       expect(await updateStoredSettings({ title: 'Edited while locked' })).toMatchObject({ title: 'Edited while locked', hasHackmdApiToken: true });
       answer(true);
       expect(await token).toBe('locked-secret');
-    });
+    // Both answers wait out the real one-second token check; with Windows file writes this can pass 5 s.
+    }, 15_000);
 
     it('reports a dismissed unlock dialog and keeps the saved token', async () => {
       await updateStoredSettings({ hackmdApiToken: 'locked-secret' });
