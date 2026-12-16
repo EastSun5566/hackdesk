@@ -95,6 +95,14 @@ jobs:
       - run: xvfb-run --auto-servernum pnpm exec playwright test --config electron/playwright.config.ts --shard="$SHARD/3"
         env:
           SHARD: ${{ matrix.shard }}
+      # Playwright's launcher makes the app use the basic password store, so the run above only
+      # covers a machine without a keyring. These specs run against a real Secret Service.
+      - name: E2E with a Linux keyring
+        if: matrix.shard == 1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnome-keyring
+          xvfb-run --auto-servernum scripts/e2e-linux-keyring.sh
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

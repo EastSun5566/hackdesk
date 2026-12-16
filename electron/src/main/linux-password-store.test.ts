@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { preferSecretServiceOnUnrecognizedDesktop } from './linux-password-store';
+import { preferSecretServiceOnUnrecognizedDesktop, allowSystemKeyringInE2E } from './linux-password-store';
 
 function commandLine(switches: string[] = []) {
   return { hasSwitch: vi.fn((name: string) => switches.includes(name)), appendSwitch: vi.fn() };
@@ -44,5 +44,27 @@ describe('preferSecretServiceOnUnrecognizedDesktop', () => {
     const line = commandLine();
     expect(preferSecretServiceOnUnrecognizedDesktop(line, platform, {})).toBe(false);
     expect(line.appendSwitch).not.toHaveBeenCalled();
+  });
+});
+
+describe('allowSystemKeyringInE2E', () => {
+  function e2eCommandLine(passwordStore: string) {
+    return { getSwitchValue: vi.fn(() => passwordStore), removeSwitch: vi.fn() };
+  }
+
+  it('drops the basic store Playwright adds when the run provides a keyring', () => {
+    const line = e2eCommandLine('basic');
+    expect(allowSystemKeyringInE2E(line, false, { HACKDESK_E2E_SYSTEM_KEYRING: '1' })).toBe(true);
+    expect(line.removeSwitch).toHaveBeenCalledWith('password-store');
+  });
+
+  it.each([
+    ['a packaged build', true, { HACKDESK_E2E_SYSTEM_KEYRING: '1' }, 'basic'],
+    ['a run without a keyring', false, {}, 'basic'],
+    ['a store chosen on purpose', false, { HACKDESK_E2E_SYSTEM_KEYRING: '1' }, 'gnome-libsecret'],
+  ])('keeps the switch in %s', (_name, isPackaged, env, store) => {
+    const line = e2eCommandLine(store);
+    expect(allowSystemKeyringInE2E(line, isPackaged, env)).toBe(false);
+    expect(line.removeSwitch).not.toHaveBeenCalled();
   });
 });

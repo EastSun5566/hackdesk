@@ -1,4 +1,5 @@
 type CommandLine = Pick<Electron.CommandLine, 'hasSwitch' | 'appendSwitch'>;
+type E2ECommandLine = Pick<Electron.CommandLine, 'getSwitchValue' | 'removeSwitch'>;
 
 // Desktops Chromium maps to a keyring backend (libsecret or KWallet) on its own. On any other
 // desktop, such as Hyprland, Sway or niri, it picks the plain-text `basic_text` store, which
@@ -25,5 +26,24 @@ export function preferSecretServiceOnUnrecognizedDesktop(
 ) {
   if (platform !== 'linux' || commandLine.hasSwitch('password-store') || hasKeyringDesktop(env)) return false;
   commandLine.appendSwitch('password-store', 'gnome-libsecret');
+  return true;
+}
+
+/**
+ * Playwright's Electron launcher appends `--password-store=basic` to every app it starts, which
+ * hides the system keyring from safeStorage. An E2E run that provides a keyring sets
+ * HACKDESK_E2E_SYSTEM_KEYRING=1 so the app chooses its credential store the way an installed app
+ * does. Must run before the app is ready, and before preferSecretServiceOnUnrecognizedDesktop.
+ * Packaged builds ignore the variable.
+ */
+export function allowSystemKeyringInE2E(
+  commandLine: E2ECommandLine,
+  isPackaged: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  if (isPackaged || env.HACKDESK_E2E_SYSTEM_KEYRING !== '1' || commandLine.getSwitchValue('password-store') !== 'basic') {
+    return false;
+  }
+  commandLine.removeSwitch('password-store');
   return true;
 }

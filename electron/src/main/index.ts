@@ -10,7 +10,7 @@ import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { registerIpcHandlers } from './ipc-handlers';
-import { preferSecretServiceOnUnrecognizedDesktop } from './linux-password-store';
+import { preferSecretServiceOnUnrecognizedDesktop, allowSystemKeyringInE2E } from './linux-password-store';
 import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { createPathOpener } from './open-paths';
@@ -34,6 +34,7 @@ const homeOverride = app.commandLine.getSwitchValue('hackdesk-home');
 if (homeOverride) {
   app.setPath('home', homeOverride);
 }
+allowSystemKeyringInE2E(app.commandLine, app.isPackaged);
 preferSecretServiceOnUnrecognizedDesktop(app.commandLine);
 app.setName('HackDesk');
 app.setAppUserModelId(APP_ID);
