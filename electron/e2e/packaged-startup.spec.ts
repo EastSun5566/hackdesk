@@ -45,13 +45,13 @@ async function rendererSandbox(pid: number | undefined): Promise<string> {
   return renderers.some((entry) => entry.args.includes('--no-sandbox')) ? 'off (--no-sandbox)' : 'on';
 }
 
-/** StartupWMClass of the desktop entry inside an AppImage, which desktops use to tie windows to it. */
-async function appImageStartupWmClass(appImage: string): Promise<string | undefined> {
+/** The desktop entry inside an AppImage: what app menus and desktop integration tools install. */
+async function appImageDesktopEntry(appImage: string): Promise<Record<string, string>> {
   const dir = await mkdtemp(join(tmpdir(), 'hackdesk-appimage-entry-'));
   await promisify(execFile)(appImage, ['--appimage-extract', '*.desktop'], { cwd: dir });
   const [entry] = (await readdir(join(dir, 'squashfs-root'))).filter((name) => name.endsWith('.desktop'));
   const text = await readFile(join(dir, 'squashfs-root', entry), 'utf8');
-  return /^StartupWMClass=(.*)$/m.exec(text)?.[1];
+  return Object.fromEntries([...text.matchAll(/^([A-Za-z-]+)=(.*)$/gm)].map(([, key, value]) => [key, value]));
 }
 
 /** WM_CLASS class names of the X11 top-level windows titled `title`, as `xwininfo` lists them. */
@@ -162,14 +162,20 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
       waitUntil: 'domcontentloaded',
     });
     if (isAppImage) {
-      // Recorded, not asserted: whether the sandbox can run depends on the machine, not the build.
+      // Whether the sandbox can run depends on the machine, not the build, so it is recorded. A CI
+      // step that knows what the machine allows sets HACKDESK_EXPECT_APPIMAGE_SANDBOX to check it.
       const sandbox = await rendererSandbox(proc.pid);
       test.info().annotations.push({ type: 'AppImage renderer sandbox', description: sandbox });
       console.log(`AppImage renderer sandbox: ${sandbox}`);
+      const expectedSandbox = process.env.HACKDESK_EXPECT_APPIMAGE_SANDBOX;
+      if (expectedSandbox) expect(sandbox).toBe(expectedSandbox === 'on' ? 'on' : 'off (--no-sandbox)');
+      const entry = await appImageDesktopEntry(bin);
+      // The menu entry starts the AppImage as this test does, without --no-sandbox: AppRun turns
+      // the sandbox off by itself only where user namespaces are unavailable.
+      expect(entry.Exec).toBe('AppRun %U');
       // Docks and app menus tie a running window to its desktop entry by StartupWMClass, case and
       // all; desktop integration tools rename the entry, so the file name cannot do it for them.
-      const startupWmClass = await appImageStartupWmClass(bin);
-      await expect.poll(() => x11WindowClasses(productName)).toContain(startupWmClass);
+      await expect.poll(() => x11WindowClasses(productName)).toContain(entry.StartupWMClass);
     }
     // The packaged app must use the updated runtime, not a stale builder cache.
     expect((await page.evaluate(() => navigator.userAgent)).split(' ')).toContain(`Electron/${electronVersion}`);

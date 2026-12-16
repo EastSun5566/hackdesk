@@ -157,6 +157,7 @@
       "icon": "build/icon.png",
       "category": "Office",
       "syncDesktopName": true,
+      "executableArgs": [],
       "target": [
         "AppImage"
       ],

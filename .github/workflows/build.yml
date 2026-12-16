@@ -200,7 +200,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfuse2t64 x11-utils
           pnpm exec electron-builder --linux AppImage --prepackaged release/electron/linux-unpacked --publish never
-          HACKDESK_PACKAGED_BINARY="$(ls release/electron/*.AppImage)" xvfb-run --auto-servernum pnpm exec playwright test \
+          export HACKDESK_PACKAGED_BINARY="$(ls release/electron/*.AppImage)"
+          # Both sides of AppRun's sandbox probe. With Ubuntu's AppArmor restriction on unprivileged
+          # user namespaces, AppRun must turn the sandbox off by itself; without it, the app must
+          # start with the sandbox on.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          HACKDESK_EXPECT_APPIMAGE_SANDBOX=off xvfb-run --auto-servernum pnpm exec playwright test \
+            --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          HACKDESK_EXPECT_APPIMAGE_SANDBOX=on xvfb-run --auto-servernum pnpm exec playwright test \
             --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
       - name: Test bundled updater
         shell: bash
