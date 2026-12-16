@@ -266,7 +266,9 @@ export class WindowManager {
 
   sendCommandToMainWindow(command: HackDeskCommandPaletteCommand, options: { focus?: boolean } = {}) {
     const focus = options.focus ?? true;
-    const window = this.getMainWindow() ?? this.createMainWindow({ showOnReady: focus });
+    // Only macOS keeps a hidden window in the background. Elsewhere a window opened to take a
+    // request shows, so nothing is left running off screen whatever the window answers.
+    const window = this.getMainWindow() ?? this.createMainWindow({ showOnReady: focus || process.platform !== 'darwin' });
     if (focus) {
       this.showAndFocusMainWindow();
     }
@@ -516,7 +518,8 @@ export class WindowManager {
    */
   private quitWhenNothingIsShown() {
     if (process.platform === 'darwin' || this.allowAppQuit || this.mainWindows.size > 0) return;
-    if (this.getQuickCaptureWindow()?.isVisible() || this.getPresentationWindow()) return;
+    // A Quick Hack still on its way to the screen counts as shown.
+    if (this.isQuickCaptureActive() || this.getPresentationWindow()) return;
     writeLog('main', 'no window left on screen, quitting');
     app.quit();
   }

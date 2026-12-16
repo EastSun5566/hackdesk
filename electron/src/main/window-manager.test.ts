@@ -524,6 +524,32 @@ describe('WindowManager close intent', () => {
       expect(app.quit).toHaveBeenCalledOnce();
     });
 
+    it('keeps running while a summoned Quick Hack is still on its way to the screen', () => {
+      const { manager } = createManagerWithWindow();
+      manager.showQuickCaptureWindow();
+
+      closeMainWindow(manager);
+
+      expect(app.quit).not.toHaveBeenCalled();
+    });
+
+    it('shows the window a refused capture opened, so it is not left running off screen', async () => {
+      const { manager } = createManagerWithWindow();
+      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      capture.emit('ready-to-show');
+      closeMainWindow(manager);
+
+      const submission = manager.submitQuickCapture('# Refused');
+      const opened = getMockWindow(manager.getMainWindow());
+      opened.emit('ready-to-show');
+      const command = opened.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+      manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: false, error: 'Connect HackMD in Settings before capturing here.' });
+      await expect(submission).resolves.toMatchObject({ accepted: false });
+
+      expect(opened.show).toHaveBeenCalled();
+      expect(app.quit).not.toHaveBeenCalled();
+    });
+
     it('stays in the background on macOS', () => {
       vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
       const { manager } = createManagerWithWindow();
