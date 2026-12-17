@@ -2,6 +2,7 @@ import type { AppIconId } from '@/lib/app-icons';
 import { defaultSettings } from '@/lib/settings';
 
 import { AppIconSettings } from './AppIconSettings';
+import { DesktopEntrySettings } from './DesktopEntrySettings';
 import { SettingsInput, SettingsRow, SettingsSection } from './SettingsPrimitives';
 import { SETTINGS_TITLE_ID } from './SettingsDialogConfig';
 
@@ -45,6 +46,7 @@ export function GeneralSettingsPanel({
         </SettingsRow>
       </SettingsSection>
       <AppIconSettings value={appIcon} platform={platform} onChange={onAppIconChange} />
+      <DesktopEntrySettings />
     </>
   );
 }
