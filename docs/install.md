@@ -77,7 +77,7 @@ chmod +x ~/Applications/HackDesk.AppImage
 ~/Applications/HackDesk.AppImage
 ```
 
-A stable release updates this file in place. If the name contains a version number, an update saves the new version under a new name and deletes the old file, so launchers and the `hackdesk` command that point to the old name stop working.
+Stable releases name the file `HackDesk-x86_64.AppImage`, without a version number, and update it in place. Beta file names include the version. If the name of your file contains a version number, an update saves the new version under a new name and deletes the old file, so launchers and the `hackdesk` command that point to the old name stop working.
 
 If it stops with "AppImages require FUSE to run", install FUSE 2. Ubuntu 22.04 and later do not include it by default. On Ubuntu 24.04, run `sudo apt install libfuse2t64`; on Ubuntu 22.04, run `sudo apt install libfuse2`.
 

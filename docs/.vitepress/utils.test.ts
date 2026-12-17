@@ -122,11 +122,15 @@ describe('buildDocsReleaseData', () => {
   });
 
   it('switches to a future v2 stable release and hides older betas', () => {
-    const v2 = release('v2.0.0', [...electronAssets('2.0.0', 'latest'), 'latest-linux.yml']);
+    // Stable releases ship the AppImage without a version, so updates replace it in place.
+    const v2Assets = electronAssets('2.0.0', 'latest')
+      .map((name) => (name.endsWith('.AppImage') ? 'HackDesk-x86_64.AppImage' : name));
+    const v2 = release('v2.0.0', [...v2Assets, 'latest-linux.yml']);
     const data = buildDocsReleaseData([v2, beta4, v015]);
 
     expect(data.stable?.version).toBe('2.0.0');
     expect(data.stable?.links.map(({ fileName }) => fileName)).toContain('HackDesk-2.0.0-x64.exe');
+    expect(data.stable?.links.find(({ platform }) => platform === 'linux')?.fileName).toBe('HackDesk-x86_64.AppImage');
     expect(data.beta).toBeNull();
     // v0.1.x clients keep reading the last release that publishes their feed.
     expect(findLegacyUpdaterRelease([v2, beta4, v015])?.tag_name).toBe('v0.1.5');

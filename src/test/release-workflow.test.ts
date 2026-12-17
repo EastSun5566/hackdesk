@@ -18,14 +18,20 @@ function stepScript(name: string) {
   return lines.slice(start + 1, end === -1 ? undefined : end).map((line) => line.slice(10)).join('\n');
 }
 
+const isBeta = (version: string) => version.includes('-beta.');
+// Releases that update themselves ship the AppImage without a version: electron-updater replaces a
+// file named that way in place, and renames (and deletes) one whose name has a version in it.
+const appImageName = (version: string) => (isBeta(version) ? `HackDesk-${version}-x86_64.AppImage` : 'HackDesk-x86_64.AppImage');
+
 function fixture(version = '2.0.0-beta.7', state = 'missing') {
   const directory = mkdtempSync(join(tmpdir(), 'hackdesk-release-'));
   directories.push(directory);
   const channel = version.includes('-') ? version.split('-')[1].split('.')[0] : 'latest';
   mkdirSync(join(directory, 'artifacts'));
   const names = [
-    ...['arm64.dmg', 'arm64.zip', 'x64.dmg', 'x64.zip', 'x64.exe', 'x86_64.AppImage', 'x64.exe.blockmap']
+    ...['arm64.dmg', 'arm64.zip', 'x64.dmg', 'x64.zip', 'x64.exe', 'x64.exe.blockmap']
       .map((suffix) => `HackDesk-${version}-${suffix}`),
+    appImageName(version),
     `${channel}.yml`, `${channel}-mac.yml`, `${channel}-linux.yml`,
   ];
   for (const name of names) {
@@ -35,6 +41,10 @@ function fixture(version = '2.0.0-beta.7', state = 'missing') {
   writeFileSync(join(directory, 'state'), state);
   writeFileSync(join(directory, 'names'), `${names.join('\n')}\n`);
   writeFileSync(join(directory, 'calls'), '');
+  // Stands in for `pnpm exec electron-builder` in the build steps and records its arguments.
+  writeFileSync(join(directory, 'pnpm'), `#!/usr/bin/env bash
+printf '%s\\n' "$@" > build-args
+`, { mode: 0o755 });
   writeFileSync(join(directory, 'output'), '');
   writeFileSync(join(directory, 'gh'), `#!/usr/bin/env bash
 set -euo pipefail
@@ -77,6 +87,7 @@ esac
       GITHUB_REF_NAME: `v${version}`,
       GITHUB_OUTPUT: join(directory, 'output'),
       RELEASE_CHANNEL: channel,
+      IS_BETA: String(isBeta(version)),
       RELEASE_NOTES: 'Release notes',
       ...env,
     },
@@ -116,6 +127,28 @@ describe('tag release workflow', () => {
     expect(publish).toBeGreaterThan(verify);
     expect(calls[publish]).toContain(version.includes('-') ? '--prerelease' : '--latest');
     expect(calls[publish]).toContain('--notes Release notes');
+  });
+
+  it.each(['2.0.0-rc.1', '2.0.0'])('rejects a %s AppImage whose name has a version, which updates would rename', (version) => {
+    const test = fixture(version);
+    const appImage = join(test.directory, 'artifacts', appImageName(version));
+    writeFileSync(join(test.directory, 'artifacts', `HackDesk-${version}-x86_64.AppImage`), readFileSync(appImage));
+    rmSync(appImage);
+    expect(test.publish().status).not.toBe(0);
+    expect(test.read('calls')).toBe('');
+  });
+
+  it.each([
+    ['Build signed RC or stable release', 'Linux', ['--config.linux.artifactName=${productName}-${arch}.${ext}']],
+    ['Build signed RC or stable release', 'macOS', []],
+    ['Build unsigned beta', 'Linux', []],
+  ])('%s on %s names the AppImage for in-place updates only where it updates itself', (step, runnerOs, extra) => {
+    const test = fixture();
+    const result = test.run(step, { RUNNER_OS: runnerOs, BUILD_ARGS: '--linux AppImage --x64' });
+    expect(result.status, result.stderr).toBe(0);
+    const args = test.read('build-args').trim().split('\n');
+    expect(args.slice(0, 4)).toEqual(['exec', 'electron-builder', '--linux', 'AppImage']);
+    expect(args.filter((arg) => arg.startsWith('--config.linux.artifactName'))).toEqual(extra);
   });
 
   it.each(['missing', 'empty', 'wrong-version', 'unexpected'])('rejects %s local assets before GitHub writes', (defect) => {
