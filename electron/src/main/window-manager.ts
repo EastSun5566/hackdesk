@@ -25,6 +25,7 @@ import { isE2EBackgroundRun } from './e2e-background-windows';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { exportDebugLogs, writeLog } from './logging';
 import { isTrustedRendererUrl } from './renderer-url';
+import { onceReadyToShow } from './show-when-ready';
 
 /**
  * The one permission the app's own renderer gets: reading installed font names for the Appearance
@@ -252,7 +253,7 @@ export class WindowManager {
       showOnReady: false,
       initialUrl: input.workspace ? appendWindowWorkspaceToUrl(entryUrl, input.workspace) : entryUrl,
     });
-    window.once('ready-to-show', () => {
+    onceReadyToShow(window, () => {
       if (window.isDestroyed()) return;
       window.show();
       window.focus();
@@ -493,7 +494,7 @@ export class WindowManager {
     const existingWindow = this.getMainWindow();
     if (!existingWindow) {
       const window = this.createMainWindow({ showOnReady: false });
-      window.once('ready-to-show', () => {
+      onceReadyToShow(window, () => {
         if (window.isDestroyed()) return;
         window.show();
         window.focus();
@@ -599,7 +600,7 @@ export class WindowManager {
     const rendererUrl = getRendererRouteUrl('/quick-capture');
     this.configureWindowRecovery(window, rendererUrl, 'Quick Hack');
 
-    window.once('ready-to-show', () => {
+    onceReadyToShow(window, () => {
       if (window.isDestroyed()) return;
       window.show();
       window.focus();
@@ -870,7 +871,7 @@ export class WindowManager {
     };
     window.on('enter-full-screen', () => reportFullScreen(true));
     window.on('leave-full-screen', () => reportFullScreen(false));
-    window.once('ready-to-show', () => {
+    onceReadyToShow(window, () => {
       if (window.isDestroyed()) return;
       window.show();
       window.focus();
@@ -970,7 +971,7 @@ export class WindowManager {
       window.maximize();
     }
 
-    window.once('ready-to-show', () => {
+    onceReadyToShow(window, () => {
       if (showOnReady && !window.isDestroyed()) {
         window.show();
       }
