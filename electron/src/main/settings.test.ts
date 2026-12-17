@@ -10,6 +10,8 @@ const electronMock = vi.hoisted(() => ({
   backend: 'gnome_libsecret',
   encrypt: vi.fn<(token: string) => Buffer>(),
   decrypt: vi.fn<(buffer: Buffer) => string>(),
+  decryptAsync: vi.fn<(buffer: Buffer) => Promise<{ result: string; shouldReEncrypt: boolean }>>(),
+  isEncryptionAvailable: vi.fn<() => boolean>(),
 }));
 const fsMock = vi.hoisted(() => ({ failRename: false, failOpen: false, failRenameAfter: Infinity }));
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -30,10 +32,11 @@ vi.mock('electron', () => ({
     getPath: vi.fn(() => electronMock.homePath),
   },
   safeStorage: {
-    isEncryptionAvailable: () => electronMock.available,
+    isEncryptionAvailable: electronMock.isEncryptionAvailable,
     getSelectedStorageBackend: () => electronMock.backend,
     encryptString: electronMock.encrypt,
     decryptString: electronMock.decrypt,
+    decryptStringAsync: electronMock.decryptAsync,
   },
 }));
 
@@ -67,6 +70,8 @@ describe('Electron settings', () => {
       cipher.setAuthTag(buffer.subarray(0, 16));
       return Buffer.concat([cipher.update(buffer.subarray(16)), cipher.final()]).toString('utf8');
     });
+    electronMock.decryptAsync.mockReset().mockImplementation(async (buffer) => ({ result: electronMock.decrypt(buffer), shouldReEncrypt: false }));
+    electronMock.isEncryptionAvailable.mockReset().mockImplementation(() => electronMock.available);
     electronMock.homePath = await mkdtemp(join(tmpdir(), 'hackdesk-settings-'));
   });
 
@@ -193,6 +198,8 @@ describe('Electron settings', () => {
   });
 
   it('preserves encrypted tokens and local settings when the keyring is unavailable, but allows explicit clearing', async () => {
+    // Linux reads saved tokens through the asynchronous provider; see the Linux cases below.
+    vi.stubGlobal('process', { ...process, platform: 'darwin' });
     await updateStoredSettings({ hackmdApiToken: 'saved-secret', localVaultPath: '/tmp/vault' });
     const blobs = JSON.parse(await readFile(getSettingsPath(), 'utf8')).hackmdAccountTokensEncrypted;
     electronMock.available = false;
@@ -230,6 +237,64 @@ describe('Electron settings', () => {
       expect(await readHackmdApiToken()).toBe('replacement');
     },
   );
+
+  describe('on Linux', () => {
+    beforeEach(() => {
+      vi.stubGlobal('process', { ...process, platform: 'linux' });
+    });
+
+    it('reads the saved token through the asynchronous provider, off the main thread', async () => {
+      await updateStoredSettings({ hackmdApiToken: 'linux-secret' });
+      electronMock.isEncryptionAvailable.mockClear();
+      electronMock.decryptAsync.mockClear();
+      expect(await readHackmdApiToken()).toBe('linux-secret');
+      expect(await getSafeSettings()).toMatchObject({ hasHackmdApiToken: true, hackmdTokenStorageError: null });
+      expect(electronMock.decryptAsync).toHaveBeenCalledTimes(2);
+      // The synchronous availability check is what asks a locked keyring on the main thread.
+      expect(electronMock.isEncryptionAvailable).not.toHaveBeenCalled();
+    });
+
+    it('answers settings reads and edits while a locked keyring waits for the user', async () => {
+      await updateStoredSettings({ hackmdApiToken: 'locked-secret' });
+      let answer!: (unlocked: boolean) => void;
+      const unlockDialog = new Promise<boolean>((resolve) => { answer = resolve; });
+      electronMock.decryptAsync.mockImplementation(async (buffer) => {
+        if (!await unlockDialog) throw new Error('The user dismissed the unlock dialog.');
+        return { result: electronMock.decrypt(buffer), shouldReEncrypt: false };
+      });
+      const token = readHackmdApiToken();
+      expect(await getSafeSettings()).toMatchObject({ hasHackmdApiToken: true, hackmdTokenStorageError: null });
+      expect(await updateStoredSettings({ title: 'Edited while locked' })).toMatchObject({ title: 'Edited while locked', hasHackmdApiToken: true });
+      answer(true);
+      expect(await token).toBe('locked-secret');
+    // Both answers wait out the real one-second token check; with Windows file writes this can pass 5 s.
+    }, 15_000);
+
+    it('reports a dismissed unlock dialog and keeps the saved token', async () => {
+      await updateStoredSettings({ hackmdApiToken: 'locked-secret' });
+      const blobs = JSON.parse(await readFile(getSettingsPath(), 'utf8')).hackmdAccountTokensEncrypted;
+      electronMock.decryptAsync.mockRejectedValue(new Error('The user dismissed the unlock dialog.'));
+      await expect(readHackmdApiToken()).rejects.toThrow('Could not unlock');
+      expect(await getSafeSettings()).toMatchObject({ hasHackmdApiToken: true, hackmdTokenStorageError: expect.stringContaining('Could not unlock') });
+      await updateStoredSettings({ title: 'Still local' });
+      expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).hackmdAccountTokensEncrypted).toEqual(blobs);
+    });
+
+    it.each(['kwallet', 'kwallet5', 'kwallet6'])('reads a %s token synchronously, which the asynchronous provider cannot read', async (backend) => {
+      electronMock.backend = backend;
+      await updateStoredSettings({ hackmdApiToken: 'kde-secret' });
+      expect(await readHackmdApiToken()).toBe('kde-secret');
+      expect(electronMock.decryptAsync).not.toHaveBeenCalled();
+    });
+
+    it.each(['basic_text', 'unknown'])('does not read a saved token from %s storage', async (backend) => {
+      await updateStoredSettings({ hackmdApiToken: 'saved-secret' });
+      electronMock.decryptAsync.mockClear();
+      electronMock.backend = backend;
+      await expect(readHackmdApiToken()).rejects.toThrow('unavailable');
+      expect(electronMock.decryptAsync).not.toHaveBeenCalled();
+    });
+  });
 
   it('migrates a legacy encrypted token file into an unnamed account', async () => {
     const { encryptHackmdToken } = await import('./token-storage');

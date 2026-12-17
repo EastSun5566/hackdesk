@@ -298,6 +298,8 @@ describe('WindowManager close intent', () => {
     window.webContents.emit('preload-error', {}, '/preload.cjs', new Error('Preload failed'));
     window.destroy();
     const replacement = getMockWindow(manager.createMainWindow());
+    // On Linux, losing the last window quits; only the late answer is under test.
+    vi.mocked(app.quit).mockClear();
     window.emit('ready-to-show');
     answer({ response, checkboxChecked: false });
     await vi.advanceTimersByTimeAsync(0);
@@ -366,6 +368,8 @@ describe('WindowManager close intent', () => {
     await vi.advanceTimersByTimeAsync(15_000);
     window.destroy();
     manager.createMainWindow();
+    // On Linux, losing the last window quits; only the late answer is under test.
+    vi.mocked(app.quit).mockClear();
     answer({ response: 1, checkboxChecked: false });
     await vi.advanceTimersByTimeAsync(0);
     expect(app.quit).not.toHaveBeenCalled();
@@ -461,6 +465,100 @@ describe('WindowManager close intent', () => {
     expect(closeEvent.preventDefault).not.toHaveBeenCalled();
     expect(window.webContents.send).toHaveBeenCalledTimes(1);
     expect(window.destroy).not.toHaveBeenCalled();
+  });
+
+  describe('on Linux, once nothing is on screen', () => {
+    beforeEach(() => {
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    });
+
+    function closeMainWindow(manager: WindowManager, window = manager.getMainWindow()) {
+      manager.closeMainWindow(window);
+      manager.confirmClose(window);
+    }
+
+    it('quits when the last main window closes after Quick Hack was dismissed', () => {
+      const { manager } = createManagerWithWindow();
+      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      capture.emit('ready-to-show');
+      emitClose(capture);
+      expect(app.quit).not.toHaveBeenCalled();
+
+      closeMainWindow(manager);
+
+      expect(capture.destroy).not.toHaveBeenCalled();
+      expect(app.quit).toHaveBeenCalledOnce();
+    });
+
+    it('keeps running while Quick Hack is on screen and quits once it is dismissed', () => {
+      const { manager } = createManagerWithWindow();
+      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      capture.emit('ready-to-show');
+
+      closeMainWindow(manager);
+      expect(app.quit).not.toHaveBeenCalled();
+
+      manager.hideQuickCaptureWindow();
+      expect(app.quit).toHaveBeenCalledOnce();
+    });
+
+    it('keeps running while another main window is open', () => {
+      const { manager, window } = createManagerWithWindow();
+      manager.createMainWindow();
+      emitClose(getMockWindow(manager.showQuickCaptureWindow()));
+
+      closeMainWindow(manager, window as unknown as BrowserWindow);
+
+      expect(app.quit).not.toHaveBeenCalled();
+    });
+
+    it('keeps running while a presentation is open, and quits when it closes', () => {
+      const { manager } = createManagerWithWindow();
+      emitClose(getMockWindow(manager.showQuickCaptureWindow()));
+      const presentation = getMockWindow(manager.showPresentationWindow({ title: 'Deck', content: '# One' }));
+
+      closeMainWindow(manager);
+      expect(app.quit).not.toHaveBeenCalled();
+
+      presentation.destroy();
+      expect(app.quit).toHaveBeenCalledOnce();
+    });
+
+    it('keeps running while a summoned Quick Hack is still on its way to the screen', () => {
+      const { manager } = createManagerWithWindow();
+      manager.showQuickCaptureWindow();
+
+      closeMainWindow(manager);
+
+      expect(app.quit).not.toHaveBeenCalled();
+    });
+
+    it('shows the window a refused capture opened, so it is not left running off screen', async () => {
+      const { manager } = createManagerWithWindow();
+      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      capture.emit('ready-to-show');
+      closeMainWindow(manager);
+
+      const submission = manager.submitQuickCapture('# Refused');
+      const opened = getMockWindow(manager.getMainWindow());
+      opened.emit('ready-to-show');
+      const command = opened.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+      manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: false, error: 'Connect HackMD in Settings before capturing here.' });
+      await expect(submission).resolves.toMatchObject({ accepted: false });
+
+      expect(opened.show).toHaveBeenCalled();
+      expect(app.quit).not.toHaveBeenCalled();
+    });
+
+    it('stays in the background on macOS', () => {
+      vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+      const { manager } = createManagerWithWindow();
+      emitClose(getMockWindow(manager.showQuickCaptureWindow()));
+
+      closeMainWindow(manager);
+
+      expect(app.quit).not.toHaveBeenCalled();
+    });
   });
 
   it('moves to background on macOS after closing the main window and restores it on app activation', () => {
@@ -897,6 +995,26 @@ describe('WindowManager close intent', () => {
     expect(app.setActivationPolicy).toHaveBeenLastCalledWith('regular');
     expect(hiddenMain.show).toHaveBeenCalledOnce();
     expect(hiddenMain.focus).toHaveBeenCalledOnce();
+  });
+
+  it('shows the draft on Linux when Quick Hack captured it with every window closed', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
+    const { manager } = createManagerWithWindow();
+    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    captureWindow.emit('ready-to-show');
+    manager.closeMainWindow();
+    manager.confirmClose();
+
+    const submission = manager.submitQuickCapture('# Linux draft');
+    const hiddenMain = getMockWindow(manager.getMainWindow());
+    const command = hiddenMain.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
+    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    await expect(submission).resolves.toEqual({ accepted: true });
+
+    expect(captureWindow.hide).toHaveBeenCalledOnce();
+    expect(hiddenMain.show).toHaveBeenCalledOnce();
+    expect(hiddenMain.focus).toHaveBeenCalledOnce();
+    expect(app.quit).not.toHaveBeenCalled();
   });
 
   it('returns to main after Quick Hack opened from the main window is accepted', async () => {

@@ -1,8 +1,8 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import { toast } from '@/components/ui/toast';
 import type { AgentEditorSnapshot, AgentProposalInput, AgentProposalShown } from '@/lib/agent-bridge';
-import type { ElectronActionId, HackDeskElectronAPI, HackDeskOpenTarget } from '@/lib/electron-api';
+import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI, HackDeskOpenTarget } from '@/lib/electron-api';
 
 import {
   FOLDER_EXPANDED_PREFIX,
@@ -51,7 +51,15 @@ export type ElectronHomeShellEffectsOptions = {
   runAction: (actionId: ElectronActionId, options?: { quiet?: boolean }) => unknown;
   /** Where the open folder keeps its expanded folders (see getFolderStateStorageKey). */
   folderStateKey: string | null;
+  /**
+   * False while the window is loading its workspace. A Quick Hack capture that arrives before the
+   * first load is done, as it does in a window opened to take it, waits for it. Once loaded, a
+   * capture is answered at once, refused while a vault is changing.
+   */
+  captureReady?: boolean;
 };
+
+type QuickCaptureCommand = Extract<HackDeskCommandPaletteCommand, { type: 'quick-capture:create-draft' }>;
 
 export function useElectronHomeShellEffects({
   api,
@@ -62,25 +70,39 @@ export function useElectronHomeShellEffects({
   openPath,
   runAction,
   folderStateKey,
+  captureReady = true,
 }: ElectronHomeShellEffectsOptions) {
   useEffect(() => {
     if (!folderStateKey) return;
     writeStringArrayStorage(`${FOLDER_EXPANDED_PREFIX}${folderStateKey}`, expandedFolderIds);
   }, [expandedFolderIds, folderStateKey]);
 
+  const heldCapturesRef = useRef<QuickCaptureCommand[]>([]);
+  const loadedOnceRef = useRef(false);
+  const answerQuickCapture = useCallback((command: QuickCaptureCommand) => {
+    const result = command.expiresAt > Date.now()
+      ? openQuickCaptureDraft(command.content)
+      : {
+        accepted: false as const,
+        error: 'Quick Hack did not reach HackDesk. Your text is still here.',
+      };
+    void api?.app.resolveQuickCaptureSubmission?.({
+      requestId: command.requestId,
+      ...result,
+    });
+  }, [api, openQuickCaptureDraft]);
+
+  useEffect(() => {
+    if (!captureReady) return;
+    loadedOnceRef.current = true;
+    for (const command of heldCapturesRef.current.splice(0)) answerQuickCapture(command);
+  }, [answerQuickCapture, captureReady]);
+
   useEffect(() => {
     return api?.app.onCommand((command) => {
       if (command.type === 'quick-capture:create-draft') {
-        const result = command.expiresAt > Date.now()
-          ? openQuickCaptureDraft(command.content)
-          : {
-            accepted: false as const,
-            error: 'Quick Hack did not reach HackDesk. Your text is still here.',
-          };
-        void api.app.resolveQuickCaptureSubmission?.({
-          requestId: command.requestId,
-          ...result,
-        });
+        if (captureReady || loadedOnceRef.current) answerQuickCapture(command);
+        else heldCapturesRef.current.push(command);
         return;
       }
 
@@ -110,5 +132,5 @@ export function useElectronHomeShellEffects({
 
       runAction(command.type, { quiet: command.fromShortcut });
     });
-  }, [api, getAgentEditorSnapshot, openPath, openQuickCaptureDraft, runAction, showAgentProposal]);
+  }, [answerQuickCapture, api, captureReady, getAgentEditorSnapshot, openPath, openQuickCaptureDraft, runAction, showAgentProposal]);
 }

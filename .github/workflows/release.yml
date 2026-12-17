@@ -124,6 +124,12 @@ jobs:
         shell: bash
         run: |
           read -r -a build_args <<< "$BUILD_ARGS"
+          # These releases update themselves. electron-updater replaces an AppImage in place only when
+          # its file name has no version; otherwise it saves the update under the new versioned name
+          # and deletes the old file, which breaks launchers and the hackdesk command that use it.
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            build_args+=("--config.linux.artifactName=\${productName}-\${arch}.\${ext}")
+          fi
           pnpm exec electron-builder "${build_args[@]}" --config.publish.channel="$RELEASE_CHANNEL" --publish never
         env:
           BUILD_ARGS: ${{ matrix.args }}
@@ -170,15 +176,21 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_CHANNEL: ${{ needs.quality.outputs.channel }}
+          IS_BETA: ${{ needs.quality.outputs.is_beta }}
         run: |
           version="$(node -p "require('./package.json').version")"
+          # Betas update manually and keep the version in the AppImage's name; see the build step.
+          appimage="HackDesk-x86_64.AppImage"
+          if [[ "$IS_BETA" == true ]]; then
+            appimage="HackDesk-$version-x86_64.AppImage"
+          fi
           expected_assets=(
             "HackDesk-$version-arm64.dmg"
             "HackDesk-$version-arm64.zip"
             "HackDesk-$version-x64.dmg"
             "HackDesk-$version-x64.zip"
             "HackDesk-$version-x64.exe"
-            "HackDesk-$version-x86_64.AppImage"
+            "$appimage"
             "$RELEASE_CHANNEL.yml"
             "$RELEASE_CHANNEL-mac.yml"
             "$RELEASE_CHANNEL-linux.yml"
@@ -195,7 +207,7 @@ jobs:
           assets=(artifacts/*)
           for asset in "${assets[@]}"; do
             case "${asset#artifacts/}" in
-              "HackDesk-$version-"*.dmg|"HackDesk-$version-"*.zip|"HackDesk-$version-"*.exe|"HackDesk-$version-"*.AppImage|"HackDesk-$version-"*.blockmap|"$RELEASE_CHANNEL.yml"|"$RELEASE_CHANNEL-mac.yml"|"$RELEASE_CHANNEL-linux.yml") ;;
+              "HackDesk-$version-"*.dmg|"HackDesk-$version-"*.zip|"HackDesk-$version-"*.exe|"$appimage"|"HackDesk-$version-"*.blockmap|"$RELEASE_CHANNEL.yml"|"$RELEASE_CHANNEL-mac.yml"|"$RELEASE_CHANNEL-linux.yml") ;;
               *) echo "::error::Unexpected release asset: $asset"; exit 1 ;;
             esac
             test -s "$asset"

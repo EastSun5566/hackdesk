@@ -266,7 +266,9 @@ export class WindowManager {
 
   sendCommandToMainWindow(command: HackDeskCommandPaletteCommand, options: { focus?: boolean } = {}) {
     const focus = options.focus ?? true;
-    const window = this.getMainWindow() ?? this.createMainWindow({ showOnReady: focus });
+    // Only macOS keeps a hidden window in the background. Elsewhere a window opened to take a
+    // request shows, so nothing is left running off screen whatever the window answers.
+    const window = this.getMainWindow() ?? this.createMainWindow({ showOnReady: focus || process.platform !== 'darwin' });
     if (focus) {
       this.showAndFocusMainWindow();
     }
@@ -509,6 +511,19 @@ export class WindowManager {
     window.focus();
   }
 
+  /**
+   * Linux and Windows quit when the last window closes. A dismissed Quick Hack is only hidden, so
+   * once it has opened, Electron no longer sees every window closed: without this the app would
+   * keep running with nothing on screen, and on desktops without a tray, nothing to quit from.
+   */
+  private quitWhenNothingIsShown() {
+    if (process.platform === 'darwin' || this.allowAppQuit || this.mainWindows.size > 0) return;
+    // A Quick Hack still on its way to the screen counts as shown.
+    if (this.isQuickCaptureActive() || this.getPresentationWindow()) return;
+    writeLog('main', 'no window left on screen, quitting');
+    app.quit();
+  }
+
   private setActivationMode(mode: 'regular' | 'accessory') {
     if (process.platform !== 'darwin' || this.activationMode === mode || this.allowAppQuit) {
       return;
@@ -672,6 +687,7 @@ export class WindowManager {
     this.setQuickCapturePinned(this.quickCaptureKeepOpen);
 
     if (process.platform !== 'darwin') {
+      this.quitWhenNothingIsShown();
       return;
     }
 
@@ -716,6 +732,11 @@ export class WindowManager {
         // Pinned, the popup stays for the next capture; the renderer clears the accepted text.
         if (!this.quickCapturePinned) {
           this.hideQuickCaptureWindow();
+        }
+        // With every window closed, the draft went to a hidden window. macOS keeps it in the
+        // background; Linux and Windows have no background mode, so show where the draft went.
+        if (process.platform !== 'darwin' && !this.getMainWindows().some(window => window.isVisible())) {
+          this.showAndFocusMainWindow();
         }
         resolve({ accepted: true });
       });
@@ -859,6 +880,7 @@ export class WindowManager {
       this.presentationWindow = null;
       this.presentationDeck = null;
       this.getMainWindow()?.focus();
+      this.quitWhenNothingIsShown();
     });
 
     void window.loadURL(rendererUrl).catch(error => writeLog('renderer', 'Presentation load failed', error, 'error'));
@@ -1000,6 +1022,7 @@ export class WindowManager {
       if (this.mainWindows.size === 0 && !this.allowAppQuit) {
         this.setActivationMode('accessory');
       }
+      this.quitWhenNothingIsShown();
     });
 
     this.configureWindowPolicy(window);

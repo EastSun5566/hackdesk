@@ -27,6 +27,7 @@
     "tailwindcss-animate"
   ],
   "ignoreBinaries": [
+    "busctl",
     "iconutil",
     "lipo",
     "osascript",

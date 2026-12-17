@@ -23,6 +23,10 @@ If a test times out during a parallel build or test run, rerun it alone. For slo
 with `--cpu-prof` in the renderer project's `execArgv` before changing components. Scope expensive
 queries such as `*ByRole` with `within()` when searching a large tree such as the Settings dialog.
 
+- Playwright's Electron launcher makes the app use the basic password store, so the E2E suite only
+  covers a Linux machine without a keyring. For HackMD token storage, also run the keyring specs
+  against a real Secret Service with `xvfb-run --auto-servernum scripts/e2e-linux-keyring.sh`
+  (Linux, needs gnome-keyring). CI runs it in the first E2E shard.
 - For app-wide flows such as startup, workspaces, tabs, and settings, verify the full E2E suite in CI
   or locally. To run it locally, omit the spec path from the command above.
 - Before refactoring a flow, land characterization tests. Verify that each test fails when the

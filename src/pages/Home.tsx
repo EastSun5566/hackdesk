@@ -1106,8 +1106,10 @@ export function Home() {
     applyContent: applyAgentProposal,
   });
 
+  // The window can act on a request from outside: open a path, or take a Quick Hack capture.
+  const readyForOutsideRequests = settingsReady && !vaultSession.isChanging && (startup.workspaceResolved || usingInitialDrafts);
   const requestOpenPath = useOpenPathRequests({
-    ready: settingsReady && !vaultSession.isChanging && (startup.workspaceResolved || usingInitialDrafts),
+    ready: readyForOutsideRequests,
     shownVaultId: scope.type === 'local' ? vaultSession.vaultId : null,
     loading: isWorkspaceLoading || isWorkspaceFetching,
     findNoteTitle: useCallback((noteId: string) => noteSummariesById.get(noteId)?.note.title, [noteSummariesById]),
@@ -1127,6 +1129,8 @@ export function Home() {
     openPath: requestOpenPath,
     runAction,
     folderStateKey: workspaceState.folderStateKey,
+    // A configured vault is still opening until it has an id; the capture waits for it.
+    captureReady: readyForOutsideRequests && (scope.type !== 'local' || !hasConfiguredLocalVault || Boolean(vaultSession.vaultId)),
   });
 
   const openHackmdTokenSetup = useCallback(() => {

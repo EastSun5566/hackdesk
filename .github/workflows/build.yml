@@ -95,6 +95,14 @@ jobs:
       - run: xvfb-run --auto-servernum pnpm exec playwright test --config electron/playwright.config.ts --shard="$SHARD/3"
         env:
           SHARD: ${{ matrix.shard }}
+      # Playwright's launcher makes the app use the basic password store, so the run above only
+      # covers a machine without a keyring. These specs run against a real Secret Service.
+      - name: E2E with a Linux keyring
+        if: matrix.shard == 1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnome-keyring
+          xvfb-run --auto-servernum scripts/e2e-linux-keyring.sh
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -183,6 +191,26 @@ jobs:
               --config electron/playwright.packaged.config.ts \
               electron/e2e/packaged-startup.spec.ts
           fi
+      # Linux releases ship an AppImage, which package:check does not build. Start it the way a user
+      # does: mounted through FUSE (libfuse2 is not installed by default since Ubuntu 22.04) and
+      # launched by its AppRun, without --no-sandbox. The log reports whether the sandbox ran.
+      - name: Test the Linux AppImage
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfuse2t64 x11-utils
+          pnpm exec electron-builder --linux AppImage --prepackaged release/electron/linux-unpacked --publish never
+          HACKDESK_PACKAGED_BINARY="$(ls release/electron/*.AppImage)"
+          export HACKDESK_PACKAGED_BINARY
+          # Both sides of AppRun's sandbox probe. With Ubuntu's AppArmor restriction on unprivileged
+          # user namespaces, AppRun must turn the sandbox off by itself; without it, the app must
+          # start with the sandbox on.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          HACKDESK_EXPECT_APPIMAGE_SANDBOX=off xvfb-run --auto-servernum pnpm exec playwright test \
+            --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          HACKDESK_EXPECT_APPIMAGE_SANDBOX=on xvfb-run --auto-servernum pnpm exec playwright test \
+            --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
       - name: Test bundled updater
         shell: bash
         run: |

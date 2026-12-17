@@ -1,8 +1,9 @@
 import { chromium, expect, test } from '@playwright/test';
-import { access, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
@@ -23,6 +24,42 @@ async function packagedBinaryPath(): Promise<string> {
   if (process.platform === 'win32') return join(repoRoot, output, 'win-unpacked', `${productName}.exe`);
   if (process.platform === 'linux') return join(repoRoot, output, 'linux-unpacked', pkg.name);
   throw new Error(`Unsupported platform: ${process.platform}`);
+}
+
+/** Whether the renderers below `pid` run with Chromium's sandbox, read from their command lines. */
+async function rendererSandbox(pid: number | undefined): Promise<string> {
+  const { stdout } = await promisify(execFile)('ps', ['-eo', 'pid=,ppid=,args=']);
+  const processes = stdout.trim().split('\n').map((line) => {
+    const [, child, parent, args] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+    return { pid: Number(child), ppid: Number(parent), args: args ?? '' };
+  });
+  const tree = new Set([pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const entry of processes) {
+      if (tree.has(entry.ppid) && !tree.has(entry.pid)) { tree.add(entry.pid); grew = true; }
+    }
+  }
+  const renderers = processes.filter((entry) => tree.has(entry.pid) && entry.args.includes('--type=renderer'));
+  if (renderers.length === 0) return 'no renderer found';
+  return renderers.some((entry) => entry.args.includes('--no-sandbox')) ? 'off (--no-sandbox)' : 'on';
+}
+
+/** The desktop entry inside an AppImage: what app menus and desktop integration tools install. */
+async function appImageDesktopEntry(appImage: string): Promise<Record<string, string>> {
+  const dir = await mkdtemp(join(tmpdir(), 'hackdesk-appimage-entry-'));
+  await promisify(execFile)(appImage, ['--appimage-extract', '*.desktop'], { cwd: dir });
+  const [entry] = (await readdir(join(dir, 'squashfs-root'))).filter((name) => name.endsWith('.desktop'));
+  const text = await readFile(join(dir, 'squashfs-root', entry), 'utf8');
+  return Object.fromEntries([...text.matchAll(/^([A-Za-z-]+)=(.*)$/gm)].map(([, key, value]) => [key, value]));
+}
+
+/** WM_CLASS class names of the X11 top-level windows titled `title`, as `xwininfo` lists them. */
+async function x11WindowClasses(title: string): Promise<string[]> {
+  const { stdout } = await promisify(execFile)('xwininfo', ['-root', '-children']);
+  return [...stdout.matchAll(/^\s*0x[0-9a-f]+ "(.*)": \("[^"]*" "([^"]*)"\)/gm)]
+    .filter(([, name]) => name === title)
+    .map(([, , windowClass]) => windowClass);
 }
 
 // CDP port must match the `--remote-debugging-port` arg below and is reserved
@@ -56,14 +93,18 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     onboarding: { hackmdTokenSetupDeferred: true },
   }));
 
-  // Only the unpacked Linux CI build bypasses Chromium's OS sandbox.
-  // Keep macOS/Windows launch arguments and packaged Electron fuses intact.
+  // Only the unpacked Linux CI build bypasses Chromium's OS sandbox: its chrome-sandbox helper
+  // is not setuid root. An AppImage starts the way a user starts it: its AppRun turns the sandbox
+  // off by itself where user namespaces are unavailable, so the test adds --no-sandbox only for
+  // root, which Chromium refuses to sandbox. Keep macOS/Windows launch arguments and packaged
+  // Electron fuses intact.
+  const isAppImage = bin.endsWith('.AppImage');
   const spawnArgs = [
     `--user-data-dir=${join(home, 'user-data')}`,
     `--hackdesk-home=${home}`,
     `--remote-debugging-port=${CDP_PORT}`,
   ];
-  if (process.platform === 'linux') {
+  if (process.platform === 'linux' && (!isAppImage || process.getuid?.() === 0)) {
     spawnArgs.unshift('--no-sandbox');
   }
 
@@ -120,6 +161,22 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await page.waitForURL('hackdesk://renderer/index.html#/electron', {
       waitUntil: 'domcontentloaded',
     });
+    if (isAppImage) {
+      // Whether the sandbox can run depends on the machine, not the build, so it is recorded. A CI
+      // step that knows what the machine allows sets HACKDESK_EXPECT_APPIMAGE_SANDBOX to check it.
+      const sandbox = await rendererSandbox(proc.pid);
+      test.info().annotations.push({ type: 'AppImage renderer sandbox', description: sandbox });
+      console.log(`AppImage renderer sandbox: ${sandbox}`);
+      const expectedSandbox = process.env.HACKDESK_EXPECT_APPIMAGE_SANDBOX;
+      if (expectedSandbox) expect(sandbox).toBe(expectedSandbox === 'on' ? 'on' : 'off (--no-sandbox)');
+      const entry = await appImageDesktopEntry(bin);
+      // The menu entry starts the AppImage as this test does, without --no-sandbox: AppRun turns
+      // the sandbox off by itself only where user namespaces are unavailable.
+      expect(entry.Exec).toBe('AppRun %U');
+      // Docks and app menus tie a running window to its desktop entry by StartupWMClass, case and
+      // all; desktop integration tools rename the entry, so the file name cannot do it for them.
+      await expect.poll(() => x11WindowClasses(productName)).toContain(entry.StartupWMClass);
+    }
     // The packaged app must use the updated runtime, not a stale builder cache.
     expect((await page.evaluate(() => navigator.userAgent)).split(' ')).toContain(`Electron/${electronVersion}`);
     await page.getByRole('treeitem', { name: /Image fixture/ }).first().click();

@@ -108,8 +108,9 @@ function newestRelease(releases: GitHubRelease[], channel: 'stable' | 'beta', pr
 /** Links only to installers that the release actually published. */
 export function getReleaseLinks(release: GitHubRelease): ReleaseLink[] {
   const version = release.tag_name.slice(1);
+  // Stable releases publish the AppImage without a version, so updates replace it in place.
   const ownAssets = release.assets.filter(({ name }) => (
-    name.startsWith(`HackDesk-${version}-`) || name.startsWith(`HackDesk_${version}_`)
+    name.startsWith(`HackDesk-${version}-`) || name.startsWith(`HackDesk_${version}_`) || name === 'HackDesk-x86_64.AppImage'
   ));
   return PLATFORM_ASSETS.flatMap(({ suffix, ...platform }) => {
     const asset = ownAssets.find(({ name }) => suffix.test(name));

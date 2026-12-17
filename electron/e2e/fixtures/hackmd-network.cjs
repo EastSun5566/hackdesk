@@ -5,6 +5,7 @@ safeStorage.isEncryptionAvailable = () => true;
 safeStorage.getSelectedStorageBackend = () => 'gnome_libsecret';
 safeStorage.encryptString = (value) => Buffer.from(value);
 safeStorage.decryptString = (value) => value.toString();
+safeStorage.decryptStringAsync = async (buffer) => ({ result: safeStorage.decryptString(buffer), shouldReEncrypt: false });
 
 const note = { id: 'note-a', title: 'Alpha', content: 'Alpha body', tags: [], readPermission: 'owner', writePermission: 'owner' };
 const notes = [note, { ...note, id: 'note-b', title: 'Beta', content: 'Beta body' }];

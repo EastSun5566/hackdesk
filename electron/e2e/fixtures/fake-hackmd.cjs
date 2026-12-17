@@ -19,6 +19,8 @@ safeStorage.decryptString = (buffer) => {
   if (!text.startsWith(FAKE_CIPHER_PREFIX)) throw new Error('Not encrypted by the fake keyring.');
   return [...text.slice(FAKE_CIPHER_PREFIX.length)].reverse().join('');
 };
+// Linux reads saved tokens through the asynchronous provider (see token-storage.ts).
+safeStorage.decryptStringAsync = async (buffer) => ({ result: safeStorage.decryptString(buffer), shouldReEncrypt: false });
 
 const homeArgument = process.argv.find(argument => argument.startsWith('--hackdesk-home='));
 if (!homeArgument) throw new Error('fake-hackmd.cjs needs --hackdesk-home=<dir>.');

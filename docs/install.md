@@ -68,12 +68,18 @@ Download and run the x64 installer. An unsigned beta can show a Microsoft Defend
 
 ### Linux
 
-Make the x64 AppImage executable. Replace the example filename with your download.
+Save the x64 AppImage under a name without a version number, then make it executable. Replace the example filename with your download.
 
 ```sh
-chmod +x ./hackdesk_download.AppImage
-./hackdesk_download.AppImage
+mkdir -p ~/Applications
+mv ./hackdesk_download.AppImage ~/Applications/HackDesk.AppImage
+chmod +x ~/Applications/HackDesk.AppImage
+~/Applications/HackDesk.AppImage
 ```
+
+Stable releases name the file `HackDesk-x86_64.AppImage`, without a version number, and update it in place. Beta file names include the version. If the name of your file contains a version number, an update saves the new version under a new name and deletes the old file, so launchers and the `hackdesk` command that point to the old name stop working.
+
+If it stops with "AppImages require FUSE to run", install FUSE 2. Ubuntu 22.04 and later do not include it by default. On Ubuntu 24.04, run `sudo apt install libfuse2t64`; on Ubuntu 22.04, run `sudo apt install libfuse2`.
 
 ## Update a beta
 

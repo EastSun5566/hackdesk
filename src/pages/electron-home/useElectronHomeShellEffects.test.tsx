@@ -123,6 +123,90 @@ describe('useElectronHomeShellEffects', () => {
     expect(runAction).not.toHaveBeenCalled();
   });
 
+  it('holds a capture that arrives while the workspace loads and answers it once ready', () => {
+    const { api, emitQuickCaptureCommand, emitRefreshCommand } = createApiMock();
+    const openQuickCaptureDraft = vi.fn(() => ({ accepted: true as const }));
+    const runAction = vi.fn();
+    const { rerender } = renderHook(({ captureReady }) => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft,
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
+      openPath: vi.fn(),
+      runAction,
+      folderStateKey: 'personal',
+      captureReady,
+    }), { initialProps: { captureReady: false } });
+
+    act(() => {
+      emitQuickCaptureCommand('# Early capture');
+      emitRefreshCommand();
+    });
+    expect(openQuickCaptureDraft).not.toHaveBeenCalled();
+    expect(api.app.resolveQuickCaptureSubmission).not.toHaveBeenCalled();
+    expect(runAction).toHaveBeenCalledWith('refresh', { quiet: undefined });
+
+    rerender({ captureReady: true });
+
+    expect(openQuickCaptureDraft).toHaveBeenCalledOnce();
+    expect(openQuickCaptureDraft).toHaveBeenCalledWith('# Early capture');
+    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({ requestId: 'capture-request', accepted: true });
+  });
+
+  it('answers a capture at once once the workspace has loaded, even while a vault changes', () => {
+    const { api, emitQuickCaptureCommand } = createApiMock();
+    const refused = { accepted: false as const, error: 'Local Vault is still loading. Your text is still here.' };
+    const openQuickCaptureDraft = vi.fn(() => refused);
+    const { rerender } = renderHook(({ captureReady }) => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft,
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
+      openPath: vi.fn(),
+      runAction: vi.fn(),
+      folderStateKey: 'personal',
+      captureReady,
+    }), { initialProps: { captureReady: true } });
+
+    rerender({ captureReady: false });
+    act(() => {
+      emitQuickCaptureCommand('# During a vault change');
+    });
+
+    expect(openQuickCaptureDraft).toHaveBeenCalledWith('# During a vault change');
+    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({ requestId: 'capture-request', ...refused });
+  });
+
+  it('answers a held capture that expired while the workspace loaded without creating a draft', () => {
+    const { api, emitQuickCaptureCommand } = createApiMock();
+    const openQuickCaptureDraft = vi.fn(() => ({ accepted: true as const }));
+    const { rerender } = renderHook(({ captureReady }) => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft,
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: noProposal,
+      openPath: vi.fn(),
+      runAction: vi.fn(),
+      folderStateKey: 'personal',
+      captureReady,
+    }), { initialProps: { captureReady: false } });
+
+    act(() => {
+      emitQuickCaptureCommand('# Too late', Date.now() - 1);
+    });
+    rerender({ captureReady: true });
+
+    expect(openQuickCaptureDraft).not.toHaveBeenCalled();
+    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({
+      requestId: 'capture-request',
+      accepted: false,
+      error: 'Quick Hack did not reach HackDesk. Your text is still here.',
+    });
+  });
+
   it('rejects expired quick capture commands without creating a draft', () => {
     const { api, emitQuickCaptureCommand } = createApiMock();
     const openQuickCaptureDraft = vi.fn(() => ({ accepted: true as const }));

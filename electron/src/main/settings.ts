@@ -302,13 +302,34 @@ export function readStoredSettings(): Promise<AppSettings> {
   return enqueueSettingsOperation(async () => ({ ...(await readAndMigrateSettings()).settings, hackmdApiToken: '' }));
 }
 
+// How long a settings read waits for the saved token to unlock. A locked keyring keeps its unlock
+// dialog open until the user answers, and windows need settings to render, so the read answers
+// without the token check after this; the token itself is read when HackMD needs it.
+const tokenCheckWaitMs = 1000;
+
+async function checkHackmdToken(blob: unknown): Promise<string | undefined> {
+  const check = decryptHackmdToken(blob).then(
+    () => undefined,
+    (error: unknown) => error instanceof Error ? error.message : 'Could not unlock the saved HackMD token.',
+  );
+  let stopWaiting = () => {};
+  const waited = new Promise<undefined>((resolve) => {
+    const timer = setTimeout(resolve, tokenCheckWaitMs);
+    stopWaiting = () => clearTimeout(timer);
+  });
+  try {
+    return await Promise.race([check, waited]);
+  } finally {
+    stopWaiting();
+  }
+}
+
 async function safeSettingsFromMetadata(metadata: StoredSettingsMetadata): Promise<ElectronSafeSettings> {
   let tokenStorageError = metadata.tokenStorageError;
   const activeAccount = getActiveHackmdAccount(metadata.settings);
   const activeBlob = activeAccount ? metadata.accountTokens?.[activeAccount.id] : undefined;
   if (activeBlob !== undefined) {
-    try { decryptHackmdToken(activeBlob); }
-    catch (error) { tokenStorageError = error instanceof Error ? error.message : 'Could not unlock the saved HackMD token.'; }
+    tokenStorageError = await checkHackmdToken(activeBlob) ?? tokenStorageError;
   }
   const hackmdCliConfig = await getHackmdCliConfigStatus();
   return toSafeSettings(metadata.settings, metadata.hasStoredAppearance, hackmdCliConfig, metadata.accountTokens, tokenStorageError);
@@ -379,7 +400,7 @@ async function updateStoredSettingsUnlocked(
       let activeToken = '';
       if (active && nextTokens[active.id] !== undefined) {
         try {
-          activeToken = decryptHackmdToken(nextTokens[active.id]).trim();
+          activeToken = (await decryptHackmdToken(nextTokens[active.id])).trim();
         } catch {
           // A broken token never matches: the save replaces it.
         }
@@ -530,18 +551,19 @@ export function updateStoredSettings(
   return enqueueSettingsOperation(() => updateStoredSettingsUnlocked(update));
 }
 
-export function readHackmdApiToken(): Promise<string> {
-  return enqueueSettingsOperation(async () => {
+export async function readHackmdApiToken(): Promise<string> {
+  const blob = await enqueueSettingsOperation(async () => {
     const metadata = await readAndMigrateSettings();
     if (metadata.tokenStorageError) throw new Error(metadata.tokenStorageError);
     const active = getActiveHackmdAccount(metadata.settings);
-    const blob = active ? metadata.accountTokens?.[active.id] : undefined;
-    const token = blob !== undefined ? decryptHackmdToken(blob).trim() : '';
-
-    if (!token) {
-      throw new Error('HackMD API token is not configured. Please add it in Settings.');
-    }
-
-    return token;
+    return active ? metadata.accountTokens?.[active.id] : undefined;
   });
+  // Unlocking can wait on the user, so it happens outside the queue: settings stay editable meanwhile.
+  const token = blob !== undefined ? (await decryptHackmdToken(blob)).trim() : '';
+
+  if (!token) {
+    throw new Error('HackMD API token is not configured. Please add it in Settings.');
+  }
+
+  return token;
 }

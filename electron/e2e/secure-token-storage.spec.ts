@@ -7,6 +7,7 @@ import { definedEnvironment } from './fixtures/environment';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const token = 'smoke-token-not-a-real-hackmd-token';
+const systemKeyring = process.env.HACKDESK_E2E_SYSTEM_KEYRING === '1';
 
 async function launch(home: string) {
   const env = { ...definedEnvironment(process.env) };
@@ -30,6 +31,12 @@ test('migrates a legacy credential with the OS provider, or preserves it and rej
     await expect(page.locator('.cm-content')).toContainText('Local notes still work');
     const secure = await app.evaluate(({ safeStorage }) => safeStorage.isEncryptionAvailable()
       && (process.platform !== 'linux' || !['basic_text', 'unknown'].includes(safeStorage.getSelectedStorageBackend())));
+    // A run that provides a Linux keyring (scripts/e2e-linux-keyring.sh) must reach it; otherwise
+    // the insecure-fallback branch below would pass in its place and hide a broken keyring path.
+    if (systemKeyring) {
+      expect(await app.evaluate(({ safeStorage }) => safeStorage.getSelectedStorageBackend())).toBe('gnome_libsecret');
+      expect(secure).toBe(true);
+    }
     const settings = await page.evaluate(() => window.hackdeskAPI!.settings.get());
     expect(JSON.stringify(settings)).not.toContain(token);
     if (secure) {
