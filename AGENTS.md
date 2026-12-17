@@ -27,6 +27,10 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   covers a Linux machine without a keyring. For HackMD token storage, also run the keyring specs
   against a real Secret Service with `xvfb-run --auto-servernum scripts/e2e-linux-keyring.sh`
   (Linux, needs gnome-keyring). CI runs it in the first E2E shard.
+- The E2E suite runs on X11 (Xvfb), but most Linux desktops use Wayland, where Electron runs natively.
+  For changes to how windows are created, shown or hidden, also run `scripts/e2e-linux-wayland.sh`
+  (Linux, needs mutter). It starts a headless GNOME Wayland session. CI runs it in the first E2E shard.
+  Playwright drives a page even while its window is hidden, so check `BrowserWindow.isVisible()`.
 - For app-wide flows such as startup, workspaces, tabs, and settings, verify the full E2E suite in CI
   or locally. To run it locally, omit the spec path from the command above.
 - Before refactoring a flow, land characterization tests. Verify that each test fails when the
