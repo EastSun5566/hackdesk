@@ -10,6 +10,7 @@ import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { registerIpcHandlers } from './ipc-handlers';
+import { refreshDesktopEntry } from './linux-desktop-entry';
 import { preferSecretService, allowSystemKeyringInE2E } from './linux-password-store';
 import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
@@ -180,6 +181,9 @@ app.whenReady().then(async () => {
   }
   registerQuickCaptureGlobalShortcut(windowManager, storedSettings.quickCapture.toggleShortcut);
   tray = createApplicationTray(trayActions, storedSettings.quickCapture.toggleShortcut);
+  refreshDesktopEntry().then((refreshed) => {
+    if (refreshed) writeLog('main', 'pointed the applications menu entry at this AppImage');
+  }, (error) => writeLog('main', 'failed to refresh the applications menu entry', error, 'warn'));
 
   app.on('activate', () => {
     windowManager.handleAppActivation();
