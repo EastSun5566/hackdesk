@@ -33,8 +33,9 @@ jobs:
       - run: pnpm run audit:prod
       - run: pnpm run audit:electron
 
-  # Whether this push touches what the Windows signing and installer test exercises; see
-  # scripts/signing-changes.ts. It runs beside `static`, so it adds no time to the run.
+  # Whether this push touches what the Windows signing and installer test or the Linux auto-update
+  # test exercises; see scripts/signing-changes.ts and scripts/update-changes.ts. It runs beside
+  # `static`, so it adds no time to the run.
   changes:
     timeout-minutes: 5
     runs-on: ubuntu-latest
@@ -42,6 +43,7 @@ jobs:
       contents: read
     outputs:
       signing: ${{ steps.signing.outputs.signing }}
+      updates: ${{ steps.updates.outputs.updates }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +55,10 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/signing-changes.ts "$BASE" "$GITHUB_SHA"
+      - id: updates
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: node scripts/update-changes.ts "$BASE" "$GITHUB_SHA"
 
   unit:
     timeout-minutes: 20
@@ -230,6 +236,14 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
           HACKDESK_PACKAGED_BINARY=/opt/HackDesk/hackdesk HACKDESK_EXPECT_SANDBOX=on xvfb-run --auto-servernum \
             pnpm exec playwright test --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
+      # Builds 900.0.0 and 900.0.1 releases and updates the AppImage and the .deb from a local feed.
+      # About 4 minutes, so it only runs for update-related changes.
+      - name: Test Linux auto-updates
+        if: runner.os == 'Linux' && needs.changes.outputs.updates == 'true'
+        timeout-minutes: 20
+        run: |
+          sudo apt-get install -y --no-install-recommends xdotool
+          scripts/e2e-linux-updates.sh
       - name: Test bundled updater
         shell: bash
         run: |

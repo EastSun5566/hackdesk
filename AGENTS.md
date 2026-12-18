@@ -31,6 +31,11 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   For changes to how windows are created, shown or hidden, also run `scripts/e2e-linux-wayland.sh`
   (Linux, needs mutter). It starts a headless GNOME Wayland session. CI runs it in the first E2E shard.
   Playwright drives a page even while its window is hidden, so check `BrowserWindow.isVisible()`.
+- For changes to auto-updates or to how Linux releases are built, run `scripts/e2e-linux-updates.sh`
+  after `pnpm run build` (Linux, needs Xvfb, xdotool, FUSE 2 and root or passwordless sudo; it
+  installs the .deb). It builds 900.0.0 and 900.0.1 releases and checks that the AppImage and the
+  .deb each update themselves from a local feed. CI runs it when `scripts/update-changes.ts` finds
+  an update-related change.
 - For app-wide flows such as startup, workspaces, tabs, and settings, verify the full E2E suite in CI
   or locally. To run it locally, omit the spec path from the command above.
 - Before refactoring a flow, land characterization tests. Verify that each test fails when the
