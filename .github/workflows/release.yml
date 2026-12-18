@@ -65,6 +65,10 @@ jobs:
             args: --win --x64
           - os: ubuntu-latest
             args: --linux AppImage --x64
+          # Built on an Arm runner rather than cross-built, so the tools that make the AppImage
+          # run on the architecture they package.
+          - os: ubuntu-24.04-arm
+            args: --linux AppImage --arm64
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -180,10 +184,12 @@ jobs:
         run: |
           version="$(node -p "require('./package.json').version")"
           # Betas update manually and keep the version in the AppImage's name; see the build step.
-          appimage="HackDesk-x86_64.AppImage"
+          appimage_prefix="HackDesk"
           if [[ "$IS_BETA" == true ]]; then
-            appimage="HackDesk-$version-x86_64.AppImage"
+            appimage_prefix="HackDesk-$version"
           fi
+          appimage="$appimage_prefix-x86_64.AppImage"
+          appimage_arm64="$appimage_prefix-arm64.AppImage"
           expected_assets=(
             "HackDesk-$version-arm64.dmg"
             "HackDesk-$version-arm64.zip"
@@ -191,9 +197,11 @@ jobs:
             "HackDesk-$version-x64.zip"
             "HackDesk-$version-x64.exe"
             "$appimage"
+            "$appimage_arm64"
             "$RELEASE_CHANNEL.yml"
             "$RELEASE_CHANNEL-mac.yml"
             "$RELEASE_CHANNEL-linux.yml"
+            "$RELEASE_CHANNEL-linux-arm64.yml"
           )
           for asset in "${expected_assets[@]}"; do
             if [[ ! -s "artifacts/$asset" ]]; then
@@ -207,7 +215,7 @@ jobs:
           assets=(artifacts/*)
           for asset in "${assets[@]}"; do
             case "${asset#artifacts/}" in
-              "HackDesk-$version-"*.dmg|"HackDesk-$version-"*.zip|"HackDesk-$version-"*.exe|"$appimage"|"HackDesk-$version-"*.blockmap|"$RELEASE_CHANNEL.yml"|"$RELEASE_CHANNEL-mac.yml"|"$RELEASE_CHANNEL-linux.yml") ;;
+              "HackDesk-$version-"*.dmg|"HackDesk-$version-"*.zip|"HackDesk-$version-"*.exe|"$appimage"|"$appimage_arm64"|"HackDesk-$version-"*.blockmap|"$RELEASE_CHANNEL.yml"|"$RELEASE_CHANNEL-mac.yml"|"$RELEASE_CHANNEL-linux.yml"|"$RELEASE_CHANNEL-linux-arm64.yml") ;;
               *) echo "::error::Unexpected release asset: $asset"; exit 1 ;;
             esac
             test -s "$asset"
