@@ -854,6 +854,22 @@ describe('MarkdownEditor', () => {
     expect(document.activeElement).toBe(editor.querySelector('.cm-content'));
   });
 
+  it('keeps the search panel open when Escape only cancels an input method composition', async () => {
+    const ref = createRef<MarkdownEditorHandle>();
+
+    render(<MarkdownEditor ref={ref} value="# First" onChange={vi.fn()} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+
+    act(() => {
+      ref.current?.openSearch();
+    });
+
+    const searchInput = await waitFor(() => within(editor).getByRole('textbox', { name: 'Find in note' }));
+    fireEvent.keyDown(searchInput, { key: 'Escape', code: 'Escape', isComposing: true });
+
+    expect(editor.querySelector('.cm-hackdesk-search-panel')).not.toBeNull();
+  });
+
   it('hides common markdown syntax on inactive lines while preserving source text', async () => {
     const ref = createRef<MarkdownEditorHandle>();
 

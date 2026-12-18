@@ -132,7 +132,8 @@ export function FolderPickerDialog({ api, open, initialPath, addedPaths = [], on
   }, [descend, entries, goUp, showUpRow]);
 
   const onListKeyDown = (event: React.KeyboardEvent) => {
-    if (loading || error || !listing) return;
+    // Enter that picks an input method's candidate in the filter is the input method's.
+    if (loading || error || !listing || event.nativeEvent.isComposing) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (rowCount === 0) {

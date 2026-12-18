@@ -113,6 +113,14 @@ describe('AiInlinePanel', () => {
     expect(getAiInlineState(view.state).phase).toBe('idle');
   });
 
+  it('stays open when Escape only cancels an input method composition', () => {
+    const { view, renderPanel } = setup();
+    renderPanel();
+    const phase = getAiInlineState(view.state).phase;
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Ask AI or pick a command' }), { key: 'Escape', isComposing: true });
+    expect(getAiInlineState(view.state).phase).toBe(phase);
+  });
+
   it('closes the menu when focus moves outside it, but not when an item is pressed', () => {
     const { view, controller, renderPanel } = setup();
     renderPanel();
