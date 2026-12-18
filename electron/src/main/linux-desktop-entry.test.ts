@@ -53,11 +53,23 @@ Categories=Office;
 `);
   });
 
-  it('leaves the keys of other groups alone', () => {
-    const entry = buildDesktopEntry(`${TEMPLATE}\n[Desktop Action new]\nName=New\nExec=AppRun --new\n`, '/a.AppImage', '/i.png');
+  it('points the actions at the AppImage and leaves their other keys alone', () => {
+    const entry = buildDesktopEntry(
+      `${TEMPLATE}\n[Desktop Action quick-hack]\nName=Quick Hack\nIcon=quick\nExec=AppRun --quick-capture\n`,
+      '/opt/My Apps/HackDesk.AppImage',
+      '/i.png',
+    );
 
-    expect(entry).toContain('[Desktop Action new]\nName=New\nExec=AppRun --new\n');
+    expect(entry).toContain(
+      '[Desktop Action quick-hack]\nName=Quick Hack\nIcon=quick\nExec="/opt/My Apps/HackDesk.AppImage" --quick-capture\n',
+    );
     expect(entry.match(/^Exec=/gm)).toHaveLength(2);
+  });
+
+  it('leaves an action that runs another program alone', () => {
+    const entry = buildDesktopEntry(`${TEMPLATE}\n[Desktop Action web]\nExec=AppRunner --x\n`, '/a.AppImage', '/i.png');
+
+    expect(entry).toContain('[Desktop Action web]\nExec=AppRunner --x\n');
   });
 });
 

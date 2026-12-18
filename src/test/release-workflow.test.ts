@@ -134,6 +134,7 @@ describe('tag release workflow', () => {
   it.each([
     ['2.0.0-rc.1', 'x86_64'],
     ['2.0.0', 'x86_64'],
+    ['2.0.0-rc.1', 'arm64'],
     ['2.0.0', 'arm64'],
   ] as const)('rejects a %s %s AppImage whose name has a version, which updates would rename', (version, arch) => {
     const test = fixture(version);

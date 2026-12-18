@@ -114,6 +114,7 @@ describe('SettingsDialog: shortcuts and updates', () => {
     expect(within(row as HTMLElement).getByText('Checking…')).toBeVisible();
 
     await waitFor(() => expect(within(row as HTMLElement).getByText('Global')).toBeVisible());
+    expect(within(row?.closest('section') as HTMLElement).queryByRole('button', { name: 'About Quick Hack' })).toBeNull();
   });
 
   it('shows unavailable when the quick capture global shortcut is not registered', async () => {
@@ -133,6 +134,27 @@ describe('SettingsDialog: shortcuts and updates', () => {
     const row = screen.getByText('Open or close Quick Hack').closest('li');
     expect(row).not.toBeNull();
     await waitFor(() => expect(within(row as HTMLElement).getByText('Unavailable')).toBeVisible());
+  });
+
+  it.each([
+    [true, 'Requested from your desktop'],
+    [false, 'Unavailable on this desktop'],
+  ])('says the Wayland desktop holds the Quick Hack hotkey (registered: %s)', async (registered, label) => {
+    window.hackdeskAPI = {
+      app: {
+        getQuickCaptureShortcutStatus: vi.fn(async () => ({ shortcut: 'control+alt+h', registered, wayland: true })),
+      },
+      platform: 'linux',
+    } as unknown as typeof window.hackdeskAPI;
+
+    renderSettingsDialog({ platform: 'linux' });
+    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
+
+    const row = screen.getByText('Open or close Quick Hack').closest('li') as HTMLElement;
+    await waitFor(() => expect(within(row).getByText(label)).toBeVisible());
+    // Linux also tells where else Quick Hack opens from.
+    const section = row.closest('section') as HTMLElement;
+    expect(within(section).getByRole('button', { name: 'About Quick Hack' })).toBeVisible();
   });
 
   it('records the global Quick Hack hotkey and checks its registration again once saved', async () => {

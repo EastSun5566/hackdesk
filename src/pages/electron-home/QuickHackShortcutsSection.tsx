@@ -82,11 +82,14 @@ export function QuickHackShortcutsSection({
     || (values[row] !== 'none' && shortcutConfigsOverlap(values[row], defaults[row], platform));
   const display = (row: QuickHackShortcut) => displayShortcutConfig(values[row], platform) || 'Disabled';
 
+  // On Wayland the desktop's portal holds the hotkey and may still ask first, or never pass it on.
   const statusLabel = toggleShortcut === 'none'
     ? 'Off'
     : !status || status.shortcut !== toggleShortcut
       ? 'Checking…'
-      : status.registered ? 'Global' : 'Unavailable';
+      : status.wayland
+        ? status.registered ? 'Requested from your desktop' : 'Unavailable on this desktop'
+        : status.registered ? 'Global' : 'Unavailable';
   const statusWarns = toggleShortcut !== 'none' && status?.shortcut === toggleShortcut && !status.registered;
 
   const problemMessage = (row: QuickHackShortcut, problem: QuickCaptureShortcutProblem, shortcut: string) => {
@@ -154,6 +157,9 @@ export function QuickHackShortcutsSection({
   return (
     <SettingsSection
       title="Quick Hack"
+      help={platform === 'linux'
+        ? 'Without the hotkey, right-click HackDesk in the dock or applications menu and choose Quick Hack, or bind a desktop keyboard shortcut to HackDesk with --quick-capture.'
+        : undefined}
       onRevert={() => {
         setError(null);
         onToggleShortcutChange(DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT);

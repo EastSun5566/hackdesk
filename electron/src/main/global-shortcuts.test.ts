@@ -44,7 +44,7 @@ describe('quick capture global shortcut', () => {
     callback?.();
 
     expect(windowManager.toggleQuickCaptureWindow).toHaveBeenCalledOnce();
-    expect(getQuickCaptureShortcutStatus()).toEqual({ shortcut: 'control+alt+h', registered: true });
+    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: true, wayland: false });
   });
 
   it('logs a warning when registration fails without throwing', () => {
@@ -60,11 +60,11 @@ describe('quick capture global shortcut', () => {
       { accelerator: 'Control+Alt+H' },
       'warn',
     );
-    expect(getQuickCaptureShortcutStatus()).toEqual({ shortcut: 'control+alt+h', registered: false });
+    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: false, wayland: false });
 
     // The next settings save retries, in case the other app let the keys go.
     expect(registerQuickCaptureGlobalShortcut(windowManager, 'control+alt+h', mocks.globalShortcut)).toBe(true);
-    expect(getQuickCaptureShortcutStatus()).toEqual({ shortcut: 'control+alt+h', registered: true });
+    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: true, wayland: false });
   });
 
   it('survives an accelerator the system rejects', () => {
@@ -73,7 +73,7 @@ describe('quick capture global shortcut', () => {
     });
 
     expect(registerQuickCaptureGlobalShortcut({ toggleQuickCaptureWindow: vi.fn() }, 'mod+alt+q', mocks.globalShortcut)).toBe(false);
-    expect(getQuickCaptureShortcutStatus()).toEqual({ shortcut: 'mod+alt+q', registered: false });
+    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'mod+alt+q', registered: false, wayland: false });
   });
 
   it('moves to a hotkey chosen in Settings and lets the old keys go', () => {
@@ -83,7 +83,7 @@ describe('quick capture global shortcut', () => {
     expect(registerQuickCaptureGlobalShortcut(windowManager, 'control+shift+space', mocks.globalShortcut)).toBe(true);
     expect(mocks.globalShortcut.unregister).toHaveBeenCalledWith('Control+Alt+H');
     expect(mocks.globalShortcut.register).toHaveBeenLastCalledWith('Control+Shift+Space', expect.any(Function));
-    expect(getQuickCaptureShortcutStatus()).toEqual({ shortcut: 'control+shift+space', registered: true });
+    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+shift+space', registered: true, wayland: false });
 
     // Applied again unchanged (any settings save), it stays registered without re-registering.
     registerQuickCaptureGlobalShortcut(windowManager, 'control+shift+space', mocks.globalShortcut);
@@ -93,7 +93,7 @@ describe('quick capture global shortcut', () => {
     expect(registerQuickCaptureGlobalShortcut(windowManager, 'none', mocks.globalShortcut)).toBe(false);
     expect(mocks.globalShortcut.unregister).toHaveBeenLastCalledWith('Control+Shift+Space');
     expect(mocks.globalShortcut.register).toHaveBeenCalledTimes(2);
-    expect(getQuickCaptureShortcutStatus()).toEqual({ shortcut: 'none', registered: false });
+    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'none', registered: false, wayland: false });
   });
 
   it('unregisters the quick capture shortcut', () => {
@@ -102,6 +102,17 @@ describe('quick capture global shortcut', () => {
     unregisterQuickCaptureGlobalShortcut(mocks.globalShortcut);
 
     expect(mocks.globalShortcut.unregister).toHaveBeenCalledWith('Control+Alt+H');
-    expect(getQuickCaptureShortcutStatus()).toEqual({ shortcut: 'control+alt+h', registered: false });
+    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: false, wayland: false });
+  });
+
+  it('reports a Wayland session, where the desktop portal holds the hotkey', () => {
+    const wayland = { WAYLAND_DISPLAY: 'wayland-0' };
+    const status = (deps: Parameters<typeof getQuickCaptureShortcutStatus>[0]) => getQuickCaptureShortcutStatus(deps).wayland;
+
+    expect(status({ platform: 'linux', env: wayland, ozonePlatform: () => '' })).toBe(true);
+    // Forced onto XWayland, Electron grabs the keys from the X server itself.
+    expect(status({ platform: 'linux', env: wayland, ozonePlatform: () => 'x11' })).toBe(false);
+    expect(status({ platform: 'linux', env: {}, ozonePlatform: () => '' })).toBe(false);
+    expect(status({ platform: 'darwin', env: wayland, ozonePlatform: () => '' })).toBe(false);
   });
 });

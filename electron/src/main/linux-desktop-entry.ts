@@ -72,9 +72,9 @@ function unescapeString(value: string) {
 }
 
 /**
- * The entry for an AppImage, from the one inside it (name, comment, categories, version). Its
- * `Exec=AppRun` only works inside the AppImage, so Exec points at the AppImage itself, and
- * TryExec hides the entry once the file is gone.
+ * The entry for an AppImage, from the one inside it (name, comment, categories, version, actions
+ * such as Quick Hack). Its `Exec=AppRun` only works inside the AppImage, so Exec, the actions'
+ * included, points at the AppImage itself, and TryExec hides the entry once the file is gone.
  */
 export function buildDesktopEntry(template: string, appImage: string, iconPath: string) {
   const lines: string[] = [];
@@ -83,7 +83,8 @@ export function buildDesktopEntry(template: string, appImage: string, iconPath: 
     const header = line.match(/^\[(.+)\]\s*$/);
     if (header) group = header[1];
     if (group === 'Desktop Entry' && /^(Exec|TryExec|Icon|X-HackDesk-[^=]*)=/.test(line)) continue;
-    lines.push(line);
+    const actionExec = group.startsWith('Desktop Action ') && line.match(/^Exec=AppRun( .*)?$/);
+    lines.push(actionExec ? `Exec=${quoteExecArgument(appImage)}${actionExec[1] ?? ''}` : line);
     if (header && group === 'Desktop Entry') {
       lines.push(
         `Exec=${quoteExecArgument(appImage)} %U`,

@@ -158,6 +158,17 @@
       "category": "Office",
       "syncDesktopName": true,
       "executableArgs": [],
+      "desktop": {
+        "entry": {
+          "Actions": "quick-hack;"
+        },
+        "desktopActions": {
+          "quick-hack": {
+            "Name": "Quick Hack",
+            "Exec": "AppRun --quick-capture"
+          }
+        }
+      },
       "target": [
         "AppImage"
       ],
