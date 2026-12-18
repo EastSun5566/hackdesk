@@ -20,8 +20,9 @@ Use this prompt to install HackDesk with an agent.
 | macOS, Intel | `-x64.zip` or `-x64.dmg` | Extract the ZIP or mount the DMG; move `HackDesk.app` to Applications. |
 | Windows, x64 | `-x64.exe` | Run the installer. |
 | Linux, x64 | `-x86_64.AppImage` | Make the downloaded AppImage executable, then launch it. |
+| Linux, Arm64 | `-arm64.AppImage` | Make the downloaded AppImage executable, then launch it. |
 
-Choose a build that matches the processor. The Windows and Linux beta builds are x64.
+Choose a build that matches the processor. On Linux, run `uname -m`: `x86_64` means x64; `aarch64` means Arm64. The Windows builds are x64. Older releases have no Arm64 AppImage; if the selected release has none, say that there is no Arm64 Linux build of it rather than offering the x64 one.
 
 ## Download and verify
 

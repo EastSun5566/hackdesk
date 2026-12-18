@@ -68,7 +68,7 @@ Download and run the x64 installer. An unsigned beta can show a Microsoft Defend
 
 ### Linux
 
-Save the x64 AppImage under a name without a version number, then make it executable. Replace the example filename with your download.
+Download the AppImage for your processor: `x86_64` for most PCs, `arm64` for Arm machines such as a Raspberry Pi 5 or a Snapdragon laptop (`uname -m` prints `aarch64` there). Save it under a name without a version number, then make it executable. Replace the example filename with your download.
 
 ```sh
 mkdir -p ~/Applications
@@ -77,7 +77,7 @@ chmod +x ~/Applications/HackDesk.AppImage
 ~/Applications/HackDesk.AppImage
 ```
 
-Stable releases name the file `HackDesk-x86_64.AppImage`, without a version number, and update it in place. Beta file names include the version. If the name of your file contains a version number, an update saves the new version under a new name and deletes the old file, so the `hackdesk` command and launchers you made yourself that point to the old name stop working.
+Stable releases name the files `HackDesk-x86_64.AppImage` and `HackDesk-arm64.AppImage`, without a version number, and update them in place. Beta file names include the version. If the name of your file contains a version number, an update saves the new version under a new name and deletes the old file, so the `hackdesk` command and launchers you made yourself that point to the old name stop working.
 
 To open HackDesk from your applications menu, choose **Settings → General → Add to Menu**. HackDesk writes `hackdesk.desktop` to `~/.local/share/applications` and keeps it pointing at the AppImage when an update renames the file. On Wayland desktops that let apps register global shortcuts (KDE Plasma, GNOME 48 and later), the Quick Hack shortcut needs this entry: start HackDesk from the menu so the desktop can tell which app asks for the shortcut.
 

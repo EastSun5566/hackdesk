@@ -16,6 +16,7 @@ const PLATFORM_ASSETS: Array<Omit<ReleaseLink, 'fileName' | 'url'> & { suffix: R
   { platform: 'macos', label: 'macOS · Intel', suffix: /[-_]x64\.dmg$/ },
   { platform: 'windows', label: 'Windows · x64', suffix: /[-_]x64(?:-setup)?\.exe$/ },
   { platform: 'linux', label: 'Linux · x64 AppImage', suffix: /[-_](?:x86_64|amd64)\.AppImage$/ },
+  { platform: 'linux', label: 'Linux · Arm64 AppImage', suffix: /[-_](?:arm64|aarch64)\.AppImage$/ },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,9 +109,10 @@ function newestRelease(releases: GitHubRelease[], channel: 'stable' | 'beta', pr
 /** Links only to installers that the release actually published. */
 export function getReleaseLinks(release: GitHubRelease): ReleaseLink[] {
   const version = release.tag_name.slice(1);
-  // Stable releases publish the AppImage without a version, so updates replace it in place.
+  // Stable releases publish the AppImages without a version, so updates replace them in place.
   const ownAssets = release.assets.filter(({ name }) => (
-    name.startsWith(`HackDesk-${version}-`) || name.startsWith(`HackDesk_${version}_`) || name === 'HackDesk-x86_64.AppImage'
+    name.startsWith(`HackDesk-${version}-`) || name.startsWith(`HackDesk_${version}_`)
+    || /^HackDesk-(?:x86_64|arm64)\.AppImage$/.test(name)
   ));
   return PLATFORM_ASSETS.flatMap(({ suffix, ...platform }) => {
     const asset = ownAssets.find(({ name }) => suffix.test(name));

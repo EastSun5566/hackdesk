@@ -136,6 +136,25 @@ describe('buildDocsReleaseData', () => {
     expect(findLegacyUpdaterRelease([v2, beta4, v015])?.tag_name).toBe('v0.1.5');
   });
 
+  it('links the Arm64 AppImage of a beta and of a stable release', () => {
+    const beta = release('v2.1.0-beta.1', [...electronAssets('2.1.0-beta.1', 'beta'), 'HackDesk-2.1.0-beta.1-arm64.AppImage']);
+    const stable = release('v2.1.0', [
+      ...electronAssets('2.1.0', 'latest').filter((name) => !name.endsWith('.AppImage')),
+      'HackDesk-x86_64.AppImage', 'HackDesk-arm64.AppImage', 'latest-linux.yml', 'latest-linux-arm64.yml',
+    ]);
+    const linux = (section: ReturnType<typeof buildDocsReleaseData>['beta']) => section?.links
+      .filter(({ platform }) => platform === 'linux').map(({ label, fileName }) => [label, fileName]);
+
+    expect(linux(buildDocsReleaseData([beta, v015]).beta)).toEqual([
+      ['Linux · x64 AppImage', 'HackDesk-2.1.0-beta.1-x86_64.AppImage'],
+      ['Linux · Arm64 AppImage', 'HackDesk-2.1.0-beta.1-arm64.AppImage'],
+    ]);
+    expect(linux(buildDocsReleaseData([stable, v015]).stable)).toEqual([
+      ['Linux · x64 AppImage', 'HackDesk-x86_64.AppImage'],
+      ['Linux · Arm64 AppImage', 'HackDesk-arm64.AppImage'],
+    ]);
+  });
+
   it('does not offer a tag whose prerelease flag disagrees with its channel', () => {
     const data = buildDocsReleaseData([release('v2.1.0', electronAssets('2.1.0', 'latest'), { prerelease: true }), v015]);
     expect(data.stable?.version).toBe('0.1.5');
