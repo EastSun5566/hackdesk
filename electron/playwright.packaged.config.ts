@@ -3,5 +3,5 @@ import smokeConfig from './playwright.config';
 
 export default defineConfig(smokeConfig, {
   testIgnore: [],
-  testMatch: '**/packaged-startup.spec.ts',
+  testMatch: ['**/packaged-startup.spec.ts', '**/linux-updates.spec.ts'],
 });

@@ -18,11 +18,11 @@ const repoRoot = resolve(import.meta.dirname, '..');
 
 export default defineConfig({
   testDir: './e2e',
-  // packaged-startup.spec.ts needs a packaged binary on disk; the regular E2E run
-  // (`pnpm run test:smoke`, and the `e2e` shard jobs in CI) has none. Exclude it here so
-  // it only runs from the `package` job after `pnpm run package:check` produces
-  // the binary on the same runner.
-  testIgnore: '**/packaged-startup.spec.ts',
+  // packaged-startup.spec.ts needs a packaged binary on disk, and linux-updates.spec.ts the
+  // releases scripts/e2e-linux-updates.sh builds; the regular E2E run (`pnpm run test:smoke`, and
+  // the `e2e` shard jobs in CI) has neither. Exclude them here so they only run from the `package`
+  // job, after the binaries are built on the same runner.
+  testIgnore: ['**/packaged-startup.spec.ts', '**/linux-updates.spec.ts'],
   // Every test launches its own app with its own home directory, so tests can run side by side,
   // and CI shards split the suite test by test (`--shard`), not file by file.
   // Each CI shard stays serial on its small runner; visible local runs too, since windows fight
