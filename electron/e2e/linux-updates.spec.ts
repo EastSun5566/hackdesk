@@ -93,23 +93,31 @@ async function home() {
 }
 
 /**
- * Starts a HackDesk with DevTools on CDP_PORT. `asRoot` runs it through sudo: electron-updater
- * installs a .deb with dpkg, and from a normal user it asks for the password through pkexec,
- * which needs a desktop's polkit agent.
+ * A pkexec for a desktop without a polkit agent. From a normal user, electron-updater installs a
+ * .deb with `pkexec --disable-internal-agent /bin/bash -c 'dpkg -i …'`, and pkexec asks for the
+ * password through the desktop's agent. This one uses sudo, which must not ask.
  */
-function launch(binary: string, homeDirectory: string, { asRoot = false } = {}) {
+async function pkexecWithoutAgent() {
+  const directory = await mkdtemp(join(tmpdir(), 'hackdesk-pkexec-'));
+  await writeFile(join(directory, 'pkexec'), [
+    '#!/bin/sh',
+    '[ "$1" = --disable-internal-agent ] && shift',
+    'exec sudo -n "$@"',
+    '',
+  ].join('\n'), { mode: 0o755 });
+  return directory;
+}
+
+/** Starts a HackDesk with DevTools on CDP_PORT, as the user running the test. */
+function launch(binary: string, homeDirectory: string, { path = process.env.PATH } = {}) {
   const args = [
     `--user-data-dir=${join(homeDirectory, 'user-data')}`,
     `--hackdesk-home=${homeDirectory}`,
     `--remote-debugging-port=${CDP_PORT}`,
     // Chromium refuses to sandbox root.
-    ...(isRoot || asRoot ? ['--no-sandbox'] : []),
+    ...(isRoot ? ['--no-sandbox'] : []),
   ];
-  const env = { ...process.env, HOME: homeDirectory };
-  const display = ['DISPLAY', 'XAUTHORITY'].map((name) => `${name}=${process.env[name] ?? ''}`);
-  const app = asRoot && !isRoot
-    ? spawn('sudo', ['env', ...display, `HOME=${homeDirectory}`, binary, ...args], { env })
-    : spawn(binary, args, { env });
+  const app = spawn(binary, args, { env: { ...process.env, HOME: homeDirectory, PATH: path } });
   // Attached to the report, which CI uploads when a test fails.
   let output = '';
   app.stdout.on('data', (chunk) => { output += chunk; });
@@ -118,14 +126,10 @@ function launch(binary: string, homeDirectory: string, { asRoot = false } = {}) 
     app,
     async stop() {
       await test.info().attach(`${binary} output`, { body: output, contentType: 'text/plain' });
-      // Killing what we spawned is not enough: the AppImage runtime and sudo each leave the app
-      // running, and a leftover app keeps CDP_PORT. Every process of this app has our profile.
-      const sudo = asRoot && !isRoot ? ['sudo'] : [];
-      const pattern = `--user-data-dir=${join(homeDirectory, 'user-data')}`;
-      const signal = async (...args: string[]) => {
-        const [command, ...rest] = [...sudo, ...args, '-f', '--', pattern];
-        return run(command, rest).then(() => true, () => false);
-      };
+      // Killing what we spawned is not enough: the AppImage runtime leaves the app running, and
+      // a leftover app keeps CDP_PORT. Every process of this app has our profile.
+      const signal = (...command: string[]) => run(command[0], [...command.slice(1), '-f', '--', args[0]])
+        .then(() => true, () => false);
       await signal('pkill', '-KILL');
       await expect.poll(() => signal('pgrep'), { message: 'HackDesk processes left running' }).toBe(false);
       if (app.exitCode === null) app.kill('SIGKILL');
@@ -167,7 +171,7 @@ function exited(app: ChildProcess) {
 }
 
 /** Runs HackDesk 900.0.0, accepts the 900.0.1 update, and quits, which installs it. */
-async function update(binary: string, options?: { asRoot?: boolean }) {
+async function update(binary: string, options?: { path?: string }) {
   const homeDirectory = await home();
   const { app, stop } = launch(binary, homeDirectory, options);
   try {
@@ -181,10 +185,6 @@ async function update(binary: string, options?: { asRoot?: boolean }) {
     await page.evaluate(() => window.close()).catch(() => undefined);
     await browser.close().catch(() => undefined);
     await exited(app);
-    // A HackDesk run as root leaves its files to root.
-    if (options?.asRoot && !isRoot) {
-      await run('sudo', ['chown', '-R', `${process.getuid?.()}:${process.getgid?.()}`, homeDirectory]);
-    }
     const logs = join(homeDirectory, 'user-data', 'logs');
     const [session] = await readdir(logs);
     return await readFile(join(logs, session, 'updater.log'), 'utf8');
@@ -194,8 +194,8 @@ async function update(binary: string, options?: { asRoot?: boolean }) {
 }
 
 /** The version HackDesk at `binary` reports once it starts. */
-async function startedVersion(binary: string, options?: { asRoot?: boolean }) {
-  const { app, stop } = launch(binary, await home(), options);
+async function startedVersion(binary: string) {
+  const { app, stop } = launch(binary, await home());
   try {
     const { browser, page } = await mainPage(app);
     const userAgent = await page.evaluate(() => navigator.userAgent);
@@ -225,7 +225,7 @@ test('the AppImage replaces itself, even when it carries the .deb\'s package-typ
   expect(await startedVersion(appImage)).toBe('900.0.1');
 });
 
-test('the .deb installs the next .deb with dpkg', async () => {
+test('the .deb installs the next .deb with dpkg, through pkexec from a normal user', async () => {
   const sudo = isRoot ? [] : ['sudo'];
   const [command, ...args] = [...sudo, 'apt-get', 'install', '-y', '--allow-downgrades', await release('old', '.deb')];
   await run(command, args);
@@ -233,10 +233,13 @@ test('the .deb installs the next .deb with dpkg', async () => {
   expect(await installed()).toBe('900.0.0');
   requests.length = 0;
 
-  const log = await update('/opt/HackDesk/hackdesk', { asRoot: true });
+  const pkexec = await pkexecWithoutAgent();
+  const log = await update('/opt/HackDesk/hackdesk', { path: `${pkexec}:${process.env.PATH}` });
 
   expect(requests.some((name) => name.endsWith('.deb'))).toBe(true);
+  // As a normal user it asks for the password, as on a desktop; as root it needs none.
+  expect(log).toContain(isRoot ? 'Running as root' : 'using sudo to install: pkexec,--disable-internal-agent');
   expect(log).toContain('dpkg');
   await expect.poll(installed, { timeout: 60_000 }).toBe('900.0.1');
-  expect(await startedVersion('/opt/HackDesk/hackdesk', { asRoot: true })).toBe('900.0.1');
+  expect(await startedVersion('/opt/HackDesk/hackdesk')).toBe('900.0.1');
 });
