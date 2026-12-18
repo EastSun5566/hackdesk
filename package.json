@@ -170,7 +170,8 @@
         }
       },
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
       "extraResources": [
         {
@@ -179,6 +180,21 @@
         }
       ],
       "artifactName": "${productName}-${version}-${arch}.${ext}"
+    },
+    "deb": {
+      "synopsis": "A hackable HackMD desktop application",
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Actions": "quick-hack;"
+        },
+        "desktopActions": {
+          "quick-hack": {
+            "Name": "Quick Hack",
+            "Exec": "/opt/HackDesk/hackdesk --quick-capture"
+          }
+        }
+      }
     }
   },
   "dependencies": {
