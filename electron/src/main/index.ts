@@ -76,6 +76,13 @@ if (!gotLock) {
   app.on('second-instance', (_event, argv, workingDirectory) => {
     if (pathOpener.openCommandLine(argv, workingDirectory)) return;
     if (!startupComplete) return;
+    // A desktop keyboard shortcut bound to `hackdesk --quick-capture` acts like the global hotkey,
+    // which a Wayland desktop without the GlobalShortcuts portal (GNOME 46) cannot give apps.
+    if (argv.includes('--quick-capture')) {
+      writeLog('main', 'second instance requested Quick Hack');
+      windowManager.toggleQuickCaptureWindow();
+      return;
+    }
     writeLog('main', 'second instance requested focus');
     windowManager.showAndFocusMainWindow();
   });

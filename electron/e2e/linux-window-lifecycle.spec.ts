@@ -147,3 +147,21 @@ test('launching HackDesk again while only Quick Hack is open brings a window bac
     await expect(reopened.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
   } finally { await kill(app); }
 });
+
+test('launching HackDesk again with --quick-capture opens Quick Hack, as a desktop keyboard shortcut does', async () => {
+  const { app, args, env } = await launch();
+  try {
+    const main = await mainPage(app);
+    await expect(main.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+    await quickHackPage(app);
+    await quickHackWindow(app, 'close');
+    const quickHackVisible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
+      .find(window => window.webContents.getURL().includes('#/quick-capture'))?.isVisible() ?? false);
+    await expect.poll(quickHackVisible).toBe(false);
+
+    const electronBinary = createRequire(import.meta.url)('electron') as unknown as string;
+    await promisify(execFile)(electronBinary, [...args, '--no-sandbox', '--quick-capture'], { cwd: repoRoot, env, timeout: 30_000 });
+
+    await expect.poll(quickHackVisible).toBe(true);
+  } finally { await kill(app); }
+});
