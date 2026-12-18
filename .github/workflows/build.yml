@@ -246,7 +246,7 @@ jobs:
           HACKDESK_PACKAGED_BINARY=/opt/HackDesk/hackdesk HACKDESK_EXPECT_SANDBOX=on xvfb-run --auto-servernum \
             pnpm exec playwright test --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
       # Builds 900.0.0 and 900.0.1 releases and updates the AppImage and the .deb from a local feed.
-      # About 4 minutes, so it only runs for update-related changes.
+      # About 2 minutes on x64 and 3 on Arm, so it only runs for update-related changes.
       - name: Test Linux auto-updates
         if: runner.os == 'Linux' && needs.changes.outputs.updates == 'true'
         timeout-minutes: 20
