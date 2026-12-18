@@ -47,13 +47,24 @@ async function rendererSandbox(pid: number | undefined): Promise<string> {
   return renderers.some((entry) => entry.args.includes('--no-sandbox')) ? 'off (--no-sandbox)' : 'on';
 }
 
-/** The desktop entry inside an AppImage: what app menus and desktop integration tools install. */
-async function appImageDesktopEntry(appImage: string): Promise<Record<string, string>> {
+/**
+ * The desktop entry inside an AppImage, by group (`Desktop Entry`, `Desktop Action quick-hack`):
+ * what app menus and desktop integration tools install.
+ */
+async function appImageDesktopEntry(appImage: string): Promise<Record<string, Record<string, string>>> {
   const dir = await mkdtemp(join(tmpdir(), 'hackdesk-appimage-entry-'));
   await promisify(execFile)(appImage, ['--appimage-extract', '*.desktop'], { cwd: dir });
   const [entry] = (await readdir(join(dir, 'squashfs-root'))).filter((name) => name.endsWith('.desktop'));
   const text = await readFile(join(dir, 'squashfs-root', entry), 'utf8');
-  return Object.fromEntries([...text.matchAll(/^([A-Za-z-]+)=(.*)$/gm)].map(([, key, value]) => [key, value]));
+  const groups: Record<string, Record<string, string>> = {};
+  let group: Record<string, string> = {};
+  for (const line of text.split('\n')) {
+    const header = line.match(/^\[(.+)\]$/);
+    if (header) groups[header[1]] = group = {};
+    const pair = line.match(/^([A-Za-z-]+)=(.*)$/);
+    if (pair) group[pair[1]] = pair[2];
+  }
+  return groups;
 }
 
 /** WM_CLASS class names of the X11 top-level windows titled `title`, as `xwininfo` lists them. */
@@ -171,10 +182,14 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
       console.log(`AppImage renderer sandbox: ${sandbox}`);
       const expectedSandbox = process.env.HACKDESK_EXPECT_APPIMAGE_SANDBOX;
       if (expectedSandbox) expect(sandbox).toBe(expectedSandbox === 'on' ? 'on' : 'off (--no-sandbox)');
-      const entry = await appImageDesktopEntry(bin);
+      const groups = await appImageDesktopEntry(bin);
+      const entry = groups['Desktop Entry'];
       // The menu entry starts the AppImage as this test does, without --no-sandbox: AppRun turns
       // the sandbox off by itself only where user namespaces are unavailable.
       expect(entry.Exec).toBe('AppRun %U');
+      // Right-clicking the dock or menu icon offers Quick Hack, started the same way.
+      expect(entry.Actions).toBe('quick-hack;');
+      expect(groups['Desktop Action quick-hack']).toEqual({ Name: 'Quick Hack', Exec: 'AppRun --quick-capture' });
       // Docks and app menus tie a running window to its desktop entry by StartupWMClass, case and
       // all; desktop integration tools rename the entry, so the file name cannot do it for them.
       await expect.poll(() => x11WindowClasses(productName)).toContain(entry.StartupWMClass);
