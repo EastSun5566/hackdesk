@@ -2,6 +2,8 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import type { DesktopEntryStatus } from '../../../src/lib/electron-api';
+
 /**
  * Adds the HackDesk AppImage to the Linux applications menu: a `hackdesk.desktop` entry under
  * `$XDG_DATA_HOME/applications` and its icon. An AppImage brings none of its own.
@@ -11,15 +13,6 @@ import path from 'node:path';
  * app in a scope named after the entry (`app-gnome-hackdesk-1234.scope`), and the portal reads the
  * app ID from it. Started some other way, the portal sees no app and binds no shortcut.
  */
-
-export type DesktopEntryStatus =
-  /** Not an AppImage: a package or a build from source brings its own entry, or none. */
-  | 'unavailable'
-  | 'missing'
-  /** HackDesk wrote it, for this AppImage. */
-  | 'installed'
-  /** Someone else wrote a `hackdesk.desktop`; HackDesk leaves it alone. */
-  | 'external';
 
 const ENTRY_NAME = 'hackdesk.desktop';
 /** Names the AppImage the entry was written for, and marks it as HackDesk's own. */
@@ -46,14 +39,16 @@ function context({ env = process.env, platform = process.platform, homedir = os.
 }
 
 /**
- * Whether an Exec line can start this path. GLib looks for the program before it turns `%%` back
- * into `%`, so GNOME drops an entry for a path with `%` in it; a line break cannot be quoted.
+ * Whether an Exec line can start this path. GLib reads an entry in two passes: when it loads the
+ * entry it checks that the Exec program exists, taking `%%` literally, and only when it launches
+ * does it turn `%%` into `%`. So GNOME drops an entry for a path with `%` in it. A line break
+ * cannot be quoted at all.
  */
 function canLaunch(appImage: string) {
   return ![...appImage].some((char) => char === '%' || char.charCodeAt(0) < 0x20);
 }
 
-/** A desktop-entry string value: backslashes and line breaks escaped. */
+/** A desktop-entry string value: backslashes escaped (paths with line breaks are refused). */
 function escapeString(value: string) {
   return value.replace(/\\/g, '\\\\');
 }
@@ -134,11 +129,28 @@ async function writeFileAtomic(file: string, data: string | Buffer) {
   await fs.rename(temp, file);
 }
 
+/**
+ * The AppImage's icon: the top-level link electron-builder adds, named after the icon source, or
+ * the copy it links to. Null when there is neither.
+ */
+async function readAppIcon(appDir: string) {
+  for (const icon of ['hackdesk.png', 'usr/share/icons/hicolor/512x512/apps/hackdesk.png']) {
+    try {
+      return await fs.readFile(path.join(appDir, icon));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
+  return null;
+}
+
 async function writeEntry(appImage: string, appDir: string, entryPath: string, iconPath: string) {
   const template = await readEntry(path.join(appDir, ENTRY_NAME)) ?? FALLBACK_TEMPLATE;
-  // The icon inside the AppImage is gone once it quits, so the entry gets a copy.
-  await writeFileAtomic(iconPath, await fs.readFile(path.join(appDir, 'hackdesk.png')));
-  await writeFileAtomic(entryPath, buildDesktopEntry(template, appImage, iconPath));
+  // The icon inside the AppImage is gone once it quits, so the entry gets a copy. Without one,
+  // the entry still works and names the icon, for an icon theme that has it.
+  const icon = await readAppIcon(appDir);
+  if (icon) await writeFileAtomic(iconPath, icon);
+  await writeFileAtomic(entryPath, buildDesktopEntry(template, appImage, icon ? iconPath : 'hackdesk'));
 }
 
 /** Adds or removes HackDesk's own entry; an external one is left as it is. */

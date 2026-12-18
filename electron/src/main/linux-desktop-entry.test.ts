@@ -111,6 +111,21 @@ describe('the applications menu entry', () => {
     await expect(readFile(iconPath(), 'utf8')).rejects.toThrow(/ENOENT/);
   });
 
+  it('falls back to the icon under usr/share, then to the icon name, when the top-level icon is missing', async () => {
+    await rm(join(appDir, 'hackdesk.png'));
+
+    await setDesktopEntryInstalled(true, deps());
+    await expect(readFile(iconPath(), 'utf8')).resolves.toBe('png');
+    expect(await readFile(entryPath(), 'utf8')).toContain(`Icon=${iconPath()}\n`);
+
+    await setDesktopEntryInstalled(false, deps());
+    await rm(join(appDir, 'usr'), { recursive: true });
+
+    await expect(setDesktopEntryInstalled(true, deps())).resolves.toBe('installed');
+    expect(await readFile(entryPath(), 'utf8')).toContain('Icon=hackdesk\n');
+    await expect(readFile(iconPath(), 'utf8')).rejects.toThrow(/ENOENT/);
+  });
+
   it('writes under XDG_DATA_HOME when it is set', async () => {
     env.XDG_DATA_HOME = join(home, 'data');
 
