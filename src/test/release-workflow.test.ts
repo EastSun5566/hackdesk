@@ -21,7 +21,9 @@ function stepScript(name: string) {
 const isBeta = (version: string) => version.includes('-beta.');
 // Releases that update themselves ship the AppImage without a version: electron-updater replaces a
 // file named that way in place, and renames (and deletes) one whose name has a version in it.
-const appImageName = (version: string) => (isBeta(version) ? `HackDesk-${version}-x86_64.AppImage` : 'HackDesk-x86_64.AppImage');
+const appImageName = (version: string, arch: 'x86_64' | 'arm64' = 'x86_64') => (
+  isBeta(version) ? `HackDesk-${version}-${arch}.AppImage` : `HackDesk-${arch}.AppImage`
+);
 
 function fixture(version = '2.0.0-beta.7', state = 'missing') {
   const directory = mkdtempSync(join(tmpdir(), 'hackdesk-release-'));
@@ -31,8 +33,8 @@ function fixture(version = '2.0.0-beta.7', state = 'missing') {
   const names = [
     ...['arm64.dmg', 'arm64.zip', 'x64.dmg', 'x64.zip', 'x64.exe', 'x64.exe.blockmap']
       .map((suffix) => `HackDesk-${version}-${suffix}`),
-    appImageName(version),
-    `${channel}.yml`, `${channel}-mac.yml`, `${channel}-linux.yml`,
+    appImageName(version), appImageName(version, 'arm64'),
+    `${channel}.yml`, `${channel}-mac.yml`, `${channel}-linux.yml`, `${channel}-linux-arm64.yml`,
   ];
   for (const name of names) {
     writeFileSync(join(directory, 'artifacts', name), name.endsWith('.yml') ? `version: ${version}\n` : 'binary');
@@ -129,13 +131,33 @@ describe('tag release workflow', () => {
     expect(calls[publish]).toContain('--notes Release notes');
   });
 
-  it.each(['2.0.0-rc.1', '2.0.0'])('rejects a %s AppImage whose name has a version, which updates would rename', (version) => {
+  it.each([
+    ['2.0.0-rc.1', 'x86_64'],
+    ['2.0.0', 'x86_64'],
+    ['2.0.0', 'arm64'],
+  ] as const)('rejects a %s %s AppImage whose name has a version, which updates would rename', (version, arch) => {
     const test = fixture(version);
-    const appImage = join(test.directory, 'artifacts', appImageName(version));
-    writeFileSync(join(test.directory, 'artifacts', `HackDesk-${version}-x86_64.AppImage`), readFileSync(appImage));
+    const appImage = join(test.directory, 'artifacts', appImageName(version, arch));
+    writeFileSync(join(test.directory, 'artifacts', `HackDesk-${version}-${arch}.AppImage`), readFileSync(appImage));
     rmSync(appImage);
     expect(test.publish().status).not.toBe(0);
     expect(test.read('calls')).toBe('');
+  });
+
+  it.each(['2.0.0-beta.7', '2.0.0'])('requires the %s arm64 AppImage and its update metadata', (version) => {
+    for (const name of [appImageName(version, 'arm64'), `${fixture(version).channel}-linux-arm64.yml`]) {
+      const test = fixture(version);
+      rmSync(join(test.directory, 'artifacts', name));
+      const result = test.publish();
+      expect(result.status).not.toBe(0);
+      expect(result.stdout + result.stderr).toContain(`Missing or empty release asset: ${name}`);
+      expect(test.read('calls')).toBe('');
+    }
+  });
+
+  it('builds the Linux AppImage on an Arm runner as well as an x64 one', () => {
+    expect(workflow).toContain('          - os: ubuntu-latest\n            args: --linux AppImage --x64\n');
+    expect(workflow).toContain('          - os: ubuntu-24.04-arm\n            args: --linux AppImage --arm64\n');
   });
 
   it.each([

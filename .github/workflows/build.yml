@@ -146,7 +146,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
+        # ubuntu-24.04-arm packages and starts the arm64 AppImage that releases ship.
+        os: [macos-latest, ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -160,6 +161,10 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      # The Arm runner image has fewer tools than the x64 one.
+      - name: Install Xvfb
+        if: runner.os == 'Linux'
+        run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb)
       - run: pnpm exec vitest run electron/src/main/local-vault-service.test.ts electron/src/main/settings.test.ts electron/src/main/renderer-url.test.ts scripts/electron-build.test.ts scripts/electron-dev.test.ts scripts/electron-bundle.test.ts scripts/third-party-notices.test.ts scripts/check-packaged-contents.test.ts electron/src/main/command-line/hackdesk-script.test.ts electron/src/main/command-line/command-install.test.ts
       - run: pnpm run package:check
         env:
@@ -202,11 +207,12 @@ jobs:
       # does: mounted through FUSE (libfuse2 is not installed by default since Ubuntu 22.04) and
       # launched by its AppRun, without --no-sandbox. The log reports whether the sandbox ran.
       - name: Test the Linux AppImage
-        if: matrix.os == 'ubuntu-latest'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfuse2t64 x11-utils
-          pnpm exec electron-builder --linux AppImage --prepackaged release/electron/linux-unpacked --publish never
+          # linux-unpacked on x64, linux-arm64-unpacked on Arm.
+          pnpm exec electron-builder --linux AppImage --prepackaged "$(ls -d release/electron/linux*-unpacked)" --publish never
           HACKDESK_PACKAGED_BINARY="$(ls release/electron/*.AppImage)"
           export HACKDESK_PACKAGED_BINARY
           # Both sides of AppRun's sandbox probe. With Ubuntu's AppArmor restriction on unprivileged
