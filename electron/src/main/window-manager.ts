@@ -35,6 +35,7 @@ export function isGrantedRendererPermission(permission: string, url: string | un
   return permission === 'local-fonts' && Boolean(url) && isTrustedRendererUrl(url!);
 }
 import { createUnresponsiveSampler } from './unresponsive-sampler';
+import { centerInWorkArea, mainWindowMinimumSize } from './window-geometry';
 import { persistWindowState, readWindowState } from './window-state';
 
 const PRESENTATION_BACKGROUND_COLOR = '#191919';
@@ -919,12 +920,7 @@ export class WindowManager {
     const isMac = process.platform === 'darwin';
     const rendererUrl = options.initialUrl ?? getRendererEntryUrl();
     const workArea = screen.getPrimaryDisplay().workArea;
-    const centeredFallback = {
-      width: DEFAULT_WINDOW_SIZE.width,
-      height: DEFAULT_WINDOW_SIZE.height,
-      x: workArea.x + Math.round((workArea.width - DEFAULT_WINDOW_SIZE.width) / 2),
-      y: workArea.y + Math.round((workArea.height - DEFAULT_WINDOW_SIZE.height) / 2),
-    };
+    const centeredFallback = centerInWorkArea(DEFAULT_WINDOW_SIZE, workArea);
     // Later windows cascade off the focused one; the first one restores the saved bounds.
     const anchor = this.getMainWindow();
     const anchorBounds = anchor && !anchor.isDestroyed() ? anchor.getBounds() : null;
@@ -936,12 +932,13 @@ export class WindowManager {
       y: anchorBounds.y + 32 + 80 < anchorArea.y + anchorArea.height ? anchorBounds.y + 32 : anchorArea.y,
     } : centeredFallback;
     const windowState = anchorBounds ? { bounds: fallbackBounds, isMaximized: false } : readWindowState(fallbackBounds);
+    const minimumSize = mainWindowMinimumSize(screen.getDisplayMatching(windowState.bounds ?? fallbackBounds).workArea ?? workArea);
 
     const platformOverride = getRendererPlatformOverride();
     const window = new BrowserWindow({
       ...windowState.bounds,
-      minWidth: 900,
-      minHeight: 620,
+      minWidth: minimumSize.width,
+      minHeight: minimumSize.height,
       show: false,
       title: 'HackDesk',
       // Linux and Windows get no system frame: the renderer draws the window controls and opens the

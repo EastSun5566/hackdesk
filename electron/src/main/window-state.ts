@@ -2,6 +2,7 @@ import { app, screen, type BrowserWindow, type Rectangle } from 'electron';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { writeLog } from './logging';
+import { fitToWorkArea, mainWindowMinimumSize } from './window-geometry';
 
 type PersistedWindowState = {
   bounds?: Rectangle;
@@ -32,15 +33,15 @@ export function normalizeWindowState(
   displayBounds: DisplayBounds[],
 ): PersistedWindowState {
   const bounds = state?.bounds;
-  const hasVisibleBounds = Boolean(
-    bounds
-    && bounds.width >= 900
-    && bounds.height >= 620
-    && displayBounds.some((display) => intersects(bounds, display)),
-  );
+  const display = bounds && displayBounds.find((candidate) => intersects(bounds, candidate));
+  const minimum = display && mainWindowMinimumSize(display);
+  const restored = bounds && display && minimum && bounds.width >= minimum.width && bounds.height >= minimum.height
+    // Saved on a larger screen, or before the display scale went up: shrink it onto this one.
+    ? fitToWorkArea(bounds, display)
+    : null;
 
   return {
-    bounds: hasVisibleBounds ? bounds : fallbackBounds,
+    bounds: restored ?? fallbackBounds,
     isMaximized: Boolean(state?.isMaximized),
   };
 }

@@ -52,6 +52,23 @@ describe('window state normalization', () => {
   });
 });
 
+describe('window state on a scaled-up screen', () => {
+  // A 1920×1080 screen at 200% display scaling, as windows measure it.
+  const scaled = [{ x: 0, y: 0, width: 960, height: 540 }];
+
+  it('restores a window smaller than the layout minimum when that fills the screen', () => {
+    const bounds = { x: 0, y: 0, width: 960, height: 540 };
+    expect(normalizeWindowState({ bounds, isMaximized: false }, fallbackBounds, scaled).bounds).toEqual(bounds);
+  });
+
+  it('shrinks a window saved at a larger size onto the screen', () => {
+    expect(normalizeWindowState({
+      bounds: { x: 200, y: 120, width: 1180, height: 760 },
+      isMaximized: false,
+    }, fallbackBounds, scaled).bounds).toEqual({ x: 0, y: 0, width: 960, height: 540 });
+  });
+});
+
 describe('window state persistence', () => {
   beforeEach(() => {
     vi.useFakeTimers();
