@@ -137,6 +137,8 @@ test('two real vaults preserve tabs, dual panes, draft input, finder and folders
     expect(columns).toBe(2);
     await openVaultSettings(page);
     await choose(app, page, vaultB, basename(home));
+    // A's three panes stay up until B's single pane loads, as after Forget above.
+    await expect(page.locator('[data-active-pane]')).toHaveCount(1);
     await expect(page.locator('.cm-content')).toContainText('Draft B');
     // The workspace switcher lists each vault by folder name and switches between them.
     await page.getByRole('button', { name: /^Switch workspace, current: / }).click();
@@ -146,6 +148,8 @@ test('two real vaults preserve tabs, dual panes, draft input, finder and folders
     await expect(page.getByRole('button', { name: /^Switch workspace, current: A/ })).toBeVisible();
     await openVaultSettings(page);
     await choose(app, page, vaultB, basename(home));
+    // A's three panes stay up until B's single pane loads, as after Forget above.
+    await expect(page.locator('[data-active-pane]')).toHaveCount(1);
     await expect(page.locator('.cm-content')).toContainText('Draft B');
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/electron'))?.show());
     await page.screenshot({ animations: 'disabled', path: test.info().outputPath('vault-B-restored.png') });
