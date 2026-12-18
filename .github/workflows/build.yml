@@ -103,6 +103,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gnome-keyring
           xvfb-run --auto-servernum scripts/e2e-linux-keyring.sh
+      # The runs above use X11 (Xvfb). Most Linux desktops log in to Wayland, where Electron runs
+      # natively and hidden windows behave differently; this spec runs in a GNOME Wayland session.
+      - name: E2E in a Linux Wayland session
+        if: matrix.shard == 1
+        run: |
+          sudo apt-get install -y --no-install-recommends mutter
+          scripts/e2e-linux-wayland.sh
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

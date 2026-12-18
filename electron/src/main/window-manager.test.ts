@@ -477,6 +477,21 @@ describe('WindowManager close intent', () => {
       manager.confirmClose(window);
     }
 
+    it('shows windows once their page loads, since Wayland may never report the first paint', () => {
+      const manager = new WindowManager();
+      const main = getMockWindow(manager.createMainWindow());
+      const opened = getMockWindow(manager.newMainWindow());
+      const capture = getMockWindow(manager.showQuickCaptureWindow());
+
+      for (const window of [main, opened, capture]) window.webContents.emit('did-finish-load');
+
+      expect(main.show).toHaveBeenCalledOnce();
+      expect(opened.show).toHaveBeenCalledOnce();
+      expect(opened.focus).toHaveBeenCalledOnce();
+      expect(capture.show).toHaveBeenCalledOnce();
+      expect(capture.focus).toHaveBeenCalledOnce();
+    });
+
     it('quits when the last main window closes after Quick Hack was dismissed', () => {
       const { manager } = createManagerWithWindow();
       const capture = getMockWindow(manager.showQuickCaptureWindow());
