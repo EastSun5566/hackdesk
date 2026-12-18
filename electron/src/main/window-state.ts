@@ -27,13 +27,24 @@ function intersects(a: DisplayBounds, b: DisplayBounds) {
   );
 }
 
+function overlapArea(a: DisplayBounds, b: DisplayBounds) {
+  const width = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  const height = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+  return Math.max(0, width) * Math.max(0, height);
+}
+
 export function normalizeWindowState(
   state: PersistedWindowState | null,
   fallbackBounds: Rectangle,
   displayBounds: DisplayBounds[],
 ): PersistedWindowState {
   const bounds = state?.bounds;
-  const display = bounds && displayBounds.find((candidate) => intersects(bounds, candidate));
+  // The display holding most of the window, as screen.getDisplayMatching picks it.
+  const display = bounds && displayBounds
+    .filter((candidate) => intersects(bounds, candidate))
+    .reduce<DisplayBounds | undefined>((best, candidate) => (
+      !best || overlapArea(bounds, candidate) > overlapArea(bounds, best) ? candidate : best
+    ), undefined);
   const minimum = display && mainWindowMinimumSize(display);
   const restored = bounds && display && minimum && bounds.width >= minimum.width && bounds.height >= minimum.height
     // Saved on a larger screen, or before the display scale went up: shrink it onto this one.
