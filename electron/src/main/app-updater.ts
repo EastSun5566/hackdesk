@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { app, dialog } from 'electron';
 import type { BrowserWindow, MessageBoxOptions } from 'electron';
 import electronUpdater, { type AppUpdater, type UpdateInfo } from 'electron-updater';
@@ -6,7 +9,7 @@ import type { CheckForUpdatesResult } from '../../../src/lib/electron-api';
 import { isBetaVersion } from '../../../src/lib/version';
 import { writeLog } from './logging';
 
-const { autoUpdater } = electronUpdater;
+const { autoUpdater, AppImageUpdater } = electronUpdater;
 
 const MAX_RELEASE_NOTES_LENGTH = 800;
 
@@ -35,7 +38,7 @@ type ShowMessageBox = (
 type ElectronUpdaterServiceDependencies = {
   isPackaged: () => boolean;
   getVersion: () => string;
-  /** False for a Linux build that is not an AppImage, which electron-updater cannot replace. */
+  /** False for a Linux build that is neither an AppImage nor the .deb, which electron-updater cannot replace. */
   isSelfUpdatingBuild: () => boolean;
   getUpdater: () => UpdaterLike;
   showMessageBox: ShowMessageBox;
@@ -123,7 +126,7 @@ export class ElectronUpdaterService {
     // electron-updater answers "no update" for these instead of failing, which would read as
     // "up to date" to someone running an old version.
     if (!this.dependencies.isSelfUpdatingBuild()) {
-      throw new Error('Automatic updates on Linux need the HackDesk AppImage. Update HackDesk the way you installed it.');
+      throw new Error('Automatic updates on Linux need the HackDesk AppImage or .deb package. Update HackDesk the way you installed it.');
     }
 
     if (this.checking) {
@@ -179,11 +182,44 @@ export class ElectronUpdaterService {
   }
 }
 
+type LinuxPackage = 'appimage' | 'deb' | null;
+
+/**
+ * How this Linux build was installed, as far as updates go: an AppImage replaces its own file, and
+ * the .deb (whose resources hold a `package-type` file saying so) installs the new .deb with dpkg.
+ * A build from anywhere else, such as a distribution's package, is updated the way it came.
+ */
+export function linuxPackage({
+  env = process.env,
+  resourcesPath = process.resourcesPath,
+  readFile = (path: string) => readFileSync(path, 'utf8'),
+}: {
+  env?: { APPIMAGE?: string };
+  resourcesPath?: string;
+  readFile?: (path: string) => string;
+} = {}): LinuxPackage {
+  if (env.APPIMAGE) return 'appimage';
+  try {
+    return readFile(join(resourcesPath, 'package-type')).trim() === 'deb' ? 'deb' : null;
+  } catch {
+    return null;
+  }
+}
+
+let appImageUpdater: AppUpdater | undefined;
+
 const electronUpdaterService = new ElectronUpdaterService({
   isPackaged: () => app.isPackaged,
   getVersion: () => app.getVersion(),
-  isSelfUpdatingBuild: () => process.platform !== 'linux' || Boolean(process.env.APPIMAGE),
-  getUpdater: () => autoUpdater,
+  isSelfUpdatingBuild: () => process.platform !== 'linux' || linuxPackage() !== null,
+  // electron-updater picks its Linux updater from `package-type` alone. The AppImage and the .deb
+  // are built from the same unpacked app at the same time, so an AppImage can carry the .deb's
+  // file: running from an AppImage, always replace the AppImage.
+  getUpdater: () => (
+    process.platform === 'linux' && linuxPackage() === 'appimage'
+      ? appImageUpdater ??= new AppImageUpdater()
+      : autoUpdater
+  ),
   showMessageBox: (parentWindow, options) => (
     parentWindow ? dialog.showMessageBox(parentWindow, options) : dialog.showMessageBox(options)
   ),

@@ -83,6 +83,16 @@ To open HackDesk from your applications menu, choose **Settings → General → 
 
 If it stops with "AppImages require FUSE to run", install FUSE 2. Ubuntu 22.04 and later do not include it by default. On Ubuntu 24.04, run `sudo apt install libfuse2t64`; on Ubuntu 22.04, run `sudo apt install libfuse2`.
 
+#### Debian and Ubuntu
+
+On Debian, Ubuntu, and other distributions that install packages with `apt`, you can install the `.deb` instead: `amd64` for most PCs, `arm64` for Arm machines. Replace the example filename with your download, and keep the `./`.
+
+```sh
+sudo apt install ./hackdesk_download.deb
+```
+
+It installs HackDesk in `/opt/HackDesk` and adds it to the applications menu; right-click it there for **Quick Hack**. Release candidates and stable releases update the `.deb` themselves: once an update has downloaded, quitting HackDesk asks for your password to install it. For a beta, install the next beta's `.deb` the same way. To uninstall, run `sudo apt remove hackdesk`.
+
 ## Update a beta
 
 Save open notes, quit HackDesk, and download the next beta manually. V2 reuses the settings folder at `~/.hackdesk` or `%USERPROFILE%\.hackdesk`.

@@ -64,11 +64,11 @@ jobs:
           - os: windows-latest
             args: --win --x64
           - os: ubuntu-latest
-            args: --linux AppImage --x64
-          # Built on an Arm runner rather than cross-built, so the tools that make the AppImage
+            args: --linux AppImage deb --x64
+          # Built on an Arm runner rather than cross-built, so the tools that make the AppImage and .deb
           # run on the architecture they package.
           - os: ubuntu-24.04-arm
-            args: --linux AppImage --arm64
+            args: --linux AppImage deb --arm64
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read
@@ -131,6 +131,7 @@ jobs:
           # These releases update themselves. electron-updater replaces an AppImage in place only when
           # its file name has no version; otherwise it saves the update under the new versioned name
           # and deletes the old file, which breaks launchers and the hackdesk command that use it.
+          # The .deb keeps its version: its own deb.artifactName in package.json overrides this one.
           if [[ "$RUNNER_OS" == Linux ]]; then
             build_args+=("--config.linux.artifactName=\${productName}-\${arch}.\${ext}")
           fi
@@ -154,6 +155,7 @@ jobs:
             release/electron/*.zip
             release/electron/*.exe
             release/electron/*.AppImage
+            release/electron/*.deb
             release/electron/*.blockmap
             release/electron/${{ needs.quality.outputs.channel }}*.yml
 
@@ -190,6 +192,9 @@ jobs:
           fi
           appimage="$appimage_prefix-x86_64.AppImage"
           appimage_arm64="$appimage_prefix-arm64.AppImage"
+          # A .deb is installed rather than launched, so its name keeps the version.
+          deb="HackDesk-$version-amd64.deb"
+          deb_arm64="HackDesk-$version-arm64.deb"
           expected_assets=(
             "HackDesk-$version-arm64.dmg"
             "HackDesk-$version-arm64.zip"
@@ -198,6 +203,8 @@ jobs:
             "HackDesk-$version-x64.exe"
             "$appimage"
             "$appimage_arm64"
+            "$deb"
+            "$deb_arm64"
             "$RELEASE_CHANNEL.yml"
             "$RELEASE_CHANNEL-mac.yml"
             "$RELEASE_CHANNEL-linux.yml"
@@ -212,10 +219,17 @@ jobs:
           for metadata in "artifacts/$RELEASE_CHANNEL"*.yml; do
             grep -Fqx "version: $version" "$metadata"
           done
+          # The installed .deb finds its update in the same metadata as the AppImage.
+          for linux in "$RELEASE_CHANNEL-linux.yml:$deb" "$RELEASE_CHANNEL-linux-arm64.yml:$deb_arm64"; do
+            if ! grep -Fqx "  - url: ${linux#*:}" "artifacts/${linux%%:*}"; then
+              echo "::error::${linux%%:*} does not list ${linux#*:}"
+              exit 1
+            fi
+          done
           assets=(artifacts/*)
           for asset in "${assets[@]}"; do
             case "${asset#artifacts/}" in
-              "HackDesk-$version-"*.dmg|"HackDesk-$version-"*.zip|"HackDesk-$version-"*.exe|"$appimage"|"$appimage_arm64"|"HackDesk-$version-"*.blockmap|"$RELEASE_CHANNEL.yml"|"$RELEASE_CHANNEL-mac.yml"|"$RELEASE_CHANNEL-linux.yml"|"$RELEASE_CHANNEL-linux-arm64.yml") ;;
+              "HackDesk-$version-"*.dmg|"HackDesk-$version-"*.zip|"HackDesk-$version-"*.exe|"$appimage"|"$appimage_arm64"|"$deb"|"$deb_arm64"|"HackDesk-$version-"*.blockmap|"$RELEASE_CHANNEL.yml"|"$RELEASE_CHANNEL-mac.yml"|"$RELEASE_CHANNEL-linux.yml"|"$RELEASE_CHANNEL-linux-arm64.yml") ;;
               *) echo "::error::Unexpected release asset: $asset"; exit 1 ;;
             esac
             test -s "$asset"

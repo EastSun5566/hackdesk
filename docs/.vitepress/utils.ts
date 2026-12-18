@@ -17,6 +17,9 @@ const PLATFORM_ASSETS: Array<Omit<ReleaseLink, 'fileName' | 'url'> & { suffix: R
   { platform: 'windows', label: 'Windows · x64', suffix: /[-_]x64(?:-setup)?\.exe$/ },
   { platform: 'linux', label: 'Linux · x64 AppImage', suffix: /[-_](?:x86_64|amd64)\.AppImage$/ },
   { platform: 'linux', label: 'Linux · Arm64 AppImage', suffix: /[-_](?:arm64|aarch64)\.AppImage$/ },
+  // v2 only: the v0.1.x .deb (`HackDesk_0.1.5_amd64.deb`) was never offered here.
+  { platform: 'linux', label: 'Linux · x64 .deb', suffix: /-amd64\.deb$/ },
+  { platform: 'linux', label: 'Linux · Arm64 .deb', suffix: /-arm64\.deb$/ },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

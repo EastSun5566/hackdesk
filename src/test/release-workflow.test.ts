@@ -25,6 +25,9 @@ const appImageName = (version: string, arch: 'x86_64' | 'arm64' = 'x86_64') => (
   isBeta(version) ? `HackDesk-${version}-${arch}.AppImage` : `HackDesk-${arch}.AppImage`
 );
 
+// A .deb is installed, not launched, so its name keeps the version in every channel.
+const debName = (version: string, arch: 'amd64' | 'arm64' = 'amd64') => `HackDesk-${version}-${arch}.deb`;
+
 function fixture(version = '2.0.0-beta.7', state = 'missing') {
   const directory = mkdtempSync(join(tmpdir(), 'hackdesk-release-'));
   directories.push(directory);
@@ -33,11 +36,14 @@ function fixture(version = '2.0.0-beta.7', state = 'missing') {
   const names = [
     ...['arm64.dmg', 'arm64.zip', 'x64.dmg', 'x64.zip', 'x64.exe', 'x64.exe.blockmap']
       .map((suffix) => `HackDesk-${version}-${suffix}`),
-    appImageName(version), appImageName(version, 'arm64'),
+    appImageName(version), appImageName(version, 'arm64'), debName(version), debName(version, 'arm64'),
     `${channel}.yml`, `${channel}-mac.yml`, `${channel}-linux.yml`, `${channel}-linux-arm64.yml`,
   ];
   for (const name of names) {
     writeFileSync(join(directory, 'artifacts', name), name.endsWith('.yml') ? `version: ${version}\n` : 'binary');
+  }
+  for (const [metadata, arch] of [[`${channel}-linux.yml`, 'amd64'], [`${channel}-linux-arm64.yml`, 'arm64']] as const) {
+    writeFileSync(join(directory, 'artifacts', metadata), `version: ${version}\nfiles:\n  - url: ${debName(version, arch)}\n`);
   }
   writeFileSync(join(directory, 'package.json'), JSON.stringify({ version }));
   writeFileSync(join(directory, 'state'), state);
@@ -145,8 +151,10 @@ describe('tag release workflow', () => {
     expect(test.read('calls')).toBe('');
   });
 
-  it.each(['2.0.0-beta.7', '2.0.0'])('requires the %s arm64 AppImage and its update metadata', (version) => {
-    for (const name of [appImageName(version, 'arm64'), `${fixture(version).channel}-linux-arm64.yml`]) {
+  it.each(['2.0.0-beta.7', '2.0.0'])('requires the %s arm64 AppImage, both .debs and the Linux update metadata', (version) => {
+    for (const name of [
+      appImageName(version, 'arm64'), debName(version), debName(version, 'arm64'), `${fixture(version).channel}-linux-arm64.yml`,
+    ]) {
       const test = fixture(version);
       rmSync(join(test.directory, 'artifacts', name));
       const result = test.publish();
@@ -156,9 +164,20 @@ describe('tag release workflow', () => {
     }
   });
 
-  it('builds the Linux AppImage on an Arm runner as well as an x64 one', () => {
-    expect(workflow).toContain('          - os: ubuntu-latest\n            args: --linux AppImage --x64\n');
-    expect(workflow).toContain('          - os: ubuntu-24.04-arm\n            args: --linux AppImage --arm64\n');
+  it.each(['amd64', 'arm64'] as const)('rejects Linux update metadata that leaves out the %s .deb, which could not update', (arch) => {
+    const test = fixture('2.0.0');
+    const metadata = arch === 'amd64' ? 'latest-linux.yml' : 'latest-linux-arm64.yml';
+    writeFileSync(join(test.directory, 'artifacts', metadata), 'version: 2.0.0\nfiles:\n  - url: HackDesk-x86_64.AppImage\n');
+    const result = test.publish();
+    expect(result.status).not.toBe(0);
+    expect(result.stdout + result.stderr).toContain(`${metadata} does not list ${debName('2.0.0', arch)}`);
+    expect(test.read('calls')).toBe('');
+  });
+
+  it('builds the Linux AppImage and .deb on an Arm runner as well as an x64 one', () => {
+    expect(workflow).toContain('          - os: ubuntu-latest\n            args: --linux AppImage deb --x64\n');
+    expect(workflow).toContain('          - os: ubuntu-24.04-arm\n            args: --linux AppImage deb --arm64\n');
+    expect(workflow).toContain('            release/electron/*.deb\n');
   });
 
   it.each([
@@ -167,11 +186,17 @@ describe('tag release workflow', () => {
     ['Build unsigned beta', 'Linux', []],
   ])('%s on %s names the AppImage for in-place updates only where it updates itself', (step, runnerOs, extra) => {
     const test = fixture();
-    const result = test.run(step, { RUNNER_OS: runnerOs, BUILD_ARGS: '--linux AppImage --x64' });
+    const result = test.run(step, { RUNNER_OS: runnerOs, BUILD_ARGS: '--linux AppImage deb --x64' });
     expect(result.status, result.stderr).toBe(0);
     const args = test.read('build-args').trim().split('\n');
-    expect(args.slice(0, 4)).toEqual(['exec', 'electron-builder', '--linux', 'AppImage']);
+    expect(args.slice(0, 5)).toEqual(['exec', 'electron-builder', '--linux', 'AppImage', 'deb']);
     expect(args.filter((arg) => arg.startsWith('--config.linux.artifactName'))).toEqual(extra);
+  });
+
+  it('keeps the version in the .deb name, which the RC and stable AppImage name override would drop', () => {
+    const { build } = JSON.parse(readFileSync('package.json', 'utf8'));
+    // The target's own artifactName wins over --config.linux.artifactName.
+    expect(build.deb.artifactName).toContain('${version}');
   });
 
   it.each(['missing', 'empty', 'wrong-version', 'unexpected'])('rejects %s local assets before GitHub writes', (defect) => {

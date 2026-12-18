@@ -203,27 +203,33 @@ jobs:
               --config electron/playwright.packaged.config.ts \
               electron/e2e/packaged-startup.spec.ts
           fi
-      # Linux releases ship an AppImage, which package:check does not build. Start it the way a user
-      # does: mounted through FUSE (libfuse2 is not installed by default since Ubuntu 22.04) and
-      # launched by its AppRun, without --no-sandbox. The log reports whether the sandbox ran.
-      - name: Test the Linux AppImage
+      # Linux releases ship an AppImage and a .deb, which package:check does not build. Start the
+      # AppImage the way a user does: mounted through FUSE (libfuse2 is not installed by default
+      # since Ubuntu 22.04) and launched by its AppRun, without --no-sandbox. The log reports
+      # whether the sandbox ran. Then install the .deb and start it from /opt.
+      - name: Test the Linux AppImage and .deb
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libfuse2t64 x11-utils
           # linux-unpacked on x64, linux-arm64-unpacked on Arm.
-          pnpm exec electron-builder --linux AppImage --prepackaged "$(ls -d release/electron/linux*-unpacked)" --publish never
+          pnpm exec electron-builder --linux AppImage deb --prepackaged "$(ls -d release/electron/linux*-unpacked)" --publish never
           HACKDESK_PACKAGED_BINARY="$(ls release/electron/*.AppImage)"
           export HACKDESK_PACKAGED_BINARY
           # Both sides of AppRun's sandbox probe. With Ubuntu's AppArmor restriction on unprivileged
           # user namespaces, AppRun must turn the sandbox off by itself; without it, the app must
           # start with the sandbox on.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
-          HACKDESK_EXPECT_APPIMAGE_SANDBOX=off xvfb-run --auto-servernum pnpm exec playwright test \
+          HACKDESK_EXPECT_SANDBOX=off xvfb-run --auto-servernum pnpm exec playwright test \
             --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          HACKDESK_EXPECT_APPIMAGE_SANDBOX=on xvfb-run --auto-servernum pnpm exec playwright test \
+          HACKDESK_EXPECT_SANDBOX=on xvfb-run --auto-servernum pnpm exec playwright test \
             --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
+          # The .deb's AppArmor profile lets it keep the sandbox under Ubuntu's restriction.
+          sudo apt-get install -y "./$(ls release/electron/*.deb)"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1
+          HACKDESK_PACKAGED_BINARY=/opt/HackDesk/hackdesk HACKDESK_EXPECT_SANDBOX=on xvfb-run --auto-servernum \
+            pnpm exec playwright test --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
       - name: Test bundled updater
         shell: bash
         run: |
