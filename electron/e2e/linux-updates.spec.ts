@@ -110,18 +110,24 @@ function launch(binary: string, homeDirectory: string, { asRoot = false } = {}) 
   const app = asRoot && !isRoot
     ? spawn('sudo', ['env', ...display, `HOME=${homeDirectory}`, binary, ...args], { env })
     : spawn(binary, args, { env });
-  // Chromium's log is long and mostly noise: keep it for a failing test.
+  // Attached to the report, which CI uploads when a test fails.
   let output = '';
   app.stdout.on('data', (chunk) => { output += chunk; });
   app.stderr.on('data', (chunk) => { output += chunk; });
   return {
     app,
     async stop() {
-      if (test.info().status !== test.info().expectedStatus) {
-        await test.info().attach(`${binary} output`, { body: output, contentType: 'text/plain' });
-      }
-      // sudo does not pass SIGKILL on to the app it started.
-      if (asRoot && !isRoot) await run('sudo', ['pkill', '-KILL', '-f', binary]).catch(() => undefined);
+      await test.info().attach(`${binary} output`, { body: output, contentType: 'text/plain' });
+      // Killing what we spawned is not enough: the AppImage runtime and sudo each leave the app
+      // running, and a leftover app keeps CDP_PORT. Every process of this app has our profile.
+      const sudo = asRoot && !isRoot ? ['sudo'] : [];
+      const pattern = `--user-data-dir=${join(homeDirectory, 'user-data')}`;
+      const signal = async (...args: string[]) => {
+        const [command, ...rest] = [...sudo, ...args, '-f', '--', pattern];
+        return run(command, rest).then(() => true, () => false);
+      };
+      await signal('pkill', '-KILL');
+      await expect.poll(() => signal('pgrep'), { message: 'HackDesk processes left running' }).toBe(false);
       if (app.exitCode === null) app.kill('SIGKILL');
     },
   };
