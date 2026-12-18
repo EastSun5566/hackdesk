@@ -1165,6 +1165,17 @@ describe('FolderNavigator', () => {
     await waitFor(() => expect(onMoveFolderRequest).toHaveBeenCalledWith('projects'));
   });
 
+  it('keeps an inline rename open when Escape only cancels an input method composition', async () => {
+    renderFolderNavigator({ actions: { onRenameFolderInline: vi.fn() } });
+    fireEvent.click(screen.getByRole('button', { name: 'Folder actions for Projects' }));
+    fireEvent.click(await screen.findByText('Rename'));
+    const input = await screen.findByRole('textbox', { name: 'Rename folder' });
+    fireEvent.keyDown(input, { key: 'Escape', isComposing: true });
+    expect(screen.getByRole('textbox', { name: 'Rename folder' })).toBe(input);
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'Rename folder' })).toBeNull();
+  });
+
   it('renames and moves a note from its row menu', async () => {
     const onRenameNoteInline = vi.fn();
     const onMoveNoteRequest = vi.fn();

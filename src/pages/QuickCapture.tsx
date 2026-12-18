@@ -178,6 +178,8 @@ export function QuickCapture() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // An Escape that cancels an input method's composition is the input method's.
+      if (event.isComposing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         void hide();

@@ -3,7 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Decides whether a CI run needs the Linux auto-update test (scripts/e2e-linux-updates.sh builds
-// two releases, about 4 minutes). It runs when a change touches what that test exercises: the
+// two releases, 2 to 3 minutes). It runs when a change touches what that test exercises: the
 // updater, the test and its script, the workflow that runs it, or how electron-builder and
 // electron-updater build and install a release.
 const updatePaths = [

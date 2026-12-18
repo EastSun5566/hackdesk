@@ -31,6 +31,12 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   For changes to how windows are created, shown or hidden, also run `scripts/e2e-linux-wayland.sh`
   (Linux, needs mutter). It starts a headless GNOME Wayland session. CI runs it in the first E2E shard.
   Playwright drives a page even while its window is hidden, so check `BrowserWindow.isVisible()`.
+- For changes to text input, keyboard handling or how windows take focus, also run
+  `scripts/e2e-linux-ime.sh` (Linux, needs fcitx5, fcitx5-chewing, fcitx5-frontend-gtk3, dbus-x11,
+  xdotool, sway and wtype). It types Zhuyin through fcitx5 on X11 and on Wayland. CI runs it in the
+  second E2E shard. On Linux the page sees keys the input method takes as `Process` (X11) or not at
+  all (Wayland); on macOS, Enter and Escape that end a composition arrive with `isComposing` set, so
+  key handlers in text fields must ignore those.
 - For changes to auto-updates or to how Linux releases are built, run `scripts/e2e-linux-updates.sh`
   after `pnpm run build` (Linux, needs Xvfb, xdotool, FUSE 2 and root or passwordless sudo; it
   installs the .deb). It builds 900.0.0 and 900.0.1 releases and checks that the AppImage and the

@@ -28,6 +28,7 @@
   ],
   "ignoreBinaries": [
     "busctl",
+    "fcitx5",
     "iconutil",
     "lipo",
     "osascript",

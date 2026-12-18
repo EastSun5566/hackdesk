@@ -116,6 +116,15 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends mutter
           scripts/e2e-linux-wayland.sh
+      # Types Zhuyin through a real input method (fcitx5 with Chewing) on X11 and on Wayland (sway),
+      # the two ways Chromium reaches an input method on Linux. In shard 2, which has no other extras.
+      - name: E2E with a Linux input method
+        if: matrix.shard == 2
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends fcitx5 fcitx5-chewing fcitx5-frontend-gtk3 \
+            dbus-x11 xdotool sway wtype
+          scripts/e2e-linux-ime.sh
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -237,7 +246,7 @@ jobs:
           HACKDESK_PACKAGED_BINARY=/opt/HackDesk/hackdesk HACKDESK_EXPECT_SANDBOX=on xvfb-run --auto-servernum \
             pnpm exec playwright test --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
       # Builds 900.0.0 and 900.0.1 releases and updates the AppImage and the .deb from a local feed.
-      # About 4 minutes, so it only runs for update-related changes.
+      # About 2 minutes on x64 and 3 on Arm, so it only runs for update-related changes.
       - name: Test Linux auto-updates
         if: runner.os == 'Linux' && needs.changes.outputs.updates == 'true'
         timeout-minutes: 20

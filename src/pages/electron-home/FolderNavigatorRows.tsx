@@ -72,7 +72,7 @@ function InlineName({ value, label, icon, height, onCancel, onSave }: { value: s
   const [name, setName] = useState(value);
   return <form className={cn('flex min-w-0 items-center gap-1.5 rounded bg-background-primary-subtler px-2 py-1 text-sm leading-5 ring-2 ring-inset ring-focus-ring/80', height === 'folder' || height === 'note' ? 'h-8' : 'h-13 px-2.5 py-1.5')} onSubmit={(event) => { event.preventDefault(); const next = name.trim(); if (next && next !== value) onSave(next); else onCancel(); }}>
     <span aria-hidden="true" className="flex w-3.5 shrink-0 items-center justify-center text-icon-subtle">{icon}</span>
-    <input aria-label={label} autoFocus value={name} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setName(event.target.value)} onBlur={onCancel} onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); onCancel(); } }} className="min-w-0 flex-1 bg-transparent p-0 text-sm leading-5 text-text-default outline-none" />
+    <input aria-label={label} autoFocus value={name} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setName(event.target.value)} onBlur={onCancel} onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); onCancel(); } }} className="min-w-0 flex-1 bg-transparent p-0 text-sm leading-5 text-text-default outline-none" />
   </form>;
 }
 

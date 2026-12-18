@@ -46,8 +46,9 @@ function AiMenu({ view, session, controller }: { view: EditorView; session: AiIn
   const actions = dictated ? MENU_ACTIONS.filter(action => action !== 'cleanup') : MENU_ACTIONS;
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    // The workbench and the editor both listen for Escape; this one only closes the menu.
-    if (event.key === 'Escape') {
+    // The workbench and the editor both listen for Escape; this one only closes the menu. An Escape
+    // that cancels an input method's composition is the input method's.
+    if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault();
       event.stopPropagation();
       close(view);

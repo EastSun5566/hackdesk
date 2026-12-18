@@ -54,6 +54,8 @@ export function TagEditor({
           value={tagDraft}
           onChange={(event) => dispatch({ type: 'set-tag-draft', value: event.target.value })}
           onKeyDown={(event) => {
+            // The Enter that picks an input method's candidate is the input method's.
+            if (event.nativeEvent.isComposing) return;
             if (event.key === 'Enter' || event.key === ',') {
               event.preventDefault();
               onAddTag(tagDraft);

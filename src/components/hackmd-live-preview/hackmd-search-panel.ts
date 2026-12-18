@@ -37,6 +37,8 @@ export function createHackdeskSearchPanel(view: EditorView): Panel {
   searchInput.setAttribute('main-field', 'true');
   searchInput.setAttribute('aria-label', 'Find in note');
   searchInput.addEventListener('keydown', (event) => {
+    // Enter and Escape that end an input method's composition are the input method's.
+    if (event.isComposing) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();

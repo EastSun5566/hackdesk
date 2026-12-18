@@ -67,6 +67,17 @@ describe('FolderPickerDialog', () => {
     expect(await screen.findByRole('option', { name: 'Parent folder' })).toBeInTheDocument();
   });
 
+  it('leaves Enter to the input method while the filter has a composition open', async () => {
+    renderDialog();
+    expect(await screen.findByRole('option', { name: 'Notes' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'Filter folders' }), { target: { value: 'notes' } });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Filter folders' }), { key: 'Enter', isComposing: true });
+    await act(async () => {});
+    // Still in the home folder: Enter did not open the highlighted Notes.
+    expect(screen.getByRole('option', { name: 'Notes' })).toBeInTheDocument();
+  });
+
   it('reports no matches for a filter with no folders', async () => {
     renderDialog();
     expect(await screen.findByRole('option', { name: 'Notes' })).toBeInTheDocument();

@@ -121,6 +121,17 @@ describe('QuickCapture', () => {
     expect(storedBuffer()).toContain('Keep this');
   });
 
+  // On macOS, the Escape that cancels an input method's composition reaches the page as Escape.
+  it('stays open when Escape only cancels an input method composition', async () => {
+    const { api } = renderQuickCapture();
+    await getEditor();
+
+    fireEvent.keyDown(window, { key: 'Escape', isComposing: true });
+
+    await Promise.resolve();
+    expect(api.hide).not.toHaveBeenCalled();
+  });
+
   it('keeps rejected capture text and shows the rejection reason', async () => {
     const { api } = renderQuickCapture({
       submit: vi.fn(async () => ({
