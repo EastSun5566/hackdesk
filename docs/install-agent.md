@@ -21,8 +21,10 @@ Use this prompt to install HackDesk with an agent.
 | Windows, x64 | `-x64.exe` | Run the installer. |
 | Linux, x64 | `-x86_64.AppImage` | Make the downloaded AppImage executable, then launch it. |
 | Linux, Arm64 | `-arm64.AppImage` | Make the downloaded AppImage executable, then launch it. |
+| Debian or Ubuntu, x64 | `-amd64.deb` | Run `sudo apt install ./ASSET`; it asks for the user's password. |
+| Debian or Ubuntu, Arm64 | `-arm64.deb` | Run `sudo apt install ./ASSET`; it asks for the user's password. |
 
-Choose a build that matches the processor. On Linux, run `uname -m`: `x86_64` means x64; `aarch64` means Arm64. The Windows builds are x64. Older releases have no Arm64 AppImage; if the selected release has none, say that there is no Arm64 Linux build of it rather than offering the x64 one.
+Choose a build that matches the processor. On Linux, run `uname -m`: `x86_64` means x64; `aarch64` means Arm64. The Windows builds are x64. Older releases have no Arm64 AppImage; if the selected release has none, say that there is no Arm64 Linux build of it rather than offering the x64 one. Offer the `.deb` only on a system with `apt` and only if the release has one; otherwise use the AppImage.
 
 ## Download and verify
 
