@@ -547,6 +547,12 @@ export type WindowControlAction = 'minimize' | 'toggle-maximize' | 'close';
 /** Opens one menu bar entry by index, or the whole menu when `section` is null, at a point in the window. */
 export type PopupMenuInput = { section: number | null; x: number; y: number };
 
+/**
+ * The Linux applications menu entry: `unavailable` outside an AppImage, `external` when another
+ * installer wrote it.
+ */
+export type DesktopEntryStatus = 'unavailable' | 'missing' | 'installed' | 'external';
+
 export type QuickCaptureShortcutStatus = {
   /** The global hotkey from Settings, such as `control+alt+h`, or `none` when turned off. */
   shortcut: string;
@@ -743,6 +749,9 @@ export type HackDeskElectronAPI = {
     /** Resolves when the menu closes; false when there was nothing to open. */
     popupMenu?: (input: PopupMenuInput) => Promise<boolean>;
     getQuickCaptureShortcutStatus?: () => Promise<QuickCaptureShortcutStatus>;
+    /** Linux AppImage: whether HackDesk is in the applications menu. */
+    getDesktopEntryStatus?: () => Promise<DesktopEntryStatus>;
+    setDesktopEntryInstalled?: (installed: boolean) => Promise<DesktopEntryStatus>;
     submitQuickCapture?: (content: string) => Promise<QuickCaptureSubmitResult>;
     hideQuickCapture?: () => Promise<void>;
     resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;

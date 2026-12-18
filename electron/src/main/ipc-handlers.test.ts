@@ -244,6 +244,11 @@ vi.mock('./logging', () => ({
   recordFatalRendererError: vi.fn(),
   writeLog: vi.fn(),
 }));
+vi.mock('./linux-desktop-entry', () => ({
+  getDesktopEntryStatus: vi.fn(async () => 'missing'),
+  setDesktopEntryInstalled: vi.fn(async (installed: boolean) => (installed ? 'installed' : 'missing')),
+}));
+
 vi.mock('./global-shortcuts', () => ({
   getQuickCaptureShortcutStatus: vi.fn(() => ({
     shortcut: 'control+alt+h',
@@ -526,6 +531,17 @@ describe('registerIpcHandlers', () => {
       shortcut: 'control+alt+h',
       registered: true,
     });
+  });
+
+  it('adds and removes the Linux applications menu entry', async () => {
+    registerIpcHandlers(windowManager);
+    const get = ipcHandlers.get(ELECTRON_CHANNELS.appGetDesktopEntryStatus);
+    const set = ipcHandlers.get(ELECTRON_CHANNELS.appSetDesktopEntryInstalled);
+
+    await expect(get?.({})).resolves.toBe('missing');
+    await expect(set?.({}, true)).resolves.toBe('installed');
+    await expect(set?.({}, false)).resolves.toBe('missing');
+    expect(() => set?.({}, 'yes')).toThrow(/Invalid app:set-desktop-entry-installed payload/);
   });
 
   it('exposes the requesting window presentation state', () => {
