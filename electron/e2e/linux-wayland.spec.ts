@@ -53,6 +53,10 @@ test('the main window and Quick Hack come on screen in a Wayland session', async
     await main.evaluate(() => window.hackdeskAPI?.app.newWindow?.());
     await expect.poll(() => visibleWindows(app), { timeout: 20_000 })
       .toEqual(['#/electron', '#/electron', '#/quick-capture']);
+
+    // Settings says the desktop's portal, not HackDesk, decides whether the hotkey works.
+    expect(await main.evaluate(() => window.hackdeskAPI?.app.getQuickCaptureShortcutStatus?.()))
+      .toMatchObject({ wayland: true });
   } finally {
     // As the shared fixture does: this spec covers showing windows, not quitting.
     if (app.process().exitCode === null) app.process().kill('SIGKILL');

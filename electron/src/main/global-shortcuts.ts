@@ -1,5 +1,6 @@
-import { globalShortcut } from 'electron';
+import { app, globalShortcut } from 'electron';
 
+import type { QuickCaptureShortcutStatus } from '../../../src/lib/electron-api';
 import { toGlobalShortcutAccelerator } from '../../../src/lib/keyboard-shortcuts';
 import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { writeLog } from './logging';
@@ -54,9 +55,28 @@ export function unregisterQuickCaptureGlobalShortcut(api: Pick<GlobalShortcutApi
   registeredAccelerator = null;
 }
 
-export function getQuickCaptureShortcutStatus() {
+type StatusDeps = {
+  platform?: NodeJS.Platform;
+  env?: { WAYLAND_DISPLAY?: string };
+  ozonePlatform?: () => string;
+};
+
+/**
+ * On Wayland, Electron asks the desktop's GlobalShortcuts portal for the hotkey. The desktop may
+ * ask the user first or not hand it over at all, so a registration there is only a request.
+ */
+function usesWaylandPortal({
+  platform = process.platform,
+  env = process.env,
+  ozonePlatform = () => app.commandLine.getSwitchValue('ozone-platform'),
+}: StatusDeps) {
+  return platform === 'linux' && Boolean(env.WAYLAND_DISPLAY) && ozonePlatform() !== 'x11';
+}
+
+export function getQuickCaptureShortcutStatus(deps: StatusDeps = {}): QuickCaptureShortcutStatus {
   return {
     shortcut: quickCaptureShortcut,
     registered: registeredAccelerator !== null,
+    wayland: usesWaylandPortal(deps),
   };
 }

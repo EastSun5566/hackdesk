@@ -558,6 +558,11 @@ export type QuickCaptureShortcutStatus = {
   shortcut: string;
   /** Whether the system accepted it; another app may already own the keys. */
   registered: boolean;
+  /**
+   * Linux on Wayland, where the desktop's portal holds the hotkey: it may ask before the keys
+   * work, and a desktop without the portal (GNOME 46) turns every hotkey down.
+   */
+  wayland?: boolean;
 };
 
 export type QuickCaptureSubmissionAck =
