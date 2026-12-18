@@ -174,9 +174,9 @@ async function update(binary: string, options?: { asRoot?: boolean }) {
     const { browser, page } = await mainPage(app);
     // Electron's user agent carries the app's version.
     expect(await page.evaluate(() => navigator.userAgent)).toContain('HackDesk/900.0.0');
-    const checked = page.evaluate(() => window.hackdeskAPI?.app.checkForUpdates());
-    await install();
-    expect(await checked).toEqual({ status: 'installed', version: '900.0.1', restart_required: true });
+    // Awaited together, so a page that closes still ends in `finally`, which attaches the app's output.
+    const [checked] = await Promise.all([page.evaluate(() => window.hackdeskAPI?.app.checkForUpdates()), install()]);
+    expect(checked).toEqual({ status: 'installed', version: '900.0.1', restart_required: true });
     // Closing the last window quits HackDesk on Linux; electron-updater installs on the way out.
     await page.evaluate(() => window.close()).catch(() => undefined);
     await browser.close().catch(() => undefined);
