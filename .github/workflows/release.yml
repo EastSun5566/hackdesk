@@ -131,6 +131,7 @@ jobs:
           # These releases update themselves. electron-updater replaces an AppImage in place only when
           # its file name has no version; otherwise it saves the update under the new versioned name
           # and deletes the old file, which breaks launchers and the hackdesk command that use it.
+          # The .deb keeps its version: its own deb.artifactName in package.json overrides this one.
           if [[ "$RUNNER_OS" == Linux ]]; then
             build_args+=("--config.linux.artifactName=\${productName}-\${arch}.\${ext}")
           fi

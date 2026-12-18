@@ -186,11 +186,17 @@ describe('tag release workflow', () => {
     ['Build unsigned beta', 'Linux', []],
   ])('%s on %s names the AppImage for in-place updates only where it updates itself', (step, runnerOs, extra) => {
     const test = fixture();
-    const result = test.run(step, { RUNNER_OS: runnerOs, BUILD_ARGS: '--linux AppImage --x64' });
+    const result = test.run(step, { RUNNER_OS: runnerOs, BUILD_ARGS: '--linux AppImage deb --x64' });
     expect(result.status, result.stderr).toBe(0);
     const args = test.read('build-args').trim().split('\n');
-    expect(args.slice(0, 4)).toEqual(['exec', 'electron-builder', '--linux', 'AppImage']);
+    expect(args.slice(0, 5)).toEqual(['exec', 'electron-builder', '--linux', 'AppImage', 'deb']);
     expect(args.filter((arg) => arg.startsWith('--config.linux.artifactName'))).toEqual(extra);
+  });
+
+  it('keeps the version in the .deb name, which the RC and stable AppImage name override would drop', () => {
+    const { build } = JSON.parse(readFileSync('package.json', 'utf8'));
+    // The target's own artifactName wins over --config.linux.artifactName.
+    expect(build.deb.artifactName).toContain('${version}');
   });
 
   it.each(['missing', 'empty', 'wrong-version', 'unexpected'])('rejects %s local assets before GitHub writes', (defect) => {
