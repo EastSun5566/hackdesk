@@ -47,15 +47,8 @@ async function rendererSandbox(pid: number | undefined): Promise<string> {
   return renderers.some((entry) => entry.args.includes('--no-sandbox')) ? 'off (--no-sandbox)' : 'on';
 }
 
-/**
- * The desktop entry inside an AppImage, by group (`Desktop Entry`, `Desktop Action quick-hack`):
- * what app menus and desktop integration tools install.
- */
-async function appImageDesktopEntry(appImage: string): Promise<Record<string, Record<string, string>>> {
-  const dir = await mkdtemp(join(tmpdir(), 'hackdesk-appimage-entry-'));
-  await promisify(execFile)(appImage, ['--appimage-extract', '*.desktop'], { cwd: dir });
-  const [entry] = (await readdir(join(dir, 'squashfs-root'))).filter((name) => name.endsWith('.desktop'));
-  const text = await readFile(join(dir, 'squashfs-root', entry), 'utf8');
+/** A desktop entry's keys, by group (`Desktop Entry`, `Desktop Action quick-hack`). */
+function desktopEntryGroups(text: string): Record<string, Record<string, string>> {
   const groups: Record<string, Record<string, string>> = {};
   let group: Record<string, string> = {};
   for (const line of text.split('\n')) {
@@ -65,6 +58,14 @@ async function appImageDesktopEntry(appImage: string): Promise<Record<string, Re
     if (pair) group[pair[1]] = pair[2];
   }
   return groups;
+}
+
+/** The desktop entry inside an AppImage: what app menus and desktop integration tools install. */
+async function appImageDesktopEntry(appImage: string) {
+  const dir = await mkdtemp(join(tmpdir(), 'hackdesk-appimage-entry-'));
+  await promisify(execFile)(appImage, ['--appimage-extract', '*.desktop'], { cwd: dir });
+  const [entry] = (await readdir(join(dir, 'squashfs-root'))).filter((name) => name.endsWith('.desktop'));
+  return desktopEntryGroups(await readFile(join(dir, 'squashfs-root', entry), 'utf8'));
 }
 
 /** WM_CLASS class names of the X11 top-level windows titled `title`, as `xwininfo` lists them. */
@@ -112,12 +113,15 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
   // root, which Chromium refuses to sandbox. Keep macOS/Windows launch arguments and packaged
   // Electron fuses intact.
   const isAppImage = bin.endsWith('.AppImage');
+  // The .deb installs here, with its chrome-sandbox and AppArmor profile set up by its postinst.
+  const debBinary = `/opt/${productName}/hackdesk`;
+  const isDeb = bin === debBinary;
   const spawnArgs = [
     `--user-data-dir=${join(home, 'user-data')}`,
     `--hackdesk-home=${home}`,
     `--remote-debugging-port=${CDP_PORT}`,
   ];
-  if (process.platform === 'linux' && (!isAppImage || process.getuid?.() === 0)) {
+  if (process.platform === 'linux' && (!(isAppImage || isDeb) || process.getuid?.() === 0)) {
     spawnArgs.unshift('--no-sandbox');
   }
 
@@ -174,14 +178,26 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await page.waitForURL('hackdesk://renderer/index.html#/electron', {
       waitUntil: 'domcontentloaded',
     });
-    if (isAppImage) {
+    if (isAppImage || isDeb) {
       // Whether the sandbox can run depends on the machine, not the build, so it is recorded. A CI
-      // step that knows what the machine allows sets HACKDESK_EXPECT_APPIMAGE_SANDBOX to check it.
+      // step that knows what the machine allows sets HACKDESK_EXPECT_SANDBOX to check it.
       const sandbox = await rendererSandbox(proc.pid);
-      test.info().annotations.push({ type: 'AppImage renderer sandbox', description: sandbox });
-      console.log(`AppImage renderer sandbox: ${sandbox}`);
-      const expectedSandbox = process.env.HACKDESK_EXPECT_APPIMAGE_SANDBOX;
+      test.info().annotations.push({ type: 'Renderer sandbox', description: sandbox });
+      console.log(`Renderer sandbox: ${sandbox}`);
+      const expectedSandbox = process.env.HACKDESK_EXPECT_SANDBOX;
       if (expectedSandbox) expect(sandbox).toBe(expectedSandbox === 'on' ? 'on' : 'off (--no-sandbox)');
+    }
+    if (isDeb) {
+      const groups = desktopEntryGroups(await readFile('/usr/share/applications/hackdesk.desktop', 'utf8'));
+      const entry = groups['Desktop Entry'];
+      expect(entry.Exec).toBe(`${debBinary} %U`);
+      expect(entry.Actions).toBe('quick-hack;');
+      expect(groups['Desktop Action quick-hack']).toEqual({ Name: 'Quick Hack', Exec: `${debBinary} --quick-capture` });
+      await expect.poll(() => x11WindowClasses(productName)).toContain(entry.StartupWMClass);
+      // electron-updater installs the next .deb because this file says how HackDesk was installed.
+      expect((await readFile(`/opt/${productName}/resources/package-type`, 'utf8')).trim()).toBe('deb');
+    }
+    if (isAppImage) {
       const groups = await appImageDesktopEntry(bin);
       const entry = groups['Desktop Entry'];
       // The menu entry starts the AppImage as this test does, without --no-sandbox: AppRun turns

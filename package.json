@@ -158,17 +158,6 @@
       "category": "Office",
       "syncDesktopName": true,
       "executableArgs": [],
-      "desktop": {
-        "entry": {
-          "Actions": "quick-hack;"
-        },
-        "desktopActions": {
-          "quick-hack": {
-            "Name": "Quick Hack",
-            "Exec": "AppRun --quick-capture"
-          }
-        }
-      },
       "target": [
         "AppImage",
         "deb"
@@ -181,8 +170,22 @@
       ],
       "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
+    "appImage": {
+      "desktop": {
+        "entry": {
+          "Actions": "quick-hack;"
+        },
+        "desktopActions": {
+          "quick-hack": {
+            "Name": "Quick Hack",
+            "Exec": "AppRun --quick-capture"
+          }
+        }
+      }
+    },
     "deb": {
       "synopsis": "A hackable HackMD desktop application",
+      "executableArgs": null,
       "artifactName": "${productName}-${version}-${arch}.${ext}",
       "desktop": {
         "entry": {
