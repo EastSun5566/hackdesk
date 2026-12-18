@@ -34,6 +34,12 @@ XDG_RUNTIME_DIR="$runtime" dbus-run-session -- bash -c '
     cat "$XDG_RUNTIME_DIR/sway.log" >&2
     exit 1
   fi
+  # A headless sway has no keyboard. With the input method running, sway 1.11 then gives windows a
+  # keyboard without a keymap, and Chromium crashes on its first modifiers event. A virtual keyboard
+  # that stays for the whole run gives the seat a keymap, as a real keyboard would.
+  WAYLAND_DISPLAY=wayland-1 wtype -s 3600000 &
+  keyboard=$!
+  trap "kill $keyboard $compositor 2>/dev/null || true" EXIT
   env -u DISPLAY WAYLAND_DISPLAY=wayland-1 XDG_SESSION_TYPE=wayland HACKDESK_IME=wayland \
     pnpm exec playwright test --config electron/playwright.config.ts "$0" "$@"
 ' "$spec" "$@"

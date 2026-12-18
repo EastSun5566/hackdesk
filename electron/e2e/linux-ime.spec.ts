@@ -80,6 +80,10 @@ test(`Zhuyin typed through fcitx5 lands in the note (${display})`, async () => {
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
   try {
     const page = await app.firstWindow();
+    if (display === 'x11') {
+      // Xvfb has no window manager to focus the window, and the keys go to the X window with focus.
+      await run('xdotool', ['search', '--sync', '--onlyvisible', '--pid', String(app.process().pid), '.', 'windowfocus', '--sync']);
+    }
     await page.locator('.cm-line', { hasText: 'start' }).click();
     await page.keyboard.press('End');
     const lines = await page.locator('.cm-line').count();
