@@ -181,6 +181,10 @@ async function update(binary: string, options?: { asRoot?: boolean }) {
     await page.evaluate(() => window.close()).catch(() => undefined);
     await browser.close().catch(() => undefined);
     await exited(app);
+    // A HackDesk run as root leaves its files to root.
+    if (options?.asRoot && !isRoot) {
+      await run('sudo', ['chown', '-R', `${process.getuid?.()}:${process.getgid?.()}`, homeDirectory]);
+    }
     const logs = join(homeDirectory, 'user-data', 'logs');
     const [session] = await readdir(logs);
     return await readFile(join(logs, session, 'updater.log'), 'utf8');
