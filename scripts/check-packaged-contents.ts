@@ -90,7 +90,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const folder = process.platform === 'darwin'
     ? join(process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${pkg.productName}.app`, 'Contents', 'Resources')
-    : join(process.platform === 'win32' ? 'win-unpacked' : 'linux-unpacked', 'resources');
+    : join(process.platform === 'win32' ? 'win-unpacked' : process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked', 'resources');
   const resources = process.argv[2] ?? join(root, pkg.build.directories.output, folder);
   console.log('Packaged contents verified:', await checkPackagedContents(resources, { requireSpeechHelper: process.platform === 'darwin' }));
 }

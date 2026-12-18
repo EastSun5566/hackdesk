@@ -22,7 +22,9 @@ async function packagedBinaryPath(): Promise<string> {
     return join(repoRoot, output, process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${productName}.app`, 'Contents', 'MacOS', productName);
   }
   if (process.platform === 'win32') return join(repoRoot, output, 'win-unpacked', `${productName}.exe`);
-  if (process.platform === 'linux') return join(repoRoot, output, 'linux-unpacked', pkg.name);
+  if (process.platform === 'linux') {
+    return join(repoRoot, output, process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked', pkg.name);
+  }
   throw new Error(`Unsupported platform: ${process.platform}`);
 }
 
