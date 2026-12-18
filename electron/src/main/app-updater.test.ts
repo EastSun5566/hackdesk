@@ -20,7 +20,7 @@ vi.mock('./logging', () => ({
   writeLog: vi.fn(),
 }));
 
-import { createUpdaterLogger, ElectronUpdaterService } from './app-updater';
+import { createUpdaterLogger, ElectronUpdaterService, linuxPackage } from './app-updater';
 
 function createUpdater() {
   return {
@@ -94,7 +94,7 @@ describe('ElectronUpdaterService', () => {
     expect(updater.downloadUpdate).not.toHaveBeenCalled();
   });
 
-  it('tells a Linux build that is not an AppImage to update another way instead of reporting up to date', async () => {
+  it('tells a Linux build that is neither an AppImage nor the .deb to update another way instead of reporting up to date', async () => {
     const { service, getUpdater } = createService({ isSelfUpdatingBuild: false });
 
     await expect(service.checkForUpdates()).rejects.toThrow('AppImage');
@@ -176,5 +176,24 @@ describe('ElectronUpdaterService', () => {
 
     expect(writeLog).toHaveBeenCalledWith('updater', 'slow feed', [{ status: 503 }], 'warn');
     expect(writeLog).toHaveBeenCalledWith('updater', 'Error: bad signature', undefined, 'error');
+  });
+});
+
+describe('linuxPackage', () => {
+  const noFile = () => {
+    throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+  };
+
+  it('tells the AppImage, the .deb and other Linux builds apart', () => {
+    const read = vi.fn((path: string) => (path === '/opt/HackDesk/resources/package-type' ? 'deb\n' : noFile()));
+
+    expect(linuxPackage({ env: {}, resourcesPath: '/opt/HackDesk/resources', readFile: read })).toBe('deb');
+    expect(linuxPackage({ env: {}, resourcesPath: '/usr/lib/hackdesk/resources', readFile: read })).toBeNull();
+    expect(linuxPackage({ env: {}, resourcesPath: '/x', readFile: () => 'rpm' })).toBeNull();
+  });
+
+  it('counts an AppImage as an AppImage even when it carries the .deb\'s package-type file', () => {
+    expect(linuxPackage({ env: { APPIMAGE: '/home/me/HackDesk.AppImage' }, resourcesPath: '/tmp/.mount_x/resources', readFile: () => 'deb' }))
+      .toBe('appimage');
   });
 });
