@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import type { BaseWindow, MessageBoxOptions } from 'electron';
 
 import { defaultSettings } from '../../src/lib/settings';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -20,14 +21,13 @@ async function launchApp(home: string, userData: string, openQuickCapture = fals
     env: {
       ...process.env,
       HOME: home,
+      USERPROFILE: home,
     },
   });
 }
 
 async function stopAfterCrash(app: ElectronApplication) {
-  const exited = new Promise<void>((resolveExit) => app.process().once('exit', () => resolveExit()));
-  app.process().kill('SIGKILL');
-  await exited;
+  await killApp(app);
 }
 
 test('recovers an accepted Quick Hack after restart and clears recovery after save', async () => {

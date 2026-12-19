@@ -32,6 +32,7 @@ async function launchWithDamagedSettings(responses: number[]) {
     env: {
       ...process.env,
       HOME: home,
+      USERPROFILE: home,
       HACKDESK_E2E_DIALOG_RESPONSES: JSON.stringify(responses),
       HACKDESK_E2E_DIALOG_LOG: dialogLog,
     },

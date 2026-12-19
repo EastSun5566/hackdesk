@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 import { runCommand } from './fixtures/hackdesk';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -22,10 +23,7 @@ async function launch(home: string) {
 }
 
 async function stop(app: ElectronApplication) {
-  if (app.process().exitCode !== null) return;
-  const exited = new Promise<void>((done) => app.process().once('exit', () => done()));
-  app.process().kill('SIGKILL');
-  await exited;
+  await killApp(app);
 }
 
 async function launchWithVault() {

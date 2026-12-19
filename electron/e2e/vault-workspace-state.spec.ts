@@ -5,12 +5,13 @@ import { basename, join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 import { cancelFolderPicker, chooseFolderInPicker } from './fixtures/folder-picker';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function launch(home: string) {
-  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
+  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`, '--quick-capture'], cwd: repoRoot, env });
@@ -21,10 +22,7 @@ async function launch(home: string) {
 }
 
 async function stop(app: ElectronApplication) {
-  if (app.process().exitCode !== null) return;
-  const exited = new Promise<void>((done) => app.process().once('exit', () => done()));
-  app.process().kill('SIGKILL');
-  await exited;
+  await killApp(app);
 }
 
 async function captureDraft(app: ElectronApplication, page: Page, text: string) {

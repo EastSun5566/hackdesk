@@ -21,7 +21,7 @@ test('keeps drafts when workspace backup fails, rejects Quick Hack and clears af
   const app = await electron.launch({
     args: [repoRoot, `--user-data-dir=${userData}`, `--hackdesk-home=${home}`, '--quick-capture'],
     cwd: repoRoot,
-    env: { ...process.env, HOME: home },
+    env: { ...process.env, HOME: home, USERPROFILE: home },
   });
   try {
     await expect.poll(() => app.windows().map((page) => page.url())).toEqual(expect.arrayContaining([

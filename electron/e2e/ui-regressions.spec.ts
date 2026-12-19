@@ -8,6 +8,7 @@ import { expectStays } from './fixtures/expect-stays';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings, type EditorMode } from '../../src/lib/settings';
 import { HACKDESK_THEME_PRESETS, resolveHackDeskTheme } from '../../src/lib/themes';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -119,10 +120,7 @@ async function stopApp(app: ElectronApplication, recordKeyboard = false) {
     await app.close();
     return;
   }
-  if (app.process().exitCode !== null) return;
-  const exited = new Promise<void>((done) => app.process().once('exit', () => done()));
-  app.process().kill('SIGKILL');
-  await exited;
+  await killApp(app);
 }
 
 // Describes the focused element if its outer focus ring is cut off by a clipping ancestor.

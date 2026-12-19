@@ -28,7 +28,7 @@ test('a folder stored through a symlinked parent opens and shows its notes', asy
   const app = await electron.launch({
     args: [repoRoot, `--user-data-dir=${join(real, 'user-data')}`, `--hackdesk-home=${home}`],
     cwd: repoRoot,
-    env: { ...process.env, HOME: home },
+    env: { ...process.env, HOME: home, USERPROFILE: home },
   });
   try {
     const page = await app.firstWindow();

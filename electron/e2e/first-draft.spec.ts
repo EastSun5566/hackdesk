@@ -13,7 +13,7 @@ const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
 const initialKey = 'hackdesk_note_workspace:initial-drafts';
 
 async function launch(home: string) {
-  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
+  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
