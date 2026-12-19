@@ -713,6 +713,40 @@ describe('WindowManager close intent', () => {
     expect(presentation.setFullScreen.mock.calls).toEqual([[true], [false]]);
   });
 
+  it('keeps the full screen asked for while macOS works through queued switches', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    const { manager } = createManagerWithWindow();
+    const presentation = getMockWindow(manager.showPresentationWindow({ title: 'Deck', content: '# One' }));
+    // macOS queues a switch asked for during another one, and reports each switch as it ends.
+    const queued: boolean[] = [];
+    presentation.setFullScreen.mockImplementation((fullScreen: boolean) => { queued.push(fullScreen); });
+    const finishNextSwitch = () => {
+      const fullScreen = queued.shift()!;
+      presentation.isFullScreenValue = fullScreen;
+      presentation.emit(fullScreen ? 'enter-full-screen' : 'leave-full-screen');
+    };
+
+    // The button, F, F, then Esc, before the first switch has ended.
+    expect([1, 2, 3, 4].map(() => manager.togglePresentationFullScreen())).toEqual([true, false, true, false]);
+    presentation.webContents.send.mockClear();
+    finishNextSwitch();
+    finishNextSwitch();
+    finishNextSwitch();
+    // Esc again closes the slides rather than putting them back in full screen.
+    expect(manager.getPresentationDeck()?.fullScreen).toBe(false);
+    expect(presentation.webContents.send).not.toHaveBeenCalled();
+
+    finishNextSwitch();
+    expect(manager.getPresentationDeck()?.fullScreen).toBe(false);
+    expect(presentation.webContents.send.mock.calls).toEqual([[ELECTRON_CHANNELS.appPresentationFullScreenChanged, { fullScreen: false }]]);
+
+    // The window's own green button still switches when nothing is queued.
+    presentation.isFullScreenValue = true;
+    presentation.emit('enter-full-screen');
+    expect(manager.getPresentationDeck()?.fullScreen).toBe(true);
+    expect(presentation.webContents.send).toHaveBeenLastCalledWith(ELECTRON_CHANNELS.appPresentationFullScreenChanged, { fullScreen: true });
+  });
+
   it('lets each window call only its own IPC channels', () => {
     const { manager, window } = createManagerWithWindow();
     const capture = getMockWindow(manager.showQuickCaptureWindow());
