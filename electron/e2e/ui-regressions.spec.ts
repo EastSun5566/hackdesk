@@ -710,6 +710,9 @@ test('one sidebar switches workspaces from its title, with Trash and Settings ne
     await footer.getByRole('button', { name: 'Settings', exact: true }).click();
     await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
+    // Settings keeps its focus trap until its closing animation ends, then returns focus to where it
+    // was opened from. A switcher opened before that loses its focus to both.
+    await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
 
     await page.keyboard.press(`${primary}+b`);
     await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toBeVisible();
