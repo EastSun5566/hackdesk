@@ -191,6 +191,16 @@ test('drafts left from before setup move into a vault set up since, without bein
       onboarding: { hackmdTokenSetupDeferred: true },
     }));
     ({ app, page } = await launch(home));
+    page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') console.log(`CONSOLE ${message.type()} ${message.text().slice(0, 300)}`); });
+    for (let i = 0; i < 30; i += 1) {
+      console.log('DIAG ' + i + ' ' + JSON.stringify(await page.evaluate(() => ({
+        keys: Object.keys(localStorage).filter((key) => key.startsWith('hackdesk_note_workspace')).map((key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return `${key}=${Object.keys(v.tabs ?? {}).length}`; } catch { return key; } }),
+        editor: (document.querySelector('.cm-content')?.textContent ?? '').slice(0, 40),
+        tree: Array.from(document.querySelectorAll('[role=treeitem]')).map((el) => (el.textContent ?? '').slice(0, 20)),
+        tabs: Array.from(document.querySelectorAll('[role=tab]')).map((el) => (el.textContent ?? '').slice(0, 20)),
+      }))));
+      await page.waitForTimeout(200);
+    }
     await expect(page.locator('.cm-content')).toContainText('Carried over from before setup');
     await expect(page.getByRole('tree', { name: 'Folders and notes' }).getByRole('treeitem', { name: /^Existing/ })).toBeVisible();
     await expect.poll(() => initialDraftTabCount(page)).toBe(0);

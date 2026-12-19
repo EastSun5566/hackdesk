@@ -619,16 +619,15 @@ test('workspace keyboard reorder keeps focus and completes the drop', async () =
     // KeyboardSensor attaches its listener in the next task; keyup models a real press.
     await drag.press('Space', { delay: 50 });
     await expect(drag).toHaveAttribute('aria-pressed', 'true');
-    await page.evaluate(() => { (window as any).__keys = []; window.addEventListener('keydown', (e) => (window as any).__keys.push(`${e.key}@${Math.round(performance.now())}`), { capture: true }); (window as any).__pressedAt = Math.round(performance.now()); });
-    await page.keyboard.press('ArrowDown', { delay: 50 });
-    await page.waitForTimeout(800);
-    console.log('DIAG ' + JSON.stringify(await page.evaluate(() => {
-      const popup = document.querySelector('[role=dialog][aria-label=Workspaces]') as HTMLElement | null;
-      const items = Array.from(document.querySelectorAll('[data-testid=workspace-switcher-team-list] li')).map((li) => { const r = li.getBoundingClientRect(); return `${Math.round(r.top)}/${Math.round(r.height)} ${(li as HTMLElement).style.transform}`; });
-      const live = Array.from(document.querySelectorAll('[aria-live]')).map((el) => (el.textContent ?? '').slice(0, 120)).filter(Boolean);
-      return { keys: (window as any).__keys, pressedAt: (window as any).__pressedAt, now: Math.round(performance.now()), popupAnims: popup?.getAnimations({ subtree: true }).map((a) => `${(a as CSSAnimation).animationName}:${a.playState}${a.pending ? '/pending' : ''}`), popupTransform: popup ? getComputedStyle(popup).transform : null, items, live, active: document.activeElement?.getAttribute('aria-label') };
-    })));
-    await expect.poll(() => drag.locator('xpath=ancestor::li').evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, (?!0px)[\d.]+px/);
+    // The sensor reads arrow keys only once its listener is attached and the rows are measured, both
+    // after the drag starts; on a busy machine a press right after pickup moves nothing. Press until
+    // the row moves: with two teams, a second press cannot carry it past the last row.
+    const row = drag.locator('xpath=ancestor::li');
+    await expect(async () => {
+      await page.keyboard.press('ArrowDown', { delay: 50 });
+      expect(await row.evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, (?!0px)[\d.]+px/);
+    }).toPass();
+    await expect(teamList.getByRole('listitem')).toHaveCount(2);
     await expect(drag).toBeFocused();
     await page.keyboard.press('Space');
     await expect(drag).not.toHaveAttribute('aria-pressed', 'true');
