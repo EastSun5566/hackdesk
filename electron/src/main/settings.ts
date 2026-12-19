@@ -26,6 +26,7 @@ import {
 import type { LocalWorkspaceMutation } from '../../../src/lib/local-vault';
 import type { ElectronSafeSettings, ElectronSettingsUpdate, HackmdCliConfigStatus } from '../../../src/lib/electron-api';
 import { getHackDeskRootPath, getHackmdCliConfigPath, getSettingsPath } from './paths';
+import { renameOver } from './rename-over';
 import { decryptHackmdToken, encryptHackmdToken } from './token-storage';
 
 const defaultHackmdCliConfigStatus: HackmdCliConfigStatus = {
@@ -361,7 +362,7 @@ async function writeStoredSettings(settings: AppSettings, accountTokens?: Record
     } finally {
       await handle.close();
     }
-    await rename(temporaryPath, settingsPath);
+    await renameOver(temporaryPath, settingsPath);
   } finally {
     if (created) await rm(temporaryPath, { force: true }).catch(() => undefined);
   }
