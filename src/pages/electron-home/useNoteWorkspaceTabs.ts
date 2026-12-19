@@ -94,9 +94,17 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     if (state.scopeKey) setStatesByScope({ ...statesByScope, [state.scopeKey]: state });
     setState((scopeKey && statesByScope[scopeKey]) || readInitialState(scopeKey, initializeDraft));
   }
+  // Draft tabs transferInitialDrafts moved out. A commit can still show them: React renders an update
+  // queued before the move, such as focusing the editor, on its own and ahead of the move.
+  const movedDraftTabIdsRef = useRef<ReadonlySet<string>>(new Set());
   // Scope cleanup runs before the next committed state replaces this ref.
   useLayoutEffect(() => () => { flush(); }, [scopeKey, flush]);
-  useLayoutEffect(() => { stateRef.current = state; }, [state]);
+  useLayoutEffect(() => {
+    // Taking such a state would back the moved drafts up again under the initial key when the scope
+    // changes, and the next launch would move them again over the edits made since.
+    if (state.scopeKey === INITIAL_DRAFT_SCOPE_KEY && Object.keys(state.tabs).some(id => movedDraftTabIdsRef.current.has(id))) return;
+    stateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     if (!scopeKey || typeof window === 'undefined') return;
@@ -134,6 +142,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     if (!persist(source) || !persist(next) || !persist(empty)) {
       throw new Error('HackDesk could not back up these drafts. Your text is still here.');
     }
+    movedDraftTabIdsRef.current = new Set([...movedDraftTabIdsRef.current, ...Object.keys(source.tabs)]);
     stateRef.current = empty;
     setState(empty);
     statesByScopeRef.current = { ...statesByScopeRef.current, [targetKey]: next };
