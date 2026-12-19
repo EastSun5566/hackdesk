@@ -6,7 +6,8 @@ main process lives in `electron/src/`. See `CONTRIBUTING.md` for setup.
 ## Verify changes
 
 Run focused tests while working. The [CI workflow](.github/workflows/build.yml)
-runs the full unit and E2E suites on pull requests and pushes to `main`.
+runs the full unit and E2E suites on pull requests and pushes to `main`, with the E2E suite on both
+Linux and Windows.
 
 - Run unit tests by file or directory, for example
   `pnpm exec vitest run src/components/hackmd-live-preview`. Keep the full test output so failures are visible.
@@ -42,6 +43,12 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   installs the .deb). It builds 900.0.0 and 900.0.1 releases and checks that the AppImage and the
   .deb each update themselves from a local feed. CI runs it when `scripts/update-changes.ts` finds
   an update-related change.
+- E2E specs run on Windows too, unless they skip it. There Playwright starts Electron through
+  `cmd.exe`, so end an app with `killApp` or `killProcessTree` (`electron/e2e/fixtures/process.ts`),
+  never `kill('SIGKILL')`: that ends only the shell, and the Electron left running keeps the
+  Playwright worker from exiting. A spec with a temp home sets `USERPROFILE` as well as `HOME`,
+  since `os.homedir()` reads `USERPROFILE` on Windows. The Windows job uploads traces even when a
+  test passed only on retry.
 - For app-wide flows such as startup, workspaces, tabs, and settings, verify the full E2E suite in CI
   or locally. To run it locally, omit the spec path from the command above.
 - Before refactoring a flow, land characterization tests. Verify that each test fails when the

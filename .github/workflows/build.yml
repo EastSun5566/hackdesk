@@ -135,12 +135,10 @@ jobs:
             test-results
           retention-days: 7
 
-  # The E2E suite on Windows. Not yet part of `quality`, and failures do not fail the run: it runs to
-  # find what breaks on Windows before the suite is required there.
+  # The E2E suite on Windows, where Electron, paths and processes behave differently from Linux.
   e2e-windows:
     name: e2e windows (${{ matrix.shard }}/3)
     timeout-minutes: 45
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -174,10 +172,10 @@ jobs:
             test-results
           retention-days: 7
 
-  # Combine static, unit and E2E results into one check.
+  # Combine static, unit and E2E (Linux and Windows) results into one check.
   quality:
     if: ${{ !cancelled() }}
-    needs: [static, unit, e2e]
+    needs: [static, unit, e2e, e2e-windows]
     timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions: {}
