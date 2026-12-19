@@ -125,6 +125,14 @@ jobs:
           sudo apt-get install -y --no-install-recommends fcitx5 fcitx5-chewing fcitx5-frontend-gtk3 \
             dbus-x11 xdotool sway wtype
           scripts/e2e-linux-ime.sh
+      # Drives the tray icon the way a Linux panel does, over StatusNotifierItem and dbusmenu, with a
+      # stand-in for the panel. In shard 3, which has no other extras.
+      - name: E2E with a Linux panel tray
+        if: matrix.shard == 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-dbus python3-gi
+          xvfb-run --auto-servernum scripts/e2e-linux-tray.sh
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
