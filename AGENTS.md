@@ -6,8 +6,8 @@ main process lives in `electron/src/`. See `CONTRIBUTING.md` for setup.
 ## Verify changes
 
 Run focused tests while working. The [CI workflow](.github/workflows/build.yml)
-runs the full unit and E2E suites on pull requests and pushes to `main`, with the E2E suite on both
-Linux and Windows.
+runs the full unit and E2E suites on pull requests and pushes to `main`, with the E2E suite on
+Linux, Windows and macOS.
 
 - Run unit tests by file or directory, for example
   `pnpm exec vitest run src/components/hackmd-live-preview`. Keep the full test output so failures are visible.
@@ -94,7 +94,7 @@ rm -rf node_modules/electron/dist && node node_modules/electron/install.js
 ```
 
 `app-lifecycle.spec.ts` requires a macOS desktop session where the app can take window focus. If
-your environment cannot provide that, use the macOS `package` job in CI.
+your environment cannot provide that, use the `e2e macos` jobs in CI.
 
 ## The editor's rendering pipeline
 
