@@ -191,6 +191,17 @@ test('drafts left from before setup move into a vault set up since, without bein
       onboarding: { hackmdTokenSetupDeferred: true },
     }));
     ({ app, page } = await launch(home));
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem;
+      (window as any).__writes = [];
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key.includes('initial-drafts') || key.startsWith('hackdesk_note_workspace:local')) {
+          let tabs = -1; try { tabs = Object.keys(JSON.parse(value).tabs ?? {}).length; } catch {}
+          (window as any).__writes.push(`${Math.round(performance.now())} ${key.slice(24, 40)} tabs=${tabs} ${(new Error().stack ?? '').split('\n').slice(2, 9).map((line) => line.trim().replace(/\(.*\/assets\//, '(').slice(0, 70)).join(' < ')}`);
+        }
+        return original.call(this, key, value);
+      };
+    });
     page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') console.log(`CONSOLE ${message.type()} ${message.text().slice(0, 300)}`); });
     for (let i = 0; i < 30; i += 1) {
       console.log('DIAG ' + i + ' ' + JSON.stringify(await page.evaluate(() => ({
@@ -201,6 +212,7 @@ test('drafts left from before setup move into a vault set up since, without bein
       }))));
       await page.waitForTimeout(200);
     }
+    for (const line of await page.evaluate(() => (window as any).__writes as string[])) console.log('WRITE ' + line);
     await expect(page.locator('.cm-content')).toContainText('Carried over from before setup');
     await expect(page.getByRole('tree', { name: 'Folders and notes' }).getByRole('treeitem', { name: /^Existing/ })).toBeVisible();
     await expect.poll(() => initialDraftTabCount(page)).toBe(0);
