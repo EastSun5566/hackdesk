@@ -193,6 +193,8 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
       expect(entry.Exec).toBe(`${debBinary} %U`);
       expect(entry.Actions).toBe('quick-hack;');
       expect(groups['Desktop Action quick-hack']).toEqual({ Name: 'Quick Hack', Exec: `${debBinary} --quick-capture` });
+      // File managers offer HackDesk under Open With for Markdown files, without making it the default.
+      expect(entry.MimeType).toBe('text/markdown;');
       await expect.poll(() => x11WindowClasses(productName)).toContain(entry.StartupWMClass);
       // electron-updater installs the next .deb because this file says how HackDesk was installed.
       expect((await readFile(`/opt/${productName}/resources/package-type`, 'utf8')).trim()).toBe('deb');
@@ -206,6 +208,8 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
       // Right-clicking the dock or menu icon offers Quick Hack, started the same way.
       expect(entry.Actions).toBe('quick-hack;');
       expect(groups['Desktop Action quick-hack']).toEqual({ Name: 'Quick Hack', Exec: 'AppRun --quick-capture' });
+      // Carried into the menu entry Add to Menu writes, so file managers offer it under Open With.
+      expect(entry.MimeType).toBe('text/markdown;');
       // Docks and app menus tie a running window to its desktop entry by StartupWMClass, case and
       // all; desktop integration tools rename the entry, so the file name cannot do it for them.
       await expect.poll(() => x11WindowClasses(productName)).toContain(entry.StartupWMClass);

@@ -173,7 +173,8 @@
     "appImage": {
       "desktop": {
         "entry": {
-          "Actions": "quick-hack;"
+          "Actions": "quick-hack;",
+          "MimeType": "text/markdown;"
         },
         "desktopActions": {
           "quick-hack": {
@@ -189,7 +190,8 @@
       "artifactName": "${productName}-${version}-${arch}.${ext}",
       "desktop": {
         "entry": {
-          "Actions": "quick-hack;"
+          "Actions": "quick-hack;",
+          "MimeType": "text/markdown;"
         },
         "desktopActions": {
           "quick-hack": {

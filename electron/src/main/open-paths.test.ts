@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { HackDeskOpenTarget } from '../../../src/lib/electron-api';
@@ -13,13 +14,15 @@ let vaults: LocalVaultEntry[];
 let opened: HackDeskOpenTarget[];
 let refused: string[];
 const readFolderId = vi.fn(async (root: string) => (root === vault ? 'manifest-1' : null));
-const findNote = vi.fn(async (_root: string, relativePath: string) => (relativePath === 'Plans/Weekly.md' ? { vaultId: 'manifest-1', noteId: 'note-weekly' } : null));
+const notes: Record<string, string> = { 'Plans/Weekly.md': 'note-weekly', 'Plans/Two Words.md': 'note-two-words' };
+const findNote = vi.fn(async (_root: string, relativePath: string) => (notes[relativePath] ? { vaultId: 'manifest-1', noteId: notes[relativePath] } : null));
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'hackdesk-open-')));
   vault = join(root, 'vault');
   await mkdir(join(vault, 'Plans'), { recursive: true });
   await writeFile(join(vault, 'Plans', 'Weekly.md'), '# Weekly\n');
+  await writeFile(join(vault, 'Plans', 'Two Words.md'), '# Two Words\n');
   await writeFile(join(vault, 'Plans', 'photo.png'), '');
   await mkdir(join(root, 'elsewhere'));
   await writeFile(join(root, 'elsewhere', 'Loose.md'), '# Loose\n');
@@ -60,6 +63,16 @@ describe('command lines', () => {
     opener.start(['HackDesk'], '/');
     expect(opener.openCommandLine(['/opt/HackDesk/hackdesk', '--allow-file-access-from-files', '-psn_0_1', 'vault'], root)).toBe(true);
     await vi.waitFor(() => expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1' }]));
+  });
+
+  it('opens a file a Linux file manager hands over as a file URL', async () => {
+    const opener = createOpener();
+    opener.start(['HackDesk'], '/');
+    // The desktop entry's %U: what Files or Dolphin passes for ~/vault/Plans/Two Words.md.
+    const url = pathToFileURL(join(vault, 'Plans', 'Two Words.md')).href;
+    expect(url).toContain('Two%20Words.md');
+    expect(opener.openCommandLine(['/opt/HackDesk/hackdesk', url], '/')).toBe(true);
+    await vi.waitFor(() => expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1', note: { vaultId: 'manifest-1', noteId: 'note-two-words' } }]));
   });
 
   it('only reports a second launch without paths, so the window just comes forward', () => {
