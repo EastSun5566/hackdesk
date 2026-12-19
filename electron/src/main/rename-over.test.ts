@@ -12,7 +12,7 @@ function failing(code: string, times: number) {
 describe('renameOver', () => {
   it('retries on Windows while another process has the target open', async () => {
     const rename = failing('EPERM', 3);
-    const sleep = vi.fn(async () => undefined);
+    const sleep = vi.fn(async (_ms: number) => undefined);
     await renameOver('settings.json.tmp', 'settings.json', { platform: 'win32', rename, sleep });
     expect(rename).toHaveBeenCalledTimes(4);
     expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([10, 20, 30]);
