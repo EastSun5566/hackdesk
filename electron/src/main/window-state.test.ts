@@ -52,6 +52,40 @@ describe('window state normalization', () => {
   });
 });
 
+describe('window state on a scaled-up screen', () => {
+  // A 1920×1080 screen at 200% display scaling, as windows measure it.
+  const scaled = [{ x: 0, y: 0, width: 960, height: 540 }];
+
+  it('restores a window smaller than the layout minimum when that fills the screen', () => {
+    const bounds = { x: 0, y: 0, width: 960, height: 540 };
+    expect(normalizeWindowState({ bounds, isMaximized: false }, fallbackBounds, scaled).bounds).toEqual(bounds);
+  });
+
+  it('shrinks a window saved at a larger size onto the screen', () => {
+    expect(normalizeWindowState({
+      bounds: { x: 200, y: 120, width: 1180, height: 760 },
+      isMaximized: false,
+    }, fallbackBounds, scaled).bounds).toEqual({ x: 0, y: 0, width: 960, height: 540 });
+  });
+});
+
+describe('window state across displays', () => {
+  // A laptop screen at 200% with a larger monitor to its right.
+  const laptopAndMonitor = [{ x: 0, y: 0, width: 960, height: 540 }, { x: 960, y: 0, width: 1920, height: 1080 }];
+
+  it('keeps a window that spans both displays where it is when most of it is on the larger one', () => {
+    const bounds = { x: 600, y: 50, width: 1180, height: 760 };
+    expect(normalizeWindowState({ bounds, isMaximized: false }, fallbackBounds, laptopAndMonitor).bounds).toEqual(bounds);
+  });
+
+  it('fits a window that is mostly on the smaller display onto it', () => {
+    expect(normalizeWindowState({
+      bounds: { x: 0, y: 0, width: 1180, height: 760 },
+      isMaximized: false,
+    }, fallbackBounds, laptopAndMonitor).bounds).toEqual({ x: 0, y: 0, width: 960, height: 540 });
+  });
+});
+
 describe('window state persistence', () => {
   beforeEach(() => {
     vi.useFakeTimers();

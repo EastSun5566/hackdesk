@@ -1281,6 +1281,21 @@ describe('WindowManager multi-window', () => {
     expect(manager.getMainWindow()).toBe(first);
   });
 
+  it('fits the first window on a screen scaled smaller than the default window', () => {
+    // A 1920×1080 screen at 200% display scaling is 960×540 in window units.
+    const primary = mockState.state.primaryDisplay;
+    mockState.state.primaryDisplay = { workArea: { x: 0, y: 0, width: 960, height: 540 } };
+    try {
+      const window = getMockWindow(new WindowManager().createMainWindow());
+
+      expect(window.options).toEqual(expect.objectContaining({
+        x: 0, y: 0, width: 960, height: 540, minWidth: 900, minHeight: 540,
+      }));
+    } finally {
+      mockState.state.primaryDisplay = primary;
+    }
+  });
+
   it('cascades a new window off the focused one', () => {
     const manager = new WindowManager();
     const first = getMockWindow(manager.createMainWindow());
