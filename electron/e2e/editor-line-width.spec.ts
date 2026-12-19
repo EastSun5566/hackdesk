@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -20,7 +21,6 @@ test('editor text stays in a centered, readable column', async () => {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
-  const child = app.process();
   try {
     const page = await app.firstWindow();
     const paragraph = page.locator('.cm-line', { hasText: 'word word' }).first();
@@ -95,6 +95,6 @@ test('editor text stays in a centered, readable column', async () => {
     // itself must stay close to the column instead of spanning the pane.
     expect(selection.padding).toBeLessThanOrEqual(48);
   } finally {
-    child.kill('SIGKILL');
+    await killApp(app);
   }
 });

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -23,7 +24,6 @@ test('Mermaid diagram styles stay inside their own diagram', async () => {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
-  const child = app.process();
   try {
     const page = await app.firstWindow();
     const diagrams = page.locator('.cm-hackmd-mermaid-preview svg');
@@ -51,6 +51,6 @@ test('Mermaid diagram styles stay inside their own diagram', async () => {
     // Pele styles each diagram inline; no stylesheet can reach the workbench.
     expect(result.styleElements).toBe(0);
   } finally {
-    child.kill('SIGKILL');
+    await killApp(app);
   }
 });

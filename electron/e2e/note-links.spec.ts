@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -133,6 +134,6 @@ test('HackMD embeds show as cards, links open in the app, and pasted URLs offer 
     await expect(editor(page)).toContainText('[Beta](https://hackmd.io/@fixture/beta)');
   } finally {
     // The pasted link is left unsaved, which would hold the window open.
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

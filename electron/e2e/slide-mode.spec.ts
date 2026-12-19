@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -127,6 +128,6 @@ test('a note is presented as slides over the app window, full screen on request,
     expect(app.windows()).toEqual([page]);
   } finally {
     // The note has unsaved changes, which would hold the app open.
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

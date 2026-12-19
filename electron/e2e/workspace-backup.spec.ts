@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -74,6 +75,6 @@ test('keeps drafts when workspace backup fails, rejects Quick Hack and clears af
     await expect(notice).toBeHidden();
     await expect.poll(readBackup).toContain('memory-only edit');
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -24,7 +25,6 @@ for (const theme of ['light', 'dark'] as const) {
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
     const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
-    const child = app.process();
     try {
       const page = await app.firstWindow();
       const line = page.locator('.cm-line', { hasText: 'select this text' });
@@ -49,7 +49,7 @@ for (const theme of ['light', 'dark'] as const) {
       expect(colors.selection).toBe(colors.expected);
       expect(colors.selectedText).toBe(colors.text);
     } finally {
-      child.kill('SIGKILL');
+      await killApp(app);
     }
   });
 }

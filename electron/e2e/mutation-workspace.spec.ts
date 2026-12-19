@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -131,11 +132,7 @@ for (const origin of ['personal', 'team-a']) {
       await expect(editor).toContainText('# Origin even later');
       await expect(page.getByRole('tab', { name: /^Origin submitted(?:, .+)?$/ })).toHaveCount(1);
     } finally {
-      if (app.process().exitCode === null) {
-        const exited = new Promise<void>((done) => app.process().once('exit', () => done()));
-        app.process().kill('SIGKILL');
-        await exited;
-      }
+      await killApp(app);
     }
   });
 }

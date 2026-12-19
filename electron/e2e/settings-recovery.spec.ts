@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const DAMAGED = '{"title":"Workspace","hackmdApiTokenEncrypted":{"version":1},"localVault":{"path":"/tmp/vault"}';
@@ -51,7 +52,7 @@ test('quitting damaged settings recovery leaves the file unchanged and opens no 
     expect(await readFile(join(settingsDir, 'settings.json'), 'utf8')).toBe(DAMAGED);
     expect(await readdir(settingsDir)).toEqual(['settings.json']);
   } finally {
-    child.kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -71,6 +72,6 @@ test('confirmed reset backs up damaged settings and opens the app with valid def
     expect(await readFile(join(settingsDir, backup!), 'utf8')).toBe(DAMAGED);
     expect(JSON.parse(await readFile(join(settingsDir, 'settings.json'), 'utf8'))).toMatchObject({ localVault: { vaults: [], activeVaultId: null } });
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

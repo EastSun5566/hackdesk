@@ -70,7 +70,7 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
     firstAppCrashed = true;
   } finally {
     if (!firstAppCrashed) {
-      firstApp.process().kill('SIGKILL');
+      await killApp(firstApp);
     }
   }
 
@@ -84,7 +84,7 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
       return Object.keys(stored.drafts ?? {}).length;
     }, recoveryStorageKey)).toBe(0);
   } finally {
-    restartedApp.process().kill('SIGKILL');
+    await killApp(restartedApp);
   }
 });
 
@@ -133,7 +133,7 @@ test('a pinned Quick Hack stays open across captures with Markdown kept as typed
     // The next opening starts pinned again, from the setting.
     await expect(pin).toHaveAttribute('aria-pressed', 'true');
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 

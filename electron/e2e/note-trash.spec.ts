@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -119,7 +120,7 @@ test('restores one note from the trash and opens it', async () => {
     await expect(page.getByRole('treeitem', { name: 'Roadmap', exact: true })).toBeVisible();
     expect((await readFixture(app)).restoreRequests).toEqual([['roadmap']]);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -146,6 +147,6 @@ test('keeps notes HackMD could not restore in a batch', async () => {
     await expect(sidebar.getByRole('button', { name: 'Restore Meeting' })).toBeEnabled();
     expect((await readFixture(app)).restoreRequests).toEqual([['roadmap', 'meeting']]);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

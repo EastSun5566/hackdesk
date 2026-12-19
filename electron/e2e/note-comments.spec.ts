@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -111,6 +112,6 @@ test('shows comments, jumps to their text, and resolves and reopens threads', as
       ['33333333-3333-4333-8333-333333333333', false],
     ]);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
