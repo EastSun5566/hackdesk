@@ -59,6 +59,8 @@ test('Local Vault notes link to each other, list their backlinks, and complete l
     await expect(linkedFrom).toBeVisible();
     await linkedFrom.click();
     await expect(editor(page)).toContainText('for details');
+    // Note Details floats over the right of the note; on a narrow screen, over the middle the clicks below aim at.
+    await page.getByRole('button', { name: 'Collapse note details' }).click();
 
     await page.getByRole('treeitem', { name: /^C/ }).first().click();
     await expect(editor(page)).toHaveText('# C');
@@ -109,6 +111,8 @@ test('HackMD embeds show as cards, links open in the app, and pasted URLs offer 
     await page.getByRole('button', { name: 'Expand note details' }).click();
     await expect(page.getByRole('heading', { name: /^Linked from/ })).toBeVisible();
     await expect(page.getByRole('button', { name: /^Alpha\s*My Workspace/ })).toBeVisible();
+    // Note Details floats over the right of the note; on a narrow screen, over the middle the clicks below aim at.
+    await page.getByRole('button', { name: 'Collapse note details' }).click();
 
     await openAlpha();
     const links = editor(page).getByRole('button', { name: 'Open link' });
