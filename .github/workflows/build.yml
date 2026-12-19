@@ -181,7 +181,9 @@ jobs:
           retention-days: 7
 
   # macOS runs the suite too, to find what breaks there before it is required. Outside `quality`
-  # and continue-on-error until then, so it reports without blocking.
+  # and continue-on-error until then, so it reports without blocking. Each CI run now asks for four
+  # macOS runners, these three and `package`; macOS runners are scarce, so runs at the same time may
+  # wait for them.
   e2e-macos:
     name: e2e macos (${{ matrix.shard }}/3)
     timeout-minutes: 45
@@ -346,8 +348,7 @@ jobs:
             pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/bundled-updater.spec.ts
           fi
       # The macOS-only app-lifecycle spec launches the source build that package:check just made.
-      # It runs here rather than in its own job so each CI run asks for one macOS runner, not two:
-      # macOS runners are scarce, and a job no runner picks up fails the whole run.
+      # The e2e-macos jobs run it too, but they don't fail CI yet; once they do, this step goes.
       - name: Test macOS app lifecycle
         if: matrix.os == 'macos-latest'
         run: pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/app-lifecycle.spec.ts
