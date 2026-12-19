@@ -634,6 +634,10 @@ test('workspace keyboard reorder keeps focus and completes the drop', async () =
       await page.keyboard.press('ArrowDown', { delay: 50 });
       expect(await row.evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, (?!0px)[\d.]+px/);
     }).toPass();
+    // The picked-up row moves at once, but the row it is over is set in an effect after that render;
+    // a drop before then lands on the row itself. The other row makes way only once it is set.
+    const otherRow = teamList.getByRole('listitem').nth(1);
+    await expect.poll(() => otherRow.evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, -[\d.]+px/);
     await expect(teamList.getByRole('listitem')).toHaveCount(2);
     await expect(drag).toBeFocused();
     await page.keyboard.press('Space');
