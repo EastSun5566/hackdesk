@@ -5,10 +5,12 @@ import { fileURLToPath } from 'node:url';
 // Decides whether a CI run needs the Windows signing and installer test (about 2.5 minutes on the
 // slowest job). It runs when a change touches what that test exercises: the SignPath scripts and
 // configurations, the signing workflows, the installed-app startup spec, or the electron-builder
-// setup that produces the installer.
+// setup that produces the installer, its NSIS additions included.
 const signingPaths = [
   /^scripts\/[^/]*signpath[^/]*$/,
   /^build\/signpath\//,
+  /^build\/installer\.nsh$/,
+  /^scripts\/check-windows-file-association\.ps1$/,
   /^\.github\/actions\/signpath-test-file\//,
   /^\.github\/workflows\/(build|windows-signpath-[^/]+)\.yml$/,
   /^electron\/e2e\/packaged-startup\.spec\.ts$/,

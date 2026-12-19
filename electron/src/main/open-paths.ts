@@ -1,5 +1,6 @@
 import { realpath, stat } from 'node:fs/promises';
 import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { HackDeskOpenTarget } from '../../../src/lib/electron-api';
 import type { LocalVaultEntry } from '../../../src/lib/settings';
@@ -12,7 +13,23 @@ import type { LocalVaultEntry } from '../../../src/lib/settings';
  */
 function getCommandLinePaths(argv: readonly string[], { cwd, defaultApp }: { cwd: string; defaultApp: boolean }) {
   const positional = argv.slice(1).filter(arg => arg !== '' && !arg.startsWith('-'));
-  return (defaultApp ? positional.slice(1) : positional).map(arg => resolve(cwd, arg));
+  return (defaultApp ? positional.slice(1) : positional).map(arg => commandLinePath(arg, cwd));
+}
+
+/**
+ * A command-line argument as a path. On Linux a file manager opens a file through the desktop
+ * entry's `%U`, and the desktop-entry spec lets it hand over a file URL
+ * (file:///home/me/My%20Notes/a.md) instead of a path. GNOME passes paths; others may not.
+ */
+function commandLinePath(arg: string, cwd: string) {
+  if (/^file:\/\//i.test(arg)) {
+    try {
+      return fileURLToPath(arg);
+    } catch {
+      // A URL on another host has no local path; it is refused as a file HackDesk can't find.
+    }
+  }
+  return resolve(cwd, arg);
 }
 
 type OpenPathResolution = { kind: 'open'; target: HackDeskOpenTarget } | { kind: 'refused'; message: string };

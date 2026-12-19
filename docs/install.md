@@ -93,6 +93,16 @@ sudo apt install ./hackdesk_download.deb
 
 It installs HackDesk in `/opt/HackDesk` and adds it to the applications menu; right-click it there for **Quick Hack**. Release candidates and stable releases update the `.deb` themselves: once an update has downloaded, quitting HackDesk asks for your password to install it. For a beta, install the next beta's `.deb` the same way. To uninstall, run `sudo apt remove hackdesk`.
 
+## Open Markdown files
+
+HackDesk is offered for Markdown files (`.md`, `.markdown`) in your file manager's **Open With** menu. It does not replace the app that opens them when you double-click: make HackDesk the default there if you want it.
+
+- macOS: in Finder, choose **Open With → HackDesk**. **Get Info → Open with → Change All** makes it the default.
+- Windows: in File Explorer, choose **Open with → HackDesk**, or **Choose another app** with **Always** to make it the default.
+- Linux: the `.deb` and the menu entry from **Add to Menu** list HackDesk for `text/markdown` files. A desktop that has no default app for Markdown may use HackDesk for them.
+
+When the file is in a folder that HackDesk shows, HackDesk opens the note there. Otherwise HackDesk adds the file's folder to the sidebar and opens the note in it.
+
 ## Update a beta
 
 Save open notes, quit HackDesk, and download the next beta manually. V2 reuses the settings folder at `~/.hackdesk` or `%USERPROFILE%\.hackdesk`.
