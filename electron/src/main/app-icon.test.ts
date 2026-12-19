@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => {
     isEmpty: vi.fn(() => false),
     resize: vi.fn(() => image),
     setTemplateImage: vi.fn(),
+    toPNG: vi.fn(() => Buffer.from('png')),
   };
   const nativeThemeListeners = new Set<() => void>();
   const window = { isDestroyed: vi.fn(() => false), setIcon: vi.fn() };
@@ -19,6 +20,7 @@ const mocks = vi.hoisted(() => {
       off: vi.fn((_event: string, listener: () => void) => nativeThemeListeners.delete(listener)),
     },
     createFromPath: vi.fn((_path: string) => image),
+    createFromBuffer: vi.fn((_buffer: Buffer, _options?: { scaleFactor?: number }) => image),
     createEmpty: vi.fn(() => ({ ...image, isEmpty: () => true })),
     setDockIcon: vi.fn(),
     existsSync: vi.fn((_path: string) => true),
@@ -32,7 +34,7 @@ vi.mock('electron', () => ({
     dock: { setIcon: mocks.setDockIcon },
   },
   BrowserWindow: { getAllWindows: () => [mocks.window] },
-  nativeImage: { createFromPath: mocks.createFromPath, createEmpty: mocks.createEmpty },
+  nativeImage: { createFromPath: mocks.createFromPath, createFromBuffer: mocks.createFromBuffer, createEmpty: mocks.createEmpty },
   nativeTheme: mocks.nativeTheme,
 }));
 
@@ -112,12 +114,22 @@ describe('app icon', () => {
     expect(mocks.image.setTemplateImage).toHaveBeenCalledWith(true);
   });
 
-  it('uses a small colored icon for the Windows and Linux tray', () => {
+  it('uses a small colored icon for the Windows tray', () => {
     setPlatform('win32');
     setAppIcon('spectrum');
     createTrayIcon();
 
     expect(mocks.image.resize).toHaveBeenCalledWith({ width: 16, height: 16, quality: 'best' });
+    expect(mocks.image.setTemplateImage).not.toHaveBeenCalled();
+  });
+
+  it('gives a Linux panel a colored icon with a real 64 px 2x picture, which it scales down sharply', () => {
+    setPlatform('linux');
+    setAppIcon('spectrum');
+    createTrayIcon();
+
+    expect(mocks.image.resize).toHaveBeenCalledWith({ width: 64, height: 64, quality: 'best' });
+    expect(mocks.createFromBuffer).toHaveBeenCalledWith(Buffer.from('png'), { scaleFactor: 2 });
     expect(mocks.image.setTemplateImage).not.toHaveBeenCalled();
   });
 

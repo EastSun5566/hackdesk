@@ -50,7 +50,15 @@ export function createTrayIcon() {
   }
 
   const icon = createAppIcon();
-  return icon.isEmpty() ? icon : icon.resize({ width: 16, height: 16, quality: 'best' });
+  if (icon.isEmpty()) return icon;
+  if (process.platform === 'linux') {
+    // A Linux panel gets one picture over D-Bus, the icon's 2x one (Chromium upscales a 1x icon to
+    // make it), and scales it to its own 22 to 32 px, or twice that on HiDPI. A 32 px icon with a
+    // real 64 px 2x picture stays sharp at all of those.
+    const picture = icon.resize({ width: 64, height: 64, quality: 'best' }).toPNG();
+    return nativeImage.createFromBuffer(picture, { scaleFactor: 2 });
+  }
+  return icon.resize({ width: 16, height: 16, quality: 'best' });
 }
 
 const appIconListeners = new Set<() => void>();

@@ -48,10 +48,10 @@ In **Settings → Shortcuts → Quick Hack**, select **Open or close Quick Hack*
 
 The global shortcut needs Cmd, Ctrl, or Alt plus a letter, number, function key, Space, arrow, or punctuation key. If the row says **Unavailable**, try different keys or quit the app using the shortcut and record it again.
 
-The tray menu's **Quick Hack** action (in the macOS menu bar) is another way to open the popup. Fully quitting HackDesk stops the global shortcut; closing the macOS main window can leave HackDesk running in the background.
+The tray menu's **Quick Hack** action (in the macOS menu bar) is another way to open the popup. On Windows and Linux, clicking the tray icon shows HackDesk; right-click it for the menu. Fully quitting HackDesk stops the global shortcut; closing the macOS main window can leave HackDesk running in the background.
 
 ### On Linux
 
 - **Wayland:** HackDesk asks the desktop for the shortcut, and the desktop may ask you to confirm it, so the row says **Requested from your desktop**. KDE Plasma and GNOME 48 or later support this; GNOME 46 (Ubuntu 24.04) does not, so the row says **Unavailable on this desktop** there. The desktop also has to know which app is asking: add HackDesk to the applications menu (**Settings → General → Add to Menu** in the AppImage) and start it from there. Where the desktop can't do this, add a custom shortcut in its keyboard settings that runs `~/Applications/HackDesk.AppImage --quick-capture` (the path of your AppImage). It opens Quick Hack, or closes it when it is in front, like the global shortcut.
 - **Without a shortcut:** right-click HackDesk in the dock or the applications menu and choose **Quick Hack**. The entry that **Add to Menu** writes has this action.
-- **Tray:** GNOME shows no tray icons unless an AppIndicator extension is installed. HackDesk doesn't need the tray: on Linux it quits once no HackDesk window is on screen, and starting it again brings a window back.
+- **Tray:** KDE Plasma, Xfce, Cinnamon and most other panels show the tray icon. Some panels open the menu on a left click instead of showing HackDesk. GNOME shows no tray icons unless an AppIndicator extension is installed. HackDesk doesn't need the tray: on Linux it quits once no HackDesk window is on screen, and starting it again brings a window back.

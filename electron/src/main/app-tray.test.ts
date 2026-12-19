@@ -8,6 +8,7 @@ const trayMocks = vi.hoisted(() => {
   };
   const tray = {
     isDestroyed: vi.fn(() => false),
+    on: vi.fn(),
     setContextMenu: vi.fn(),
     setImage: vi.fn(),
     setToolTip: vi.fn(),
@@ -125,6 +126,28 @@ describe('createApplicationTray', () => {
       trayMocks.iconListeners[0]();
       expect(trayMocks.tray.setImage).toHaveBeenCalledTimes(1);
       expect(trayMocks.iconListeners).toHaveLength(0);
+    } finally {
+      Object.defineProperty(process, 'platform', { value: platform });
+    }
+  });
+
+  it('shows HackDesk on a left click outside macOS, where the menu opens on any click', () => {
+    const platform = process.platform;
+    try {
+      for (const os of ['win32', 'linux'] as const) {
+        Object.defineProperty(process, 'platform', { value: os });
+        trayMocks.tray.on.mockClear();
+        const showMainWindow = vi.fn();
+        createApplicationTray({ showMainWindow, showQuickCaptureWindow: vi.fn() });
+        const click = trayMocks.tray.on.mock.calls.find(([event]) => event === 'click')?.[1] as (() => void) | undefined;
+        click?.();
+        expect(showMainWindow).toHaveBeenCalledOnce();
+      }
+
+      Object.defineProperty(process, 'platform', { value: 'darwin' });
+      trayMocks.tray.on.mockClear();
+      createApplicationTray({ showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn() });
+      expect(trayMocks.tray.on).not.toHaveBeenCalledWith('click', expect.anything());
     } finally {
       Object.defineProperty(process, 'platform', { value: platform });
     }
