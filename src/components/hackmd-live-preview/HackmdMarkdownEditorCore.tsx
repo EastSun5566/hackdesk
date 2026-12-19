@@ -2,7 +2,7 @@ import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect
 import { createPortal } from 'react-dom';
 import type { DragEvent } from 'react';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { bracketMatching, foldKeymap, indentOnInput } from '@codemirror/language';
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, search } from '@codemirror/search';
@@ -63,6 +63,7 @@ import { hackmdLinkOpenAffordance } from './preview-links';
 import { hackmdRichPreviewNavigation } from './rich-preview-navigation';
 import { hackmdRichPreviewWidgets } from './rich-preview-widgets';
 import { treeProgressPlugin } from './tree-progress';
+import { editorHistoryKeymap } from './history-keymap';
 import { editorStatusExtension } from './editor-status-extension';
 import { useSplitStatusLine } from '@/pages/electron-home/split-status-line-preference';
 import { useStatusLineVisible } from '@/pages/electron-home/status-line-preference';
@@ -155,7 +156,7 @@ const editorExtensions: Extension[] = [
   keymap.of([
     indentWithTab,
     ...closeBracketsKeymap,
-    ...historyKeymap,
+    ...editorHistoryKeymap,
     ...searchKeymap,
     ...markdownKeymap,
     ...defaultKeymap,
