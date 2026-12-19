@@ -136,6 +136,42 @@ jobs:
           retention-days: 7
 
   # Combine static, unit and E2E results into one check.
+  # The E2E suite on Windows. Not yet part of `quality`, and failures do not fail the run: it runs to
+  # find what breaks on Windows before the suite is required there.
+  e2e-windows:
+    name: e2e windows (${{ matrix.shard }}/3)
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run build
+      - run: pnpm exec playwright test --config electron/playwright.config.ts --shard="$env:SHARD/3"
+        env:
+          SHARD: ${{ matrix.shard }}
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-windows-report-${{ matrix.shard }}
+          path: |
+            playwright-report
+            test-results
+
   quality:
     if: ${{ !cancelled() }}
     needs: [static, unit, e2e]
