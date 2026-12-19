@@ -162,6 +162,14 @@ jobs:
       - run: pnpm exec playwright test --config electron/playwright.config.ts --shard="$env:SHARD/3"
         env:
           SHARD: ${{ matrix.shard }}
+      # A process a test leaves running keeps the Playwright worker from exiting.
+      - name: List processes still running after the tests
+        if: failure()
+        run: |
+          Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -match 'electron|node|HackDesk' } |
+            Select-Object ProcessId, ParentProcessId, Name, CreationDate, CommandLine |
+            Format-List
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
