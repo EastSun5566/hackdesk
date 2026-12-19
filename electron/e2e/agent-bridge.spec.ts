@@ -157,6 +157,9 @@ test('Agent setup enables access and installs selected tools, and turning it off
     const toggle = settings.getByRole('switch', { name: 'Let coding agents use HackDesk' });
     const setupButton = settings.getByRole('button', { name: 'Set Up Agent Access…' });
     const setup = page.getByRole('alertdialog', { name: 'Set Up Agent Access' });
+    // The button stays disabled until the app has checked what is installed, and focus() on a
+    // disabled button leaves focus where it was.
+    await expect(setupButton).toBeEnabled();
     await setupButton.focus();
     await page.keyboard.press('Enter');
     await expect(setup.getByRole('button', { name: 'Cancel' })).toBeFocused();
