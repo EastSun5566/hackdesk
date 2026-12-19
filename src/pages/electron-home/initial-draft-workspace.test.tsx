@@ -1,4 +1,6 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
+import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyNoteWorkspaceState, openDraftNoteTab, readNoteWorkspaceLayoutStorage, writeNoteWorkspaceLayoutStorage } from './note-workspace';
 import { INITIAL_DRAFT_SCOPE_KEY, mergeInitialDrafts } from './initial-draft-workspace';
@@ -34,6 +36,27 @@ describe('initial drafts', () => {
     expect(result.current.state.drafts).toEqual(before.drafts);
     expect(result.current.state.layout).toEqual(before.layout);
     expect(result.current.state.panes).toEqual(before.panes);
+    expect(readNoteWorkspaceLayoutStorage(localStorage, INITIAL_DRAFT_SCOPE_KEY).tabs).toEqual({});
+  });
+
+  it('leaves the initial drafts empty when an update queued before the move renders after it', () => {
+    let showScope!: (key: string) => void;
+    const { result } = renderHook(() => {
+      const [key, setKey] = useState(INITIAL_DRAFT_SCOPE_KEY);
+      showScope = setKey;
+      return useNoteWorkspaceTabs(key);
+    });
+    act(() => { result.current.openDraftNote({ content: 'Moved draft' }); });
+    const paneId = result.current.state.activePaneId;
+    act(() => {
+      result.current.transferInitialDrafts('local:vault-a');
+      showScope('local:vault-a');
+      // Focusing the editor is a discrete event: React renders it on its own, ahead of the move,
+      // from the state before the move.
+      flushSync(() => { result.current.focusPane(paneId); });
+    });
+    expect(result.current.state.scopeKey).toBe('local:vault-a');
+    expect(Object.values(result.current.state.drafts).map(draft => draft.content)).toEqual(['Moved draft']);
     expect(readNoteWorkspaceLayoutStorage(localStorage, INITIAL_DRAFT_SCOPE_KEY).tabs).toEqual({});
   });
 
