@@ -619,7 +619,15 @@ test('workspace keyboard reorder keeps focus and completes the drop', async () =
     // KeyboardSensor attaches its listener in the next task; keyup models a real press.
     await drag.press('Space', { delay: 50 });
     await expect(drag).toHaveAttribute('aria-pressed', 'true');
+    await page.evaluate(() => { (window as any).__keys = []; window.addEventListener('keydown', (e) => (window as any).__keys.push(`${e.key}@${Math.round(performance.now())}`), { capture: true }); (window as any).__pressedAt = Math.round(performance.now()); });
     await page.keyboard.press('ArrowDown', { delay: 50 });
+    await page.waitForTimeout(800);
+    console.log('DIAG ' + JSON.stringify(await page.evaluate(() => {
+      const popup = document.querySelector('[role=dialog][aria-label=Workspaces]') as HTMLElement | null;
+      const items = Array.from(document.querySelectorAll('[data-testid=workspace-switcher-team-list] li')).map((li) => { const r = li.getBoundingClientRect(); return `${Math.round(r.top)}/${Math.round(r.height)} ${(li as HTMLElement).style.transform}`; });
+      const live = Array.from(document.querySelectorAll('[aria-live]')).map((el) => (el.textContent ?? '').slice(0, 120)).filter(Boolean);
+      return { keys: (window as any).__keys, pressedAt: (window as any).__pressedAt, now: Math.round(performance.now()), popupAnims: popup?.getAnimations({ subtree: true }).map((a) => `${(a as CSSAnimation).animationName}:${a.playState}${a.pending ? '/pending' : ''}`), popupTransform: popup ? getComputedStyle(popup).transform : null, items, live, active: document.activeElement?.getAttribute('aria-label') };
+    })));
     await expect.poll(() => drag.locator('xpath=ancestor::li').evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, (?!0px)[\d.]+px/);
     await expect(drag).toBeFocused();
     await page.keyboard.press('Space');
@@ -678,8 +686,6 @@ test('one sidebar switches workspaces from its title, with Trash and Settings ne
   const { app, page } = await launchFixture('standard', true);
   try {
     await page.setViewportSize({ width: 1280, height: 760 });
-    const probe = async (label: string) => { const info = await page.evaluate(() => ({ hasFocus: document.hasFocus(), active: (document.activeElement?.outerHTML ?? 'none').slice(0, 220) })); const win = await app.evaluate(({ BrowserWindow }) => ({ focused: BrowserWindow.getFocusedWindow()?.getTitle() ?? null, count: BrowserWindow.getAllWindows().length, titles: BrowserWindow.getAllWindows().map((w) => `${w.getTitle()}|v=${w.isVisible()}|f=${w.isFocused()}`) })); console.log(`PROBE ${label} ${JSON.stringify({ ...info, ...win })}`); };
-    await probe('start');
     const trigger = page.getByRole('button', { name: /^Switch workspace, current: / });
     await expect(trigger).toHaveAccessibleName('Switch workspace, current: vault');
     const footer = page.getByTestId('sidebar-footer');
@@ -698,46 +704,36 @@ test('one sidebar switches workspaces from its title, with Trash and Settings ne
     const peek = page.locator('[data-workspace-peek]');
     await page.screenshot({ animations: 'disabled', path: test.info().outputPath('24-workspace-peek.png') });
     await page.keyboard.up(primary);
-    await probe('after: ' + 'await page.keyboard.up(primary);');
     await expect(peek).toHaveCount(0);
     await switchWorkspace(page, `${teamNames[0]}, private`);
     await expect(trigger).toHaveAccessibleName(`Switch workspace, current: ${teamNames[0]}`);
     await page.keyboard.press(`${primary}+1`);
-    await probe('after: ' + 'await page.keyboard.press(`${primary}+1`);');
     await expect(trigger).toHaveAccessibleName('Switch workspace, current: My Workspace');
 
     // Trash opens in the sidebar, from its row above the account; Escape goes back to the notes.
     await page.getByTestId('sidebar-trash-row').getByRole('button', { name: 'My Trash' }).click();
-    await probe('after: ' + "await page.getByTestId('sidebar-trash-row').getByRole('button', { name");
     await expect(page.getByRole('button', { name: 'Back to notes' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await probe('after: ' + "await page.keyboard.press('Escape');");
     await expect(page.getByRole('button', { name: 'Back to notes' })).toHaveCount(0);
     await footer.getByRole('button', { name: 'Settings', exact: true }).click();
-    await probe('after: ' + "await footer.getByRole('button', { name: 'Settings', exact: true }).cl");
     await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
     await page.keyboard.press('Escape');
-    await probe('after: ' + "await page.keyboard.press('Escape');");
+    // Settings keeps its focus trap until its closing animation ends, then returns focus to where it
+    // was opened from. A switcher opened before that loses its focus to both.
+    await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toHaveCount(0);
 
     await page.keyboard.press(`${primary}+b`);
-    await probe('after: ' + 'await page.keyboard.press(`${primary}+b`);');
     await expect(page.getByRole('button', { name: 'Expand sidebar', exact: true })).toBeVisible();
     // The collapsed sidebar stays mounted so its width animates, but nothing in it can be reached.
     await expect(page.locator('#note-navigator-panel')).toHaveAttribute('inert', '');
     await expect.poll(async () => (await page.locator('#note-navigator-panel').boundingBox())!.width).toBe(0);
     await page.keyboard.press(`${primary}+b`);
-    await probe('after: ' + 'await page.keyboard.press(`${primary}+b`);');
     await expect(trigger).toBeVisible();
 
     // The leader menu opens the switcher from the keyboard; arrows move and Enter switches.
     await page.keyboard.press(`${primary}+j`);
-    await probe('after: ' + 'await page.keyboard.press(`${primary}+j`);');
     await page.keyboard.press('g');
-    await probe('after: ' + "await page.keyboard.press('g');");
     await page.keyboard.press('w');
-    await probe('after: ' + "await page.keyboard.press('w');");
-    await page.waitForTimeout(1500);
-    await probe('after 1.5s');
     const list = page.getByRole('dialog', { name: 'Workspaces' });
     await expect(list.getByRole('button', { name: 'My Workspace', exact: true })).toBeFocused();
     await page.screenshot({ animations: 'disabled', path: test.info().outputPath('23-workspace-switcher.png') });

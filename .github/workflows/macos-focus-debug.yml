@@ -19,4 +19,4 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm run build
-      - run: pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/ui-regressions.spec.ts -g "one sidebar switches workspaces" --retries=0 --reporter=list
+      - run: pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/ui-regressions.spec.ts -g "workspace keyboard reorder" --retries=0 --repeat-each=5 --reporter=list
