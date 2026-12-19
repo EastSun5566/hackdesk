@@ -619,8 +619,15 @@ test('workspace keyboard reorder keeps focus and completes the drop', async () =
     // KeyboardSensor attaches its listener in the next task; keyup models a real press.
     await drag.press('Space', { delay: 50 });
     await expect(drag).toHaveAttribute('aria-pressed', 'true');
-    await page.keyboard.press('ArrowDown', { delay: 50 });
-    await expect.poll(() => drag.locator('xpath=ancestor::li').evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, (?!0px)[\d.]+px/);
+    // The sensor reads arrow keys only once its listener is attached and the rows are measured, both
+    // after the drag starts; on a busy machine a press right after pickup moves nothing. Press until
+    // the row moves: with two teams, a second press cannot carry it past the last row.
+    const row = drag.locator('xpath=ancestor::li');
+    await expect(async () => {
+      await page.keyboard.press('ArrowDown', { delay: 50 });
+      expect(await row.evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, (?!0px)[\d.]+px/);
+    }).toPass();
+    await expect(teamList.getByRole('listitem')).toHaveCount(2);
     await expect(drag).toBeFocused();
     await page.keyboard.press('Space');
     await expect(drag).not.toHaveAttribute('aria-pressed', 'true');
