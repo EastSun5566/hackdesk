@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import type { BaseWindow, MessageBoxOptions } from 'electron';
 
 import { defaultSettings } from '../../src/lib/settings';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -20,14 +21,13 @@ async function launchApp(home: string, userData: string, openQuickCapture = fals
     env: {
       ...process.env,
       HOME: home,
+      USERPROFILE: home,
     },
   });
 }
 
 async function stopAfterCrash(app: ElectronApplication) {
-  const exited = new Promise<void>((resolveExit) => app.process().once('exit', () => resolveExit()));
-  app.process().kill('SIGKILL');
-  await exited;
+  await killApp(app);
 }
 
 test('recovers an accepted Quick Hack after restart and clears recovery after save', async () => {
@@ -70,7 +70,7 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
     firstAppCrashed = true;
   } finally {
     if (!firstAppCrashed) {
-      firstApp.process().kill('SIGKILL');
+      await killApp(firstApp);
     }
   }
 
@@ -84,7 +84,7 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
       return Object.keys(stored.drafts ?? {}).length;
     }, recoveryStorageKey)).toBe(0);
   } finally {
-    restartedApp.process().kill('SIGKILL');
+    await killApp(restartedApp);
   }
 });
 
@@ -133,7 +133,7 @@ test('a pinned Quick Hack stays open across captures with Markdown kept as typed
     // The next opening starts pinned again, from the setting.
     await expect(pin).toHaveAttribute('aria-pressed', 'true');
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 

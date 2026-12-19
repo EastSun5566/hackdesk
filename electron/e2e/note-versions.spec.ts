@@ -6,6 +6,7 @@ import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { HACKDESK_THEME_PRESETS, resolveHackDeskTheme } from '../../src/lib/themes';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -190,7 +191,7 @@ test('compares a saved version and restores it into the editor', async () => {
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(async () => (await readFixture(app)).savedContent).toEqual(['# Roadmap\n\nShip v2 in October.\n']);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -219,7 +220,7 @@ test('saves the current content as a named version', async () => {
     await expect(form.getByRole('status')).toContainText('nothing new to save');
     expect((await readFixture(app)).createdVersions).toEqual([{ name: 'Launch plan' }, { name: 'Launch plan again' }]);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -253,6 +254,6 @@ test('names an auto-saved version and edits a named one', async () => {
     expect(fixture.createdVersions).toEqual([{ name: 'Draft A', base: 'version:v-1' }]);
     expect(fixture.updatedVersions).toEqual([['v-2', { name: 'Launch v2', description: 'Plan agreed with the team.' }]]);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

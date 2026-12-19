@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const electronBinary = createRequire(import.meta.url)('electron') as unknown as string;
@@ -74,6 +75,6 @@ test('a second launch or open-file opens a folder only after the user confirms i
     }, join(vault, 'Weekly.md'));
     await expect(editor).toContainText('The offline plan ships first.');
   } finally {
-    if (app.process().exitCode === null) app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

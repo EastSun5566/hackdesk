@@ -7,13 +7,14 @@ import { cancelFolderPicker, chooseFolderInPicker } from './fixtures/folder-pick
 import { runCommand } from './fixtures/hackdesk';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
 const initialKey = 'hackdesk_note_workspace:initial-drafts';
 
 async function launch(home: string) {
-  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
+  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
@@ -57,7 +58,7 @@ test('quits a fresh install without asking when its first draft is still empty',
     expect(outcome).not.toBe('confirmation');
     await exited;
   } finally {
-    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -110,7 +111,7 @@ test('starts without setup, preserves drafts through cancel/restart, and saves o
     expect(await page.getByLabel('Settings sidebar', { exact: true }).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await page.screenshot({ path: test.info().outputPath('experimental-settings.png'), animations: 'disabled' });
   } finally {
-    if (app.process().exitCode === null) app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -161,7 +162,7 @@ test('HackMD setup failure keeps text and successful setup saves one draft throu
     await expect(page.locator('.cm-content')).toContainText('Keep the whole draft');
     await page.screenshot({ path: test.info().outputPath('first-note-saved.png'), animations: 'disabled' });
   } finally {
-    if (app.process().exitCode === null) app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -196,7 +197,7 @@ test('drafts left from before setup move into a vault set up since, without bein
     // Moving the drafts in does not save them as notes.
     expect(await markdownFiles(vault)).toEqual(['Existing.md']);
   } finally {
-    if (app.process().exitCode === null) app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -222,7 +223,7 @@ async function cancelSaveThenOpenFolder(cancel: (page: Page) => Promise<void>) {
     await expect(page.getByRole('tab')).toHaveCount(1);
     expect(await markdownFiles(vault)).toEqual([]);
   } finally {
-    if (app.process().exitCode === null) app.process().kill('SIGKILL');
+    await killApp(app);
   }
 }
 

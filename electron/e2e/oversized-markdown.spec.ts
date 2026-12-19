@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -21,7 +22,6 @@ test('keeps a Local Vault usable when one Markdown file is over 10 MiB', async (
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
-  const child = app.process();
   try {
     const page = await app.firstWindow();
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -31,6 +31,6 @@ test('keeps a Local Vault usable when one Markdown file is over 10 MiB', async (
     await expect(page.getByRole('list', { name: 'Files not loaded' })).toHaveText('Archive/Huge.md — Larger than 10 MiB');
     await expect(page.getByRole('button', { name: /Huge/ })).toHaveCount(0);
   } finally {
-    child.kill('SIGKILL');
+    await killApp(app);
   }
 });

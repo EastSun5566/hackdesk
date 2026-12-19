@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
-import { mkdir, open, rename, rm } from 'node:fs/promises';
+import { mkdir, open, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { renameOver } from '../rename-over';
 
 export const AGENT_BRIDGE_CREDENTIALS_NAME = 'agent-bridge.json';
 
@@ -35,7 +36,7 @@ export async function writeAgentBridgeCredentials(path: string, credentials: Age
     } finally {
       await handle.close();
     }
-    await rename(temporaryPath, path);
+    await renameOver(temporaryPath, path);
   } catch (error) {
     if (created) await rm(temporaryPath, { force: true }).catch(() => undefined);
     throw error;

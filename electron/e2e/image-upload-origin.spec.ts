@@ -6,6 +6,7 @@ import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -118,7 +119,7 @@ test('a remote image upload finishes in its original tab after switching, and is
     await expect(page.getByText('after its tab was closed')).toBeVisible();
     await expect(editor).not.toContainText('second.png');
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -148,6 +149,6 @@ test('a Local Vault image paste writes the attachment and inserts its link', asy
     await image.scrollIntoViewIfNeeded();
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

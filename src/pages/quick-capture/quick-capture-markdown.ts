@@ -1,4 +1,4 @@
-import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxHighlighting } from '@codemirror/language';
 import { EditorSelection, Prec, type EditorState, type Extension, type StateCommand } from '@codemirror/state';
@@ -7,6 +7,7 @@ import { drawSelection, EditorView, keymap, placeholder } from '@codemirror/view
 import { resolveCodeLanguage } from '@/components/hackmd-live-preview/hackmd-code-languages';
 import { EDITOR_SELECTION_BACKGROUND } from '@/components/hackmd-live-preview/hackmd-preview-theme-sections';
 import { hackmdMarkdownHighlightStyle } from '@/components/hackmd-live-preview/hackmd-syntax';
+import { editorHistoryKeymap } from '@/components/hackmd-live-preview/history-keymap';
 
 function isWrappedOutside(state: EditorState, from: number, to: number, marker: string) {
   if (from < marker.length || to + marker.length > state.doc.length) return false;
@@ -125,7 +126,7 @@ export function quickCaptureMarkdownExtensions({ placeholderText, onSubmit }: Qu
     ])),
     keymap.of([
       ...markdownKeymap,
-      ...historyKeymap,
+      ...editorHistoryKeymap,
       indentWithTab,
       ...defaultKeymap,
     ]),

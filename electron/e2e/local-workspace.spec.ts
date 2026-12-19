@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 async function launch(home: string) {
-  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
+  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
@@ -20,13 +21,7 @@ async function launch(home: string) {
 }
 
 async function stop(app: ElectronApplication) {
-  // A closed app no longer has a process, and asking for it throws.
-  let child: ReturnType<ElectronApplication['process']> | undefined;
-  try { child = app.process(); } catch { return; }
-  if (!child || child.exitCode !== null) return;
-  const exited = new Promise<void>((done) => child.once('exit', () => done()));
-  child.kill('SIGKILL');
-  await exited;
+  await killApp(app);
 }
 
 async function openVaultSettings(page: Page) {

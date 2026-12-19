@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -16,7 +17,6 @@ test('does not save over a note changed on HackMD and keeps the draft recoverabl
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
-  const child = app.process();
   try {
     const page = await app.firstWindow();
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -87,6 +87,6 @@ test('does not save over a note changed on HackMD and keeps the draft recoverabl
     await expect(page.getByText('This note changed on HackMD. Your draft is still open.')).toHaveCount(0);
     expect(await app.evaluate(() => (globalThis as { remoteConflictFixture?: { writes: number } }).remoteConflictFixture?.writes)).toBe(0);
   } finally {
-    child.kill('SIGKILL');
+    await killApp(app);
   }
 });

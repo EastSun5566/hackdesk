@@ -54,6 +54,7 @@ import type { LocalImageRequest } from '../../../src/lib/local-image';
 import { getActiveLocalVaultPath as getActiveVaultPathFromSettings } from '../../../src/lib/settings';
 import { readStoredSettings } from './settings';
 import { writeLog } from './logging';
+import { renameOver } from './rename-over';
 
 type TrashItem = (path: string) => Promise<void>;
 type OpenPath = (path: string) => Promise<string>;
@@ -1090,7 +1091,7 @@ async function atomicWriteFile(filePath: string, content: string) {
       await handle.close();
     }
 
-    await rename(temporaryPath, filePath);
+    await renameOver(temporaryPath, filePath);
   } catch (error) {
     if (created) await rm(temporaryPath, { force: true }).catch(() => undefined);
     throw error;

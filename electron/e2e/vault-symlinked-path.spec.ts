@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -28,12 +29,12 @@ test('a folder stored through a symlinked parent opens and shows its notes', asy
   const app = await electron.launch({
     args: [repoRoot, `--user-data-dir=${join(real, 'user-data')}`, `--hackdesk-home=${home}`],
     cwd: repoRoot,
-    env: { ...process.env, HOME: home },
+    env: { ...process.env, HOME: home, USERPROFILE: home },
   });
   try {
     const page = await app.firstWindow();
     await expect(page.getByRole('treeitem', { name: /Linked note/ }).first()).toBeVisible({ timeout: 15_000 });
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

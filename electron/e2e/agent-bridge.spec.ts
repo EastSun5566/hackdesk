@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -121,7 +122,7 @@ test('an agent reads notes and the open tab, and its proposal reaches the editor
     expect((await call<'editor'>('/v1/editor')).body.activeTab).toMatchObject({ content: '# Agent draft\n\nFrom a script.', unsaved: true });
   } finally {
     // The edited note and the draft are unsaved, so a normal close would stop to ask.
-    if (app.process().exitCode === null) app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 

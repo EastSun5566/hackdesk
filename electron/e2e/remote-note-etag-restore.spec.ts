@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -98,7 +99,7 @@ test('checks HackMD with the ETag before each save', async () => {
     await expect.poll(async () => (await readFixture(app)).writes).toBe(2);
     expect((await readFixture(app)).conditionalReads).toEqual(['W/"1"', 'W/"2"']);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });
 
@@ -121,6 +122,6 @@ test('restores a deleted personal note from the toast', async () => {
     await expect(noteRow).toBeVisible();
     expect((await readFixture(app)).restores).toEqual(['remote-note']);
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

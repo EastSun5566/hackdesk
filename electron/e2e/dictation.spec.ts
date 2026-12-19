@@ -11,6 +11,10 @@ import { definedEnvironment } from './fixtures/environment';
 const repoRoot = resolve(import.meta.dirname, '../..');
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
+// Dictation ships only on macOS; elsewhere these specs cover its UI with a stand-in helper. That
+// stand-in is a Node script, which Windows cannot start the way the helper is started, without a shell.
+test.skip(process.platform === 'win32', 'Dictation ships only on macOS, and Windows cannot start the stand-in helper script.');
+
 /** Opens HackDesk on a one-note vault with dictation on, backed by a fake helper that hears "Hello world. Second line." */
 async function launch({ withAi = false } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-dictation-'));

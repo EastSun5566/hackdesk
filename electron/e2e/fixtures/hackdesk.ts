@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../../src/lib/settings';
 import { definedEnvironment } from './environment';
+import { killProcessTree } from './process';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const fakeHackmdEntry = join(repoRoot, 'electron/e2e/fixtures/fake-hackmd.cjs');
@@ -175,9 +176,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
       return start(home, vault, fakeHackmd);
     });
 
-    for (const child of processes) {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-    }
+    await Promise.all(processes.map(killProcessTree));
   },
 });
 

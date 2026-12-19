@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -94,6 +95,6 @@ test('Save as Template creates the HackMD Templates folder, and its notes start 
     await expect(editor(page)).toContainText('Today');
   } finally {
     // The new note is left as an unsaved draft, which would hold the window open.
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

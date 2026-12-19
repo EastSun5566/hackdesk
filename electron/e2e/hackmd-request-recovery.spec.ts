@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
 import { definedEnvironment } from './fixtures/environment';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -79,6 +80,6 @@ test('retries a transient read and cancels a real upload request without losing 
     expect((await fixture()).note.content).toContain('Later edit');
     expect((await fixture()).note.content).not.toContain('Uploading image');
   } finally {
-    app.process().kill('SIGKILL');
+    await killApp(app);
   }
 });

@@ -6,6 +6,7 @@ import { defaultSettings } from '../../src/lib/settings';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
 import { definedEnvironment } from './fixtures/environment';
 import { chooseFolderInPicker } from './fixtures/folder-picker';
+import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -17,10 +18,7 @@ async function loadImage(page: Page, alt: string, width: number) {
 }
 
 async function stop(app: ElectronApplication) {
-  if (app.process().exitCode !== null) return;
-  const exited = new Promise<void>(done => app.process().once('exit', () => done()));
-  app.process().kill('SIGKILL');
-  await exited;
+  await killApp(app);
 }
 
 // Opens a note from the sidebar search, then clears it. The images are what this spec checks, so it
@@ -57,7 +55,7 @@ for (const renderer of ['production', 'development'] as const) {
       ...defaultSettings, localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' }, onboarding: { hackmdTokenSetupDeferred: true },
     }));
 
-    const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
+    const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
     let server: import('vite').ViteDevServer | undefined;

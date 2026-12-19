@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { definedEnvironment } from './fixtures/environment';
+import { killProcessTree } from './fixtures/process';
 
 import { defaultSettings } from '../../src/lib/settings';
 
@@ -82,11 +83,7 @@ async function stillRunning(app: ElectronApplication, forMs: number) {
 
 async function kill(app: ElectronApplication) {
   // After the app exits, Playwright no longer hands out its process: use the one kept at launch.
-  const child = children.get(app)!;
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise(done => child.once('exit', done));
-  child.kill('SIGKILL');
-  await exited;
+  await killProcessTree(children.get(app)!);
 }
 
 test('closing the window quits even after Quick Hack was used', async () => {

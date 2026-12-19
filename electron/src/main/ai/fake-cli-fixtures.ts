@@ -127,16 +127,36 @@ function handle(message) {
 }
 `;
 
+/**
+ * What npm installs on Windows for a CLI: a `.cmd` shim that runs the script under Node. Windows
+ * cannot run a script by its shebang, and HackDesk reads the shim instead of running it.
+ */
+function windowsCmdShim(script: string) {
+  return [
+    '@ECHO off', 'GOTO start', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b', ':start', 'SETLOCAL', 'CALL :find_dp0', '',
+    'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"', '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '',
+    `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${script}" %*`, '',
+  ].join('\r\n');
+}
+
 export async function createFakeCli(kind: 'claude' | 'codex', extraEnv: Record<string, string> = {}) {
   const directory = await mkdtemp(join(tmpdir(), `hackdesk-fake-${kind}-`));
-  const executable = join(directory, kind);
-  await writeFile(executable, `#!${process.execPath}\n${kind === 'claude' ? FAKE_CLAUDE : FAKE_CODEX}`);
-  await chmod(executable, 0o755);
+  const source = kind === 'claude' ? FAKE_CLAUDE : FAKE_CODEX;
+  const env = { ...process.env, FAKE_ARGS_FILE: join(directory, 'args.ndjson'), ...extraEnv };
+  let executable: string;
+  let launch: ProviderLaunch;
+  if (process.platform === 'win32') {
+    const script = join(directory, `${kind}.js`);
+    await writeFile(script, source);
+    executable = join(directory, `${kind}.cmd`);
+    await writeFile(executable, windowsCmdShim(`${kind}.js`));
+    launch = { executable: process.execPath, prefixArgs: [script], cwd: directory, env };
+  } else {
+    executable = join(directory, kind);
+    await writeFile(executable, `#!${process.execPath}\n${source}`);
+    await chmod(executable, 0o755);
+    launch = { executable, cwd: directory, env };
+  }
   const workspace = join(directory, 'workspace');
-  const launch: ProviderLaunch = {
-    executable,
-    cwd: directory,
-    env: { ...process.env, FAKE_ARGS_FILE: join(directory, 'args.ndjson'), ...extraEnv },
-  };
   return { directory, executable, workspace, launch, argsFile: join(directory, 'args.ndjson'), promptsFile: join(directory, 'prompts.ndjson') };
 }
