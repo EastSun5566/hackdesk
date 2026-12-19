@@ -35,7 +35,7 @@ export function isGrantedRendererPermission(permission: string, url: string | un
   return permission === 'local-fonts' && Boolean(url) && isTrustedRendererUrl(url!);
 }
 import { createUnresponsiveSampler } from './unresponsive-sampler';
-import { centerInWorkArea, mainWindowMinimumSize } from './window-geometry';
+import { centerInWorkArea, mainWindowMinimumSize, quickCaptureBounds } from './window-geometry';
 import { persistWindowState, readWindowState } from './window-state';
 
 const PRESENTATION_BACKGROUND_COLOR = '#191919';
@@ -564,17 +564,12 @@ export class WindowManager {
 
     const isMac = process.platform === 'darwin';
     const workArea = this.getQuickCaptureWorkArea();
-    const bounds = {
-      width: QUICK_CAPTURE_SIZE.width,
-      height: QUICK_CAPTURE_SIZE.height,
-      x: workArea.x + Math.round((workArea.width - QUICK_CAPTURE_SIZE.width) / 2),
-      y: workArea.y + Math.max(48, Math.round(workArea.height * 0.18)),
-    };
+    const bounds = quickCaptureBounds(QUICK_CAPTURE_SIZE, workArea);
 
     const window = new BrowserWindow({
       ...bounds,
-      minWidth: 360,
-      minHeight: 220,
+      minWidth: Math.min(360, bounds.width),
+      minHeight: Math.min(220, bounds.height),
       show: false,
       title: 'Quick Hack',
       titleBarStyle: isMac ? 'hiddenInset' : 'default',

@@ -818,6 +818,20 @@ describe('WindowManager close intent', () => {
     expect(captureWindow.destroy).not.toHaveBeenCalled();
   });
 
+  it('keeps Quick Hack on a work area too short for its usual place', () => {
+    const { manager } = createManagerWithWindow();
+    const cursorDisplay = mockState.state.cursorDisplay;
+    // A 1920×1080 screen at 300% is 640×360 in window units.
+    mockState.state.cursorDisplay = { workArea: { x: 0, y: 0, width: 640, height: 360 } };
+    try {
+      const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+
+      expect(captureWindow.options).toEqual(expect.objectContaining({ x: 80, y: 40, width: 480, height: 320 }));
+    } finally {
+      mockState.state.cursorDisplay = cursorDisplay;
+    }
+  });
+
   it('falls back to the primary display when cursor display lookup is unavailable', () => {
     const { manager } = createManagerWithWindow();
     mockState.state.cursorScreenPointError = true;
