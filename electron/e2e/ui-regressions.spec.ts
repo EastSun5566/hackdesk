@@ -2274,9 +2274,14 @@ test('Equalize updates flat and nested pane sizes and keeps the saved layout in 
     const savedState = () => page.evaluate(() => Object.entries(localStorage)
       .filter(([key]) => key.startsWith('hackdesk_note_workspace:local:'))
       .map(([, value]) => JSON.parse(value)).find(state => state.panes.length === 3));
-    await expect.poll(async () => (await savedState())?.drafts[tabId]?.content).toContain('equalize draft');
+    // The workspace is backed up 250 ms after its last change. A backup from before Equalize can already
+    // hold the draft, so wait for one with both.
+    await expect(async () => {
+      const backup = await savedState();
+      expect(backup?.drafts[tabId]?.content).toContain('equalize draft');
+      expect(backup?.layout).toMatchObject({ sizes: [50, 50], children: [{ type: 'pane' }, { type: 'split', sizes: [50, 50] }] });
+    }).toPass();
     const saved = await savedState();
-    expect(saved.layout).toMatchObject({ sizes: [50, 50], children: [{ type: 'pane' }, { type: 'split', sizes: [50, 50] }] });
     await page.reload();
     await expect(panes).toHaveCount(3);
     await expectEqualSizes();
