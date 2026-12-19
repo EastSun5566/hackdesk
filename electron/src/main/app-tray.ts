@@ -29,6 +29,10 @@ export function createApplicationTray(
     });
   }
   setApplicationTrayMenu(tray, actions, quickHackShortcut);
+  // Windows, and a Linux panel that sends a left click to the app (KDE and most others), get a click:
+  // it shows HackDesk, as the menu's Show HackDesk does. The menu stays on the right button. macOS
+  // opens the menu on any click.
+  if (process.platform !== 'darwin') tray.on('click', () => actions.showMainWindow());
 
   return tray;
 }
