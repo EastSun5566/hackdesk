@@ -57,11 +57,16 @@ def describe(service, path):
 
 class Watcher(dbus.service.Object):
     def __init__(self):
-        super().__init__(dbus.service.BusName(WATCHER, bus), '/StatusNotifierWatcher')
+        # Fail rather than wait in the queue if another watcher, such as one left by an earlier run,
+        # holds the name: the app would register with that one instead.
+        name = dbus.service.BusName(WATCHER, bus, replace_existing=True, do_not_queue=True)
+        super().__init__(name, '/StatusNotifierWatcher')
 
     @dbus.service.method(WATCHER, in_signature='s', sender_keyword='sender')
     def RegisterStatusNotifierItem(self, service, sender=None):
-        # An item names either its bus name, at the standard path, or only its object path.
+        # The specification has an item send its bus name, and the item is then at the standard path;
+        # Electron does that, with a name such as org.freedesktop.StatusNotifierItem-779-1. Some
+        # items send only their object path instead, and are on the sender's connection.
         if service.startswith('/'):
             service, path = sender, service
         else:

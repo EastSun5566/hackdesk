@@ -2,12 +2,17 @@
 # Runs linux-tray.spec.ts against a stand-in for a Linux panel's tray: a StatusNotifierWatcher on
 # its own D-Bus session (electron/e2e/fixtures/status-notifier-host.py), the protocol KDE Plasma,
 # the GNOME AppIndicator extension and most other panels use. Needs python3-dbus, python3-gi and
-# an X display (run it under xvfb-run on a headless machine).
+# an X display (run it under xvfb-run on a headless machine). Run it after `pnpm run build`.
 #
 #   xvfb-run --auto-servernum scripts/e2e-linux-tray.sh
 #
 # Set PYTHON to a Python with dbus and gi when /usr/bin/python3 lacks them.
 set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Without desktop variables Chromium sends the panel the icon's pixels, as it does on KDE. On GNOME
+# it writes the icon to a file and sends its name instead, and the spec checks the pixels.
+unset XDG_CURRENT_DESKTOP DESKTOP_SESSION KDE_FULL_SESSION
 
 python=${PYTHON:-/usr/bin/python3}
 if ! "$python" -c 'import dbus, gi' 2>/dev/null; then
