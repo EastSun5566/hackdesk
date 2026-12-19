@@ -8,6 +8,8 @@ it.each([
   'scripts/test-signpath-installer.ps1',
   'scripts/verify-signpath-test.ps1',
   'build/signpath/windows-app-v1.xml',
+  'build/installer.nsh',
+  'scripts/check-windows-file-association.ps1',
   '.github/actions/signpath-test-file/action.yml',
   '.github/workflows/build.yml',
   '.github/workflows/windows-signpath-test.yml',

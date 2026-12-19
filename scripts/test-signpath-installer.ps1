@@ -42,11 +42,13 @@ try {
     Invoke-Bridge 'finish' ''
     ./scripts/signpath-installer.ps1 -Action Install
     $env:HACKDESK_PACKAGED_BINARY = Join-Path $env:SIGNPATH_DIRECTORY 'installed/HackDesk.exe'
+    ./scripts/check-windows-file-association.ps1 -AppExe (Join-Path $env:SIGNPATH_DIRECTORY 'installed\HackDesk.exe')
     node scripts/check-electron-fuses.ts $env:HACKDESK_PACKAGED_BINARY
     if ($LASTEXITCODE -ne 0) { throw 'Installed fixture fuses changed.' }
     pnpm exec playwright test --config electron/playwright.packaged.config.ts electron/e2e/packaged-startup.spec.ts
     if ($LASTEXITCODE -ne 0) { throw 'Installed fixture did not start.' }
     ./scripts/signpath-installer.ps1 -Action Uninstall
+    ./scripts/check-windows-file-association.ps1 -Removed
     ./scripts/signpath-installer.ps1 -Action Archive
     Write-Host 'Four-phase NSIS fixture, metadata, installation and startup passed.'
 }
