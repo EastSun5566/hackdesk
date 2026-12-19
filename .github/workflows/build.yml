@@ -135,7 +135,6 @@ jobs:
             test-results
           retention-days: 7
 
-  # Combine static, unit and E2E results into one check.
   # The E2E suite on Windows. Not yet part of `quality`, and failures do not fail the run: it runs to
   # find what breaks on Windows before the suite is required there.
   e2e-windows:
@@ -171,7 +170,9 @@ jobs:
           path: |
             playwright-report
             test-results
+          retention-days: 7
 
+  # Combine static, unit and E2E results into one check.
   quality:
     if: ${{ !cancelled() }}
     needs: [static, unit, e2e]
