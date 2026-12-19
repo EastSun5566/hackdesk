@@ -159,20 +159,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm run build
-      # pw:browser logs when each app starts and when its process and pipes close, to find the app
-      # whose pipes stay open past the end of a shard.
-      - run: pnpm exec playwright test --config electron/playwright.config.ts --shard="$env:SHARD/3" --reporter=list
+      - run: pnpm exec playwright test --config electron/playwright.config.ts --shard="$env:SHARD/3"
         env:
           SHARD: ${{ matrix.shard }}
-          DEBUG: pw:browser
-      - name: List processes started during the tests
-        if: failure()
-        run: |
-          $started = (Get-Process -Id $PID).StartTime.AddHours(-1)
-          Get-CimInstance Win32_Process |
-            Where-Object { $_.CreationDate -gt $started } |
-            Select-Object ProcessId, ParentProcessId, Name, CreationDate, CommandLine |
-            Format-List
       - name: Upload Playwright report on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
