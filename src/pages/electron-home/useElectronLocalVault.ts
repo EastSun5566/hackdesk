@@ -4,7 +4,7 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useShowHiddenFiles } from './hidden-files-preference';
 
 import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 import { getLocalVaultDocumentQueryKey, watchLocalVaultSnapshots } from './local-vault-query';
 export { getLocalVaultDocumentQueryKey, getLocalVaultSnapshotQueryKey, cacheLocalVaultSnapshot } from './local-vault-query';
@@ -135,6 +135,12 @@ export function useElectronLocalVault({
     return api.localVault.readNote(note.id);
   };
 
+  // The cache as it is now, which can be ahead of documentsByKey until the next render.
+  const readLatest = useCallback((note: NoteIdentity) => localDocumentRepositoryValue(
+    queryClient.getQueryData<LocalDocument>(getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.vaultId)),
+    ownerOf(note),
+  ), [ownerOf, queryClient]);
+
   return {
     snapshot,
     snapshotForNote: ownerOf,
@@ -144,6 +150,7 @@ export function useElectronLocalVault({
     documentQueries: {
       byKey: documentQueriesByKey,
       documentsByKey,
+      readLatest,
       refetchByIdentity,
     },
   };

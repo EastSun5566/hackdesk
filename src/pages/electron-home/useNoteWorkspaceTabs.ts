@@ -334,8 +334,12 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     setState((current) => focusAdjacentTab(current, 'previous'));
   }, []);
 
-  const updateDraft = useCallback((tabId: string, draft: NoteDocumentDraft) => {
-    setState((current) => updateNoteTabDraft(current, tabId, draft));
+  /**
+   * Pass a function to build the draft from the one in state when React applies the update: a
+   * handler's own render can be behind it, for example right after a save replaced the draft.
+   */
+  const updateDraft = useCallback((tabId: string, draft: NoteDocumentDraft | ((current: NoteDocumentDraft | undefined) => NoteDocumentDraft)) => {
+    setState((current) => updateNoteTabDraft(current, tabId, typeof draft === 'function' ? draft(current.drafts[tabId]) : draft));
   }, []);
 
   const clearDraft = useCallback((tabId: string) => {

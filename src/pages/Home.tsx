@@ -719,6 +719,7 @@ export function Home() {
     documentsByKey,
     drafts: noteWorkspace.state.drafts,
     latestLocalRevisionByNoteId: localDocumentRecovery.latestLocalRevisionByNoteId,
+    readLatestDocument: documentQueries.readLatest,
     syncActivity,
     tabs: noteWorkspace.state.tabs,
     updateDraft: noteWorkspace.updateDraft,

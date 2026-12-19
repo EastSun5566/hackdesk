@@ -386,18 +386,40 @@ describe('useWorkbenchDocuments', () => {
     result.current.handleDocumentTitleChange(tab, 'Next title');
     result.current.handleDocumentContentChange(tab, 'Next body');
 
-    expect(updateDraft).toHaveBeenNthCalledWith(1, tab.tabId, {
+    const applied = updateDraft.mock.calls.map(([tabId, draft]) => [tabId, draft(undefined)]);
+    expect(applied[0]).toEqual([tab.tabId, {
       baseContent: 'Body',
       baseTitle: 'Document title',
       content: 'Body',
       title: 'Next title',
-    });
-    expect(updateDraft).toHaveBeenNthCalledWith(2, tab.tabId, {
+    }]);
+    expect(applied[1]).toEqual([tab.tabId, {
       baseContent: 'Body',
       baseTitle: 'Document title',
       content: 'Next body',
       title: 'Document title',
-    });
+    }]);
+  });
+
+  it('starts a draft from the note the cache holds when the edit applies, not from an older render', () => {
+    const tab = createTab();
+    const updateDraft = vi.fn();
+    // This render still has the note from before a save; the save has already updated the cache.
+    const saved = createDocument({ content: 'Saved body' });
+    const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
+      tabs: { [tab.tabId]: tab },
+      readLatestDocument: () => ({ source: 'remote', data: saved }),
+      updateDraft,
+    })));
+
+    result.current.handleDocumentContentChange(tab, 'Next body');
+    const draft = updateDraft.mock.calls[0][1];
+
+    // The save cleared the draft, so the edit starts a new one from the saved note.
+    expect(draft(undefined)).toMatchObject({ content: 'Next body', baseContent: 'Saved body' });
+    // A draft already in state keeps its own base.
+    expect(draft({ title: 'Document title', content: 'Typed', baseTitle: 'Document title', baseContent: 'Saved body' }))
+      .toMatchObject({ content: 'Next body', baseContent: 'Saved body' });
   });
 
   describe('unavailable original notes', () => {
