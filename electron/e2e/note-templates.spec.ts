@@ -48,6 +48,9 @@ test('Local Vault notes start from a Templates folder, and any note can be saved
     await expect(editor(page)).toContainText('Decisions');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(async () => (await readdir(vault)).filter(name => name.endsWith('.md')).length).toBe(2);
+    // The saved note's row lands where Plan's is (beside the template's), and moves Plan down a row:
+    // a click aimed at Plan before then can hit it instead.
+    await expect(page.getByRole('treeitem', { name: /^Meeting/ })).toHaveCount(2);
 
     await page.getByRole('treeitem', { name: /^Plan/ }).first().click();
     await expect(editor(page)).toContainText('Ship the book reader.');
