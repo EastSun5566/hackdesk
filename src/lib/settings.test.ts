@@ -72,7 +72,9 @@ describe('settings helpers', () => {
   });
 
   it('closes Quick Hack after capture by default and drops a damaged Quick Hack setting alone', () => {
-    expect(defaultSettings.quickCapture).toEqual({ keepOpen: false, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h' });
+    expect(defaultSettings.quickCapture).toEqual({
+      keepOpen: false, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h', keepRunningInTray: false, trayHintShown: false,
+    });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepOpen: true } })).quickCapture)
       .toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepOpen: 'yes' } })).quickCapture)
@@ -85,7 +87,7 @@ describe('settings helpers', () => {
     expect(parseStoredSettings(JSON.stringify({
       title: 'Workspace',
       quickCapture: { keepOpen: true, pinShortcut: 'mod+b', toggleShortcut: 'Control+Shift+Space' },
-    })).quickCapture).toEqual({ keepOpen: true, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+shift+space' });
+    })).quickCapture).toEqual({ ...defaultSettings.quickCapture, keepOpen: true, toggleShortcut: 'control+shift+space' });
     // A global hotkey without Command, Control or Alt would take keys from every app.
     expect(parseStoredSettings(JSON.stringify({
       title: 'Workspace',
@@ -93,6 +95,13 @@ describe('settings helpers', () => {
     })).quickCapture).toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: 'on' })).quickCapture)
       .toEqual(defaultSettings.quickCapture);
+  });
+
+  it('quits when the last window closes until the tray is chosen, and keeps a damaged tray setting from the rest', () => {
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepRunningInTray: true, trayHintShown: true } })).quickCapture)
+      .toEqual({ ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true });
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepOpen: true, keepRunningInTray: 'yes' } })).quickCapture)
+      .toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
   });
 
   it('keeps dictation off until turned on and drops a damaged dictation section', () => {
@@ -604,7 +613,9 @@ describe('settings helpers', () => {
   "quickCapture": {
     "keepOpen": false,
     "pinShortcut": "mod+shift+p",
-    "toggleShortcut": "control+alt+h"
+    "toggleShortcut": "control+alt+h",
+    "keepRunningInTray": false,
+    "trayHintShown": false
   },
   "appIcon": "system"
 }`);

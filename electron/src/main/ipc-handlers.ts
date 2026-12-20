@@ -133,6 +133,7 @@ import { openTextFile, saveTextFile } from './app-file-dialog';
 import { checkForElectronUpdates } from './app-updater';
 import { getQuickCaptureShortcutStatus } from './global-shortcuts';
 import { getDesktopEntryStatus, setDesktopEntryInstalled } from './linux-desktop-entry';
+import { isTrayAvailable } from './tray-availability';
 import { exportDebugLogs, recordFatalRendererError, writeLog } from './logging';
 import {
   aiProviderIdInputSchema,
@@ -939,6 +940,7 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.appGetQuickCaptureShortcutStatus, () => getQuickCaptureShortcutStatus());
   ipcMain.handle(ELECTRON_CHANNELS.appGetDesktopEntryStatus, () => getDesktopEntryStatus());
+  ipcMain.handle(ELECTRON_CHANNELS.appGetTrayAvailable, () => isTrayAvailable());
   ipcMain.handle(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, (_event, installed: unknown) => (
     setDesktopEntryInstalled(validateBoolean(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, installed))
   ));

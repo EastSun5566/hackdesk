@@ -238,6 +238,7 @@ export const settingsUpdateSchema = z.strictObject({
     keepOpen: z.boolean().optional(),
     pinShortcut: z.string().max(100).refine(isValidQuickCapturePinShortcut).optional(),
     toggleShortcut: z.string().max(100).refine(isValidQuickCaptureToggleShortcut).optional(),
+    keepRunningInTray: z.boolean().optional(),
   }).optional(),
   hackmdAccountLabel: z.string().trim().min(1).max(200).optional(),
   hackmdAddAccount: z.boolean().optional(),

@@ -2,6 +2,7 @@ import type { ElectronApplication } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { defaultSettings } from '../../src/lib/settings';
 import { expect, test } from './fixtures/hackdesk';
 
 // scripts/e2e-linux-tray.sh runs this in its own D-Bus session, with a Python that has dbus and gi.
@@ -12,6 +13,7 @@ test.describe.configure({ mode: 'serial' });
 
 type HostEvent = { event: string; [field: string]: unknown };
 type RegisteredItem = HostEvent & { iconSizes: number[][]; itemIsMenu: boolean; menu: string[] };
+type Notification = HostEvent & { summary: string; body: string; actions: string[] };
 
 /** Starts the stand-in panel tray, which HackDesk registers its tray icon with. */
 async function startPanelTray() {
@@ -29,8 +31,10 @@ async function startPanelTray() {
   await waitFor('ready');
   return {
     item: () => waitFor<RegisteredItem>('registered'),
-    /** A left click on the tray icon, or choosing a menu item by its label. */
-    async send(command: 'activate' | `click ${string}`) {
+    /** The desktop notifications sent so far. */
+    notifications: () => events.filter((e): e is Notification => e.event === 'notified'),
+    /** A left click on the tray icon, choosing a menu item by its label, or a click on the last notification. */
+    async send(command: 'activate' | 'open-notification' | `click ${string}`) {
       const after = events.length;
       child.stdin.write(`${command}\n`);
       await waitFor('done', after);
@@ -48,6 +52,18 @@ async function startPanelTray() {
 function windowVisible(app: ElectronApplication, route: string) {
   return app.evaluate(({ BrowserWindow }, part) => BrowserWindow.getAllWindows()
     .some(window => window.webContents.getURL().includes(part) && window.isVisible()), route);
+}
+
+/** Closes every main window with its close button, the way a user does. */
+async function closeMainWindows(app: ElectronApplication) {
+  // Deferred, so the call returns before the app can quit.
+  await app.evaluate(({ BrowserWindow }) => {
+    setImmediate(() => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (window.webContents.getURL().includes('#/electron')) window.close();
+      }
+    });
+  });
 }
 
 test('HackDesk shows in a Linux panel tray with a sharp icon and its menu', async ({ hackdesk }) => {
@@ -100,5 +116,48 @@ test('Quit in the tray menu quits HackDesk', async ({ hackdesk }) => {
 
     await panel.send('click Quit');
     expect(await exited).toBe(0);
+  } finally { await panel.stop(); }
+});
+
+test('with Keep running in the tray on, closing the window leaves HackDesk in the tray, and says so once', async ({ hackdesk }) => {
+  const panel = await startPanelTray();
+  try {
+    const { app, page, readSettings } = await hackdesk({
+      vault: { 'Note.md': '# Note\n' },
+      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true } },
+    });
+    await expect(page.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+    await panel.item();
+    let exited = false;
+    app.process().once('exit', () => { exited = true; });
+
+    await closeMainWindows(app);
+    // The notice is recorded once HackDesk has sent it.
+    await expect.poll(async () => (await readSettings()).quickCapture).toMatchObject({ trayHintShown: true });
+    expect(exited).toBe(false);
+    await expect.poll(() => panel.notifications().length, { message: 'Electron sends Linux notifications through libnotify4' })
+      .toBe(1);
+    expect(panel.notifications()[0]).toMatchObject({
+      summary: 'HackDesk is still running',
+      body: 'Closed windows leave HackDesk in the tray. Press Ctrl+Alt+H for Quick Hack, or quit from the tray icon\'s menu.',
+    });
+    expect(await windowVisible(app, '#/electron')).toBe(false);
+
+    // Clicking the notification brings HackDesk back, as the tray icon does.
+    await panel.send('open-notification');
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
+    // A window answers a close only once its page has loaded.
+    const reopened = app.windows().find(window => window.url().includes('#/electron') && window !== page)!;
+    await expect(reopened.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+
+    // The next time it stays in the tray without a word.
+    await closeMainWindows(app);
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(false);
+    await new Promise(done => setTimeout(done, 1000));
+    expect(panel.notifications()).toHaveLength(1);
+    expect(exited).toBe(false);
+
+    await panel.send('activate');
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
   } finally { await panel.stop(); }
 });

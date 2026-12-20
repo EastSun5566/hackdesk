@@ -236,6 +236,10 @@ describe('IPC runtime validation', () => {
       .toEqual({ quickCapture: { keepOpen: true } });
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: 'yes' } })).toThrow();
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: true, extra: 1 } })).toThrow();
+    expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepRunningInTray: true } }))
+      .toEqual({ quickCapture: { keepRunningInTray: true } });
+    // Only the app records that it has shown the tray hint.
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { trayHintShown: true } })).toThrow();
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { pinShortcut: 'mod+alt+k' } }))
       .toEqual({ quickCapture: { pinShortcut: 'mod+alt+k' } });
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { pinShortcut: 'none' } }))

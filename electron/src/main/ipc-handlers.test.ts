@@ -249,6 +249,10 @@ vi.mock('./linux-desktop-entry', () => ({
   setDesktopEntryInstalled: vi.fn(async (installed: boolean) => (installed ? 'installed' : 'missing')),
 }));
 
+vi.mock('./tray-availability', () => ({
+  isTrayAvailable: vi.fn(async () => false),
+}));
+
 vi.mock('./global-shortcuts', () => ({
   getQuickCaptureShortcutStatus: vi.fn(() => ({
     shortcut: 'control+alt+h',
@@ -542,6 +546,13 @@ describe('registerIpcHandlers', () => {
     await expect(set?.({}, true)).resolves.toBe('installed');
     await expect(set?.({}, false)).resolves.toBe('missing');
     expect(() => set?.({}, 'yes')).toThrow(/Invalid app:set-desktop-entry-installed payload/);
+  });
+
+  it('says whether a tray can bring HackDesk back', async () => {
+    registerIpcHandlers(windowManager);
+    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appGetTrayAvailable);
+
+    await expect(handler?.({})).resolves.toBe(false);
   });
 
   it('exposes the requesting window presentation state', () => {

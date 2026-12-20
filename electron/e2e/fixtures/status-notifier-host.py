@@ -8,6 +8,10 @@ reads a command on stdin:
 
   activate          a left click (StatusNotifierItem.Activate)
   click <label>     choosing the menu item with that label (dbusmenu Event "clicked")
+  open-notification a click on the last desktop notification (its "default" action)
+
+Panels also show the desktop's notifications, so it owns org.freedesktop.Notifications too and
+prints each notification an app sends.
 
 Needs python3-dbus and python3-gi; run it inside its own D-Bus session (dbus-run-session).
 """
@@ -22,6 +26,7 @@ from gi.repository import GLib
 ITEM = 'org.kde.StatusNotifierItem'
 WATCHER = 'org.kde.StatusNotifierWatcher'
 MENU = 'com.canonical.dbusmenu'
+NOTIFICATIONS = 'org.freedesktop.Notifications'
 
 DBusGMainLoop(set_as_default=True)
 bus = dbus.SessionBus()
@@ -101,6 +106,40 @@ class Watcher(dbus.service.Object):
         pass
 
 
+class Notifications(dbus.service.Object):
+    def __init__(self):
+        name = dbus.service.BusName(NOTIFICATIONS, bus, replace_existing=True, do_not_queue=True)
+        super().__init__(name, '/org/freedesktop/Notifications')
+        self.last_id = 0
+
+    @dbus.service.method(NOTIFICATIONS, out_signature='as')
+    def GetCapabilities(self):
+        return ['actions', 'body']
+
+    @dbus.service.method(NOTIFICATIONS, out_signature='ssss')
+    def GetServerInformation(self):
+        return ('status-notifier-host', 'hackdesk-e2e', '1.0', '1.2')
+
+    @dbus.service.method(NOTIFICATIONS, in_signature='susssasa{sv}i', out_signature='u')
+    def Notify(self, app_name, replaces_id, _icon, summary, body, actions, _hints, _timeout):
+        self.last_id += 1
+        emit('notified', appName=str(app_name), summary=str(summary), body=str(body),
+             actions=[str(action) for action in actions[0::2]])
+        return dbus.UInt32(self.last_id)
+
+    @dbus.service.method(NOTIFICATIONS, in_signature='u')
+    def CloseNotification(self, notification_id):
+        self.NotificationClosed(notification_id, dbus.UInt32(3))
+
+    @dbus.service.signal(NOTIFICATIONS, signature='us')
+    def ActionInvoked(self, notification_id, action_key):
+        pass
+
+    @dbus.service.signal(NOTIFICATIONS, signature='uu')
+    def NotificationClosed(self, notification_id, reason):
+        pass
+
+
 def on_command(source, _condition):
     line = source.readline()
     if not line:
@@ -108,6 +147,10 @@ def on_command(source, _condition):
         return False
     command, _, argument = line.strip().partition(' ')
     try:
+        if command == 'open-notification':
+            notifications.ActionInvoked(dbus.UInt32(notifications.last_id), 'default')
+            emit('done', command=command, argument=argument)
+            return True
         item = items[-1]
         if command == 'activate':
             bus.get_object(item['service'], item['path']).Activate(0, 0, dbus_interface=ITEM)
@@ -124,6 +167,7 @@ def on_command(source, _condition):
 
 
 watcher = Watcher()
+notifications = Notifications()
 watcher.StatusNotifierHostRegistered()
 GLib.io_add_watch(sys.stdin, GLib.IO_IN | GLib.IO_HUP, on_command)
 loop = GLib.MainLoop()

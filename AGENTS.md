@@ -39,7 +39,7 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   all (Wayland); on macOS, Enter and Escape that end a composition arrive with `isComposing` set, so
   key handlers in text fields must ignore those.
 - For changes to the tray, also run `xvfb-run --auto-servernum scripts/e2e-linux-tray.sh` (Linux,
-  needs python3-dbus and python3-gi). It drives the tray icon over StatusNotifierItem and dbusmenu,
+  needs python3-dbus, python3-gi and libnotify4). It drives the tray icon over StatusNotifierItem and dbusmenu,
   as KDE Plasma and most other Linux panels do. CI runs it in the third E2E shard.
 - For changes to auto-updates or to how Linux releases are built, run `scripts/e2e-linux-updates.sh`
   after `pnpm run build` (Linux, needs Xvfb, xdotool, FUSE 2 and root or passwordless sudo; it

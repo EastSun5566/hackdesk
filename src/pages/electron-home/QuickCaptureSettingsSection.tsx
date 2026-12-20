@@ -6,7 +6,14 @@ import { defaultQuickCaptureSettings, type QuickCaptureSettings } from '@/lib/se
 
 import { SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 
-/** Whether Quick Hack starts pinned, staying open after each capture for the next one. */
+const TRAY_DESCRIPTION = 'Closing the last window leaves HackDesk in the tray, with Quick Hack ready. Quit from the tray icon\'s menu.';
+const NO_TRAY_DESCRIPTION = 'Your desktop shows no tray icons, so HackDesk quits when its last window closes. '
+  + 'On GNOME, turn on the AppIndicator extension, then reopen Settings.';
+
+/**
+ * Whether Quick Hack starts pinned, staying open after each capture for the next one, and on
+ * Windows and Linux, whether HackDesk keeps running in the tray once its windows close.
+ */
 export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { active: boolean; resetSignal?: number }) {
   const hackdesk = getHackDeskAPI();
   // Only an Electron window with settings access shows this section.
@@ -14,6 +21,9 @@ export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { activ
   const [settings, setSettings] = useState<QuickCaptureSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // macOS keeps running without a window anyway, in the menu bar.
+  const offersTray = Boolean(api && api.platform !== 'darwin');
+  const [trayAvailable, setTrayAvailable] = useState(true);
   const lastResetSignal = useRef(0);
 
   useEffect(() => {
@@ -21,7 +31,10 @@ export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { activ
     void api.settings.get()
       .then(saved => setSettings(saved.quickCapture ?? defaultQuickCaptureSettings))
       .catch(() => undefined);
-  }, [active, api]);
+    if (offersTray) {
+      void api.app.getTrayAvailable?.().then(setTrayAvailable).catch(() => undefined);
+    }
+  }, [active, api, offersTray]);
 
   const save = useCallback(async (next: Partial<QuickCaptureSettings>) => {
     if (!api) return;
@@ -39,7 +52,10 @@ export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { activ
 
   // The pin shortcut lives on the Shortcuts tab and resets there.
   const revertSection = useCallback(() => {
-    void save({ keepOpen: defaultQuickCaptureSettings.keepOpen });
+    void save({
+      keepOpen: defaultQuickCaptureSettings.keepOpen,
+      keepRunningInTray: defaultQuickCaptureSettings.keepRunningInTray,
+    });
   }, [save]);
 
   // The header Reset button reaches this self-saving section through the page.
@@ -55,7 +71,7 @@ export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { activ
     <SettingsSection
       title="Quick Hack"
       onRevert={revertSection}
-      revertLabel="Keep Quick Hack open after capture"
+      revertLabel="Reset Quick Hack and tray to defaults"
     >
       {error ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
       <SettingsSwitchRow
@@ -66,6 +82,16 @@ export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { activ
         disabled={busy || !settings}
         onCheckedChange={checked => void save({ keepOpen: checked })}
       />
+      {offersTray ? (
+        <SettingsSwitchRow
+          id="settings-keep-running-in-tray"
+          label="Keep running in the tray"
+          description={trayAvailable ? TRAY_DESCRIPTION : NO_TRAY_DESCRIPTION}
+          checked={trayAvailable && (settings?.keepRunningInTray ?? defaultQuickCaptureSettings.keepRunningInTray)}
+          disabled={busy || !settings || !trayAvailable}
+          onCheckedChange={checked => void save({ keepRunningInTray: checked })}
+        />
+      ) : null}
     </SettingsSection>
   );
 }

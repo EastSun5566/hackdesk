@@ -492,6 +492,15 @@ describe('WindowManager close intent', () => {
       expect(capture.focus).toHaveBeenCalledOnce();
     });
 
+    it.each(['linux', 'win32'] as const)('quits on %s when its only window closes', (platform) => {
+      vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+      const { manager } = createManagerWithWindow();
+
+      closeMainWindow(manager);
+
+      expect(app.quit).toHaveBeenCalledOnce();
+    });
+
     it('quits when the last main window closes after Quick Hack was dismissed', () => {
       const { manager } = createManagerWithWindow();
       const capture = getMockWindow(manager.showQuickCaptureWindow());
@@ -563,6 +572,120 @@ describe('WindowManager close intent', () => {
 
       expect(opened.show).toHaveBeenCalled();
       expect(app.quit).not.toHaveBeenCalled();
+    });
+
+    describe('with Keep running in the tray on', () => {
+      function keepRunningInTray(manager: WindowManager, hasTray = true) {
+        const background = {
+          hasTray: vi.fn(async () => hasTray),
+          onStayedInBackground: vi.fn(),
+        };
+        manager.setKeepRunningInTray(true, background);
+        return background;
+      }
+
+      it.each(['linux', 'win32'] as const)('stays running in the tray on %s when its only window closes', async (platform) => {
+        vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+        const { manager } = createManagerWithWindow();
+        const background = keepRunningInTray(manager);
+
+        closeMainWindow(manager);
+        manager.handleAllWindowsClosed();
+
+        await vi.waitFor(() => expect(background.onStayedInBackground).toHaveBeenCalledOnce());
+        expect(background.hasTray).toHaveBeenCalledOnce();
+        expect(app.quit).not.toHaveBeenCalled();
+      });
+
+      it('quits as before when no tray is there to come back from', async () => {
+        const { manager } = createManagerWithWindow();
+        const background = keepRunningInTray(manager, false);
+
+        closeMainWindow(manager);
+
+        await vi.waitFor(() => expect(app.quit).toHaveBeenCalledOnce());
+        expect(background.onStayedInBackground).not.toHaveBeenCalled();
+      });
+
+      it('quits when the tray check fails', async () => {
+        const { manager } = createManagerWithWindow();
+        const background = keepRunningInTray(manager);
+        background.hasTray.mockRejectedValue(new Error('no session bus'));
+
+        closeMainWindow(manager);
+
+        await vi.waitFor(() => expect(app.quit).toHaveBeenCalledOnce());
+      });
+
+      it('stays running when a dismissed Quick Hack was the last thing on screen', async () => {
+        const { manager } = createManagerWithWindow();
+        const background = keepRunningInTray(manager);
+        const capture = getMockWindow(manager.showQuickCaptureWindow());
+        capture.emit('ready-to-show');
+        closeMainWindow(manager);
+
+        manager.hideQuickCaptureWindow();
+
+        await vi.waitFor(() => expect(background.onStayedInBackground).toHaveBeenCalledOnce());
+        expect(app.quit).not.toHaveBeenCalled();
+      });
+
+      it('neither quits nor hides away when a window opens while the tray is checked', async () => {
+        const { manager } = createManagerWithWindow();
+        let answer: (hasTray: boolean) => void = () => {};
+        const background = keepRunningInTray(manager);
+        background.hasTray.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+
+        closeMainWindow(manager);
+        manager.showAndFocusMainWindow();
+        answer(false);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(app.quit).not.toHaveBeenCalled();
+        expect(background.onStayedInBackground).not.toHaveBeenCalled();
+      });
+
+      it('still quits from an explicit Quit', () => {
+        const { manager } = createManagerWithWindow();
+        keepRunningInTray(manager);
+        const event = { preventDefault: vi.fn() };
+        manager.handleBeforeQuit(event as unknown as Electron.Event);
+        manager.confirmClose(manager.getMainWindow());
+
+        expect(app.quit).toHaveBeenCalled();
+      });
+
+      it('neither quits again nor stays in the tray when Quit comes while the tray is checked', async () => {
+        const { manager } = createManagerWithWindow();
+        let answer: (hasTray: boolean) => void = () => {};
+        const background = keepRunningInTray(manager);
+        background.hasTray.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+        closeMainWindow(manager);
+        expect(background.hasTray).toHaveBeenCalledOnce();
+
+        // Quit from the tray menu: with no window left to ask, the app quits at once.
+        const event = { preventDefault: vi.fn() };
+        manager.handleBeforeQuit(event as unknown as Electron.Event);
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        answer(true);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(background.onStayedInBackground).not.toHaveBeenCalled();
+        expect(app.quit).not.toHaveBeenCalled();
+      });
+
+      it('quits again once the setting is turned off', () => {
+        const { manager } = createManagerWithWindow();
+        const background = keepRunningInTray(manager);
+        manager.setKeepRunningInTray(false, background);
+
+        closeMainWindow(manager);
+
+        expect(app.quit).toHaveBeenCalledOnce();
+        expect(background.hasTray).not.toHaveBeenCalled();
+      });
     });
 
     it('stays in the background on macOS', () => {

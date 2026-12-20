@@ -191,12 +191,21 @@ export type QuickCaptureSettings = {
   pinShortcut: string;
   /** The global hotkey that opens and closes Quick Hack from any app; `none` turns it off. */
   toggleShortcut: string;
+  /**
+   * Windows and Linux: closing the last window leaves HackDesk running in the tray, so the hotkey
+   * still opens Quick Hack. macOS always keeps running, as Mac apps do.
+   */
+  keepRunningInTray: boolean;
+  /** HackDesk has said once that it is still running in the tray. Set by the app, not in Settings. */
+  trayHintShown: boolean;
 };
 
 export const defaultQuickCaptureSettings: QuickCaptureSettings = {
   keepOpen: false,
   pinShortcut: DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT,
   toggleShortcut: DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT,
+  keepRunningInTray: false,
+  trayHintShown: false,
 };
 
 export const defaultOfflineSettings: OfflineSettings = {
@@ -785,12 +794,16 @@ const quickCaptureSettingsSchema = z.object({
   keepOpen: z.boolean().default(defaultQuickCaptureSettings.keepOpen),
   pinShortcut: quickCapturePinShortcutSchema.default(defaultQuickCaptureSettings.pinShortcut),
   toggleShortcut: quickCaptureToggleShortcutSchema.default(defaultQuickCaptureSettings.toggleShortcut),
+  keepRunningInTray: z.boolean().default(defaultQuickCaptureSettings.keepRunningInTray),
+  trayHintShown: z.boolean().default(defaultQuickCaptureSettings.trayHintShown),
 }).default(defaultQuickCaptureSettings);
 // One unreadable field falls back alone, so a hand-edited shortcut does not also turn off Keep open.
 const storedQuickCaptureSettingsSchema = z.object({
   keepOpen: quickCaptureSettingsSchema.unwrap().shape.keepOpen.catch(defaultQuickCaptureSettings.keepOpen),
   pinShortcut: quickCaptureSettingsSchema.unwrap().shape.pinShortcut.catch(defaultQuickCaptureSettings.pinShortcut),
   toggleShortcut: quickCaptureSettingsSchema.unwrap().shape.toggleShortcut.catch(defaultQuickCaptureSettings.toggleShortcut),
+  keepRunningInTray: quickCaptureSettingsSchema.unwrap().shape.keepRunningInTray.catch(defaultQuickCaptureSettings.keepRunningInTray),
+  trayHintShown: quickCaptureSettingsSchema.unwrap().shape.trayHintShown.catch(defaultQuickCaptureSettings.trayHintShown),
 }).default(defaultQuickCaptureSettings);
 const dictationSettingsSchema = z.object({
   enabled: z.boolean().default(false),

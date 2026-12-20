@@ -98,7 +98,13 @@ describe('Electron settings', () => {
   });
 
   it('persists Quick Hack keep-open and shortcuts through the settings update', async () => {
-    const defaults = { keepOpen: false, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h' };
+    const defaults = {
+      keepOpen: false,
+      pinShortcut: 'mod+shift+p',
+      toggleShortcut: 'control+alt+h',
+      keepRunningInTray: false,
+      trayHintShown: false,
+    };
     expect((await getSafeSettings()).quickCapture).toEqual(defaults);
     const saved = await updateStoredSettings({ quickCapture: { keepOpen: true } });
     expect(saved.quickCapture).toEqual({ ...defaults, keepOpen: true });
@@ -107,10 +113,10 @@ describe('Electron settings', () => {
     expect((await updateStoredSettings({ quickCapture: { pinShortcut: 'mod+alt+k' } })).quickCapture)
       .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k' });
     expect((await updateStoredSettings({ quickCapture: { toggleShortcut: 'control+shift+space' } })).quickCapture)
-      .toEqual({ keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
+      .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
     // Saving another section keeps them.
     expect((await updateStoredSettings({ title: 'Other' })).quickCapture)
-      .toEqual({ keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
+      .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
   });
 
   it('defaults onboarding state for old settings files without exposing the token', async () => {
