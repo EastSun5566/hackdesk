@@ -69,10 +69,18 @@ describe('opening at login on Linux', () => {
       .toContain(`Exec="/home/me/Apps/HackDesk \\\\"beta\\\\".AppImage" "${LOGIN_FLAG}"\n`);
   });
 
-  it('shows an entry the desktop turned off as off', async () => {
+  it.each([
+    'Hidden=true',
+    'Hidden=True',
+    'Hidden=1',
+    'X-GNOME-Autostart-enabled=false',
+    'X-GNOME-Autostart-enabled=FALSE',
+    'X-MATE-Autostart-enabled=false',
+  ])('shows an entry the desktop turned off with %s as off', async (line) => {
     const { deps, entryPath } = await linux();
     await setLoginItem(true, deps);
-    await writeFile(entryPath, `${await readFile(entryPath, 'utf8')}Hidden=true\n`);
+    const entry = await readFile(entryPath, 'utf8');
+    await writeFile(entryPath, entry.replace('X-GNOME-Autostart-enabled=true\n', `${line}\n`));
 
     expect(await getLoginItem(deps)).toMatchObject({ openAtLogin: false });
     expect(await refreshLinuxAutostart(deps)).toBe(false);

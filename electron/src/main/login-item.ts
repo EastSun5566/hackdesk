@@ -93,8 +93,19 @@ async function readFileOrNull(file: string) {
 }
 
 /** Whether the desktop starts an autostart entry: GNOME and others turn one off without removing it. */
+/** A desktop entry boolean as GLib reads it, which accepts any case and 1 or 0. */
+function readBoolean(entry: string, key: string) {
+  const value = readKey(entry, key)?.trim().toLowerCase();
+  if (value === 'true' || value === '1') return true;
+  if (value === 'false' || value === '0') return false;
+  return undefined;
+}
+
+/** Whether the desktop starts the entry: GNOME, MATE and the spec's Hidden each turn it off. */
 function autostartEnabled(entry: string) {
-  return readKey(entry, 'Hidden') !== 'true' && readKey(entry, 'X-GNOME-Autostart-enabled') !== 'false';
+  return readBoolean(entry, 'Hidden') !== true
+    && readBoolean(entry, 'X-GNOME-Autostart-enabled') !== false
+    && readBoolean(entry, 'X-MATE-Autostart-enabled') !== false;
 }
 
 async function writeFileAtomic(file: string, data: string) {
