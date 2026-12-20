@@ -49,8 +49,11 @@ function TabsTrigger({
 
 const tabsContentVariantClassNames = {
   default: '',
-  /** A scrolling page, such as a Settings section, with its focus ring inside its edges. */
-  page: 'min-h-0 flex-1 overflow-y-auto overscroll-contain pb-8 pl-8 pr-8 pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring',
+  /**
+   * A scrolling page, such as a Settings section, with its focus ring inside its edges. Its scroll
+   * padding keeps a control that Tab scrolls into view clear of the edge, so its ring shows too.
+   */
+  page: 'min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-2 pb-8 pl-8 pr-8 pt-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring',
 } as const;
 
 function TabsContent({
