@@ -492,6 +492,15 @@ describe('WindowManager close intent', () => {
       expect(capture.focus).toHaveBeenCalledOnce();
     });
 
+    it.each(['linux', 'win32'] as const)('quits on %s when its only window closes', (platform) => {
+      vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+      const { manager } = createManagerWithWindow();
+
+      closeMainWindow(manager);
+
+      expect(app.quit).toHaveBeenCalledOnce();
+    });
+
     it('quits when the last main window closes after Quick Hack was dismissed', () => {
       const { manager } = createManagerWithWindow();
       const capture = getMockWindow(manager.showQuickCaptureWindow());
