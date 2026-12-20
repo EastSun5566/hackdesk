@@ -37,6 +37,9 @@ async function openNote(page: Page, title: string) {
 
 for (const renderer of ['production', 'development'] as const) {
   test(`local images load safely in the ${renderer} renderer`, async () => {
+    // The dev server compiles the app as the window first loads it; with a cold cache on a slow
+    // runner, that alone can take most of a test's time.
+    test.slow(renderer === 'development');
     const home = await mkdtemp(join(tmpdir(), 'hackdesk-local-images-'));
     const vault = join(home, 'vault');
     await mkdir(join(home, '.hackdesk'));
@@ -72,6 +75,9 @@ for (const renderer of ['production', 'development'] as const) {
       app = await electron.launch({ args: [repoRoot, `--hackdesk-home=${home}`, `--user-data-dir=${join(home, 'user-data')}`], cwd: repoRoot, env });
       const page = await app.firstWindow();
       await page.setViewportSize({ width: 1440, height: 900 });
+      // Wait for the app to load before searching: openNote's retries are for the saved search state
+      // that arrives after it, not for the dev server's first compile.
+      await expect(page.getByPlaceholder('Search notes')).toBeVisible({ timeout: 90_000 });
       await openNote(page, 'Note A');
       await loadImage(page, 'Vector', 41);
       await loadImage(page, 'Encoded', 1);
