@@ -33,6 +33,7 @@ import { AiSettingsPanel } from './AiSettingsPanel';
 import { DictationSettingsPanel } from './DictationSettingsPanel';
 import { OfflineSettingsSection } from './OfflineSettingsSection';
 import { QuickCaptureSettingsSection } from './QuickCaptureSettingsSection';
+import { StartupSettingsSection } from './StartupSettingsSection';
 import { AppearanceSettingsPanel } from './AppearanceSettingsPanel';
 import { EditorSettingsPanel } from './EditorSettingsPanel';
 import { GeneralSettingsPanel } from './GeneralSettingsPanel';
@@ -160,6 +161,8 @@ function SettingsDialogContent({
   const dialogRef = useRef<HTMLDivElement>(null);
   const [focusRequest, setFocusRequest] = useState<{ target: HTMLElement } | null>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  // Start in background needs the tray that the Quick Hack section turns on.
+  const [trayReady, setTrayReady] = useState(false);
   const activeTabConfig = SETTINGS_TABS.find(tab => tab.id === activeTab);
   const activeTabHeading = activeTabConfig?.heading ?? activeTabConfig?.label;
   const [formState, setFormState] = useState(() => ({
@@ -566,6 +569,12 @@ function SettingsDialogContent({
                     />
                     <QuickCaptureSettingsSection
                       active={open && activeTab === 'general'}
+                      resetSignal={resetRequest?.tab === 'general' ? resetRequest.nonce : 0}
+                      onTrayReadyChange={setTrayReady}
+                    />
+                    <StartupSettingsSection
+                      active={open && activeTab === 'general'}
+                      trayReady={trayReady}
                       resetSignal={resetRequest?.tab === 'general' ? resetRequest.nonce : 0}
                     />
                   </SettingsPage>
