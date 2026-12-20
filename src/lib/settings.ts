@@ -136,6 +136,15 @@ export type OfflineSettings = {
   keepHackmdNotes: boolean;
 };
 
+export type StartupSettings = {
+  /**
+   * When HackDesk opens at login, it opens without a window: in the menu bar on macOS, in the tray
+   * on Windows and Linux (which needs Keep running in the tray). Whether it opens at login at all
+   * is the system's login item, not a setting here.
+   */
+  startInBackground: boolean;
+};
+
 export type AgentBridgeSettings = {
   /** Lets coding agents on this computer reach HackDesk's local API. Off until the user turns it on. */
   enabled: boolean;
@@ -206,6 +215,10 @@ export const defaultQuickCaptureSettings: QuickCaptureSettings = {
   toggleShortcut: DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT,
   keepRunningInTray: false,
   trayHintShown: false,
+};
+
+export const defaultStartupSettings: StartupSettings = {
+  startInBackground: false,
 };
 
 export const defaultOfflineSettings: OfflineSettings = {
@@ -781,6 +794,9 @@ const aiSettingsSchema = z.object({
 const offlineSettingsSchema = z.object({
   keepHackmdNotes: z.boolean().default(true),
 }).default(defaultOfflineSettings);
+const startupSettingsSchema = z.object({
+  startInBackground: z.boolean().default(defaultStartupSettings.startInBackground),
+}).default(defaultStartupSettings);
 const agentBridgeSettingsSchema = z.object({
   enabled: z.boolean().default(false),
 }).default(defaultAgentBridgeSettings);
@@ -857,6 +873,7 @@ export const settingsSchema = z.object({
   offline: offlineSettingsSchema,
   agentBridge: agentBridgeSettingsSchema,
   quickCapture: quickCaptureSettingsSchema,
+  startup: startupSettingsSchema,
   appIcon: z.enum(APP_ICON_IDS).catch(DEFAULT_APP_ICON),
 });
 
@@ -878,6 +895,7 @@ export const defaultSettings: AppSettings = {
   offline: defaultOfflineSettings,
   agentBridge: defaultAgentBridgeSettings,
   quickCapture: defaultQuickCaptureSettings,
+  startup: defaultStartupSettings,
   appIcon: DEFAULT_APP_ICON,
 };
 
@@ -913,6 +931,7 @@ const storedSettingsSchema = z.object({
   offline: settingsSchema.shape.offline.catch(defaultSettings.offline),
   agentBridge: settingsSchema.shape.agentBridge.catch(defaultSettings.agentBridge),
   quickCapture: storedQuickCaptureSettingsSchema.catch(defaultSettings.quickCapture),
+  startup: settingsSchema.shape.startup.catch(defaultSettings.startup),
   appIcon: settingsSchema.shape.appIcon,
 });
 

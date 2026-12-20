@@ -39,6 +39,12 @@ Use the **Quick Hack** group to [change its global shortcut](./quick-hack.md#cha
 
 Turn on **Settings → General → Quick Hack → Keep open after capture** to [start Quick Hack pinned](./quick-hack.md#keep-the-popup-open).
 
+## Open HackDesk at login
+
+Turn on **Settings → General → Startup → Open at login** to start HackDesk when you log in. The setting adds HackDesk to the system's own list of login items, so you can also change it there: **System Settings → General → Login Items** on macOS, the **Startup apps** list in Task Manager or Windows Settings, and your desktop's startup or autostart settings on Linux. Settings shows what the system will do. On macOS, it says when HackDesk still needs your approval in System Settings. On Linux, if you added a startup entry for HackDesk yourself, Settings leaves it for you to change.
+
+Turn on **Start in background** to open no window at login. On macOS, HackDesk waits in the menu bar. On Windows and Linux, it waits in the tray, so the switch needs [Keep running in the tray](./quick-hack.md#keep-running-in-the-tray). At login a Linux panel can take a few seconds to show its tray; if none shows up, HackDesk opens its window after all. Click the tray icon, or start HackDesk again, to bring the window back.
+
 ## Manage HackMD and Local Vault
 
 Use **Settings → HackMD** to connect an account. Choose **Connect another account** to add more, or **Switch** beside an existing account. Each account has its own saved token. Disconnecting removes the token and local offline copies; it does not delete remote notes.

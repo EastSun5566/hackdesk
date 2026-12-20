@@ -119,6 +119,13 @@ describe('Electron settings', () => {
       .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
   });
 
+  it('persists the startup setting and keeps it when another section saves', async () => {
+    expect((await getSafeSettings()).startup).toEqual({ startInBackground: false });
+    expect((await updateStoredSettings({ startup: { startInBackground: true } })).startup).toEqual({ startInBackground: true });
+    expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).startup).toEqual({ startInBackground: true });
+    expect((await updateStoredSettings({ title: 'Other' })).startup).toEqual({ startInBackground: true });
+  });
+
   it('defaults onboarding state for old settings files without exposing the token', async () => {
     await mkdir(join(electronMock.homePath, '.hackdesk'), { recursive: true });
     await writeFile(getSettingsPath(), JSON.stringify({

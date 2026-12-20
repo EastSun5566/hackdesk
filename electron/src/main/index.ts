@@ -6,11 +6,13 @@ import { app, dialog, Notification, type BrowserWindow } from 'electron';
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
 import { setAppIcon } from './app-icon';
+import { APP_ID } from './app-id';
 import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { registerIpcHandlers } from './ipc-handlers';
 import { refreshDesktopEntry } from './linux-desktop-entry';
+import { refreshLinuxAutostart, wasOpenedAtLogin } from './login-item';
 import { preferSecretService, allowSystemKeyringInE2E } from './linux-password-store';
 import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
@@ -19,10 +21,10 @@ import { registerRendererProtocol } from './renderer-protocol';
 import { readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
 import { isTrayAvailable } from './tray-availability';
+import { shouldStartInBackground, waitForTray } from './startup-mode';
 import { createTrayHint } from './tray-hint';
 import { WindowManager, type TrayBackground } from './window-manager';
 
-const APP_ID = 'me.eastsun.hackdesk';
 
 keepE2EWindowsInBackground();
 
@@ -31,6 +33,7 @@ let tray: Electron.Tray | null = null;
 let disposeIpcHandlers: (() => void) | null = null;
 // Windows must not open before settings are readable; the renderer depends on them.
 let startupComplete = false;
+let windowRequestedDuringStartup = false;
 let latestMenuSettings: Pick<ElectronSafeSettings, 'shortcuts' | 'keyboardNavigation'> | null = null;
 
 const homeOverride = app.commandLine.getSwitchValue('hackdesk-home');
@@ -77,7 +80,11 @@ if (!gotLock) {
 } else {
   app.on('second-instance', (_event, argv, workingDirectory) => {
     if (pathOpener.openCommandLine(argv, workingDirectory)) return;
-    if (!startupComplete) return;
+    if (!startupComplete) {
+      // Opened by hand while a login launch still waits for the tray: open the window now.
+      windowRequestedDuringStartup = true;
+      return;
+    }
     // A desktop keyboard shortcut bound to `hackdesk --quick-capture` acts like the global hotkey,
     // which a Wayland desktop without the GlobalShortcuts portal (GNOME 46) cannot give apps.
     if (argv.includes('--quick-capture')) {
@@ -212,17 +219,29 @@ app.whenReady().then(async () => {
   applyQuickCaptureSettings(storedSettings.quickCapture);
   refreshMenus(storedSettings);
   updateDockMenu(storedSettings, openWorkspaceWindow);
-  windowManager.createMainWindow();
+  // The tray comes first, so a launch at login that starts in the background has one to wait for.
+  tray = createApplicationTray(trayActions, storedSettings.quickCapture.toggleShortcut);
+  const openedAtLogin = wasOpenedAtLogin(process.argv, { app });
+  const startInBackground = await shouldStartInBackground({
+    openedAtLogin,
+    startInBackground: storedSettings.startup.startInBackground,
+    keepRunningInTray: storedSettings.quickCapture.keepRunningInTray,
+    waitForTray: () => waitForTray(trayBackground.hasTray, { stop: () => windowRequestedDuringStartup }),
+  });
+  if (openedAtLogin) writeLog('main', `opened at login; ${startInBackground ? 'started in the background' : 'opening a window'}`);
+  if (!startInBackground || windowRequestedDuringStartup) windowManager.createMainWindow();
   startupComplete = true;
   pathOpener.start(process.argv, process.cwd());
   if (app.commandLine.hasSwitch('quick-capture')) {
     windowManager.showQuickCaptureWindow();
   }
   registerQuickCaptureGlobalShortcut(windowManager, storedSettings.quickCapture.toggleShortcut);
-  tray = createApplicationTray(trayActions, storedSettings.quickCapture.toggleShortcut);
   refreshDesktopEntry().then((refreshed) => {
     if (refreshed) writeLog('main', 'pointed the applications menu entry at this AppImage');
   }, (error) => writeLog('main', 'failed to refresh the applications menu entry', error, 'warn'));
+  refreshLinuxAutostart({ app }).then((refreshed) => {
+    if (refreshed) writeLog('main', 'pointed the login item at this AppImage');
+  }, (error) => writeLog('main', 'failed to refresh the login item', error, 'warn'));
 
   app.on('activate', () => {
     windowManager.handleAppActivation();

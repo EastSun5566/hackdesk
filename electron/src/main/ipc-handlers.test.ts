@@ -253,6 +253,11 @@ vi.mock('./tray-availability', () => ({
   isTrayAvailable: vi.fn(async () => false),
 }));
 
+vi.mock('./login-item', () => ({
+  getLoginItem: vi.fn(async () => ({ supported: true, openAtLogin: false, requiresApproval: false, managedElsewhere: false })),
+  setLoginItem: vi.fn(async (openAtLogin: boolean) => ({ supported: true, openAtLogin, requiresApproval: false, managedElsewhere: false })),
+}));
+
 vi.mock('./global-shortcuts', () => ({
   getQuickCaptureShortcutStatus: vi.fn(() => ({
     shortcut: 'control+alt+h',
@@ -553,6 +558,16 @@ describe('registerIpcHandlers', () => {
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.appGetTrayAvailable);
 
     await expect(handler?.({})).resolves.toBe(false);
+  });
+
+  it('reads and changes whether HackDesk opens at login', async () => {
+    registerIpcHandlers(windowManager);
+    const get = ipcHandlers.get(ELECTRON_CHANNELS.appGetLoginItem);
+    const set = ipcHandlers.get(ELECTRON_CHANNELS.appSetLoginItem);
+
+    await expect(get?.({})).resolves.toMatchObject({ openAtLogin: false });
+    await expect(set?.({}, true)).resolves.toMatchObject({ openAtLogin: true });
+    expect(() => set?.({}, 'yes')).toThrow(/Invalid app:set-login-item payload/);
   });
 
   it('exposes the requesting window presentation state', () => {

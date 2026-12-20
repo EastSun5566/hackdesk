@@ -37,6 +37,8 @@ export type LaunchOptions = {
   fakeHackmd?: boolean;
   /** Notes the fake HackMD starts with, instead of its single default note. */
   hackmdNotes?: Array<{ id: string; title: string; content: string }>;
+  /** More command-line arguments, such as the flag a login item starts HackDesk with. */
+  args?: string[];
 };
 
 /** Faults the fake HackMD applies to note writes while the app runs. */
@@ -61,7 +63,12 @@ export type HackDesk = {
   restart: () => Promise<HackDesk>;
 };
 
-type Launch = (options?: LaunchOptions) => Promise<HackDesk>;
+/** A HackDesk started without waiting for a window, which it may never open. */
+export type BackgroundHackDesk = Pick<HackDesk, 'app' | 'home' | 'readSettings'>;
+
+type Launch = ((options?: LaunchOptions) => Promise<HackDesk>) & {
+  inBackground: (options?: LaunchOptions) => Promise<BackgroundHackDesk>;
+};
 
 /**
  * Quits through the app's own close flow; Playwright's `app.close()` never returns while HackDesk
@@ -108,14 +115,19 @@ export const test = base.extend<{ hackdesk: Launch }>({
   hackdesk: async ({}, provide) => {
     const processes: ReturnType<ElectronApplication['process']>[] = [];
 
-    const start = async (home: string, vault: string, fakeHackmd: boolean): Promise<HackDesk> => {
+    const launch = async (home: string, fakeHackmd: boolean, args: string[]) => {
       const entry = fakeHackmd ? fakeHackmdEntry : repoRoot;
       const app = await electron.launch({
-        args: [entry, `--hackdesk-home=${home}`, `--user-data-dir=${join(home, 'user-data')}`],
+        args: [entry, `--hackdesk-home=${home}`, `--user-data-dir=${join(home, 'user-data')}`, ...args],
         cwd: repoRoot,
         env: environment(home),
       });
       processes.push(app.process());
+      return app;
+    };
+
+    const start = async (home: string, vault: string, fakeHackmd: boolean, args: string[] = []): Promise<HackDesk> => {
+      const app = await launch(home, fakeHackmd, args);
       const page = await app.firstWindow();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const settingsPath = join(home, '.hackdesk', 'settings.json');
@@ -142,7 +154,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
       };
     };
 
-    await provide(async ({ settings, vault: files, fakeHackmd = false, hackmdNotes } = {}) => {
+    const prepare = async ({ settings, vault: files, hackmdNotes }: LaunchOptions) => {
       const home = await mkdtemp(join(tmpdir(), 'hackdesk-e2e-'));
       const vault = join(home, 'vault');
       await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -173,8 +185,24 @@ export const test = base.extend<{ hackdesk: Launch }>({
           trash: [],
         }));
       }
-      return start(home, vault, fakeHackmd);
-    });
+      return { home, vault };
+    };
+
+    const hackdesk = async (options: LaunchOptions = {}) => {
+      const { home, vault } = await prepare(options);
+      return start(home, vault, options.fakeHackmd ?? false, options.args);
+    };
+    hackdesk.inBackground = async (options: LaunchOptions = {}): Promise<BackgroundHackDesk> => {
+      const { home } = await prepare(options);
+      const app = await launch(home, options.fakeHackmd ?? false, options.args ?? []);
+      const settingsPath = join(home, '.hackdesk', 'settings.json');
+      return {
+        app,
+        home,
+        readSettings: async () => JSON.parse(await readFile(settingsPath, 'utf8')) as Record<string, unknown>,
+      };
+    };
+    await provide(hackdesk);
 
     await Promise.all(processes.map(killProcessTree));
   },

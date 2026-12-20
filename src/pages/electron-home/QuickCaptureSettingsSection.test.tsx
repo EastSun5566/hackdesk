@@ -65,6 +65,19 @@ describe('QuickCaptureSettingsSection', () => {
     expect(toggle).not.toBeChecked();
   });
 
+  it('tells the Startup section whether there is a tray to start in', async () => {
+    installApi({ keepRunningInTray: false });
+    const onTrayReadyChange = vi.fn();
+    render(<QuickCaptureSettingsSection active onTrayReadyChange={onTrayReadyChange} />);
+    const toggle = screen.getByRole('switch', { name: 'Keep running in the tray' });
+
+    await waitFor(() => expect(toggle).not.toHaveAttribute('aria-disabled', 'true'));
+    expect(onTrayReadyChange).toHaveBeenLastCalledWith(false);
+    fireEvent.click(toggle);
+
+    await waitFor(() => expect(onTrayReadyChange).toHaveBeenLastCalledWith(true));
+  });
+
   it('leaves the tray setting out on macOS, which keeps running in the menu bar', async () => {
     const { app, settings } = installApi({}, { platform: 'darwin' });
     render(<QuickCaptureSettingsSection active />);

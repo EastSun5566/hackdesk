@@ -14,7 +14,16 @@ const NO_TRAY_DESCRIPTION = 'Your desktop shows no tray icons, so HackDesk quits
  * Whether Quick Hack starts pinned, staying open after each capture for the next one, and on
  * Windows and Linux, whether HackDesk keeps running in the tray once its windows close.
  */
-export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { active: boolean; resetSignal?: number }) {
+export function QuickCaptureSettingsSection({
+  active,
+  resetSignal = 0,
+  onTrayReadyChange,
+}: {
+  active: boolean;
+  resetSignal?: number;
+  /** Windows and Linux: whether Keep running in the tray is on and a tray is there. */
+  onTrayReadyChange?: (ready: boolean) => void;
+}) {
   const hackdesk = getHackDeskAPI();
   // Only an Electron window with settings access shows this section.
   const api = hackdesk?.settings ? hackdesk : undefined;
@@ -35,6 +44,11 @@ export function QuickCaptureSettingsSection({ active, resetSignal = 0 }: { activ
       void api.app.getTrayAvailable?.().then(setTrayAvailable).catch(() => undefined);
     }
   }, [active, api, offersTray]);
+
+  const trayReady = offersTray && trayAvailable && Boolean(settings?.keepRunningInTray);
+  useEffect(() => {
+    onTrayReadyChange?.(trayReady);
+  }, [onTrayReadyChange, trayReady]);
 
   const save = useCallback(async (next: Partial<QuickCaptureSettings>) => {
     if (!api) return;

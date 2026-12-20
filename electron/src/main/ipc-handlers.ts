@@ -134,6 +134,7 @@ import { checkForElectronUpdates } from './app-updater';
 import { getQuickCaptureShortcutStatus } from './global-shortcuts';
 import { getDesktopEntryStatus, setDesktopEntryInstalled } from './linux-desktop-entry';
 import { isTrayAvailable } from './tray-availability';
+import { getLoginItem, setLoginItem } from './login-item';
 import { exportDebugLogs, recordFatalRendererError, writeLog } from './logging';
 import {
   aiProviderIdInputSchema,
@@ -941,6 +942,10 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.appGetQuickCaptureShortcutStatus, () => getQuickCaptureShortcutStatus());
   ipcMain.handle(ELECTRON_CHANNELS.appGetDesktopEntryStatus, () => getDesktopEntryStatus());
   ipcMain.handle(ELECTRON_CHANNELS.appGetTrayAvailable, () => isTrayAvailable());
+  ipcMain.handle(ELECTRON_CHANNELS.appGetLoginItem, () => getLoginItem({ app }));
+  ipcMain.handle(ELECTRON_CHANNELS.appSetLoginItem, (_event, openAtLogin: unknown) => (
+    setLoginItem(validateBoolean(ELECTRON_CHANNELS.appSetLoginItem, openAtLogin), { app })
+  ));
   ipcMain.handle(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, (_event, installed: unknown) => (
     setDesktopEntryInstalled(validateBoolean(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, installed))
   ));

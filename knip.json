@@ -32,6 +32,7 @@
     "iconutil",
     "lipo",
     "osascript",
+    "reg",
     "xcrun"
   ]
 }

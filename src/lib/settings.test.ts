@@ -52,9 +52,18 @@ describe('settings helpers', () => {
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
+      startup: defaultSettings.startup,
       appIcon: defaultSettings.appIcon,
     });
   });
+  it('opens at login with a window unless background start is chosen, and drops a damaged startup section', () => {
+    expect(defaultSettings.startup).toEqual({ startInBackground: false });
+    expect(parseStoredSettings(JSON.stringify({ startup: { startInBackground: true } })).startup)
+      .toEqual({ startInBackground: true });
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', startup: { startInBackground: 'yes' } })))
+      .toMatchObject({ title: 'Workspace', startup: defaultSettings.startup });
+  });
+
   it('keeps agent access off by default and drops a damaged agent bridge section', () => {
     expect(defaultSettings.agentBridge).toEqual({ enabled: false });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', agentBridge: { enabled: true } })).agentBridge)
@@ -170,6 +179,7 @@ describe('settings helpers', () => {
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
+      startup: defaultSettings.startup,
       appIcon: defaultSettings.appIcon,
     });
   });
@@ -616,6 +626,9 @@ describe('settings helpers', () => {
     "toggleShortcut": "control+alt+h",
     "keepRunningInTray": false,
     "trayHintShown": false
+  },
+  "startup": {
+    "startInBackground": false
   },
   "appIcon": "system"
 }`);
