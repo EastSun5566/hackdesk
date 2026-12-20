@@ -231,6 +231,15 @@ describe('IPC runtime validation', () => {
     })).toThrow();
   });
 
+  it('validates startup settings updates', () => {
+    expect(validateIpcInput('settings:update', settingsUpdateSchema, { startup: { startInBackground: true } }))
+      .toEqual({ startup: { startInBackground: true } });
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { startup: { startInBackground: 'yes' } })).toThrow();
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { startup: {} })).toThrow();
+    // Opening at login is the system's login item, not a stored setting.
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { startup: { startInBackground: true, openAtLogin: true } })).toThrow();
+  });
+
   it('validates Quick Hack settings updates', () => {
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: true } }))
       .toEqual({ quickCapture: { keepOpen: true } });

@@ -83,6 +83,7 @@ function toSafeSettings(
     offline: settings.offline,
     agentBridge: settings.agentBridge,
     quickCapture: settings.quickCapture,
+    startup: settings.startup,
     appIcon: settings.appIcon,
     hasHackmdApiToken,
     hackmdAccounts: {
@@ -484,6 +485,7 @@ async function updateStoredSettingsUnlocked(
     offline: update.offline ?? current.offline,
     agentBridge: update.agentBridge ?? current.agentBridge,
     quickCapture: { ...current.quickCapture, ...update.quickCapture },
+    startup: update.startup ?? current.startup,
     appIcon: update.appIcon ?? current.appIcon,
     onboarding: nextOnboarding,
     // Choosing a folder adds it to the vault list and activates it; forgetting removes the

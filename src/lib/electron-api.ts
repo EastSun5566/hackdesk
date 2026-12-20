@@ -69,11 +69,12 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
   offline?: AppSettings['offline'];
   agentBridge?: AppSettings['agentBridge'];
   quickCapture?: AppSettings['quickCapture'];
+  startup?: AppSettings['startup'];
   appIcon?: AppSettings['appIcon'];
   shouldShowHackmdOnboarding: boolean;
 };
 
-export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'ai' | 'dictation' | 'offline' | 'agentBridge' | 'appIcon'>> & {
+export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'ai' | 'dictation' | 'offline' | 'agentBridge' | 'startup' | 'appIcon'>> & {
   /** Each Quick Hack setting saves on its own; the ones left out keep their saved values. */
   quickCapture?: Partial<AppSettings['quickCapture']>;
   hackmdApiToken?: string;
