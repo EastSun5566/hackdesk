@@ -6,6 +6,7 @@ import { app, dialog, Notification, type BrowserWindow } from 'electron';
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
 import { setAppIcon } from './app-icon';
+import { APP_ID } from './app-id';
 import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
@@ -24,7 +25,6 @@ import { shouldStartInBackground, waitForTray } from './startup-mode';
 import { createTrayHint } from './tray-hint';
 import { WindowManager, type TrayBackground } from './window-manager';
 
-const APP_ID = 'me.eastsun.hackdesk';
 
 keepE2EWindowsInBackground();
 

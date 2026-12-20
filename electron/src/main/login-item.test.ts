@@ -118,22 +118,36 @@ describe('opening at login on Linux', () => {
 });
 
 describe('opening at login on Windows', () => {
+  const exe = 'C:\\HackDesk\\HackDesk.exe';
+  const launchItem = (name: string, enabled: boolean) => ({ name, path: exe, args: [LOGIN_FLAG], scope: 'user' as const, enabled });
+
   it('adds a Run entry with the login flag and reads it back', async () => {
-    const app = fakeApp({ openAtLogin: true, executableWillLaunchAtLogin: true });
-    const deps = { app, platform: 'win32' as const, execPath: 'C:\\HackDesk\\HackDesk.exe', defaultApp: false };
+    const app = fakeApp({ launchItems: [launchItem('me.eastsun.hackdesk', true)] });
+    const deps = { app, platform: 'win32' as const, execPath: exe, defaultApp: false };
 
     expect(await setLoginItem(true, deps)).toMatchObject({ supported: true, openAtLogin: true });
     expect(app.setLoginItemSettings).toHaveBeenCalledWith({
-      openAtLogin: true, path: 'C:\\HackDesk\\HackDesk.exe', args: [LOGIN_FLAG], enabled: true,
+      openAtLogin: true, path: exe, args: [LOGIN_FLAG], enabled: true, name: 'me.eastsun.hackdesk',
     });
-    expect(app.getLoginItemSettings).toHaveBeenCalledWith({ path: 'C:\\HackDesk\\HackDesk.exe', args: [LOGIN_FLAG] });
+    expect(app.getLoginItemSettings).toHaveBeenCalledWith({ path: exe, args: [LOGIN_FLAG] });
   });
 
   it('shows an entry Task Manager turned off as off', async () => {
-    const app = fakeApp({ openAtLogin: true, executableWillLaunchAtLogin: false });
+    const app = fakeApp({ launchItems: [launchItem('me.eastsun.hackdesk', false)] });
 
-    expect(await getLoginItem({ app, platform: 'win32', execPath: 'C:\\HackDesk\\HackDesk.exe', defaultApp: false }))
+    expect(await getLoginItem({ app, platform: 'win32', execPath: exe, defaultApp: false }))
       .toMatchObject({ openAtLogin: false });
+  });
+
+  it('keeps an unpackaged run apart from the installed HackDesk', async () => {
+    const app = fakeApp({ launchItems: [launchItem('me.eastsun.hackdesk', true)] });
+    const deps = { app, platform: 'win32' as const, execPath: exe, defaultApp: true };
+
+    expect(await getLoginItem(deps)).toMatchObject({ openAtLogin: false });
+    await setLoginItem(true, deps);
+    expect(app.setLoginItemSettings).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'me.eastsun.hackdesk.dev', args: ['/src/hackdesk', LOGIN_FLAG],
+    }));
   });
 });
 

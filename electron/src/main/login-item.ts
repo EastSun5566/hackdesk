@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { LoginItemState } from '../../../src/lib/electron-api';
+import { APP_ID } from './app-id';
 import { quoteExecArgument } from './linux-desktop-entry';
 
 /**
@@ -103,6 +104,14 @@ async function writeFileAtomic(file: string, data: string) {
   await fs.rename(temp, file);
 }
 
+/**
+ * The Run value Windows keeps the login item under. An unpackaged run (development, the E2E suite)
+ * gets its own, so it never replaces the installed HackDesk's.
+ */
+function windowsLoginItemName(defaultApp: boolean) {
+  return defaultApp ? `${APP_ID}.dev` : APP_ID;
+}
+
 export async function getLoginItem(deps: Deps): Promise<LoginItemState> {
   const { app, platform, defaultApp, program, args, autostartPath } = resolve(deps);
   if (platform === 'darwin') {
@@ -117,11 +126,13 @@ export async function getLoginItem(deps: Deps): Promise<LoginItemState> {
     };
   }
   if (platform === 'win32') {
+    const name = windowsLoginItemName(defaultApp);
     const settings = app.getLoginItemSettings({ path: program, args });
     // Task Manager and Windows Settings can turn the item off without removing it.
+    const item = settings.launchItems.find(candidate => candidate.name.toLowerCase() === name.toLowerCase());
     return {
       supported: true,
-      openAtLogin: settings.openAtLogin && settings.executableWillLaunchAtLogin,
+      openAtLogin: Boolean(item?.enabled),
       requiresApproval: false,
       managedElsewhere: false,
     };
@@ -140,13 +151,13 @@ export async function getLoginItem(deps: Deps): Promise<LoginItemState> {
 }
 
 export async function setLoginItem(openAtLogin: boolean, deps: Deps): Promise<LoginItemState> {
-  const { app, platform, program, args, autostartPath } = resolve(deps);
+  const { app, platform, defaultApp, program, args, autostartPath } = resolve(deps);
   const current = await getLoginItem(deps);
   if (!current.supported || current.managedElsewhere) return current;
   if (platform === 'darwin') {
     app.setLoginItemSettings({ openAtLogin });
   } else if (platform === 'win32') {
-    app.setLoginItemSettings({ openAtLogin, path: program, args, enabled: openAtLogin });
+    app.setLoginItemSettings({ openAtLogin, path: program, args, enabled: openAtLogin, name: windowsLoginItemName(defaultApp) });
   } else if (openAtLogin) {
     await writeFileAtomic(autostartPath, buildAutostartEntry(program, args));
   } else {
