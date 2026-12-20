@@ -554,6 +554,17 @@ export type PopupMenuInput = { section: number | null; x: number; y: number };
  */
 export type DesktopEntryStatus = 'unavailable' | 'missing' | 'installed' | 'external';
 
+/** Whether the system opens HackDesk at login. */
+export type LoginItemState = {
+  /** False where HackDesk cannot add itself, such as an unpackaged run on macOS. */
+  supported: boolean;
+  openAtLogin: boolean;
+  /** macOS: the user has to allow HackDesk in System Settings → General → Login Items. */
+  requiresApproval: boolean;
+  /** Linux: an autostart entry the user wrote starts HackDesk; it is theirs to change. */
+  managedElsewhere: boolean;
+};
+
 export type QuickCaptureShortcutStatus = {
   /** The global hotkey from Settings, such as `control+alt+h`, or `none` when turned off. */
   shortcut: string;
