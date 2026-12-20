@@ -1,5 +1,6 @@
 import type { ElectronApplication } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { defaultSettings } from '../../src/lib/settings';
@@ -156,6 +157,32 @@ test('with Keep running in the tray on, closing the window leaves HackDesk in th
     await new Promise(done => setTimeout(done, 1000));
     expect(panel.notifications()).toHaveLength(1);
     expect(exited).toBe(false);
+
+    await panel.send('activate');
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
+  } finally { await panel.stop(); }
+});
+
+test('opened at login with Start in background on, HackDesk waits in the tray until clicked', async ({ hackdesk }) => {
+  const panel = await startPanelTray();
+  try {
+    const { app, home } = await hackdesk.inBackground({
+      vault: { 'Note.md': '# Note\n' },
+      args: ['--hackdesk-login'],
+      settings: {
+        startup: { startInBackground: true },
+        quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true },
+      },
+    });
+    await panel.item();
+    const mainLog = async () => {
+      const logs = join(home, 'user-data', 'logs');
+      const runs = await readdir(logs).catch(() => []);
+      return (await Promise.all(runs.map(run => readFile(join(logs, run, 'main.log'), 'utf8').catch(() => '')))).join('\n');
+    };
+
+    await expect.poll(mainLog).toContain('opened at login; started in the background');
+    expect(await windowVisible(app, '#/electron')).toBe(false);
 
     await panel.send('activate');
     await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
