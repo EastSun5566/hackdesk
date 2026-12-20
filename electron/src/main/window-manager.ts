@@ -128,6 +128,14 @@ type PendingMainWindowRequest = {
   timeout: NodeJS.Timeout;
 };
 
+/** How the app stays running once nothing is on screen (Windows and Linux, when the setting is on). */
+export type TrayBackground = {
+  /** Whether a tray icon is there to bring HackDesk back; without one the app quits as before. */
+  hasTray: () => Promise<boolean>;
+  /** Called each time the app stays running with nothing on screen. */
+  onStayedInBackground: () => void;
+};
+
 export class WindowManager {
   private mainWindows = new Set<BrowserWindow>();
   private mainWindowFocusOrder: BrowserWindow[] = [];
@@ -156,6 +164,11 @@ export class WindowManager {
   private quickCapturePinned = false;
   /** The Pin Quick Hack shortcut from Settings, which the popup and its menu handling both follow. */
   private quickCapturePinShortcut = DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT;
+  /** Windows and Linux: the Keep running in the tray setting. */
+  private keepRunningInTray = false;
+  private trayBackground: TrayBackground | null = null;
+  /** The tray check under way once nothing is on screen; a second request waits for the same one. */
+  private trayBackgroundCheck: Promise<void> | null = null;
 
   getMainWindow() {
     const focused = BrowserWindow.getFocusedWindow();
@@ -515,17 +528,50 @@ export class WindowManager {
     window.focus();
   }
 
+  /** Windows and Linux: whether closing the last window leaves the app running in the tray. */
+  setKeepRunningInTray(keepRunning: boolean, background: TrayBackground) {
+    this.keepRunningInTray = keepRunning;
+    this.trayBackground = background;
+  }
+
+  /** Electron saw every window close; on Windows and Linux the app quits unless it stays in the tray. */
+  handleAllWindowsClosed() {
+    this.quitWhenNothingIsShown();
+  }
+
+  private isNothingShown() {
+    if (process.platform === 'darwin' || this.allowAppQuit || this.mainWindows.size > 0) return false;
+    // A Quick Hack still on its way to the screen counts as shown.
+    return !this.isQuickCaptureActive() && !this.getPresentationWindow();
+  }
+
   /**
-   * Linux and Windows quit when the last window closes. A dismissed Quick Hack is only hidden, so
-   * once it has opened, Electron no longer sees every window closed: without this the app would
-   * keep running with nothing on screen, and on desktops without a tray, nothing to quit from.
+   * Linux and Windows quit when the last window closes, unless Keep running in the tray is on and
+   * there is a tray to come back from. A dismissed Quick Hack is only hidden, so once it has opened,
+   * Electron no longer sees every window closed: without this the app would keep running with
+   * nothing on screen, and on desktops without a tray, nothing to quit from.
    */
   private quitWhenNothingIsShown() {
-    if (process.platform === 'darwin' || this.allowAppQuit || this.mainWindows.size > 0) return;
-    // A Quick Hack still on its way to the screen counts as shown.
-    if (this.isQuickCaptureActive() || this.getPresentationWindow()) return;
-    writeLog('main', 'no window left on screen, quitting');
-    app.quit();
+    if (!this.isNothingShown()) return;
+    const background = this.trayBackground;
+    if (!this.keepRunningInTray || !background) {
+      writeLog('main', 'no window left on screen, quitting');
+      app.quit();
+      return;
+    }
+    if (this.trayBackgroundCheck) return;
+    this.trayBackgroundCheck = background.hasTray().catch(() => false).then((hasTray) => {
+      this.trayBackgroundCheck = null;
+      // A window may have opened, or the user quit, while the check ran.
+      if (!this.isNothingShown()) return;
+      if (!hasTray) {
+        writeLog('main', 'no window left on screen and no tray to come back from, quitting');
+        app.quit();
+        return;
+      }
+      writeLog('main', 'no window left on screen, staying in the tray');
+      background.onStayedInBackground();
+    });
   }
 
   private setActivationMode(mode: 'regular' | 'accessory') {

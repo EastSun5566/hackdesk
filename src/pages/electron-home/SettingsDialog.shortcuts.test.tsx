@@ -266,7 +266,7 @@ describe('SettingsDialog: shortcuts and updates', () => {
         hasLocalVault: false,
         localVault: defaultSettings.localVault,
         onboarding: defaultSettings.onboarding,
-        quickCapture: { keepOpen: false, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+alt+h' },
+        quickCapture: { ...defaultSettings.quickCapture, pinShortcut: 'mod+alt+k' },
         shouldShowHackmdOnboarding: true,
       },
     });

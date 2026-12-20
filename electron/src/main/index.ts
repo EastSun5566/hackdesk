@@ -1,7 +1,7 @@
 import type { ElectronSafeSettings } from '../../../src/lib/electron-api';
 import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
 import type { QuickCaptureSettings } from '../../../src/lib/settings';
-import { app, dialog, type BrowserWindow } from 'electron';
+import { app, dialog, Notification, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -16,9 +16,11 @@ import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { createPathOpener } from './open-paths';
 import { registerRendererProtocol } from './renderer-protocol';
-import { readStoredSettings } from './settings';
+import { readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
-import { WindowManager } from './window-manager';
+import { isTrayAvailable } from './tray-availability';
+import { createTrayHint } from './tray-hint';
+import { WindowManager, type TrayBackground } from './window-manager';
 
 const APP_ID = 'me.eastsun.hackdesk';
 
@@ -148,7 +150,37 @@ const trayActions = {
   showQuickCaptureWindow: () => windowManager.showQuickCaptureWindow(),
 };
 
+// Held until clicked or closed: on Windows a notification nobody references can lose its click.
+let trayHintNotification: Notification | null = null;
+
+const showTrayHintOnce = createTrayHint({
+  readSettings: async () => (await readStoredSettings()).quickCapture,
+  markShown: () => updateStoredSettings({ quickCapture: { trayHintShown: true } }),
+  notify: (title, body) => {
+    if (!Notification.isSupported()) return;
+    const notification = new Notification({ title, body });
+    const release = () => {
+      if (trayHintNotification === notification) trayHintNotification = null;
+    };
+    notification.on('click', () => {
+      release();
+      windowManager.showAndFocusMainWindow();
+    });
+    notification.on('close', release);
+    trayHintNotification = notification;
+    notification.show();
+  },
+});
+
+const trayBackground: TrayBackground = {
+  hasTray: async () => Boolean(tray && !tray.isDestroyed()) && isTrayAvailable(),
+  onStayedInBackground: () => {
+    showTrayHintOnce().catch(error => writeLog('main', 'failed to show the tray hint', error, 'warn'));
+  },
+};
+
 function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
+  windowManager.setKeepRunningInTray(settings.keepRunningInTray, trayBackground);
   windowManager.setQuickCaptureKeepOpen(settings.keepOpen);
   windowManager.setQuickCapturePinShortcut(settings.pinShortcut);
   // At startup the hotkey and the tray wait until the main window is up.
@@ -201,11 +233,9 @@ app.whenReady().then(async () => {
   app.quit();
 });
 
+// Linux and Windows quit here, unless HackDesk stays in the tray; macOS keeps running.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    writeLog('main', 'all windows closed, quitting');
-    app.quit();
-  }
+  windowManager.handleAllWindowsClosed();
 });
 
 app.on('before-quit', (event) => {
