@@ -656,6 +656,26 @@ describe('WindowManager close intent', () => {
         expect(app.quit).toHaveBeenCalled();
       });
 
+      it('neither quits again nor stays in the tray when Quit comes while the tray is checked', async () => {
+        const { manager } = createManagerWithWindow();
+        let answer: (hasTray: boolean) => void = () => {};
+        const background = keepRunningInTray(manager);
+        background.hasTray.mockReturnValue(new Promise(resolve => { answer = resolve; }));
+        closeMainWindow(manager);
+        expect(background.hasTray).toHaveBeenCalledOnce();
+
+        // Quit from the tray menu: with no window left to ask, the app quits at once.
+        const event = { preventDefault: vi.fn() };
+        manager.handleBeforeQuit(event as unknown as Electron.Event);
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        answer(true);
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(background.onStayedInBackground).not.toHaveBeenCalled();
+        expect(app.quit).not.toHaveBeenCalled();
+      });
+
       it('quits again once the setting is turned off', () => {
         const { manager } = createManagerWithWindow();
         const background = keepRunningInTray(manager);
