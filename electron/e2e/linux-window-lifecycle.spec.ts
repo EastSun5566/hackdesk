@@ -1,6 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
 import { execFile, type ChildProcess } from 'node:child_process';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -12,24 +12,28 @@ import { defaultSettings } from '../../src/lib/settings';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
-// Linux and Windows have no background mode: HackDesk runs while one of its windows is on screen.
+// Linux and Windows have no background mode unless Keep running in the tray is on: HackDesk runs
+// while one of its windows is on screen.
 test.skip(process.platform === 'darwin', 'macOS keeps HackDesk running in the background instead');
 
 const children = new WeakMap<ElectronApplication, ChildProcess>();
 
 type Launched = { app: ElectronApplication; home: string; args: string[]; env: Record<string, string> };
 
-async function launch(): Promise<Launched> {
+async function launch({ keepRunningInTray = false } = {}): Promise<Launched> {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-linux-lifecycle-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
   await mkdir(vault);
   await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
     ...defaultSettings,
+    quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray },
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
   }));
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
+  // A Linux desktop without a tray: no session bus to find a StatusNotifierWatcher on.
+  if (keepRunningInTray && process.platform === 'linux') env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${join(home, 'no-session-bus')}`;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const args = [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`];
@@ -160,5 +164,34 @@ test('launching HackDesk again with --quick-capture opens Quick Hack, as a deskt
     await promisify(execFile)(electronBinary, [...args, '--no-sandbox', '--quick-capture'], { cwd: repoRoot, env, timeout: 30_000 });
 
     await expect.poll(quickHackVisible).toBe(true);
+  } finally { await kill(app); }
+});
+
+test('with Keep running in the tray on, closing the window stays in the tray on Windows and quits on a Linux desktop without one', async () => {
+  const { app, home, args, env } = await launch({ keepRunningInTray: true });
+  try {
+    const main = await mainPage(app);
+    await quickHackPage(app);
+    await expect(main.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+    await quickHackWindow(app, 'close');
+
+    const exited = exitOf(app);
+    await closeMainWindows(app);
+
+    if (process.platform === 'linux') {
+      // Nothing would bring it back, so it quits as it does with the setting off.
+      expect(await exited).toBe(0);
+      return;
+    }
+    await expect.poll(() => app.windows().some(page => page.url().includes('#/electron'))).toBe(false);
+    expect(await stillRunning(app, 1000)).toBe(true);
+    await expect.poll(async () => JSON.parse(await readFile(join(home, '.hackdesk', 'settings.json'), 'utf8')).quickCapture)
+      .toMatchObject({ keepRunningInTray: true, trayHintShown: true });
+
+    // Opening HackDesk again, from the Start menu, brings the window back.
+    const electronBinary = createRequire(import.meta.url)('electron') as unknown as string;
+    await promisify(execFile)(electronBinary, [...args, '--no-sandbox'], { cwd: repoRoot, env, timeout: 30_000 });
+    const reopened = await mainPage(app);
+    await expect(reopened.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
   } finally { await kill(app); }
 });
