@@ -69,12 +69,13 @@ describe('opening at login on Linux', () => {
       .toContain(`Exec="/home/me/Apps/HackDesk \\\\"beta\\\\".AppImage" "${LOGIN_FLAG}"\n`);
   });
 
+  // GLib, which gnome-session and MATE read entries with, takes only a lowercase `true` or `1` as true.
   it.each([
     'Hidden=true',
-    'Hidden=True',
     'Hidden=1',
     'X-GNOME-Autostart-enabled=false',
-    'X-GNOME-Autostart-enabled=FALSE',
+    'X-GNOME-Autostart-enabled=0',
+    'X-GNOME-Autostart-enabled=True',
     'X-MATE-Autostart-enabled=false',
   ])('shows an entry the desktop turned off with %s as off', async (line) => {
     const { deps, entryPath } = await linux();
@@ -84,6 +85,15 @@ describe('opening at login on Linux', () => {
 
     expect(await getLoginItem(deps)).toMatchObject({ openAtLogin: false });
     expect(await refreshLinuxAutostart(deps)).toBe(false);
+  });
+
+  it.each(['Hidden=false', 'Hidden=True', 'X-GNOME-Autostart-enabled=1'])('shows an entry with %s, which the desktop starts, as on', async (line) => {
+    const { deps, entryPath } = await linux();
+    await setLoginItem(true, deps);
+    const entry = await readFile(entryPath, 'utf8');
+    await writeFile(entryPath, entry.replace('X-GNOME-Autostart-enabled=true\n', `${line}\n`));
+
+    expect(await getLoginItem(deps)).toMatchObject({ openAtLogin: true });
   });
 
   it('leaves an autostart entry the user wrote alone', async () => {

@@ -92,16 +92,19 @@ async function readFileOrNull(file: string) {
   }
 }
 
-/** Whether the desktop starts an autostart entry: GNOME and others turn one off without removing it. */
-/** A desktop entry boolean as GLib reads it, which accepts any case and 1 or 0. */
+/**
+ * A desktop entry boolean as GLib reads it for gnome-session and MATE: only `true` or `1`, in
+ * lowercase, is true, and any other value is false (`True` too). Undefined when the key is absent.
+ */
 function readBoolean(entry: string, key: string) {
-  const value = readKey(entry, key)?.trim().toLowerCase();
-  if (value === 'true' || value === '1') return true;
-  if (value === 'false' || value === '0') return false;
-  return undefined;
+  const value = readKey(entry, key)?.trim();
+  return value === undefined ? undefined : value === 'true' || value === '1';
 }
 
-/** Whether the desktop starts the entry: GNOME, MATE and the spec's Hidden each turn it off. */
+/**
+ * Whether the desktop starts the entry: the spec's Hidden, GNOME's and older MATE's switches each
+ * turn it off without removing it.
+ */
 function autostartEnabled(entry: string) {
   return readBoolean(entry, 'Hidden') !== true
     && readBoolean(entry, 'X-GNOME-Autostart-enabled') !== false
