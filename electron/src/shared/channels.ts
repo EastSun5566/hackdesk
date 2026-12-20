@@ -119,6 +119,7 @@ export const ELECTRON_CHANNELS = {
   appPopupMenu: 'app:popup-menu',
   appGetQuickCaptureShortcutStatus: 'app:get-quick-capture-shortcut-status',
   appGetDesktopEntryStatus: 'app:get-desktop-entry-status',
+  appGetTrayAvailable: 'app:get-tray-available',
   appSetDesktopEntryInstalled: 'app:set-desktop-entry-installed',
   appSubmitQuickCapture: 'app:submit-quick-capture',
   appHideQuickCapture: 'app:hide-quick-capture',

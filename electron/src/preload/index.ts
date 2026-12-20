@@ -333,6 +333,7 @@ const api: HackDeskElectronAPI = {
     popupMenu: (input: PopupMenuInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.appPopupMenu, input),
     getQuickCaptureShortcutStatus: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetQuickCaptureShortcutStatus),
     getDesktopEntryStatus: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetDesktopEntryStatus),
+    getTrayAvailable: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetTrayAvailable),
     setDesktopEntryInstalled: (installed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, installed),
     submitQuickCapture: (content: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSubmitQuickCapture, content),
     hideQuickCapture: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appHideQuickCapture),

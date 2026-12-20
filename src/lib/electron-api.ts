@@ -757,6 +757,8 @@ export type HackDeskElectronAPI = {
     /** Linux AppImage: whether HackDesk is in the applications menu. */
     getDesktopEntryStatus?: () => Promise<DesktopEntryStatus>;
     setDesktopEntryInstalled?: (installed: boolean) => Promise<DesktopEntryStatus>;
+    /** Whether a tray icon can bring HackDesk back; false on a Linux panel without a tray. */
+    getTrayAvailable?: () => Promise<boolean>;
     submitQuickCapture?: (content: string) => Promise<QuickCaptureSubmitResult>;
     hideQuickCapture?: () => Promise<void>;
     resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;
