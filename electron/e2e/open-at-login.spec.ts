@@ -131,8 +131,7 @@ test.describe('on Windows', () => {
       expect(await loginItem()).toMatchObject({ enabled: true, scope: 'user' });
       // Electron's own reading of the entry drops switches, so check what Windows will run.
       const electronPath = await app.evaluate(() => process.execPath);
-      const command = await runCommand('me.eastsun.hackdesk.dev');
-      expect([`"${electronPath}" ${repoRoot} ${LOGIN_FLAG}`, `${electronPath} ${repoRoot} ${LOGIN_FLAG}`]).toContain(command);
+      expect(await runCommand('me.eastsun.hackdesk.dev')).toBe(`"${electronPath}" "${repoRoot}" ${LOGIN_FLAG}`);
 
       await openAtLogin.click();
 
