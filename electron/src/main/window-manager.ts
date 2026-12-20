@@ -139,6 +139,8 @@ export class WindowManager {
   private presentationWindow: BrowserWindow | null = null;
   private presentationDeck: PresentationDeck | null = null;
   private presentationFullScreen = false;
+  /** Full-screen switches asked of macOS whose end it has not reported yet. */
+  private presentationFullScreenSwitches = 0;
   private recoveryDialogs = new Set<BrowserWindow>();
   private allowAppQuit = false;
   private activationMode: 'regular' | 'accessory' = 'regular';
@@ -856,12 +858,17 @@ export class WindowManager {
     });
     this.presentationWindow = window;
     this.presentationFullScreen = false;
+    this.presentationFullScreenSwitches = 0;
     this.configureWindowPolicy(window);
     const rendererUrl = getRendererRouteUrl('/present');
     this.configureWindowRecovery(window, rendererUrl, 'Presentation');
 
     const reportFullScreen = (fullScreen: boolean) => {
       if (this.presentationWindow !== window || window.isDestroyed()) return;
+      // macOS runs a switch asked for during another one after it, and reports each as it ends.
+      // Only the last one says where the slides end up; the earlier ones would undo F or Esc
+      // pressed since, so Esc pressed next would switch again instead of closing the slides.
+      if (this.presentationFullScreenSwitches > 0 && --this.presentationFullScreenSwitches > 0) return;
       this.presentationFullScreen = fullScreen;
       window.webContents.send(ELECTRON_CHANNELS.appPresentationFullScreenChanged, { fullScreen });
     };
@@ -898,6 +905,7 @@ export class WindowManager {
       window.webContents.send(ELECTRON_CHANNELS.appPresentationFullScreenChanged, { fullScreen: next });
       return next;
     }
+    if (process.platform === 'darwin') this.presentationFullScreenSwitches += 1;
     window.setFullScreen(next);
     return next;
   }

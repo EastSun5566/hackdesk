@@ -52,10 +52,12 @@ export type WorkbenchDocumentsOptions = {
   documentsByKey: Map<string, RepositoryValue<DocumentSummary> | undefined>;
   drafts: Record<string, NoteDocumentDraft>;
   latestLocalRevisionByNoteId?: Map<string, LocalRevision>;
+  /** Reads a note from the query cache as it is now, which can be ahead of documentsByKey. */
+  readLatestDocument?: (note: NoteIdentity) => RepositoryValue<DocumentSummary> | undefined;
   /** Each note's own save, delete and upload progress. */
   syncActivity: SyncActivityState;
   tabs: Record<string, OpenNoteTab>;
-  updateDraft: (tabId: string, draft: NoteDocumentDraft) => void;
+  updateDraft: (tabId: string, draft: NoteDocumentDraft | ((current: NoteDocumentDraft | undefined) => NoteDocumentDraft)) => void;
 };
 
 function errorMessage(error: unknown) {
@@ -69,6 +71,7 @@ export function useWorkbenchDocuments({
   documentsByKey,
   drafts,
   latestLocalRevisionByNoteId,
+  readLatestDocument,
   syncActivity,
   tabs,
   updateDraft,
@@ -89,13 +92,35 @@ export function useWorkbenchDocuments({
       : documentsByKey.get(getNoteIdentityKey(getTabIdentity(tab)))
   ), [documentsByKey, getTabIdentity]);
 
-  const getTabDocument = useCallback((tab: OpenNoteTab) => {
-    const result = getTabDocumentResult(tab);
+  const documentFromResult = useCallback((tab: OpenNoteTab, result: RepositoryValue<DocumentSummary> | undefined) => {
     // Cached content of a note that is confirmed gone must not be edited or saved as the original.
     if (isNoteNotFoundError(getRepositoryError(result))) return undefined;
     const documentResult = unwrapRepositoryValue(result);
     return documentResult && noteIdentityMatches(documentResult, getTabIdentity(tab)) ? documentResult : undefined;
-  }, [getTabDocumentResult, getTabIdentity]);
+  }, [getTabIdentity]);
+
+  const getTabDocument = useCallback((tab: OpenNoteTab) => (
+    documentFromResult(tab, getTabDocumentResult(tab))
+  ), [documentFromResult, getTabDocumentResult]);
+
+  /**
+   * The draft an edit makes, built from the draft in state when React applies it. A new draft starts
+   * from the note as the cache has it then: right after a save, this render's copy is still the
+   * one from before it, and a draft based on that would fail every save as changed on HackMD.
+   */
+  const editedDraft = useCallback((tab: OpenNoteTab, fallback: DocumentSummary, change: { title?: string; content?: string }) => (
+    (current: NoteDocumentDraft | undefined): NoteDocumentDraft => {
+      const document = (current ? undefined : documentFromResult(tab, readLatestDocument?.(getTabIdentity(tab)))) ?? fallback;
+      const baseRevision = current?.baseRevision ?? getLocalRevision(document) ?? undefined;
+      return {
+        title: change.title ?? current?.title ?? document.title,
+        content: change.content ?? current?.content ?? document.content,
+        baseTitle: current?.baseTitle ?? document.title,
+        baseContent: current?.baseContent ?? document.content,
+        ...(baseRevision ? { baseRevision } : {}),
+      };
+    }
+  ), [documentFromResult, getTabIdentity, readLatestDocument]);
 
   const getTabDraft = useCallback((tab: OpenNoteTab) => drafts[tab.tabId] ?? null, [drafts]);
 
@@ -256,11 +281,7 @@ export function useWorkbenchDocuments({
 
   const handleDocumentTitleChange = useCallback((tab: OpenNoteTab, nextTitle: string) => {
     if (isDraftNoteTab(tab)) {
-      const currentDraft = getTabDraft(tab);
-      updateDraft(tab.tabId, {
-        title: nextTitle,
-        content: currentDraft?.content ?? '',
-      });
+      updateDraft(tab.tabId, (current) => ({ title: nextTitle, content: current?.content ?? '' }));
       return;
     }
 
@@ -269,16 +290,8 @@ export function useWorkbenchDocuments({
       return;
     }
 
-    const currentDraft = getTabDraft(tab);
-    const baseRevision = getLocalRevision(documentResult);
-    updateDraft(tab.tabId, {
-      title: nextTitle,
-      content: currentDraft?.content ?? documentResult.content,
-      baseTitle: currentDraft?.baseTitle ?? documentResult.title,
-      baseContent: currentDraft?.baseContent ?? documentResult.content,
-      ...(currentDraft?.baseRevision ?? baseRevision ? { baseRevision: currentDraft?.baseRevision ?? baseRevision ?? undefined } : {}),
-    });
-  }, [getTabDocument, getTabDraft, updateDraft]);
+    updateDraft(tab.tabId, editedDraft(tab, documentResult, { title: nextTitle }));
+  }, [editedDraft, getTabDocument, updateDraft]);
 
   const getTabUnavailable = useCallback((tab: OpenNoteTab): DocumentPaneView['unavailable'] => {
     if (isDraftNoteTab(tab)) return null;
@@ -322,11 +335,7 @@ export function useWorkbenchDocuments({
 
   const handleDocumentContentChange = useCallback((tab: OpenNoteTab, nextContent: string) => {
     if (isDraftNoteTab(tab)) {
-      const currentDraft = getTabDraft(tab);
-      updateDraft(tab.tabId, {
-        title: currentDraft?.title ?? tab.title,
-        content: nextContent,
-      });
+      updateDraft(tab.tabId, (current) => ({ title: current?.title ?? tab.title, content: nextContent }));
       return;
     }
 
@@ -335,16 +344,8 @@ export function useWorkbenchDocuments({
       return;
     }
 
-    const currentDraft = getTabDraft(tab);
-    const baseRevision = getLocalRevision(documentResult);
-    updateDraft(tab.tabId, {
-      title: currentDraft?.title ?? documentResult.title,
-      content: nextContent,
-      baseTitle: currentDraft?.baseTitle ?? documentResult.title,
-      baseContent: currentDraft?.baseContent ?? documentResult.content,
-      ...(currentDraft?.baseRevision ?? baseRevision ? { baseRevision: currentDraft?.baseRevision ?? baseRevision ?? undefined } : {}),
-    });
-  }, [getTabDocument, getTabDraft, updateDraft]);
+    updateDraft(tab.tabId, editedDraft(tab, documentResult, { content: nextContent }));
+  }, [editedDraft, getTabDocument, updateDraft]);
 
   const getPaneTabs = useCallback((pane: NotePane) => (
     pane.tabIds

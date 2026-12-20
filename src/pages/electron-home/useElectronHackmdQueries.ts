@@ -1,8 +1,8 @@
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
 import { useCallback, useMemo } from 'react';
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { HackDeskElectronAPI } from '@/lib/electron-api';
+import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { useHistoryDismissals, withoutDismissedHistory } from '@/lib/history-dismissals';
 
@@ -228,11 +228,18 @@ export function useElectronHackmdQueries({
     refetch: refetchSelectedDocument,
   }), [documentData, documentIsFetching, documentIsLoading, refetchSelectedDocument]);
 
+  // The cache as it is now, which can be ahead of documentsByKey until the next render.
+  const queryClient = useQueryClient();
+  const readLatestDocument = useCallback((note: NoteIdentity) => (
+    queryClient.getQueryData<RepositoryValue<DocumentSummary>>(['electron', 'hackmd', 'note', note.teamPath ?? null, note.id])
+  ), [queryClient]);
+
   const documentQueries = useMemo(() => ({
     byKey: documentQueriesByKey,
     documentsByKey,
+    readLatest: readLatestDocument,
     refetchByIdentity: refetchDocumentByIdentity,
-  }), [documentQueriesByKey, documentsByKey, refetchDocumentByIdentity]);
+  }), [documentQueriesByKey, documentsByKey, readLatestDocument, refetchDocumentByIdentity]);
 
   const queries = useMemo(() => ({
     settingsQuery: {

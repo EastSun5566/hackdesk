@@ -53,55 +53,62 @@ async function launchFixture(editorMode: EditorMode = 'helix', navigationFixture
     // CI keeps these behavior checks independent of browser/video downloads.
     recordVideo: recordKeyboard && !process.env.CI ? { dir: test.info().outputPath('recordings'), size: { width: 1440, height: 900 } } : undefined,
   });
-  const page = await app.firstWindow();
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  // Use real local-vault IPC and fixed remote fixtures, without credentials or
-  // network access. No test-only hooks are added to the production renderer.
-  await app.evaluate(({ ipcMain }, { channels, storedSettings, names }) => {
-    let safeSettings = {
-      ...storedSettings,
-      hasHackmdApiToken: true,
-      hasAppearanceSettings: true,
-      hasLocalVault: true,
-      shouldShowHackmdOnboarding: false,
-      hackmdCliConfig: { hasAccessToken: false, hasCustomEndpoint: false },
-    };
-    const replace = (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
-      ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, handler);
-    };
-    replace(channels.settingsGet, () => safeSettings);
-    replace(channels.settingsUpdate, (_event, update) => {
-      safeSettings = { ...safeSettings, ...update };
-      return safeSettings;
-    });
-    replace(channels.hackmdGetCurrentUser, () => ({ source: 'remote', data: {
-      id: 'fixture-user', name: 'Fixture User', username: 'fixture', email: 'fixture@example.com', photo: null, teams: [], upgraded: false,
-    } }));
-    replace(channels.hackmdListTeams, () => ({ source: 'remote', data: names.map((name, index) => ({
-      id: `fixture-team-${index}`, name, path: `fixture-team-${index}`, ownerId: null,
-      visibility: 'private', logo: null, description: null, createdAtMillis: null, upgraded: false,
-    })) }));
-    const remoteNote = {
-      id: 'remote-ui', shortId: 'remote-ui', title: 'Remote UI fixture', content: '# Remote UI fixture\n\nTest note for layout checks.',
-      tags: ['playground'], description: 'Fixture description', permalink: null, publishLink: 'https://hackmd.io/remote-ui',
-      folderPaths: [], teamPath: null, readPermission: 'owner', writePermission: 'owner',
-      createdAtMillis: null, updatedAtMillis: null, lastChangeUser: null, publishedAtMillis: null, publishType: 'edit',
-      tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, userPath: null,
-    };
-    replace(channels.hackmdListNotes, () => ({ source: 'remote', data: [remoteNote] }));
-    replace(channels.hackmdGetNote, () => ({ source: 'remote', data: remoteNote }));
-    for (const channel of [channels.hackmdListTeamNotes, channels.hackmdListFolders, channels.hackmdListTeamFolders, channels.hackmdListHistory]) {
-      replace(channel, () => ({ source: 'remote', data: [] }));
-    }
-    for (const channel of [channels.hackmdGetFolderOrder, channels.hackmdGetTeamFolderOrder]) {
-      replace(channel, () => ({ source: 'remote', data: {} }));
-    }
-  }, { channels: ELECTRON_CHANNELS, storedSettings: settings, names: teamNames });
-  await page.reload();
-  await expect(page.getByTestId('sidebar-footer').getByRole('button', { name: /^Account: Fixture User/ })).toBeVisible();
-  await expect(page.getByRole('treeitem', { name: 'UI fixture', exact: true })).toBeVisible();
-  return { app, page, vault };
+  // Until the fixture hands the app to the test, the test cannot end it: end it here if setup fails,
+  // or it keeps running, and on Windows it keeps the worker from shutting down.
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // Use real local-vault IPC and fixed remote fixtures, without credentials or
+    // network access. No test-only hooks are added to the production renderer.
+    await app.evaluate(({ ipcMain }, { channels, storedSettings, names }) => {
+      let safeSettings = {
+        ...storedSettings,
+        hasHackmdApiToken: true,
+        hasAppearanceSettings: true,
+        hasLocalVault: true,
+        shouldShowHackmdOnboarding: false,
+        hackmdCliConfig: { hasAccessToken: false, hasCustomEndpoint: false },
+      };
+      const replace = (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, handler);
+      };
+      replace(channels.settingsGet, () => safeSettings);
+      replace(channels.settingsUpdate, (_event, update) => {
+        safeSettings = { ...safeSettings, ...update };
+        return safeSettings;
+      });
+      replace(channels.hackmdGetCurrentUser, () => ({ source: 'remote', data: {
+        id: 'fixture-user', name: 'Fixture User', username: 'fixture', email: 'fixture@example.com', photo: null, teams: [], upgraded: false,
+      } }));
+      replace(channels.hackmdListTeams, () => ({ source: 'remote', data: names.map((name, index) => ({
+        id: `fixture-team-${index}`, name, path: `fixture-team-${index}`, ownerId: null,
+        visibility: 'private', logo: null, description: null, createdAtMillis: null, upgraded: false,
+      })) }));
+      const remoteNote = {
+        id: 'remote-ui', shortId: 'remote-ui', title: 'Remote UI fixture', content: '# Remote UI fixture\n\nTest note for layout checks.',
+        tags: ['playground'], description: 'Fixture description', permalink: null, publishLink: 'https://hackmd.io/remote-ui',
+        folderPaths: [], teamPath: null, readPermission: 'owner', writePermission: 'owner',
+        createdAtMillis: null, updatedAtMillis: null, lastChangeUser: null, publishedAtMillis: null, publishType: 'edit',
+        tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, userPath: null,
+      };
+      replace(channels.hackmdListNotes, () => ({ source: 'remote', data: [remoteNote] }));
+      replace(channels.hackmdGetNote, () => ({ source: 'remote', data: remoteNote }));
+      for (const channel of [channels.hackmdListTeamNotes, channels.hackmdListFolders, channels.hackmdListTeamFolders, channels.hackmdListHistory]) {
+        replace(channel, () => ({ source: 'remote', data: [] }));
+      }
+      for (const channel of [channels.hackmdGetFolderOrder, channels.hackmdGetTeamFolderOrder]) {
+        replace(channel, () => ({ source: 'remote', data: {} }));
+      }
+    }, { channels: ELECTRON_CHANNELS, storedSettings: settings, names: teamNames });
+    await page.reload();
+    await expect(page.getByTestId('sidebar-footer').getByRole('button', { name: /^Account: Fixture User/ })).toBeVisible();
+    await expect(page.getByRole('treeitem', { name: 'UI fixture', exact: true })).toBeVisible();
+    return { app, page, vault };
+  } catch (error) {
+    await killApp(app);
+    throw error;
+  }
 }
 
 async function dismissBlockingConfirm(page: Page) {
@@ -627,6 +634,10 @@ test('workspace keyboard reorder keeps focus and completes the drop', async () =
       await page.keyboard.press('ArrowDown', { delay: 50 });
       expect(await row.evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, (?!0px)[\d.]+px/);
     }).toPass();
+    // The picked-up row moves at once, but the row it is over is set in an effect after that render;
+    // a drop before then lands on the row itself. The other row makes way only once it is set.
+    const otherRow = teamList.getByRole('listitem').nth(1);
+    await expect.poll(() => otherRow.evaluate(element => element.style.transform)).toMatch(/translate3d\(0px, -[\d.]+px/);
     await expect(teamList.getByRole('listitem')).toHaveCount(2);
     await expect(drag).toBeFocused();
     await page.keyboard.press('Space');
