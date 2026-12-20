@@ -771,6 +771,9 @@ export type HackDeskElectronAPI = {
     setDesktopEntryInstalled?: (installed: boolean) => Promise<DesktopEntryStatus>;
     /** Whether a tray icon can bring HackDesk back; false on a Linux panel without a tray. */
     getTrayAvailable?: () => Promise<boolean>;
+    /** Whether the system opens HackDesk at login, read from the system each time. */
+    getLoginItem?: () => Promise<LoginItemState>;
+    setLoginItem?: (openAtLogin: boolean) => Promise<LoginItemState>;
     submitQuickCapture?: (content: string) => Promise<QuickCaptureSubmitResult>;
     hideQuickCapture?: () => Promise<void>;
     resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;
