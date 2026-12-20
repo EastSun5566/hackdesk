@@ -157,7 +157,9 @@ export async function setLoginItem(openAtLogin: boolean, deps: Deps): Promise<Lo
   if (platform === 'darwin') {
     app.setLoginItemSettings({ openAtLogin });
   } else if (platform === 'win32') {
-    app.setLoginItemSettings({ openAtLogin, path: program, args, enabled: openAtLogin, name: windowsLoginItemName(defaultApp) });
+    // Windows joins the arguments with spaces as they are, so a path with spaces needs its quotes.
+    const runArgs = args.map(arg => (/\s/.test(arg) ? `"${arg}"` : arg));
+    app.setLoginItemSettings({ openAtLogin, path: program, args: runArgs, enabled: openAtLogin, name: windowsLoginItemName(defaultApp) });
   } else if (openAtLogin) {
     await writeFileAtomic(autostartPath, buildAutostartEntry(program, args));
   } else {

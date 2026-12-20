@@ -1,5 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readdir, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -100,6 +100,15 @@ test.describe('on Linux', () => {
   });
 });
 
+/** The command line Windows runs at login for this Run value, or null without one. */
+function runCommand(name: string) {
+  return new Promise<string | null>((done) => {
+    execFile('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', name], (error, stdout) => {
+      done(error ? null : stdout.match(/REG_SZ\s+(.*\S)/)?.[1] ?? null);
+    });
+  });
+}
+
 test.describe('on Windows', () => {
   test.skip(process.platform !== 'win32', 'Windows opens apps at login from its Run key');
 
@@ -120,12 +129,16 @@ test.describe('on Windows', () => {
 
       await expect(openAtLogin).toBeChecked();
       expect(await loginItem()).toMatchObject({ enabled: true, scope: 'user' });
-      expect((await loginItem())?.args).toContain(LOGIN_FLAG);
+      // Electron's own reading of the entry drops switches, so check what Windows will run.
+      const electronPath = await app.evaluate(() => process.execPath);
+      const command = await runCommand('me.eastsun.hackdesk.dev');
+      expect([`"${electronPath}" ${repoRoot} ${LOGIN_FLAG}`, `${electronPath} ${repoRoot} ${LOGIN_FLAG}`]).toContain(command);
 
       await openAtLogin.click();
 
       await expect(openAtLogin).not.toBeChecked();
       expect(await loginItem()).toBeNull();
+      expect(await runCommand('me.eastsun.hackdesk.dev')).toBeNull();
     } finally {
       await app.evaluate(({ app: electronApp }, flag) => {
         electronApp.setLoginItemSettings({

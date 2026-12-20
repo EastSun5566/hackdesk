@@ -149,6 +149,17 @@ describe('opening at login on Windows', () => {
       name: 'me.eastsun.hackdesk.dev', args: ['/src/hackdesk', LOGIN_FLAG],
     }));
   });
+
+  it('quotes an app folder with spaces, since Windows joins the arguments as they are', async () => {
+    const app = fakeApp();
+    app.getAppPath.mockReturnValue('C:\\My Projects\\hackdesk');
+
+    await setLoginItem(true, { app, platform: 'win32', execPath: exe, defaultApp: true });
+
+    expect(app.setLoginItemSettings).toHaveBeenCalledWith(expect.objectContaining({
+      args: ['"C:\\My Projects\\hackdesk"', LOGIN_FLAG],
+    }));
+  });
 });
 
 describe('opening at login on macOS', () => {
