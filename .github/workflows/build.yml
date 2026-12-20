@@ -131,7 +131,7 @@ jobs:
         if: matrix.shard == 3
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-dbus python3-gi
+          sudo apt-get install -y --no-install-recommends python3-dbus python3-gi libnotify4
           xvfb-run --auto-servernum scripts/e2e-linux-tray.sh
       - name: Upload Playwright report on failure
         if: failure()

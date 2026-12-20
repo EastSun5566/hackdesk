@@ -132,14 +132,16 @@ test('with Keep running in the tray on, closing the window leaves HackDesk in th
     app.process().once('exit', () => { exited = true; });
 
     await closeMainWindows(app);
-    await expect.poll(() => panel.notifications().length).toBe(1);
+    // The notice is recorded once HackDesk has sent it.
+    await expect.poll(async () => (await readSettings()).quickCapture).toMatchObject({ trayHintShown: true });
+    expect(exited).toBe(false);
+    await expect.poll(() => panel.notifications().length, { message: 'Electron sends Linux notifications through libnotify4' })
+      .toBe(1);
     expect(panel.notifications()[0]).toMatchObject({
       summary: 'HackDesk is still running',
       body: 'Closed windows leave HackDesk in the tray. Press Ctrl+Alt+H for Quick Hack, or quit from the tray icon\'s menu.',
     });
-    await expect.poll(async () => (await readSettings()).quickCapture).toMatchObject({ trayHintShown: true });
     expect(await windowVisible(app, '#/electron')).toBe(false);
-    expect(exited).toBe(false);
 
     // Clicking the notification brings HackDesk back, as the tray icon does.
     await panel.send('open-notification');
