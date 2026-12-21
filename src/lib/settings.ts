@@ -11,8 +11,6 @@ import {
 } from '@/lib/ai';
 import { APP_ICON_IDS, DEFAULT_APP_ICON } from '@/lib/app-icons';
 import { MAX_DICTATION_LOCALE_LENGTH } from '@/lib/dictation';
-import { ELECTRON_ACTIONS } from '@/lib/electron-actions';
-import type { ElectronActionId } from '@/lib/electron-api';
 import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 import {
   DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT,
@@ -86,7 +84,8 @@ export type EditorSettings = {
   mode: EditorMode;
 };
 
-export type ShortcutSettings = Partial<Record<ElectronActionId, string>>;
+/** Keyed by a HackDesk action id or a plugin command id. */
+export type ShortcutSettings = Partial<Record<string, string>>;
 
 export type KeyboardNavigationSettings = {
   characterShortcutsEnabled: boolean;
@@ -737,22 +736,20 @@ const typographySettingsSchema = z.object({
   editorFontSize: z.number().int().min(MIN_EDITOR_FONT_SIZE).max(MAX_EDITOR_FONT_SIZE).default(DEFAULT_EDITOR_FONT_SIZE),
   fontSmoothing: z.enum(['antialiased', 'auto']).default(defaultThemeTypography.fontSmoothing),
 }).default(defaultThemeTypography).transform((value): ThemeTypography => normalizeThemeTypography(value));
-const electronActionIds = new Set<ElectronActionId>(ELECTRON_ACTIONS.map((action) => action.id));
 const shortcutConfigSchema = z.string().trim().refine(isValidCustomShortcutConfig, {
   message: 'Use a modifier-based shortcut that is not reserved by the editor or operating system.',
 });
-const shortcutSettingsSchema = z.record(z.string(), shortcutConfigSchema)
-  .default(defaultShortcutSettings)
-  .transform((value): ShortcutSettings => {
-    const shortcuts: ShortcutSettings = {};
-    for (const [actionId, shortcut] of Object.entries(value)) {
-      if (!electronActionIds.has(actionId as ElectronActionId)) {
-        throw new Error(`Unknown shortcut action: ${actionId}`);
-      }
-      shortcuts[actionId as ElectronActionId] = shortcut;
-    }
-    return shortcuts;
-  });
+/**
+ * Shortcuts are saved by command id: a HackDesk action (`new-note`) or a plugin command
+ * (`acme.word-count.show`). A shortcut for a command that no longer exists, from a removed plugin or a
+ * newer HackDesk, is kept and ignored rather than treated as an error (RFC 0001, Keys).
+ */
+const shortcutCommandIdSchema = z.string().regex(/^[a-z0-9][a-z0-9.-]{0,199}$/);
+const MAX_SHORTCUTS = 1000;
+const shortcutSettingsSchema = z.record(shortcutCommandIdSchema, shortcutConfigSchema)
+  .refine((value) => Object.keys(value).length <= MAX_SHORTCUTS, { message: 'Too many shortcuts.' })
+  .transform((value): ShortcutSettings => value)
+  .default({});
 const aiProviderSettingsSchema = z.object({
   enabled: z.boolean().default(false),
   model: z.string().trim().min(1).max(200).nullable().default(null),
@@ -903,13 +900,10 @@ const storedShortcutSettingsSchema = z.record(z.string(), z.unknown())
   .catch({})
   .transform((value): ShortcutSettings => {
     const shortcuts: ShortcutSettings = {};
-    for (const [actionId, shortcut] of Object.entries(value)) {
-      if (!electronActionIds.has(actionId as ElectronActionId)) {
-        continue;
-      }
+    for (const [commandId, shortcut] of Object.entries(value).slice(0, MAX_SHORTCUTS)) {
       const result = shortcutConfigSchema.safeParse(shortcut);
-      if (result.success) {
-        shortcuts[actionId as ElectronActionId] = result.data;
+      if (shortcutCommandIdSchema.safeParse(commandId).success && result.success) {
+        shortcuts[commandId] = result.data;
       }
     }
     return shortcuts;

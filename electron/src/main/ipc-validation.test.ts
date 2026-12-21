@@ -283,10 +283,16 @@ describe('IPC runtime validation', () => {
     })).toThrow(/Invalid option/);
   });
 
+  it('keeps shortcuts of commands it does not know, such as a plugin\'s', () => {
+    expect(validateIpcInput('settings:update', settingsUpdateSchema, {
+      shortcuts: { 'acme.word-count.show': 'mod+shift+w', 'removed-action': 'mod+j' },
+    }).shortcuts).toEqual({ 'acme.word-count.show': 'mod+shift+w', 'removed-action': 'mod+j' });
+  });
+
   it('rejects invalid shortcut settings updates', () => {
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, {
       shortcuts: {
-        'not-real': 'mod+j',
+        'Not A Command': 'mod+j',
       },
     })).toThrow(/Invalid/);
 

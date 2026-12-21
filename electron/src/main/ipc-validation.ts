@@ -52,95 +52,6 @@ const typographySchema = z.strictObject({
   editorFontSize: z.number().int().min(10).max(32),
   fontSmoothing: z.enum(['antialiased', 'auto']).default('antialiased'),
 });
-const electronActionIdSchema = z.enum([
-  'open-command-palette',
-  'open-quick-open',
-  'open-settings',
-  'toggle-theme',
-  'set-editor-mode-standard',
-  'set-editor-mode-emacs',
-  'set-editor-mode-vim',
-  'set-editor-mode-helix',
-  'set-editor-mode-kakoune',
-  'new-tab',
-  'new-note',
-  'new-folder',
-  'rename-folder',
-  'delete-folder',
-  'toggle-navigator',
-  'toggle-hack-mode',
-  'toggle-inspector',
-  'toggle-key-hints',
-  'refresh',
-  'search-notes',
-  'show-view-options',
-  'show-keyboard-shortcuts',
-  'open-leader-menu',
-  'focus-next-region',
-  'focus-previous-region',
-  'scroll-half-page-up',
-  'scroll-half-page-down',
-
-  'navigate-back',
-  'navigate-forward',
-  'export-debug-logs',
-  'go-history',
-  'show-trash',
-  'focus-workspace',
-  'focus-navigator',
-  'focus-editor',
-  'focus-inspector',
-  'save-note',
-  'find-in-note',
-  'attach-image',
-  'ai-assist',
-  'ask-notes',
-  'dictate',
-  'export-note-markdown',
-  'import-markdown-note',
-  'open-note-web-editor',
-  'show-note-versions',
-  'open-as-book',
-  'present-note',
-  'rename-note',
-  'duplicate-note',
-  'move-note-to-folder',
-  'reveal-note-in-finder',
-  'copy-note-link',
-  'copy-markdown-link',
-  'copy-note-content',
-  'note-settings',
-  'share-note',
-  'move-tab-left',
-  'move-tab-right',
-  'toggle-book-contents',
-  'close-book',
-  'change-local-vault',
-  'reveal-vault-in-finder',
-  'clear-offline-copies',
-  'new-note-from-template',
-  'save-as-template',
-  'previous-chapter',
-  'next-chapter',
-  'delete-note',
-  'close-tab',
-  'close-other-tabs',
-  'close-tabs-to-right',
-  'reopen-last-closed-tab',
-  'split-pane-right',
-  'split-pane-down',
-  'toggle-pane-zoom',
-  'equalize-panes',
-  'focus-pane-left',
-  'focus-pane-down',
-  'focus-pane-up',
-  'focus-pane-right',
-  'move-tab-to-other-pane',
-  'focus-next-tab',
-  'focus-previous-tab',
-  'focus-next-pane',
-  'focus-previous-pane',
-]);
 const shortcutConfigSchema = z.string().trim().refine((value) => {
   if (value === 'none') {
     return true;
@@ -164,18 +75,10 @@ const shortcutConfigSchema = z.string().trim().refine((value) => {
 
   return Boolean(key) && (hasModifier || key!.length > 1);
 });
-const shortcutActionIds = new Set(electronActionIdSchema.options);
-const shortcutsSchema = z.record(z.string(), shortcutConfigSchema).superRefine((value, context) => {
-  for (const actionId of Object.keys(value)) {
-    if (!shortcutActionIds.has(actionId as (typeof electronActionIdSchema.options)[number])) {
-      context.addIssue({
-        code: 'custom',
-        message: `Unknown shortcut action: ${actionId}`,
-        path: [actionId],
-      });
-    }
-  }
-});
+// Keyed by a HackDesk action id or a plugin command id; one for a command that no longer exists is
+// kept and ignored (RFC 0001, Keys).
+const shortcutsSchema = z.record(z.string().regex(/^[a-z0-9][a-z0-9.-]{0,199}$/), shortcutConfigSchema)
+  .refine((value) => Object.keys(value).length <= 1000, 'Too many shortcuts.');
 const pinnedTeamIdsSchema = z.array(nonEmptyStringSchema).nullable().refine(
   (teamIds) => teamIds === null || new Set(teamIds).size === teamIds.length,
   'Pinned team IDs must be unique.',
