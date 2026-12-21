@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [2.0.0-beta.16](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.15...v2.0.0-beta.16) (2026-12-21)
+
+### Startup and quick capture
+
+* Open HackDesk at login from **Settings → General → Startup**. Turn on **Start in background** to launch without a window. On Windows and Linux, this requires **Keep running in the tray**.
+* On Windows and Linux, opt in to **Keep running in the tray** to use Quick Hack after closing the last window. Click the tray icon or launch HackDesk again to reopen the window.
+* Open Markdown files directly from your file manager's **Open With** menu. HackDesk opens the note in its existing folder or adds the folder to the sidebar.
+* Keep the main window and Quick Hack within the work area on small or scaled displays.
+
+### Linux
+
+* Download an AppImage or a Debian package for x64 or Arm64. From the AppImage, use **Settings → General → Add to Menu** to add a launcher with a **Quick Hack** action.
+* Improve window startup and tray behavior on Wayland, and fix how HackMD tokens are stored on desktops using GNOME Keyring or KDE Wallet.
+* Let the input method handle composition keys when typing Chinese with fcitx5 on X11 or Wayland.
+
+### Editor and navigation
+
+* Find local workspaces, folders, and teams by name in the workspace switcher. Press Esc once to close Quick Open when launched with **Cmd+P** or **Ctrl+P**.
+* Use **Translucent notes** on macOS to extend window translucency into the editor. Inter and Source Code Pro are bundled, so the default fonts are available offline.
+
+### Beta notes
+
+* Beta installers are unsigned and use manual updates. Save open notes and quit HackDesk before replacing it. Linux users who install the `.deb` can install the next beta's `.deb` over it.
+
 ## [2.0.0-beta.15](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.14...v2.0.0-beta.15) (2026-12-03)
 
 ### Agent access
