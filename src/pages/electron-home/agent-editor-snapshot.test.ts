@@ -2,7 +2,7 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { buildAgentEditorSnapshot, readActiveEditorSelection } from './agent-editor-snapshot';
+import { buildAgentEditorSnapshot, getTabResourceUri, readActiveEditorSelection } from './agent-editor-snapshot';
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 
@@ -30,6 +30,7 @@ function snapshot(overrides: Partial<Parameters<typeof buildAgentEditorSnapshot>
   return buildAgentEditorSnapshot({
     state,
     windowScope: { type: 'local', vaultId: 'vault-1' },
+    findLocalNote: noteId => (noteId === 'vault-note' ? { vaultId: 'vault-1', relativePath: 'Projects/Vault note.md' } : null),
     getTabTitle: tab => tab.title,
     getTabContent: tab => contents[tab.tabId] ?? '',
     isTabDirty: tab => tab.tabId === 'd' || tab.tabId === 'c',
@@ -45,11 +46,11 @@ afterEach(() => {
 describe('agent editor snapshot', () => {
   it('lists every tab pane by pane, with the workspace each saved note belongs to', () => {
     expect(snapshot().tabs).toEqual([
-      { tabId: 'a', kind: 'note', noteId: 'note-a', workspace: 'hackmd:personal', title: 'Mine', unsaved: false, active: false },
-      { tabId: 'b', kind: 'note', noteId: 'note-b', workspace: 'hackmd:team:atlas', title: 'Team plan', unsaved: false, active: false },
-      { tabId: 'c', kind: 'draft', noteId: null, workspace: null, title: 'Untitled', unsaved: true, active: false },
-      { tabId: 'd', kind: 'note', noteId: 'vault-note', workspace: 'local:vault-1', title: 'Vault note', unsaved: true, active: true },
-      { tabId: 'e', kind: 'blank', noteId: null, workspace: null, title: 'New Tab', unsaved: false, active: false },
+      { tabId: 'a', kind: 'note', noteId: 'note-a', uri: 'hackmd://note/note-a', workspace: 'hackmd:personal', title: 'Mine', unsaved: false, active: false },
+      { tabId: 'b', kind: 'note', noteId: 'note-b', uri: 'hackmd://team/atlas/note/note-b', workspace: 'hackmd:team:atlas', title: 'Team plan', unsaved: false, active: false },
+      { tabId: 'c', kind: 'draft', noteId: null, uri: 'draft://draft-c', workspace: null, title: 'Untitled', unsaved: true, active: false },
+      { tabId: 'd', kind: 'note', noteId: 'vault-note', uri: 'vault://vault-1/Projects/Vault%20note.md', workspace: 'local:vault-1', title: 'Vault note', unsaved: true, active: true },
+      { tabId: 'e', kind: 'blank', noteId: null, uri: null, workspace: null, title: 'New Tab', unsaved: false, active: false },
     ]);
   });
 
@@ -81,6 +82,13 @@ describe('agent editor snapshot', () => {
 
     const none = snapshot({ state: { ...state, panes: [{ paneId: 'right', tabIds: [], activeTabId: null }] } });
     expect(none).toEqual({ workspace: 'local:vault-1', tabs: [], activeTab: null });
+  });
+});
+
+describe('tab resource URI', () => {
+  it('has none for a vault note its folder no longer lists', () => {
+    const tab: OpenNoteTab = { tabId: 'x', noteId: 'gone', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'Gone', shortId: null, updatedAtMillis: null };
+    expect(getTabResourceUri(tab, () => null)).toBeNull();
   });
 });
 

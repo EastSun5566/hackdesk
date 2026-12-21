@@ -55,7 +55,7 @@ Keep the token out of your replies and out of files.
 | \`GET /v1/workspaces\` | Workspaces: \`id\`, \`kind\` (\`local\` or \`hackmd\`), \`name\`, \`active\`, \`noteCount\`. |
 | \`GET /v1/search?q=<text>&workspace=<id>&limit=<1-50>\` | \`matches\` (\`noteId\`, \`title\`, \`snippet\` with the match in bold) in one workspace. |
 | \`GET /v1/notes/<noteId>?workspace=<id>\` | \`note\`: \`title\`, \`content\` (Markdown), \`cached\`. |
-| \`GET /v1/editor\` | The open tabs (\`tabId\`, \`kind\`, \`noteId\`, \`workspace\`, \`title\`, \`unsaved\`) and \`activeTab\` with its current \`content\`, unsaved edits included, and \`selection\` (\`from\`, \`to\`, \`text\`). |
+| \`GET /v1/editor\` | The open tabs (\`tabId\`, \`kind\`, \`noteId\`, \`uri\`: what the tab shows as \`hackmd://note/<id>\`, \`hackmd://team/<team>/note/<id>\`, \`vault://<folder id>/<path>\` or \`draft://<id>\`, null for an empty tab; \`workspace\`, \`title\`, \`unsaved\`) and \`activeTab\` with its current \`content\`, unsaved edits included, and \`selection\` (\`from\`, \`to\`, \`text\`). |
 
 - HackMD workspaces hold only the notes the user opened in HackDesk; \`cached: true\` means the copy may be older than HackMD. For anything else on HackMD, use the official HackMD MCP server or \`hackmd-cli\`.
 - Vault notes are read from their files as they are now.

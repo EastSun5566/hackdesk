@@ -62,7 +62,7 @@ describe('IPC runtime validation', () => {
   });
 
   it('validates the renderer answers to agent requests', () => {
-    const tab = { tabId: 't1', kind: 'note', noteId: 'n1', workspace: 'hackmd:personal', title: 'Plan', unsaved: true, active: true };
+    const tab = { tabId: 't1', kind: 'note', noteId: 'n1', uri: 'hackmd://note/n1', workspace: 'hackmd:personal', title: 'Plan', unsaved: true, active: true };
     const snapshot = { workspace: 'hackmd:personal', tabs: [tab], activeTab: { ...tab, content: '# Plan', selection: { from: 0, to: 6, text: '# Plan' } } };
     expect(validateIpcInput('app:resolve-agent-request', agentRequestAckSchema, { requestId: 'r1', type: 'agent:editor-snapshot', snapshot }))
       .toEqual({ requestId: 'r1', type: 'agent:editor-snapshot', snapshot });
@@ -73,6 +73,8 @@ describe('IPC runtime validation', () => {
       { requestId: 'r1', type: 'agent:create-draft', accepted: false },
       { requestId: 'r1', type: 'agent:create-draft', accepted: true, error: 'extra' },
       { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, tabs: [{ ...tab, kind: 'other' }] } },
+      { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, tabs: [{ ...tab, uri: '/Users/me/notes/plan.md' }] } },
+      { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, tabs: [{ ...tab, uri: 'vault://v1/../plan.md' }] } },
       { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, path: '/Users/me' } },
       { requestId: 'r1', type: 'agent:unknown' },
       { requestId: 'r1', type: 'agent:propose-edit', shown: false, reason: 'other', error: 'x' },

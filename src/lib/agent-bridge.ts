@@ -34,6 +34,11 @@ export type AgentEditorTab = {
   kind: 'note' | 'draft' | 'blank';
   /** For a saved note, the id /v1/notes reads it by; null otherwise. */
   noteId: string | null;
+  /**
+   * What the tab shows, as a resource URI (`hackmd://…`, `vault://…`, `draft://…`; see
+   * src/core/resource-uri.ts); null for an empty tab.
+   */
+  uri: string | null;
   /** The workspace the note belongs to, as /v1/workspaces names it; null when it has none yet. */
   workspace: AgentBridgeWorkspaceId | null;
   title: string;
