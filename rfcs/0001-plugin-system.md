@@ -43,6 +43,9 @@ users keep every feature they have.
 - Enforced sandboxing of plugin code. v1 plugins are trusted code; see [Trust](#trust).
 - A plugin store. v1 loads plugins from folders; npm and git sources come later.
 - New Markdown syntax. See [HackMD compatibility](#hackmd-compatibility).
+- Views of binary files (PDF, images, media) and file management. The resource model leaves room for them; a later RFC
+  designs them.
+- Plugins outside the desktop app. `main.ts` may use Node, so v1 plugins run only in HackDesk's desktop app.
 
 ## Principles
 
@@ -66,9 +69,9 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
 | --- | --- |
 | **Core** | The part of HackDesk that is not a plugin: processes, windows, security, the plugin loader, documents, commands, settings and the window layout. |
 | **Plugin** | A folder with a `plugin.json`, and optionally `main.ts` and `ui.tsx`. "Extension" stays CodeMirror's word for its own extensions. |
-| **Resource** | Something with a URI that has Markdown text: `hackmd://note/<id>`, `vault://<vault>/<path>`, `draft://<id>`. |
-| **Provider** | A plugin that reads, writes, lists and watches the resources of one URI scheme. |
-| **Document** | An open resource: its text, version and unsaved state, kept by the core. |
+| **Resource** | Anything with a URI and a MIME type: `hackmd://note/<id>`, `vault://<vault>/<path>`, `draft://<id>`. Most are Markdown notes, but a resource can be any file. |
+| **Provider** | A plugin that serves the resources of one URI scheme. It must read them, and may list, write, watch, rename and trash them. |
+| **Document** | A text resource opened for editing: its text, version and unsaved state, kept by the core. |
 | **View** | A way to show and edit a document, such as the editor, slides or a board. A tab is a document shown in one view. |
 | **Command** | An id, a title, optional arguments (a JSON Schema) and a handler. |
 | **Slot** | A named place in the window where plugins add UI, such as `sidebar` or `statusBar`. |
@@ -125,11 +128,14 @@ The same model covers two windows showing one note, and leaves room for HackMD's
 A tab is `{ uri, view, state }`. `state` is the view's own JSON (scroll position, selection, folded sections), saved with
 the layout.
 
-A view declares which documents it can show:
+A view declares which resources it can show, by language, file extension or MIME type:
 
 ```json
 { "views": [{ "id": "acme.board.board", "title": "Board", "match": { "language": "markdown" } }] }
 ```
+
+`match` also takes `"extensions": ["csv"]` and `"mimeTypes": ["text/csv"]`. v1 views show text documents only; matching
+by extension and MIME type is there so views of other files can come later without changing the manifest.
 
 When a note opens, its view is chosen in this order:
 
@@ -137,6 +143,9 @@ When a note opens, its view is chosen in this order:
 2. The view the user picked for its folder.
 3. The note type HackMD defines in front matter, such as `type: slide` for the slides view.
 4. The default editor, `hackdesk.editor`.
+
+When several plugins' views match and the user hasn't picked one, HackDesk asks once and remembers the answer. The plugin
+loaded last never wins silently.
 
 If a tab's view is no longer available because its plugin was turned off, the tab opens in the default editor and keeps
 its `view` value, so the original view returns when the plugin does.
@@ -211,7 +220,7 @@ This is the whole list. Anything not here is not public.
 | --- | --- | --- |
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
 | `hd.documents` | both | `open(uri)`, `active()`, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
-| `hd.resources` | main | `registerProvider(scheme, { list, read, write, watch, rename, trash })`. |
+| `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document and its saved state. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
 | `hd.markdown` | ui | `fences.register(language, render)`: a code fence shown as a widget in every view that renders Markdown. |
@@ -268,6 +277,17 @@ v1 slots:
 `when` is a small expression over context keys: `view`, `scheme` (the active resource's URI scheme), `focus` (`editor`,
 `sidebar`, `palette`) and `platform`. Plugins can't define new context keys in v1.
 
+Commands run without a window too: the agent bridge, the `hackdesk` command and, later, schedules call them. A handler in
+`main.ts` must not assume a window is open; with none, `hd.ui.confirm`, `pick` and `input` fail at once with an error
+that says so, instead of waiting.
+
+### Keys
+
+Plugins bind keys only in `plugin.json` (`contributes.keybindings`, with an optional `when`), never by listening for key
+events themselves. Every key goes through the core, which already ignores keys an input method is composing
+(`Process` on Linux, `isComposing` on macOS), so typing Zhuyin or Pinyin never sets off a plugin's shortcut. When two
+plugins want the same key by default, the core asks once which one gets it; the user's own bindings always win.
+
 Settings declared in `plugin.json` (a JSON Schema with titles and descriptions) appear in Settings and its search with no
 UI code. Shortcuts the user assigns to a command that no longer exists are kept and ignored, not treated as an error.
 
@@ -321,6 +341,8 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
   the new one. Open views of the plugin mount again with their saved state. Documents and unsaved text are not touched.
 - **Failure:** a plugin that fails to build, load or activate is turned off for this run and listed with its error on
   the Plugins page. Other plugins keep working. `hackdesk --safe-mode` starts with built-in plugins only.
+- **Off and removed:** a plugin that is turned off keeps its settings, storage and secrets, so turning it on again
+  restores it. Removing a plugin asks whether to delete them too.
 
 ## Agents
 
@@ -331,6 +353,7 @@ hackdesk plugin new <id> [--with main,ui]   make a plugin folder from the templa
 hackdesk plugin check [<id>]                check plugin.json and types without running anything
 hackdesk plugin apply [<id>]                build and reload; print each error as file:line:column
 hackdesk plugin list | on <id> | off <id>   list plugins, turn one on or off
+hackdesk plugin remove <id>                 remove a plugin; asks whether to delete its data
 hackdesk plugin logs <id>                   the plugin's recent log and errors
 hackdesk plugin rollback <id>               go back to the version before the last apply
 hackdesk docs [plugin-api | <plugin id>]    the API guide, or a plugin's README
