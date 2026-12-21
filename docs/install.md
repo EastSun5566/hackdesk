@@ -34,6 +34,8 @@ Read the [official release listing](https://api.github.com/repos/EastSun5566/hac
 </template>
 <p v-else>Find the beta on <a :href="data.releasesUrl" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
 
+<p v-if="data.beta">For the latest published beta and its release notes, see <a :href="data.releasesUrl" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
+
 ### macOS
 
 V2 requires macOS 13 or later. Choose the Apple silicon or Intel disk image and move HackDesk to Applications.
