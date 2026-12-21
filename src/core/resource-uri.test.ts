@@ -39,11 +39,19 @@ describe('resource URIs', () => {
     'vault://v-1/../secret.md',
     'vault://v-1/a/%2E%2E/b.md',
     'vault://v-1/a%2Fb.md',
+    'vault://v-1/a%5C..%5C..%5Cetc.md',
+    'vault://v-1/C:/Windows/system32.md',
+    'vault://v-1/c%3Afile.md',
     'draft://a/b',
     'draft://%E0%A4%A',
     'HACKMD://note/abc',
   ])('reads %s as no resource', (uri) => {
     expect(parseResourceUri(uri)).toBeNull();
+  });
+
+  it('keeps a colon later in a vault name, which macOS and Linux allow', () => {
+    const ref: ResourceRef = { scheme: 'vault', vaultId: 'v-1', path: 'Meetings/Retro: March.md' };
+    expect(parseResourceUri(formatResourceUri(ref))).toEqual(ref);
   });
 
   it('refuses a URI longer than any vault path needs', () => {

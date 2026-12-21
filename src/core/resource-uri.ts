@@ -58,8 +58,10 @@ export function parseResourceUri(uri: string): ResourceRef | null {
       return null;
     case 'vault': {
       const [vaultId, ...path] = parts;
-      // A path that could leave its folder is never a vault resource.
-      if (path.length === 0 || path.some((segment) => segment === '.' || segment === '..' || segment.includes('/'))) return null;
+      // A path that could leave its folder is never a vault resource: no `.` or `..`, no separator
+      // inside a segment (`\` is one on Windows), and no drive (`C:`) at its start.
+      if (path.length === 0 || /^[a-z]:/i.test(path[0])) return null;
+      if (path.some((segment) => segment === '.' || segment === '..' || /[/\\]/.test(segment))) return null;
       return { scheme: 'vault', vaultId, path: path.join('/') };
     }
     case 'draft':
