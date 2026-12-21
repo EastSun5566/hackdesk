@@ -125,6 +125,21 @@ something differently, it must still accept the same source. Examples: the image
 (`![alt](src "title" =WxH)`, the `x` is required, `%` allowed) and code fence options
 (`=` / `=N` / `=+` line numbers, `!` wrapping).
 
+## Names
+
+Code uses the words the app shows. Some older code still uses earlier names: use the current name in new code, and
+rename the old code when a feature moves or is rewritten, not in a separate sweep. A name stored on the user's machine
+(a `settings.json` key, a localStorage key) changes only with a migration that reads the old name.
+
+| The app says | Code says | Older code says |
+| --- | --- | --- |
+| Quick Hack | `quick-hack`, `quickHack` | `quick-capture`, `quickCapture` |
+| Note Details | `details`, `NoteDetails` | `inspector`, `NoteInspector` |
+| Local Vault | `local-vault`, `localVault` | |
+| Plugin | `plugin` | "Extension" means a CodeMirror extension, never a plugin |
+
+HackDesk targets only Electron, so new files need no `electron-` prefix.
+
 ## Constraints
 
 - This repository is public. Don't reference private HackMD code, repositories or internal paths in
