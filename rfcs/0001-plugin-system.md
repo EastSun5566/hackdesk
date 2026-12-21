@@ -255,7 +255,7 @@ v1 slots:
 | Slot | Where |
 | --- | --- |
 | `sidebar` | A panel in the sidebar, with a title and an icon. The file trees of HackMD and Local Vault are entries here. |
-| `inspector` | A section in the note inspector. |
+| `details` | A section in Note Details, the panel beside the note. |
 | `statusBar` | An item in the status bar. |
 | `titleBar` | An item in the window's title bar. |
 | `settings` | A custom page in Settings, for settings the generated form can't show. |
