@@ -114,8 +114,8 @@ jobs:
       - name: E2E in a Linux Wayland session
         if: matrix.shard == 1
         run: |
-          sudo apt-get install -y --no-install-recommends mutter
-          scripts/e2e-linux-wayland.sh
+          sudo apt-get install -y --no-install-recommends mutter python3-gi
+          scripts/e2e-linux-wayland.sh electron/e2e/linux-wayland.spec.ts electron/e2e/workspace-new-window.spec.ts
       # Types Zhuyin through a real input method (fcitx5 with Chewing) on X11 and on Wayland (sway),
       # the two ways Chromium reaches an input method on Linux. In shard 2, which has no other extras.
       - name: E2E with a Linux input method
