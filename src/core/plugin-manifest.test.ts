@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest';
+
+import { parsePluginManifest } from './plugin-manifest';
+
+const wordCount = {
+  id: 'acme.word-count',
+  version: '0.1.0',
+  api: '1',
+  title: 'Word count',
+  description: 'Counts the words in the active note.',
+  contributes: {
+    commands: [{ id: 'acme.word-count.show', title: 'Show word count' }],
+    keybindings: [{ command: 'acme.word-count.show', key: 'mod+shift+w' }],
+  },
+  permissions: [],
+};
+
+function parse(overrides: Record<string, unknown>, builtIn = false) {
+  return () => parsePluginManifest({ ...wordCount, ...overrides }, { builtIn });
+}
+
+describe('plugin manifests', () => {
+  it('reads a plugin.json and fills in what it leaves out', () => {
+    expect(parsePluginManifest(wordCount, { builtIn: false })).toEqual(wordCount);
+    expect(parsePluginManifest({ id: 'acme.empty', version: '1.0.0', api: '1', title: 'Empty' }, { builtIn: false }))
+      .toEqual({
+        id: 'acme.empty',
+        version: '1.0.0',
+        api: '1',
+        title: 'Empty',
+        contributes: { commands: [], keybindings: [] },
+        permissions: [],
+      });
+  });
+
+  it('requires a <publisher>.<name> id in lowercase kebab-case', () => {
+    for (const id of ['word-count', 'Acme.word-count', 'acme.word_count', 'acme.word-count.extra', 'acme.-word']) {
+      expect(parse({ id }), id).toThrow(/^id: Use <publisher>\.<name>/);
+    }
+  });
+
+  it('keeps hackdesk. for built-in plugins', () => {
+    const builtIn = {
+      id: 'hackdesk.export',
+      contributes: { commands: [{ id: 'hackdesk.export.markdown', title: 'Export Markdown' }] },
+    };
+    expect(parse(builtIn)).toThrow('id: hackdesk. is reserved for built-in plugins.');
+    expect(parse(builtIn, true)).not.toThrow();
+  });
+
+  it('names every command <plugin id>.<name>, once', () => {
+    expect(parse({ contributes: { commands: [{ id: 'other.word-count.show', title: 'Show' }] } }))
+      .toThrow('contributes.commands.0.id: Name it acme.word-count.<name>, in lowercase kebab-case.');
+    expect(parse({ contributes: { commands: [{ id: 'acme.word-count.Show', title: 'Show' }] } }))
+      .toThrow('contributes.commands.0.id: Name it acme.word-count.<name>');
+    expect(parse({
+      contributes: {
+        commands: [
+          { id: 'acme.word-count.show', title: 'Show' },
+          { id: 'acme.word-count.show', title: 'Show again' },
+        ],
+      },
+    })).toThrow('contributes.commands.1.id: acme.word-count.show is declared twice.');
+  });
+
+  it('binds keys only to the plugin\'s own commands, with keys HackDesk allows', () => {
+    expect(parse({
+      contributes: {
+        commands: wordCount.contributes.commands,
+        keybindings: [{ command: 'acme.other.run', key: 'mod+shift+w' }],
+      },
+    })).toThrow('contributes.keybindings.0.command: acme.other.run is not one of this plugin\'s commands.');
+
+    for (const key of ['w', 'mod+1']) {
+      expect(parse({
+        contributes: { commands: wordCount.contributes.commands, keybindings: [{ command: 'acme.word-count.show', key }] },
+      }), key).toThrow(/^contributes\.keybindings\.0\.key: Use a shortcut with a modifier/);
+    }
+  });
+
+  it('refuses a field HackDesk does not support yet, so nothing is declared that does nothing', () => {
+    expect(parse({ contributes: { slots: [{ slot: 'statusBar', id: 'acme.word-count.status' }] } }))
+      .toThrow(/^contributes: Unrecognized key: "slots"/);
+    expect(parse({
+      contributes: { commands: [{ id: 'acme.word-count.show', title: 'Show', when: 'view == \'editor\'' }] },
+    })).toThrow(/^contributes\.commands\.0: Unrecognized key: "when"/);
+    expect(parse({ api: '2' })).toThrow(/^api: /);
+    expect(parse({ version: 'one' })).toThrow('version: Use a semantic version, like 0.1.0.');
+  });
+});
