@@ -57,6 +57,10 @@ test('the main window and Quick Hack come on screen in a Wayland session', async
     // Settings says the desktop's portal, not HackDesk, decides whether the hotkey works.
     expect(await main.evaluate(() => window.hackdeskAPI?.app.getQuickCaptureShortcutStatus?.()))
       .toMatchObject({ wayland: true });
+
+    // The session has a mouse, as a desktop does, so hover styles apply: headless mutter has none
+    // until the script adds one, and Chromium then reports (hover: none).
+    expect(await main.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches)).toBe(true);
   } finally {
     // As the shared fixture does: this spec covers showing windows, not quitting.
     if (app.process().exitCode === null) app.process().kill('SIGKILL');

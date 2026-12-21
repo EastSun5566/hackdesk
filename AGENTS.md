@@ -30,7 +30,8 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   (Linux, needs gnome-keyring). CI runs it in the first E2E shard.
 - The E2E suite runs on X11 (Xvfb), but most Linux desktops use Wayland, where Electron runs natively.
   For changes to how windows are created, shown or hidden, also run `scripts/e2e-linux-wayland.sh`
-  (Linux, needs mutter). It starts a headless GNOME Wayland session. CI runs it in the first E2E shard.
+  (Linux, needs mutter and python3-gi). It starts a headless GNOME Wayland session with a virtual
+  mouse. CI runs it in the first E2E shard.
   Playwright drives a page even while its window is hidden, so check `BrowserWindow.isVisible()`.
 - For changes to text input, keyboard handling or how windows take focus, also run
   `scripts/e2e-linux-ime.sh` (Linux, needs fcitx5, fcitx5-chewing, fcitx5-frontend-gtk3, dbus-x11,
