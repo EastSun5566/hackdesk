@@ -1,0 +1,432 @@
+# RFC 0001: A small core and plugins
+
+- Status: Draft
+- Created: 2026-12-21
+- Discussion: [#314](https://github.com/EastSun5566/hackdesk/issues/314), [#319](https://github.com/EastSun5566/hackdesk/issues/319)
+
+## Summary
+
+HackDesk becomes a small core that hosts plugins. Everything people see is a plugin, written against one public API,
+whether it ships with HackDesk or not: the note editor, the slides view, the HackMD and Local Vault workspaces, the
+sidebar's file tree, the command palette, the tray and the AI features.
+
+A plugin is a folder with a `plugin.json` and one or two TypeScript files. People and agents make one, check it and load
+it into the running app in seconds with the `hackdesk` command, and every command a plugin adds is also a tool agents can
+call.
+
+This RFC is not bound to today's code. Where the current structure gets in the way, we rewrite that part, as long as
+users keep every feature they have.
+
+## Why
+
+- HackDesk calls itself "a hackable HackMD desktop application", but today the only thing to hack is settings. Adding a
+  command, a view, a menu item or a setting means editing closed types and `switch` statements in several places
+  ([#314 gap analysis](https://github.com/EastSun5566/hackdesk/issues/314)).
+- We want several views of one note (source, live preview, slides, a board, an outline), and we may replace the editor.
+  That only works if no feature depends on the editor's internals.
+- People increasingly ask an agent to change their tools. HackDesk already lets agents read notes and propose edits
+  (Settings → AI → Agent access). The missing step is letting an agent add a feature.
+- If built-in features go through the same API as third-party plugins, the API has to be good, and the core stays small.
+
+## Goals
+
+1. A small core whose job is to run plugins safely. Everything else is a plugin.
+2. One API for built-in and third-party plugins.
+3. Several views of one document, each with its own plugin. The editor is one of those views and can be replaced.
+4. An agent can make, check, load and roll back a plugin, and gets errors as `file:line:column`.
+5. Simple enough to learn from one page: a useful plugin fits in about 20 lines.
+
+## Non-goals (for v1)
+
+- Compatibility with Obsidian's plugin API (#314). It assumes an in-process Node environment and a separate HTML reading
+  view. We take ideas from Obsidian, not its API.
+- Enforced sandboxing of plugin code. v1 plugins are trusted code; see [Trust](#trust).
+- A plugin store. v1 loads plugins from folders; npm and git sources come later.
+- New Markdown syntax. See [HackMD compatibility](#hackmd-compatibility).
+
+## Principles
+
+These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, SilverBullet and pi
+([`earendil-works/pi`](https://github.com/earendil-works/pi): its coding agent's extensions and Pi Roam's plugins).
+
+1. **Everything is a plugin.** The core has no feature a user would name.
+2. **Declare first, run later.** A plugin's commands, views, settings, keys and permissions are in `plugin.json`, so
+   HackDesk can list them, check them and show them without running the plugin's code. Code loads only when it is needed.
+3. **A plugin owns what it registers.** Everything a plugin adds goes away when it is turned off or reloaded. Nothing
+   needs manual cleanup.
+4. **Markdown text is the truth.** A document is its text. Views show it and change it through edits; none of them keeps
+   its own copy of the content.
+5. **A small, versioned API.** Every public name is a promise. New API starts as *proposed*, which only built-in plugins
+   and development builds can use, and becomes part of `v1` once two plugins have used it.
+6. **Agents use what people use.** A command is a palette entry, a key binding target and an agent tool at the same time.
+
+## Words
+
+| Word | Meaning |
+| --- | --- |
+| **Core** | The part of HackDesk that is not a plugin: processes, windows, security, the plugin loader, documents, commands, settings and the window layout. |
+| **Plugin** | A folder with a `plugin.json`, and optionally `main.ts` and `ui.tsx`. "Extension" stays CodeMirror's word for its own extensions. |
+| **Resource** | Something with a URI that has Markdown text: `hackmd://note/<id>`, `vault://<vault>/<path>`, `draft://<id>`. |
+| **Provider** | A plugin that reads, writes, lists and watches the resources of one URI scheme. |
+| **Document** | An open resource: its text, version and unsaved state, kept by the core. |
+| **View** | A way to show and edit a document, such as the editor, slides or a board. A tab is a document shown in one view. |
+| **Command** | An id, a title, optional arguments (a JSON Schema) and a handler. |
+| **Slot** | A named place in the window where plugins add UI, such as `sidebar` or `statusBar`. |
+
+## Architecture
+
+```text
+┌──────────────────────── main process: core ────────────────────────┐
+│ windows · IPC and its validation · URL policy · secrets            │
+│ plugin loader · documents (the text authority) · commands          │
+│ settings · storage · updater · agent bridge                        │
+└───────────────┬────────────────────────────────┬───────────────────┘
+                │                                │
+┌───────────────▼──────────────┐   ┌─────────────▼─────────────────────┐
+│ plugin host (utilityProcess) │   │ each window (renderer)            │
+│ every plugin's main.ts       │   │ core shell: layout, tabs, slots   │
+│ Node APIs, providers,        │   │ every plugin's ui.tsx: views,     │
+│ command handlers, events     │   │ slot components, fence renderers  │
+└──────────────────────────────┘   └───────────────────────────────────┘
+```
+
+- **`main.ts`** runs once, in a separate Node process (Electron's `utilityProcess`). A plugin that crashes or blocks
+  there doesn't freeze the window. This is where providers, file and network access, and most command handlers live.
+- **`ui.tsx`** runs in every window. This is where views, slot components and fence renderers live.
+- A plugin can have either file or both. A plugin that only adds a theme or key bindings has neither: its `plugin.json`
+  is enough.
+
+### Documents
+
+The core keeps one authoritative copy of each open document's text, with a version number. Views keep a local copy and
+send edits. This follows the model of `@codemirror/collab`:
+
+1. A view applies an edit locally at once, so typing never waits for another process.
+2. It sends the edit to the core with the version it was based on.
+3. The core maps the edit over any changes it hasn't seen, applies it, increases the version and sends the change to
+   every other view of the document, in every window, and to plugins that listen.
+
+```ts
+const doc = await hd.documents.open("vault://notes/plan.md");
+doc.text;     // string
+doc.version;  // number
+doc.dirty;    // unsaved changes?
+doc.edit([{ from: 0, to: 0, insert: "# Plan\n" }]);
+doc.onDidChange(({ changes, version, origin }) => { /* ... */ });
+```
+
+Saving belongs to the core: it asks the resource's provider to write the text and owns the "unsaved changes" state,
+autosave and conflict handling. A view never writes a resource itself.
+
+The same model covers two windows showing one note, and leaves room for HackMD's real-time collaboration later.
+
+### Views and tabs
+
+A tab is `{ uri, view, state }`. `state` is the view's own JSON (scroll position, selection, folded sections), saved with
+the layout.
+
+A view declares which documents it can show:
+
+```json
+{ "views": [{ "id": "acme.board.board", "title": "Board", "match": { "language": "markdown" } }] }
+```
+
+When a note opens, its view is chosen in this order:
+
+1. The view the user picked for this note.
+2. The view the user picked for its folder.
+3. The note type HackMD defines in front matter, such as `type: slide` for the slides view.
+4. The default editor, `hackdesk.editor`.
+
+If a tab's view is no longer available because its plugin was turned off, the tab opens in the default editor and keeps
+its `view` value, so the original view returns when the plugin does.
+
+HackDesk never writes a new front-matter key to remember a view. Notes are shared through HackMD, and other people would
+see the change.
+
+## A plugin
+
+```text
+word-count/
+  plugin.json
+  main.ts         optional: runs in the plugin host
+  ui.tsx          optional: runs in each window
+  README.md       what it does, for people and agents
+```
+
+```json
+{
+  "id": "acme.word-count",
+  "version": "0.1.0",
+  "api": "1",
+  "title": "Word count",
+  "description": "Counts the words in the active note.",
+  "contributes": {
+    "commands": [{ "id": "acme.word-count.show", "title": "Show word count" }],
+    "slots": [{ "slot": "statusBar", "id": "acme.word-count.status" }],
+    "settings": {
+      "ignoreCode": { "type": "boolean", "default": true, "title": "Ignore code blocks" }
+    },
+    "keybindings": [{ "command": "acme.word-count.show", "key": "mod+shift+w" }]
+  },
+  "permissions": []
+}
+```
+
+```ts
+// main.ts
+import { definePlugin } from "@hackdesk/plugin";
+
+export default definePlugin((hd) => {
+  hd.commands.handle("acme.word-count.show", async () => {
+    const doc = hd.documents.active();
+    if (!doc) return;
+    hd.ui.notify(`${countWords(doc.text, hd.settings.get("ignoreCode"))} words`);
+  });
+});
+```
+
+```tsx
+// ui.tsx
+import { definePlugin, useActiveDocument } from "@hackdesk/plugin/ui";
+
+export default definePlugin((hd) => {
+  hd.slots.render("acme.word-count.status", () => {
+    const doc = useActiveDocument();
+    return doc ? <span>{countWords(doc.text, true)} words</span> : null;
+  });
+});
+```
+
+### Ids
+
+A plugin id is `<publisher>.<name>`, in lowercase kebab-case parts (`acme.word-count`). Everything the plugin declares is
+named `<plugin id>.<name>`. `hackdesk.` is reserved for built-in plugins.
+
+## API v1
+
+This is the whole list. Anything not here is not public.
+
+| API | Where | What |
+| --- | --- | --- |
+| `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
+| `hd.documents` | both | `open(uri)`, `active()`, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
+| `hd.resources` | main | `registerProvider(scheme, { list, read, write, watch, rename, trash })`. |
+| `hd.views` | ui | `register(viewId, Component)`; a view gets its document and its saved state. |
+| `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
+| `hd.markdown` | ui | `fences.register(language, render)`: a code fence shown as a widget in every view that renders Markdown. |
+| `hd.ui` | both | `notify`, `confirm`, `pick` (a list to choose from), `input`. |
+| `hd.settings` | both | `get(key)`, `onDidChange`, for the plugin's own settings. |
+| `hd.storage` | both | JSON values that belong to the plugin and survive restarts and reloads. |
+| `hd.secrets` | main | `get`, `set`, `delete`, kept in the system keychain. |
+| `hd.plugins` | both | `get(id)`: the API another plugin exports. The plugin must be listed in `requires`. |
+| `hd.events` | both | `on(name, handler)` for core events: `window.focus`, `tab.open`, `tab.close`, `app.quit`. |
+
+`ui.tsx` imports React and the core's small set of UI components (`@hackdesk/plugin/ui`) from the app. A plugin never
+bundles its own React, so it renders with the app's theme and doesn't break hooks.
+
+### Plugins that build on other plugins
+
+The core API knows nothing about CodeMirror, the HackMD API or any one view. Plugins that need those use the API of the
+plugin that provides them:
+
+```ts
+// plugin.json: "requires": ["hackdesk.editor"]
+const editor = hd.plugins.get<EditorApi>("hackdesk.editor");
+editor.addExtension(myCodeMirrorExtension);
+```
+
+This keeps the core small, and makes dependencies visible: if the editor is replaced, HackDesk says which plugins needed
+the old one instead of letting them break.
+
+### Slots
+
+v1 slots:
+
+| Slot | Where |
+| --- | --- |
+| `sidebar` | A panel in the sidebar, with a title and an icon. The file trees of HackMD and Local Vault are entries here. |
+| `inspector` | A section in the note inspector. |
+| `statusBar` | An item in the status bar. |
+| `titleBar` | An item in the window's title bar. |
+| `settings` | A custom page in Settings, for settings the generated form can't show. |
+| `menu.note`, `menu.tab`, `menu.editor` | A command in the note, tab or editor context menu. These take a command and a `when` condition, not a component. |
+
+### Commands and `when`
+
+```json
+{
+  "commands": [{
+    "id": "acme.board.add-card",
+    "title": "Add card",
+    "args": { "type": "object", "properties": { "column": { "type": "string" } } },
+    "when": "view == 'acme.board.board'"
+  }]
+}
+```
+
+`when` is a small expression over context keys: `view`, `scheme` (the active resource's URI scheme), `focus` (`editor`,
+`sidebar`, `palette`) and `platform`. Plugins can't define new context keys in v1.
+
+Settings declared in `plugin.json` (a JSON Schema with titles and descriptions) appear in Settings and its search with no
+UI code. Shortcuts the user assigns to a command that no longer exists are kept and ignored, not treated as an error.
+
+### Themes
+
+A theme is a `plugin.json` that contributes a file of token values:
+
+```json
+{ "contributes": { "themes": [{ "id": "acme.dusk", "title": "Dusk", "mode": "dark", "path": "dusk.json" }] } }
+```
+
+The token names (`--text-*`, `--background-*`, `--code-*`) become public API with this RFC.
+
+## Built-in plugins
+
+The core:
+
+- processes and windows, IPC and its validation, the URL policy, the renderer protocol and CSP
+- the plugin loader, the plugin host, reload and safe mode
+- documents, commands and key bindings, settings, storage and secrets
+- the window shell: panes, tabs, slots and theme tokens
+- the updater and the agent bridge
+
+Everything else is a built-in plugin in `plugins/` in this repository, using only the public API and proposed API:
+
+| Plugin | Contributes |
+| --- | --- |
+| `hackdesk.editor` | The live-preview Markdown editor view (CodeMirror today), editor modes, and `addExtension` for other plugins. |
+| `hackdesk.markdown` | Fence renderers: math, Mermaid, CSV preview. |
+| `hackdesk.slides` | The slides view, the default for `type: slide`. |
+| `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, the HackMD sidebar panel. |
+| `hackdesk.vault` | `vault://` provider, the file tree, attachments, trash. |
+| `hackdesk.search` | The note index, backlinks and quick open. |
+| `hackdesk.palette` | The command palette and the leader menu. |
+| `hackdesk.ai`, `hackdesk.dictation` | AI actions and dictation. |
+| `hackdesk.tray`, `hackdesk.quick-capture` | The tray and Quick Hack. |
+
+When a built-in plugin needs something the API doesn't have, we add proposed API rather than reach into the core.
+
+## Loading and reloading
+
+- **Where plugins come from:** built-in plugins, then the user's folder, `~/.hackdesk/plugins/<id>/` (beside the agent
+  bridge's `~/.hackdesk/agent-bridge.json`). A user plugin with a built-in plugin's id is refused.
+- **Startup:** HackDesk reads every `plugin.json`, then runs plugin code only when it is needed: when one of the plugin's
+  commands runs, its view opens, its slot is shown, or its provider's scheme is used. `"activation": ["startup"]` runs
+  code at startup, for the few plugins that need it.
+- **Building:** HackDesk bundles a plugin with esbuild and treats `@hackdesk/plugin`, React and the editor's packages as
+  provided by the app. Packages a plugin depends on are the plugin's to install (`npm install` in its folder); HackDesk
+  never runs npm.
+- **Reload:** when a plugin's files change, HackDesk builds it, removes everything the old version registered, and loads
+  the new one. Open views of the plugin mount again with their saved state. Documents and unsaved text are not touched.
+- **Failure:** a plugin that fails to build, load or activate is turned off for this run and listed with its error on
+  the Plugins page. Other plugins keep working. `hackdesk --safe-mode` starts with built-in plugins only.
+
+## Agents
+
+The `hackdesk` command gets a `plugin` group, and the skill HackDesk installs for coding agents documents it:
+
+```text
+hackdesk plugin new <id> [--with main,ui]   make a plugin folder from the template
+hackdesk plugin check [<id>]                check plugin.json and types without running anything
+hackdesk plugin apply [<id>]                build and reload; print each error as file:line:column
+hackdesk plugin list | on <id> | off <id>   list plugins, turn one on or off
+hackdesk plugin logs <id>                   the plugin's recent log and errors
+hackdesk plugin rollback <id>               go back to the version before the last apply
+hackdesk docs [plugin-api | <plugin id>]    the API guide, or a plugin's README
+```
+
+An example:
+
+```text
+user:  When I save a note, update `updated:` in its front matter.
+agent: hackdesk plugin new me.auto-updated --with main
+       (writes main.ts: hd.documents.onWillSave(...))
+       hackdesk plugin apply me.auto-updated
+         main.ts:7:18 Property 'frontMatter' does not exist on type 'Document'.
+       (fixes it)
+       hackdesk plugin apply me.auto-updated
+         applied me.auto-updated 0.1.0
+HackDesk: "Auto-update front matter" wants to change note text. Allow / Don't allow
+```
+
+Rules for this loop:
+
+- Every apply of a user plugin is committed to a Git repository in `~/.hackdesk/plugins`, so `rollback` always works
+  and people can see what an agent changed.
+- With Agent access on, the agent bridge lists commands (`GET /v1/commands`) and runs them (`POST /v1/commands/<id>`)
+  with arguments checked against their schema. Every command, built-in or not, is then an agent tool.
+
+## Trust
+
+v1 plugins are trusted code, like VS Code extensions and pi's extensions. We say so plainly in the UI and the docs:
+installing a plugin is like installing an app.
+
+- **Permissions are disclosures in v1.** A plugin declares what it uses (`notes.read`, `notes.write`, `network`,
+  `files`, `secrets`, `shell`), and HackDesk shows that before the plugin first runs and again when an update asks for
+  more. `ui.tsx` runs in the app's own page, and `main.ts` is Node, so v1 cannot enforce these limits, and we don't claim
+  it does.
+- **Secrets stay in the core.** The HackMD token is never handed to plugins. `hackdesk.hackmd` calls the HackMD API
+  from the core side and exposes only operations.
+- **Note content never runs code.** No note, shared or local, can install or run a plugin. Installing takes an explicit
+  action in Settings or the `hackdesk` command.
+- **Later:** stronger isolation for plugins we don't trust. Options: Node's permission model for the plugin host, and
+  widgets in sandboxed iframes using the MCP Apps format (`ui://` resources), which would also let HackDesk show the
+  interfaces MCP servers provide.
+
+## HackMD compatibility
+
+The same notes open on hackmd.io, so plugins may change how a note looks in HackDesk, never what its text means:
+
+- No new Markdown syntax. A fence renderer for a language HackMD doesn't know (`kanban`) is fine: on hackmd.io it shows
+  as a code block.
+- A view changes only the text the user changed. It never reformats the rest of the note (for example `*` lists into
+  `-` lists), which would create changes nobody made in shared notes.
+- HackMD's own syntax (image sizes, fence options, `type: slide`) means the same thing in every view.
+
+## Versioning
+
+- `@hackdesk/plugin` holds the types and `definePlugin`. `plugin.json` names the major API version (`"api": "1"`).
+- Within `v1`, nothing is removed or changed incompatibly. A breaking change is `v2`, and HackDesk keeps loading `v1`
+  plugins for at least two minor releases after `v2` ships.
+- Proposed API lives under `hd.proposed` and works only in built-in plugins and development builds.
+
+## Plan
+
+Each step ships on its own and keeps every feature working. Before a feature moves into a plugin, it gets tests that
+describe its current behaviour and fail when the behaviour is removed.
+
+1. **Foundations.** `@hackdesk/plugin` types; resource URIs; the document service with versions and edits; the plugin
+   loader for built-in plugins; commands defined in `plugin.json`.
+2. **First built-in plugins.** Slots and views; move the palette, slides and tray into plugins.
+3. **The editor as a plugin.** Rewrite the editor around the document service as `hackdesk.editor`, with fence
+   renderers in `hackdesk.markdown` and `addExtension` for other plugins. This is where a second view (an outline or a
+   board) proves the model.
+4. **User plugins and the agent loop.** The user plugin folder, the plugin host, reload, the Plugins page, safe mode,
+   `hackdesk plugin …`, rollback.
+5. **Workspaces as providers.** `hackdesk.hackmd` and `hackdesk.vault` as providers and sidebar panels.
+6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
+   outside plugins.
+
+## Alternatives considered
+
+- **Obsidian's API (#314).** Most of the value is the ecosystem, and its plugins depend on Node in the window, on
+  Obsidian's internals and on an HTML reading view we don't have. We would carry those constraints forever.
+- **Plugins in the window only, as in Obsidian.** Simpler, but a slow or crashing plugin freezes the window, and the
+  window has no Node. The plugin host costs one process.
+- **A process per plugin, as in Blast and Raycast's design.** Better isolation and the model to grow into for untrusted
+  plugins, but more machinery than v1 needs.
+- **WebAssembly, as in Zed.** Safe and fast, but harder for people and agents to write, and it leaves out the
+  JavaScript ecosystem plugins need.
+- **Pi Roam's whole model** (objects shared across hosts, people and roles). Built for a server many people use; HackDesk
+  is one person's desktop app. We take its manifest, its registries, its apply loop and its docs for agents.
+
+## Open questions
+
+1. **Undo across views.** Is undo per view (each view undoes its own edits, as with `@codemirror/collab`) or one history
+   per document? Per view is simpler; one history matches what people expect when they switch views.
+2. **The UI kit.** Which components does `@hackdesk/plugin/ui` export in v1? Few is easier to keep stable.
+3. **Plugin sources.** When do npm and Git sources (`npm:`, `git:`, as in pi) come, and do they need a review step?
+4. **Isolation.** Is Node's permission model usable in Electron's `utilityProcess`, so that `files` and `network` can be
+   enforced for `main.ts`?
+5. **Windows paths.** `%USERPROFILE%\.hackdesk\plugins` to match the agent bridge, or the app data folder?
