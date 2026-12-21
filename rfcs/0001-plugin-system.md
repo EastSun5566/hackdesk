@@ -227,7 +227,7 @@ This is the whole list. Anything not here is not public.
 | `hd.ui` | both | `notify`, `confirm`, `pick` (a list to choose from), `input`. |
 | `hd.settings` | both | `get(key)`, `onDidChange`, for the plugin's own settings. |
 | `hd.storage` | both | JSON values that belong to the plugin and survive restarts and reloads. |
-| `hd.secrets` | main | `get`, `set`, `delete`, kept in the system keychain. |
+| `hd.secrets` | main | `get`, `set`, `delete` for the plugin's own secrets, kept in the system keychain. It never reaches another plugin's secrets or the core's. |
 | `hd.plugins` | both | `get(id)`: the API another plugin exports. The plugin must be listed in `requires`. |
 | `hd.events` | both | `on(name, handler)` for core events: `window.focus`, `tab.open`, `tab.close`, `app.quit`. |
 
@@ -307,7 +307,7 @@ The core:
 
 - processes and windows, IPC and its validation, the URL policy, the renderer protocol and CSP
 - the plugin loader, the plugin host, reload and safe mode
-- documents, commands and key bindings, settings, storage and secrets
+- documents, commands and key bindings, settings, storage and secrets, including the HackMD tokens
 - the window shell: panes, tabs, slots and theme tokens
 - the updater and the agent bridge
 
@@ -326,6 +326,16 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.tray`, `hackdesk.quick-capture` | The tray and Quick Hack. |
 
 When a built-in plugin needs something the API doesn't have, we add proposed API rather than reach into the core.
+
+`hackdesk.hackmd` needs the first of these, because the core keeps the HackMD tokens:
+
+| Proposed API | Where | What |
+| --- | --- | --- |
+| `hd.proposed.hackmd` | main | `accounts()` lists the signed-in accounts, without their tokens. `signIn()` opens the core's own sign-in dialog, and `signOut(accountId)` deletes the token. `request(accountId, { method, path, body })` sends a request to the HackMD API: the core adds the token, accepts only a path on the HackMD API, and returns the status, body and the headers the plugin needs, such as `ETag`. |
+
+Unlike other proposed API, this is for `hackdesk.hackmd` alone, in development builds too, and it won't become v1 API.
+Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`: operations on notes, folders and teams, not
+`request`.
 
 ## Loading and reloading
 
@@ -389,8 +399,10 @@ installing a plugin is like installing an app.
   `files`, `secrets`, `shell`), and HackDesk shows that before the plugin first runs and again when an update asks for
   more. `ui.tsx` runs in the app's own page, and `main.ts` is Node, so v1 cannot enforce these limits, and we don't claim
   it does.
-- **Secrets stay in the core.** The HackMD token is never handed to plugins. `hackdesk.hackmd` calls the HackMD API
-  from the core side and exposes only operations.
+- **The API never hands out the HackMD token.** This holds for every plugin, built-in ones included. The core stores the
+  tokens apart from `hd.secrets`, and adds one to each request `hackdesk.hackmd` makes through `hd.proposed.hackmd`.
+  This keeps tokens out of plugin code, logs and storage. Like the permissions above, it is not a defence against a
+  malicious plugin: `main.ts` is Node running as the user.
 - **Note content never runs code.** No note, shared or local, can install or run a plugin. Installing takes an explicit
   action in Settings or the `hackdesk` command.
 - **Later:** stronger isolation for plugins we don't trust. Options: Node's permission model for the plugin host, and
@@ -413,6 +425,7 @@ The same notes open on hackmd.io, so plugins may change how a note looks in Hack
 - Within `v1`, nothing is removed or changed incompatibly. A breaking change is `v2`, and HackDesk keeps loading `v1`
   plugins for at least two minor releases after `v2` ships.
 - Proposed API lives under `hd.proposed` and works only in built-in plugins and development builds.
+  `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
 
 ## Plan
 
