@@ -1079,11 +1079,16 @@ export function Home() {
   const getAgentEditorSnapshot = useCallback(() => buildAgentEditorSnapshot({
     state: noteWorkspace.state,
     windowScope: getNoteSearchScope(scope),
+    findLocalNote: (noteId) => {
+      const owner = snapshotForLocalNote({ id: noteId, teamPath: LOCAL_VAULT_TEAM_PATH });
+      const note = owner?.notes.find((candidate) => candidate.id === noteId);
+      return owner && note ? { vaultId: owner.vaultId, relativePath: note.relativePath } : null;
+    },
     getTabTitle,
     getTabContent: workbenchDocuments.getTabContent,
     isTabDirty,
     readSelection: readActiveEditorSelection,
-  }), [getTabTitle, isTabDirty, noteWorkspace.state, scope, workbenchDocuments.getTabContent]);
+  }), [getTabTitle, isTabDirty, noteWorkspace.state, scope, snapshotForLocalNote, workbenchDocuments.getTabContent]);
 
   const revealAgentProposalTab = useCallback((tabId: string) => {
     const pane = noteWorkspace.getTabHostPane(tabId);

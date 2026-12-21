@@ -80,7 +80,7 @@ test('an agent reads notes and the open tab, and its proposal reaches the editor
     await page.keyboard.type('\nTyped by the user.');
     await expect.poll(async () => (await call<'editor'>('/v1/editor')).body.activeTab?.content).toBe('# Weekly\n\nThe offline plan ships first.\n\nTyped by the user.');
     const activeTab = (await call<'editor'>('/v1/editor')).body.activeTab!;
-    expect(activeTab).toMatchObject({ title: 'Weekly', unsaved: true, workspace });
+    expect(activeTab).toMatchObject({ title: 'Weekly', unsaved: true, workspace, uri: `vault://${workspace.replace(/^local:/, '')}/Weekly.md` });
     const { tabId, content: baseContent } = activeTab;
 
     // A proposal based on older text is not offered.
@@ -119,7 +119,7 @@ test('an agent reads notes and the open tab, and its proposal reaches the editor
     // A draft opens as a new, unsaved tab.
     expect(await call('/v1/drafts', { method: 'POST', body: { content: '# Agent draft\n\nFrom a script.' } })).toEqual({ status: 201, body: { accepted: true } });
     await expect.poll(async () => (await call<'editor'>('/v1/editor')).body.activeTab?.kind).toBe('draft');
-    expect((await call<'editor'>('/v1/editor')).body.activeTab).toMatchObject({ content: '# Agent draft\n\nFrom a script.', unsaved: true });
+    expect((await call<'editor'>('/v1/editor')).body.activeTab).toMatchObject({ content: '# Agent draft\n\nFrom a script.', unsaved: true, uri: expect.stringMatching(/^draft:\/\/./) });
   } finally {
     // The edited note and the draft are unsaved, so a normal close would stop to ask.
     await killApp(app);

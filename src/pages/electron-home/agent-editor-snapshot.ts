@@ -9,6 +9,7 @@ import {
   type AgentEditorTab,
 } from '@/lib/agent-bridge';
 import type { NoteSearchScope } from '@/lib/note-index';
+import { formatResourceUri } from '@/core/resource-uri';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
@@ -38,10 +39,28 @@ function tabWorkspace(tab: OpenNoteTab, windowScope: NoteSearchScope | null) {
   return formatWorkspaceId({ type: 'hackmd', teamPath: tab.teamPath });
 }
 
+/** Where a Local Vault note lives: its folder and its path in that folder. */
+export type LocalNoteLocation = { vaultId: string; relativePath: string };
+
+/**
+ * The resource URI of what a tab shows (rfcs/0001-plugin-system.md): null for an empty tab, and for
+ * a Local Vault note whose folder no longer lists it.
+ */
+export function getTabResourceUri(tab: OpenNoteTab, findLocalNote: (noteId: string) => LocalNoteLocation | null) {
+  if (tab.kind === 'blank') return null;
+  if (tab.kind === 'draft') return formatResourceUri({ scheme: 'draft', draftId: tab.draftId });
+  if (tab.teamPath === LOCAL_VAULT_TEAM_PATH) {
+    const location = findLocalNote(tab.noteId);
+    return location ? formatResourceUri({ scheme: 'vault', vaultId: location.vaultId, path: location.relativePath }) : null;
+  }
+  return formatResourceUri({ scheme: 'hackmd', noteId: tab.noteId, teamPath: tab.teamPath });
+}
+
 /** What the window shows, for an agent: its tabs pane by pane, and the active note's text and selection. */
-export function buildAgentEditorSnapshot({ state, windowScope, getTabTitle, getTabContent, isTabDirty, readSelection }: {
+export function buildAgentEditorSnapshot({ state, windowScope, findLocalNote, getTabTitle, getTabContent, isTabDirty, readSelection }: {
   state: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'>;
   windowScope: NoteSearchScope | null;
+  findLocalNote: (noteId: string) => LocalNoteLocation | null;
   getTabTitle: (tab: OpenNoteTab) => string;
   getTabContent: (tab: OpenNoteTab) => string;
   isTabDirty: (tab: OpenNoteTab) => boolean;
@@ -58,6 +77,7 @@ export function buildAgentEditorSnapshot({ state, windowScope, getTabTitle, getT
         tabId,
         kind: tab.kind ?? 'note',
         noteId: tab.kind === 'draft' || tab.kind === 'blank' ? null : tab.noteId,
+        uri: getTabResourceUri(tab, findLocalNote),
         workspace: tabWorkspace(tab, windowScope),
         title: getTabTitle(tab).slice(0, MAX_AGENT_TAB_TITLE_LENGTH),
         unsaved: isTabDirty(tab),
