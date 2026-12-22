@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext } from 'react';
 import { ConflictComparison } from './ConflictComparison';
 import { rememberNoteSlideType } from './note-kind';
 import { LocalVaultNameContext, useTeamNameLookup } from './NoteSummaryCard';
@@ -32,7 +32,8 @@ import {
   Trash2,
 } from 'lucide-react';
 
-import type { Editor } from '@/core/editors';
+import { keepDocument } from '@/core/documents/open-documents';
+import { editorOf, type Editor } from '@/core/editors';
 import { useAiInline } from '@/features/ai-inline/useAiInline';
 import { useDictation } from '@/features/dictation/useDictation';
 import { useNoteLinks } from '@/features/note-links/useNoteLinks';
@@ -64,6 +65,7 @@ import { EmptyState, PanelHeader, PanelShell, ToolbarDropdownMoreTrigger, Toolba
 import { copyNoteContentText } from './useDocumentCommands';
 import { documentViews, type DocumentViewEntry } from './built-in-plugins';
 import { DocumentView } from './DocumentView';
+import type { NoteLine } from './useViewDocument';
 import { PluginIcon } from './PluginIcon';
 import { NoteDetails } from './NoteDetails';
 import { NoteEditor, type NoteEditorProps } from './NoteEditor';
@@ -544,6 +546,22 @@ function ActiveDocumentDetail({
     onShowView(null);
     return true;
   }, [view, onShowView]);
+  const { documentKey } = documentState;
+  /** Shows a line in the note's editor in another pane, or else in this tab, which then has the keyboard. */
+  const revealLine = useCallback(({ from, to, text }: NoteLine) => {
+    const show = (editor: Editor) => {
+      editor.setCursor(from);
+      if (text) editor.revealRange(from, to, text);
+    };
+    const beside = documentKey ? editorOf(documentKey) : null;
+    if (beside) show(beside);
+    else withEditor((editor) => {
+      show(editor);
+      editor.focus();
+    });
+  }, [documentKey, withEditor]);
+  // Going to the editor and back keeps what the view can undo.
+  useLayoutEffect(() => (documentKey ? keepDocument(documentKey) : undefined), [documentKey]);
   // The editor's ref callback is the readiness signal; no delayed focus retries.
   const handleEditorRequests = useCallback((handle: Editor | null) => {
     if (!handle) return;
@@ -719,6 +737,7 @@ function ActiveDocumentDetail({
             note={viewedDocument}
             documentKey={documentState.documentKey}
             onContentChange={actions.onContentChange}
+            onReveal={revealLine}
             state={documentState.viewStates?.[view.id]}
             onStateChange={actions.onViewStateChange}
           />
@@ -923,9 +942,9 @@ function DocumentHeader({
   const title = documentState.isDraft ? 'Unsaved draft' : documentState.title.trim() || documentState.document?.title || 'Untitled';
   const updated = documentState.document ? `Updated ${formatDate(documentState.document.updatedAtMillis)}` : undefined;
   const isSlideNote = documentState.document?.publishType === 'slide' || hasSlideType(documentState.content);
-  // Any note can go to a view from the Command Palette; then the button leads back.
+  // Any note can go to any view from the Command Palette; then the button leads back.
   const offeredViews = documentState.uri
-    ? documentViews.filter((entry) => entry === view || (entry.noteType === 'slide' && isSlideNote))
+    ? documentViews.filter((entry) => entry === view || entry.noteType === 'any' || (entry.noteType === 'slide' && isSlideNote))
     : [];
   // Routine controls step back until the header is hovered or focused; pending work keeps them in view,
   // and so does a plugin's view, whose button leads back to the editor.

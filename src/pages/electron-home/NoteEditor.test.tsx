@@ -7,7 +7,7 @@ import { redo, undo } from '@codemirror/commands';
 import { revealInitialSelection } from '../../../plugins/hackdesk.editor/hfm-decoration-ranges';
 import { hfmFixtures } from '../../../plugins/hackdesk.editor/hfm-fixtures';
 import { formatMarkdownImage } from '@/lib/markdown-image';
-import type { Editor } from '@/core/editors';
+import { editorOf, type Editor } from '@/core/editors';
 
 import { NoteEditor } from './NoteEditor';
 import { ActionShortcutContext } from './ActionShortcutContext';
@@ -188,6 +188,20 @@ describe('NoteEditor', () => {
     await waitFor(() => expect(matchLine()).toBe('Alpha target'));
 
     expect(ref.current?.revealRange(0, 5, 'missing')).toBe(false);
+  });
+
+  it('puts the cursor at a position without taking the keyboard, and is found by its note', async () => {
+    const ref = createRef<Editor>();
+    const key = `note:${crypto.randomUUID()}`;
+    const { unmount } = render(<NoteEditor ref={ref} documentKey={key} value={'one\ntwo'} onChange={vi.fn()} />);
+    await waitFor(() => expect(ref.current).not.toBeNull());
+    ref.current!.setCursor(4);
+    expect(ref.current!.getSelection()).toEqual({ from: 4, to: 4, text: '' });
+    expect(document.body).toHaveFocus();
+    expect(editorOf(key)).toBe(ref.current);
+    expect(editorOf('note:other')).toBeNull();
+    unmount();
+    expect(editorOf(key)).toBeNull();
   });
 
   it('uses the latest change and attachment callbacks without remounting CodeMirror', async () => {

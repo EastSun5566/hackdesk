@@ -16,7 +16,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
 
 /** The icons HackDesk has for plugins. A new one is added when a plugin needs it. */
-const PLUGIN_ICONS = ['download', 'slides'] as const;
+const PLUGIN_ICONS = ['download', 'outline', 'slides'] as const;
 export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
 /** What the palette and Settings show of a command or a view. */
@@ -59,8 +59,8 @@ const viewSchema = z.strictObject({
   ...listed,
   /** What it can show. */
   match: z.strictObject({ language: z.literal('markdown') }),
-  /** Notes of this HackMD type, such as `type: slide`, have a button for the view in their header. */
-  noteType: z.literal('slide').optional(),
+  /** Which notes have a button for the view in their header: those with `type: slide`, or any note. */
+  noteType: z.enum(['slide', 'any']).optional(),
 });
 
 /** A code fence the plugin shows as something else, such as a diagram. */

@@ -10,6 +10,7 @@ export function createFakeEditor<Overrides extends Partial<Editor>>(overrides?: 
     focus: () => undefined,
     insertText: () => undefined,
     openSearch: () => undefined,
+    setCursor: () => undefined,
     revealText: () => false,
     revealRange: () => false,
   } satisfies Editor;

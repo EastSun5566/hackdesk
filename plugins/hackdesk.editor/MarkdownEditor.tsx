@@ -281,6 +281,7 @@ function createEditorContract(runtime: EditorRuntime, view: EditorView): Editor 
       view.focus();
     },
     openSearch: () => void openSearchPanel(view),
+    setCursor: position => view.dispatch({ selection: { anchor: position }, scrollIntoView: true }),
     revealText: query => revealWithRuntime(runtime, () => revealTextInEditor(view, query)),
     revealRange: (from, to, expectedText) => (
       revealWithRuntime(runtime, () => revealExpectedRangeInEditor(view, from, to, expectedText))
