@@ -1,7 +1,8 @@
 import { lazy } from 'react';
 
 import { toast } from '@/components/ui/toast';
-import type { PluginApi } from '@/core/plugin-api';
+import type { PluginApi, ViewComponent } from '@/core/plugin-api';
+import type { PluginView } from '@/core/plugin-manifest';
 import { loadPlugins } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { sanitizeFileName } from '@/lib/electron-note-portability';
@@ -82,8 +83,19 @@ export function runPluginCommand(commandId: string, args?: unknown) {
 }
 
 /** The sections plugins add to Note Details. A plugin's code loads when its section is first shown. */
-export const detailsSections = builtInPlugins.slots.list('details').map(({ id, title }) => ({
+export const detailsSections = builtInPlugins.slots.list().map(({ id, title }) => ({
   id,
   title,
   Component: lazy(async () => ({ default: await builtInPlugins.slots.load(id) })),
+}));
+
+export type DocumentViewEntry = Pick<PluginView, 'id' | 'title' | 'icon' | 'noteType'> & { Component: ViewComponent };
+
+/** The views plugins have for notes, besides the editor. A plugin's code loads when its view is first shown. */
+export const documentViews: DocumentViewEntry[] = builtInPlugins.views.list().map(({ id, title, icon, noteType }) => ({
+  id,
+  title,
+  icon,
+  noteType,
+  Component: lazy(async () => ({ default: await builtInPlugins.views.load(id) })),
 }));

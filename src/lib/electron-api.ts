@@ -402,7 +402,7 @@ export type UpdateFolderInput = {
   parentFolderId?: string | null;
 };
 
-/** A command a built-in plugin declares in its `plugin.json`, such as `hackdesk.export.markdown`. */
+/** A command or view a built-in plugin declares in its `plugin.json`, such as `hackdesk.export.markdown`. */
 export type PluginCommandId = `hackdesk.${string}`;
 
 export type ElectronActionId =

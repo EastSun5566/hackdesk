@@ -174,6 +174,7 @@ describe('electron action registry', () => {
       label: 'Export Note as Markdown',
     });
     expect(getElectronAction('hackdesk.export.markdown').menuAccelerator).toBeUndefined();
+    expect(getElectronAction('hackdesk.slides.view')).toMatchObject({ label: 'Show Slides', icon: 'slides', scope: 'editor' });
     expect(getElectronAction('attach-image')).toMatchObject({
       label: 'Attach Image...',
     });

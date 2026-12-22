@@ -95,6 +95,7 @@ function createOptions(overrides: Partial<WorkbenchActionHandlersOptions> = {}):
     duplicateActiveTab: vi.fn(),
     openBlankTab: vi.fn(),
     runPluginCommand: vi.fn(),
+    showTabView: vi.fn(),
     focusNextPane: vi.fn(),
     focusPaneToward: vi.fn(),
     togglePaneZoom: vi.fn(),
@@ -218,6 +219,23 @@ describe('useWorkbenchActionHandlers', () => {
     result.current.moveTab(-1);
     result.current.moveTab(1);
     expect(options.reorderTab).not.toHaveBeenCalled();
+  });
+
+  it('shows the active tab in a view, and back in the editor when it already is', () => {
+    const options = createOptions();
+    const { result, rerender } = renderHook((next: typeof options) => useWorkbenchActionHandlers(next), { initialProps: options });
+    result.current.toggleView('hackdesk.slides.view');
+    expect(options.showTabView).toHaveBeenLastCalledWith('tab-1', 'hackdesk.slides.view');
+
+    const tab = options.activeTab as Extract<typeof options.activeTab, { noteId: string }>;
+    rerender({ ...options, activeTab: { ...tab, view: 'hackdesk.slides.view' } });
+    result.current.toggleView('hackdesk.slides.view');
+    expect(options.showTabView).toHaveBeenLastCalledWith('tab-1', null);
+
+    vi.mocked(options.showTabView).mockClear();
+    rerender({ ...options, activeTab: { kind: 'blank', tabId: 'tab-2' } as typeof options.activeTab });
+    result.current.toggleView('hackdesk.slides.view');
+    expect(options.showTabView).not.toHaveBeenCalled();
   });
 
   it('asks the active pane to open its Rename Note dialog', () => {

@@ -49,7 +49,7 @@ export const LEADER_KEYS: Record<string, LeaderEntry> = {
     label: 'View',
     keys: {
       s: 'toggle-navigator', f: 'toggle-hack-mode', d: 'toggle-inspector', t: 'toggle-theme', k: 'toggle-key-hints',
-      c: 'toggle-book-contents',
+      c: 'toggle-book-contents', l: 'hackdesk.slides.view',
     },
   },
   a: { label: 'AI', keys: { a: 'ai-assist', q: 'ask-notes', d: 'dictate' } },

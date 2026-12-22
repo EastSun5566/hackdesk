@@ -65,6 +65,7 @@ type WorkspaceActions = {
   handleCopyNoteMarkdownLink: ElectronHomeWorkspaceProps['navigator']['actions']['onCopyNoteMarkdownLink'];
   handleDeleteRequest: ElectronHomeWorkspaceProps['navigator']['actions']['onDeleteNote'];
   handleDuplicateNote: ElectronHomeWorkspaceProps['navigator']['actions']['onDuplicateNote'];
+  showTabView: (tabId: string, viewId: string | null) => void;
   handleExportNoteMarkdown: ElectronHomeWorkspaceProps['navigator']['actions']['onExportNoteMarkdown'];
   handleImportMarkdownNote: ElectronHomeWorkspaceProps['navigator']['actions']['onImportMarkdown'];
   handleCreateNoteFromTemplate: () => void;
@@ -569,6 +570,8 @@ export function useHomeWorkspaceProps({
       onTitleChange: documents.handleDocumentTitleChange,
       onContentChange: documents.handleDocumentContentChange,
       onToggleInspector: toggleInspectorCollapsed,
+      onShowView: (tab, viewId) => actions.showTabView(tab.tabId, viewId),
+      onViewStateChange: (tab, viewId, state) => noteWorkspace.setTabViewState(tab.tabId, viewId, state),
       onCopyDraft: actions.copyDraftText,
       onExportDraft: actions.exportDraftText,
       // A new draft never reuses the original note's identity.

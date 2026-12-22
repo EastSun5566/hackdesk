@@ -1,0 +1,20 @@
+{
+  "id": "hackdesk.slides",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Slides",
+  "description": "Shows a note as slides in its tab.",
+  "contributes": {
+    "views": [
+      {
+        "id": "hackdesk.slides.view",
+        "title": "Slides",
+        "description": "Show the selected note as slides in its tab, split at --- lines. Again for the editor.",
+        "keywords": ["slide", "slides", "deck", "preview", "reveal", "view"],
+        "icon": "slides",
+        "match": { "language": "markdown" },
+        "noteType": "slide"
+      }
+    ]
+  }
+}

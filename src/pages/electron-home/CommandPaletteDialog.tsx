@@ -1,14 +1,13 @@
 import { useContext, useMemo, useRef } from 'react';
+import { PluginIcon } from './PluginIcon';
 import { ActionShortcutContext } from './ActionShortcutContext';
 import {
-  Puzzle,
   BookOpen,
   Copy,
   FolderInput,
   LayoutTemplate,
   FileText,
   FileArchive,
-  Download,
   Folder,
   FolderOpen,
   FolderSearch,
@@ -93,7 +92,6 @@ import {
   type ElectronActionContext,
   type ElectronActionDefinition,
 } from '@/lib/electron-actions';
-import type { CommandIcon } from '@/core/plugin-manifest';
 import type { ElectronActionId, PluginCommandId } from '@/lib/electron-api';
 import {
   getQuickOpenActionResults,
@@ -248,14 +246,9 @@ function getSettingsCommands(query: string) {
   })), query);
 }
 
-/** For plugin commands, by the name in `plugin.json`. */
-const COMMAND_ICONS: Record<CommandIcon, ReactNode> = {
-  download: <Download className="h-4 w-4" />,
-};
-
 function getActionIcon({ id, icon }: ElectronActionDefinition) {
   if (!isPluginCommand(id)) return ACTION_ICONS[id];
-  return icon ? COMMAND_ICONS[icon] : <Puzzle className="h-4 w-4" />;
+  return <PluginIcon name={icon} />;
 }
 
 const ACTION_ICONS: Record<Exclude<ElectronActionId, PluginCommandId>, ReactNode> = {

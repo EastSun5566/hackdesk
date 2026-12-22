@@ -36,11 +36,12 @@ describe('renderSlides', () => {
       '<script>alert(1)</script>',
       '<img src="x" onerror="alert(1)">',
       '<iframe src="https://example.com"></iframe>',
+      '<div popover="manual">Over the window</div><button popovertarget="x">Open</button>',
       '<!-- .slide: data-background-iframe="https://example.com" -->',
       '<a href="https://example.com" data-preview-link>Site</a>',
     ].join('\n'));
 
-    expect(section!.querySelector('script, iframe, [onerror], [data-preview-link]')).toBeNull();
+    expect(section!.querySelector('script, iframe, [onerror], [data-preview-link], [popover], [popovertarget]')).toBeNull();
     expect(section!.hasAttribute('data-background-iframe')).toBe(false);
   });
 

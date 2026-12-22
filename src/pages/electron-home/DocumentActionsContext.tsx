@@ -38,6 +38,9 @@ export type WorkbenchDocumentActions = {
   onTitleChange: (tab: OpenNoteTab, title: string) => void;
   onContentChange: (tab: OpenNoteTab, content: string) => void;
   onToggleInspector: (paneId?: string) => void;
+  /** Shows the tab's note in a plugin's view, or with null in the editor, and focuses it. */
+  onShowView: (tab: OpenNoteTab, viewId: string | null) => void;
+  onViewStateChange: (tab: OpenNoteTab, viewId: string, state: unknown) => void;
   onCopyDraft: (content: string) => void;
   onExportDraft: (title: string, content: string) => void;
   onOpenAsNewDraft: (title: string, content: string, paneId: string) => void;
@@ -79,7 +82,7 @@ export function PaneDocumentActions({ tab, paneId, children }: { tab: OpenNoteTa
   const onShareOpenChange = useCallback((open: boolean) => overlayControls.set('share', open), [overlayControls]);
   const onVersionsOpenChange = useCallback((open: boolean) => overlayControls.set('versions', open), [overlayControls]);
   const actions = useMemo<DocumentDetailActions>(() => {
-    const { onSave, onAttachImage, onCancelImageUpload, onTitleChange, onContentChange, onOpenAsNewDraft, onToggleInspector } = workbench;
+    const { onSave, onAttachImage, onCancelImageUpload, onTitleChange, onContentChange, onOpenAsNewDraft, onToggleInspector, onShowView, onViewStateChange } = workbench;
     return {
       onOpenEditor: workbench.onOpenEditor,
       onOpenExternal: workbench.onOpenExternal,
@@ -99,6 +102,12 @@ export function PaneDocumentActions({ tab, paneId, children }: { tab: OpenNoteTa
       onSaveSharing: workbench.onSaveSharing,
       onDelete: workbench.onDelete,
       onToggleInspector: () => onToggleInspector(paneId),
+      onShowView: (viewId) => {
+        if (tab) onShowView(tab, viewId);
+      },
+      onViewStateChange: (viewId, state) => {
+        if (tab) onViewStateChange(tab, viewId, state);
+      },
       onOpenAsNewDraft: (title, content) => onOpenAsNewDraft(title, content, paneId),
       onSave: (input, options) => {
         if (tab) onSave(tab, input, options);

@@ -6,8 +6,12 @@ import type { Slide, SlideDeck } from './deck';
 
 // `.slide:` and `.element:` comments may set only these attributes.
 const COMMENT_ATTRIBUTE = /^(?:data-[\w-]+|id|class|style)$/i;
-// reveal.js would load these in a frame inside the presentation window.
-const FORBIDDEN_ATTRIBUTES = ['data-background-iframe', 'data-preview-link'];
+const FORBIDDEN_ATTRIBUTES = [
+  // reveal.js would load these in a frame inside HackDesk.
+  'data-background-iframe', 'data-preview-link',
+  // A popover shows above the whole window.
+  'popover', 'popovertarget',
+];
 
 /** Renders a deck as reveal.js `<section>`s: one per slide, nested for vertical slides. */
 export function renderSlides(deck: Pick<SlideDeck, 'stacks' | 'breaks'>): HTMLElement[] {

@@ -4,7 +4,7 @@ import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 
 /**
  * `plugin.json`, as RFC 0001 describes it. Only the parts HackDesk can act on are accepted: a field
- * from the RFC that isn't supported yet (slots, settings, `when`, …) is an error, not silently
+ * from the RFC that isn't supported yet (settings, fences, `when`, …) is an error, not silently
  * ignored, so a plugin never seems to declare something that does nothing.
  */
 
@@ -15,17 +15,22 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
 
-/** The icons HackDesk has for commands. A new one is added when a plugin needs it. */
-const COMMAND_ICONS = ['download'] as const;
-export type CommandIcon = (typeof COMMAND_ICONS)[number];
+/** The icons HackDesk has for plugins. A new one is added when a plugin needs it. */
+const PLUGIN_ICONS = ['download', 'slides'] as const;
+export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
-const commandSchema = z.strictObject({
+/** What the palette and Settings show of a command or a view. */
+const listed = {
   id: z.string(),
   title: z.string().trim().min(1).max(80),
   /** What it does, in a sentence. The palette and Settings search it, and `keywords`, too. */
   description: z.string().trim().max(200).default(''),
   keywords: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
-  icon: z.enum(COMMAND_ICONS).optional(),
+  icon: z.enum(PLUGIN_ICONS).optional(),
+};
+
+const commandSchema = z.strictObject({
+  ...listed,
   /** What the command needs. Without it, the command is dimmed and says why. */
   when: z.literal('note').optional(),
 });
@@ -44,6 +49,15 @@ const slotEntrySchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
 });
 
+/** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
+const viewSchema = z.strictObject({
+  ...listed,
+  /** What it can show. */
+  match: z.strictObject({ language: z.literal('markdown') }),
+  /** Notes of this HackMD type, such as `type: slide`, have a button for the view in their header. */
+  noteType: z.literal('slide').optional(),
+});
+
 const manifestSchema = z.strictObject({
   id: pluginIdSchema,
   version: z.string().regex(SEMVER, 'Use a semantic version, like 0.1.0.'),
@@ -54,13 +68,15 @@ const manifestSchema = z.strictObject({
     commands: z.array(commandSchema).max(200).default([]),
     keybindings: z.array(keybindingSchema).max(200).default([]),
     slots: z.array(slotEntrySchema).max(50).default([]),
-  }).default({ commands: [], keybindings: [], slots: [] }),
+    views: z.array(viewSchema).max(50).default([]),
+  }).default({ commands: [], keybindings: [], slots: [], views: [] }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.string()).default([]),
 });
 
 export type PluginManifest = z.infer<typeof manifestSchema>;
 export type PluginSlotEntry = z.infer<typeof slotEntrySchema>;
+export type PluginView = z.infer<typeof viewSchema>;
 
 function issue(path: (string | number)[], message: string) {
   return new Error(`${path.join('.')}: ${message}`);
@@ -87,7 +103,7 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   }
 
   const ids = new Set<string>();
-  for (const kind of ['commands', 'slots'] as const) {
+  for (const kind of ['commands', 'slots', 'views'] as const) {
     manifest.contributes[kind].forEach(({ id }, index) => {
       const name = id.startsWith(`${manifest.id}.`) ? id.slice(manifest.id.length + 1) : null;
       if (name === null || !CONTRIBUTION_NAME.test(name)) {
