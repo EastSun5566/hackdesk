@@ -1,6 +1,5 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { toDocumentText } from '@/core/documents/document';
 import { openDocument } from '@/core/documents/open-documents';
 import type { PluginDocument, ViewDocument } from '@/core/plugin-api';
 import { useLatest } from '@/lib/use-latest';
@@ -8,6 +7,7 @@ import { useLatest } from '@/lib/use-latest';
 /**
  * The note a view shows, for the view to read and edit. The view works on the note's one document, as
  * its editors do: an edit in one shows in the others at once, and the workspace saves it like typing.
+ * It is null until the document is open, which is before the first paint, so a view can always edit.
  */
 export function useViewDocument({ note: { uri, title, text: content }, documentKey, viewId, onContentChange }: {
   /** The note as the workspace holds it. */
@@ -16,15 +16,12 @@ export function useViewDocument({ note: { uri, title, text: content }, documentK
   documentKey: string | null;
   viewId: string;
   onContentChange: (content: string) => void;
-}): ViewDocument {
+}): ViewDocument | null {
   const ownKey = useId();
   const key = documentKey ?? ownKey;
   const latest = useLatest({ content, onContentChange });
   const openRef = useRef<ReturnType<typeof openDocument> | null>(null);
-  const [shown, setShown] = useState<Pick<ViewDocument, 'text' | 'edit'>>(() => ({
-    text: toDocumentText(content).toString(),
-    edit: () => { throw new Error('The view is not on screen yet, so it cannot edit its note.'); },
-  }));
+  const [shown, setShown] = useState<Pick<ViewDocument, 'text' | 'edit'> | null>(null);
 
   useLayoutEffect(() => {
     const opened = openDocument(key, latest.current.content, (next) => latest.current.onContentChange(next));
@@ -53,5 +50,5 @@ export function useViewDocument({ note: { uri, title, text: content }, documentK
 
   useLayoutEffect(() => openRef.current?.takeContent(content), [content]);
 
-  return useMemo(() => ({ uri, title, ...shown }), [uri, title, shown]);
+  return useMemo(() => shown && { uri, title, ...shown }, [uri, title, shown]);
 }

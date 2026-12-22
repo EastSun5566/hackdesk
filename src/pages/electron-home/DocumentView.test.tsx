@@ -1,4 +1,4 @@
-import { createRef } from 'react';
+import { createRef, useLayoutEffect } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
@@ -78,6 +78,29 @@ describe('a note in a view', () => {
     act(() => editor().dispatch({ changes: { from: 14, insert: '!' } }));
     expect(current().text).toBe('# First\n\n# Two!');
     expect(onContentChange.mock.calls).toEqual([['# First\n\n# Two'], ['# First\n\n# Two!']]);
+  });
+
+  it('can be edited as the view opens', () => {
+    const onContentChange = vi.fn();
+    const Normalizer: ViewComponent = ({ document }) => {
+      useLayoutEffect(() => {
+        if (!document.text.startsWith('# ')) document.edit({ from: 0, insert: '# ' });
+      }, [document]);
+      return <pre>{document.text}</pre>;
+    };
+    render(
+      <DocumentView
+        frameRef={createRef<HTMLDivElement>()}
+        view={{ id: 'acme.a.normalizer', title: 'Normalizer', Component: Normalizer }}
+        note={{ uri: 'draft://d1', title: 'Note', text: 'Plan' }}
+        documentKey={null}
+        state={undefined}
+        onContentChange={onContentChange}
+        onStateChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Normalizer' })).toHaveTextContent('# Plan');
+    expect(onContentChange.mock.calls).toEqual([['# Plan']]);
   });
 
   it('edits the place it was drawn with, though the note has changed since', () => {

@@ -50,10 +50,12 @@ export function DocumentView({ frameRef, view: { id, title, Component }, note, d
       className="relative isolate flex min-h-0 min-w-0 flex-1 outline-none contain-strict"
     >
       <PluginBoundary title={title} className="m-auto p-4 text-sm text-text-subtle">
-        <Suspense fallback={null}>
-          <Component document={document} state={state} setState={setState} />
-          <Loaded onLoaded={passFocusOn} />
-        </Suspense>
+        {document ? (
+          <Suspense fallback={null}>
+            <Component document={document} state={state} setState={setState} />
+            <Loaded onLoaded={passFocusOn} />
+          </Suspense>
+        ) : null}
       </PluginBoundary>
     </div>
   );
