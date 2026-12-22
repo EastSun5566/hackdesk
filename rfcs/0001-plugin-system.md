@@ -118,6 +118,9 @@ doc.edit([{ from: 0, to: 0, insert: "# Plan\n" }]);
 doc.onDidChange(({ changes, version, origin }) => { /* ... */ });
 ```
 
+`edit` takes positions in `doc.text`, for every edit in the list. A view that was drawn before someone else's change still
+edits the right place, because the core moves its edit over that change.
+
 Saving belongs to the core: it asks the resource's provider to write the text and owns the "unsaved changes" state,
 autosave and conflict handling. A view never writes a resource itself.
 

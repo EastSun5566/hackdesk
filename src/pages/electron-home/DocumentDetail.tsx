@@ -715,7 +715,9 @@ function ActiveDocumentDetail({
             key={`${editorKey}:${view.id}`}
             frameRef={viewFrameRef}
             view={view}
-            document={viewedDocument}
+            note={viewedDocument}
+            documentKey={documentState.documentKey}
+            onContentChange={actions.onContentChange}
             state={documentState.viewStates?.[view.id]}
             onStateChange={actions.onViewStateChange}
           />

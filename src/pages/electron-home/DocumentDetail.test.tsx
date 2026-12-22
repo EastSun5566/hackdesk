@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_SIDE_PADDING } from '@/lib/editor-content-layout';
 import { toast } from '@/components/ui/toast';
+import { openDocument } from '@/core/documents/open-documents';
 import type { ViewComponent } from '@/core/plugin-api';
 import type { DocumentSummary, NoteComment } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
@@ -33,7 +34,10 @@ const markdownEditorMounts = vi.hoisted(() => ({ nextId: 0 }));
 vi.mock('./built-in-plugins', async (importOriginal) => {
   const { lazy } = await import('react');
   const Board: ViewComponent = ({ document, state, setState }) => (
-    <button type="button" onClick={() => setState({ row: 2 })}>{`Board of ${document.text} at ${JSON.stringify(state)}`}</button>
+    <>
+      <button type="button" onClick={() => setState({ row: 2 })}>{`Board of ${document.text} at ${JSON.stringify(state)}`}</button>
+      <button type="button" onClick={() => document.edit({ from: 0, insert: '# ' })}>Make it a heading</button>
+    </>
   );
   return {
     ...await importOriginal<typeof import('./built-in-plugins')>(),
@@ -295,6 +299,15 @@ describe('DocumentDetail', () => {
 
       rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: 'acme.gone.view' } });
       expect(screen.getByLabelText('Markdown editor')).toHaveValue('# Text');
+    });
+
+    it('edits the note from its view, in the document its editors share', () => {
+      const { props } = renderDocumentDetail({ documentState: { uri, documentKey: 'note:shared', content: 'Text', view: 'acme.a.board' } });
+      const editor = openDocument('note:shared', 'Text', vi.fn());
+      fireEvent.click(screen.getByRole('button', { name: 'Make it a heading' }));
+      expect(props.actions.onContentChange).toHaveBeenCalledWith('# Text');
+      expect(editor.document.text.toString()).toBe('# Text');
+      editor.close();
     });
 
     it('gives the view the focus meant for the note', () => {
