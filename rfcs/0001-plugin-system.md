@@ -219,7 +219,7 @@ This is the whole list. Anything not here is not public.
 | API | Where | What |
 | --- | --- | --- |
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
-| `hd.documents` | both | `open(uri)`, `active()`, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
+| `hd.documents` | both | `open(uri)`, `active()`, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `uri`, `title`, `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
 | `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document and its saved state. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
@@ -324,10 +324,11 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.palette` | The command palette and the leader menu. |
 | `hackdesk.ai`, `hackdesk.dictation` | AI actions and dictation. |
 | `hackdesk.tray`, `hackdesk.quick-capture` | The tray and Quick Hack. |
+| `hackdesk.export` | The Export Note as Markdown command. |
 
 When a built-in plugin needs something the API doesn't have, we add proposed API rather than reach into the core.
 
-`hackdesk.hackmd` needs the first of these, because the core keeps the HackMD tokens:
+`hackdesk.hackmd` needs one, because the core keeps the HackMD tokens:
 
 | Proposed API | Where | What |
 | --- | --- | --- |
@@ -336,6 +337,12 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 `hackdesk.hackmd` gets this API in every build, releases included. No other plugin gets it, not even in a development
 build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:
 operations on notes, folders and teams, not `request`.
+
+`hackdesk.export` needs another:
+
+| Proposed API | Where | What |
+| --- | --- | --- |
+| `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
 
 ## Loading and reloading
 

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
 import { loadPlugins } from '@/core/plugins';
+import { pluginServices as services } from '@/core/plugins.test-utils';
 
 import { usePluginCommands } from './usePluginCommands';
 
@@ -32,7 +33,7 @@ function plugins() {
         },
       }),
     },
-  }, { builtIn: false });
+  }, { builtIn: false, services });
 }
 
 describe('usePluginCommands', () => {

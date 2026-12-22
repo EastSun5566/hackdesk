@@ -1,0 +1,82 @@
+import { useCallback, useLayoutEffect, useRef } from 'react';
+
+import type { PluginDocument } from '@/core/plugin-api';
+import { parseResourceUri } from '@/core/resource-uri';
+import type { HackDeskElectronAPI } from '@/lib/electron-api';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
+
+import { getNoteResourceUri, getTabResourceUri, type LocalNoteLocation } from './agent-editor-snapshot';
+import { providePluginDocuments } from './built-in-plugins';
+import { isDraftNoteTab, type NoteIdentity, type OpenNoteTab } from './note-workspace';
+import type { useWorkbenchDocuments } from './useWorkbenchDocuments';
+
+/**
+ * Gives plugins the window's notes as `hd.documents` (RFC 0001, API v1). Returns a function that
+ * names a note for them, or null when nothing says where it is.
+ */
+export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localSnapshots, workbenchDocuments }: {
+  api?: HackDeskElectronAPI;
+  activeTab: OpenNoteTab | null;
+  tabs: Record<string, OpenNoteTab>;
+  findLocalNote: (noteId: string) => LocalNoteLocation | null;
+  /** The Local Vault folders on screen. */
+  localSnapshots: readonly Pick<LocalVaultSnapshot, 'vaultId' | 'notes'>[];
+  workbenchDocuments: Pick<ReturnType<typeof useWorkbenchDocuments>, 'getTabContent' | 'getTabDocument' | 'getTabTitle' | 'isTabDirty'>;
+}) {
+  const { getTabContent, getTabDocument, getTabTitle, isTabDirty } = workbenchDocuments;
+
+  // Where each open Local Vault note was last seen. A note whose file is deleted keeps its URI while it
+  // is open, so its text can still be read.
+  const lastLocations = useRef(new Map<string, LocalNoteLocation>());
+  const locateNote = useCallback(
+    (noteId: string) => findLocalNote(noteId) ?? lastLocations.current.get(noteId) ?? null,
+    [findLocalNote],
+  );
+  const getNoteUri = useCallback((note: NoteIdentity) => getNoteResourceUri(note, locateNote), [locateNote]);
+  useLayoutEffect(() => {
+    const locations = new Map<string, LocalNoteLocation>();
+    for (const tab of Object.values(tabs)) {
+      const location = 'noteId' in tab ? locateNote(tab.noteId) : null;
+      if ('noteId' in tab && location) locations.set(tab.noteId, location);
+    }
+    lastLocations.current = locations;
+  }, [locateNote, tabs]);
+
+  /** What a tab shows, or null while its note hasn't loaded. */
+  function readTab(tab: OpenNoteTab): PluginDocument | null {
+    const uri = getTabResourceUri(tab, locateNote);
+    if (!uri || !(isDraftNoteTab(tab) || getTabDocument(tab) || isTabDirty(tab))) return null;
+    return { uri, title: getTabTitle(tab), text: getTabContent(tab) };
+  }
+
+  async function open(uri: string): Promise<PluginDocument> {
+    // A tab in the background may show an old copy, so its note is read again unless it has unsaved text.
+    const tab = Object.values(tabs).find((candidate) => (
+      getTabResourceUri(candidate, locateNote) === uri
+      && (candidate.tabId === activeTab?.tabId || isDraftNoteTab(candidate) || isTabDirty(candidate))
+    ));
+    const shown = tab && readTab(tab);
+    if (shown) return shown;
+
+    const ref = parseResourceUri(uri);
+    if (api && ref?.scheme === 'hackmd') {
+      const result = await api.hackmd.getNote(ref.noteId, ref.teamPath);
+      if (result.source === 'error') throw new Error(result.error);
+      return { uri, title: result.data.title, text: result.data.content };
+    }
+    if (api && ref?.scheme === 'vault') {
+      const note = localSnapshots.find((snapshot) => snapshot.vaultId === ref.vaultId)?.notes
+        .find((candidate) => candidate.relativePath === ref.path);
+      if (note) {
+        const { title, content } = await api.localVault.readNote(note.id);
+        return { uri, title, text: content };
+      }
+    }
+    throw new Error(`There is no note at ${uri}.`);
+  }
+
+  // Every render, so a plugin always reads what the window shows now.
+  useLayoutEffect(() => providePluginDocuments({ active: () => activeTab && readTab(activeTab), open }));
+
+  return getNoteUri;
+}

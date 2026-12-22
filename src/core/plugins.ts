@@ -1,15 +1,9 @@
-import { createCommandRegistry, type CommandHandler } from './commands';
+import { createCommandRegistry } from './commands';
+import type { PluginApi } from './plugin-api';
 import { parsePluginManifest } from './plugin-manifest';
 
-/** What a plugin's `ui.ts` receives. It grows with the API in RFC 0001; this is the part that exists. */
-export type PluginApi = {
-  commands: {
-    /** Handles a command this plugin's `plugin.json` declares. Returns a function that stops handling it. */
-    handle: (commandId: string, handler: CommandHandler) => () => void;
-    /** Runs any command, the plugin's own or another plugin's. */
-    run: (commandId: string, args?: unknown) => Promise<unknown>;
-  };
-};
+/** What the app gives plugins besides commands. */
+type PluginServices = Omit<PluginApi, 'commands'>;
 
 type PluginModule = { default: (hd: PluginApi) => void };
 
@@ -34,7 +28,10 @@ function message(error: unknown) {
  * Loads plugins from their files. A plugin that fails to load or activate is turned off for this
  * run and listed in `failures`; the others keep working (RFC 0001, Loading and reloading).
  */
-export function loadPlugins({ manifests, entries }: PluginSources, { builtIn }: { builtIn: boolean }) {
+export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, services }: {
+  builtIn: boolean;
+  services: PluginServices;
+}) {
   const failures: PluginFailure[] = [];
   const entryByPlugin = new Map(Object.entries(entries).map(([path, load]) => [folderOf(path), load]));
 
@@ -50,6 +47,7 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn }: 
     const module = await load() as Partial<PluginModule>;
     if (typeof module.default !== 'function') throw new Error('ui.ts must export a default function.');
     module.default({
+      ...services,
       commands: {
         handle: (commandId, handler) => commands.handle(pluginId, commandId, handler),
         run: (commandId, args) => commands.run(commandId, args),
@@ -69,14 +67,4 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn }: 
   }
 
   return { commands, failures };
-}
-
-/** The plugins in this repository's `plugins/` folder, bundled with the app. */
-export const builtInPlugins = loadPlugins({
-  manifests: import.meta.glob('/plugins/*/plugin.json', { eager: true, import: 'default' }),
-  entries: import.meta.glob('/plugins/*/ui.{ts,tsx}'),
-}, { builtIn: true });
-
-for (const failure of builtInPlugins.failures) {
-  console.error(`Built-in plugin ${failure.plugin} failed to load: ${failure.error}`);
 }

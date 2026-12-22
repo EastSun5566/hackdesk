@@ -10,7 +10,8 @@ function sanitizeFileNameCharacter(character: string) {
   return character.charCodeAt(0) <= 31 || UNSAFE_FILE_NAME_CHARS.has(character) ? '-' : character;
 }
 
-export function sanitizeMarkdownFileName(title: string) {
+/** A title as a file name without its extension. */
+export function sanitizeFileName(title: string) {
   const baseName = title
     .trim()
     .split('')
@@ -21,7 +22,11 @@ export function sanitizeMarkdownFileName(title: string) {
     .slice(0, 120)
     .trim();
 
-  return `${baseName || 'Untitled'}.md`;
+  return baseName || 'Untitled';
+}
+
+export function sanitizeMarkdownFileName(title: string) {
+  return `${sanitizeFileName(title)}.md`;
 }
 
 function cleanMarkdownHeadingText(value: string) {

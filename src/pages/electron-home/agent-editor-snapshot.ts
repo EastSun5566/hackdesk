@@ -12,7 +12,7 @@ import type { NoteSearchScope } from '@/lib/note-index';
 import { formatResourceUri } from '@/core/resource-uri';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
-import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
+import type { NoteIdentity, NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 
 const ACTIVE_EDITOR_SELECTOR = '[data-active-pane="true"] [data-hackdesk-focus="editor"] .cm-content';
 
@@ -49,11 +49,16 @@ export type LocalNoteLocation = { vaultId: string; relativePath: string };
 export function getTabResourceUri(tab: OpenNoteTab, findLocalNote: (noteId: string) => LocalNoteLocation | null) {
   if (tab.kind === 'blank') return null;
   if (tab.kind === 'draft') return formatResourceUri({ scheme: 'draft', draftId: tab.draftId });
-  if (tab.teamPath === LOCAL_VAULT_TEAM_PATH) {
-    const location = findLocalNote(tab.noteId);
+  return getNoteResourceUri({ id: tab.noteId, teamPath: tab.teamPath }, findLocalNote);
+}
+
+/** The resource URI of a saved note; null for a Local Vault note whose folder no longer lists it. */
+export function getNoteResourceUri(note: NoteIdentity, findLocalNote: (noteId: string) => LocalNoteLocation | null) {
+  if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
+    const location = findLocalNote(note.id);
     return location ? formatResourceUri({ scheme: 'vault', vaultId: location.vaultId, path: location.relativePath }) : null;
   }
-  return formatResourceUri({ scheme: 'hackmd', noteId: tab.noteId, teamPath: tab.teamPath });
+  return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.teamPath ?? null });
 }
 
 /** What the window shows, for an agent: its tabs pane by pane, and the active note's text and selection. */

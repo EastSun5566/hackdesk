@@ -65,7 +65,6 @@ type WorkspaceActions = {
   handleCopyNoteMarkdownLink: ElectronHomeWorkspaceProps['navigator']['actions']['onCopyNoteMarkdownLink'];
   handleDeleteRequest: ElectronHomeWorkspaceProps['navigator']['actions']['onDeleteNote'];
   handleDuplicateNote: ElectronHomeWorkspaceProps['navigator']['actions']['onDuplicateNote'];
-  handleExportMarkdown: WorkbenchDocumentActions['onExportMarkdown'];
   handleExportNoteMarkdown: ElectronHomeWorkspaceProps['navigator']['actions']['onExportNoteMarkdown'];
   handleImportMarkdownNote: ElectronHomeWorkspaceProps['navigator']['actions']['onImportMarkdown'];
   handleCreateNoteFromTemplate: () => void;
@@ -531,7 +530,7 @@ export function useHomeWorkspaceProps({
       onRevealInFinder: localVaultActions.revealLocalNote,
       onCopyLink: actions.handleCopyNoteLink,
       onCopyMarkdownLink: actions.handleCopyNoteMarkdownLink,
-      onExportMarkdown: actions.handleExportMarkdown,
+      onExportMarkdown: actions.handleExportNoteMarkdown,
       onReadComparison: (document, signal) => readComparisonSource(api, document, signal, localVaultId),
       onReloadFromDisk: localDocumentRecovery.reloadFromDisk,
       onReloadFromHackmd: remoteDocumentRecovery.reloadFromHackmd,

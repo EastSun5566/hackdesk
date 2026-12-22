@@ -10,16 +10,22 @@ plugins/
     ui.ts         optional: runs in each window when one of its commands first runs
 ```
 
-`src/core/plugins.ts` reads every `plugin.json` when the app is built. A plugin's `ui.ts` exports a default function
+`src/pages/electron-home/built-in-plugins.ts` reads every `plugin.json` when the app is built. A plugin's `ui.ts` exports a default function
 that receives `hd` and handles the commands its `plugin.json` declares:
 
 ```ts
-export default (hd) => {
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
   hd.commands.handle('hackdesk.example.hello', () => {
-    // …
+    const note = hd.documents.active();
+    hd.ui.notify(note ? `Hello from ${note.title}.` : 'Hello.');
   });
-};
+});
 ```
+
+`@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
+`src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` is a small example to copy.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.

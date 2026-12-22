@@ -4,6 +4,7 @@
     "src/App.tsx",
     "src/routes.tsx",
     "src/pages/index.ts",
+    "plugins/*/ui.{ts,tsx}",
     "src/components/ui/select.tsx",
     "electron/src/main/index.ts",
     "electron/src/preload/index.ts",
@@ -17,6 +18,7 @@
   ],
   "project": [
     "src/**/*.{ts,tsx}",
+    "plugins/**/*.{ts,tsx}",
     "electron/src/**/*.ts",
     "scripts/**/*.ts",
     "docs/**/*.ts"
