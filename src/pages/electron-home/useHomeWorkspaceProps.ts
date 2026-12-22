@@ -23,7 +23,7 @@ import type { WorkbenchDocumentActions } from './DocumentActionsContext';
 import type { HomeLocalVaultActions } from './useHomeLocalVaultActions';
 import type { EditorRequest } from './useWorkbenchEditorRequests';
 import type { WorkspaceScope } from './types';
-import { isDraftNoteTab, type OpenNoteTab } from './note-workspace';
+import { getTabDraft, isDraftNoteTab, type DraftOpenNoteTab } from './note-workspace';
 import type { useElectronHomeStatus } from './useElectronHomeStatus';
 import type { useElectronNoteMutations } from './useElectronNoteMutations';
 import type { useLocalDocumentRecovery } from './useLocalDocumentRecovery';
@@ -52,7 +52,7 @@ type LocalDocumentRecovery = ReturnType<typeof useLocalDocumentRecovery>;
 type RemoteDocumentRecovery = ReturnType<typeof useRemoteDocumentRecovery>;
 
 type WorkspaceActions = {
-  saveDraftNote: (tab: OpenNoteTab, input: { title?: string; content?: string }) => void;
+  saveDraftNote: (tab: DraftOpenNoteTab, input: { title?: string; content?: string }) => void;
   /** Zooms or restores the target pane (defaulting to active pane), saying how to restore it. */
   togglePaneZoom: (paneId?: string) => void;
   attachImageToTab: WorkbenchDocumentActions['onAttachImage'];
@@ -547,10 +547,9 @@ export function useHomeWorkspaceProps({
             note: document,
             input,
             intent: 'content',
-            tabId: tab.tabId,
             successMessage: options?.successMessage,
             submittedDraft: {
-              ...noteWorkspace.state.drafts[tab.tabId],
+              ...getTabDraft(noteWorkspace.state, tab),
               title: input.title ?? document.title,
               content: input.content ?? document.content ?? '',
             },

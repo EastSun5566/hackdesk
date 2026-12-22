@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 import { readRecentNotes } from '@/lib/electron-recent-notes';
 
-import { readNoteWorkspaceLayoutStorage } from './note-workspace';
+import { readNoteWorkspaceLayoutStorage, type DraftOpenNoteTab } from './note-workspace';
+import { draftOf } from './note-workspace.test-utils';
 import { useElectronHomeRecentNotes } from './useElectronHomeRecentNotes';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { useWorkbenchClosePolicy } from './useWorkbenchClosePolicy';
@@ -41,7 +42,7 @@ function makeStorageUnavailable() {
   return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(unavailable);
 }
 
-const savedDraft = (scopeKey: string, tabId: string) => readNoteWorkspaceLayoutStorage(localStorage, scopeKey).drafts[tabId];
+const savedDraft = (scopeKey: string, tabId: string) => draftOf(readNoteWorkspaceLayoutStorage(localStorage, scopeKey), tabId);
 
 describe('workspace backup failures', () => {
   it.each([
@@ -59,7 +60,7 @@ describe('workspace backup failures', () => {
     act(() => { result.current.updateDraft(tabId, { title: 'A', content: 'Only in memory' }); });
     expect(() => act(() => { vi.advanceTimersByTime(250); })).not.toThrow();
     expect(result.current.backupFailed).toBe(true);
-    expect(result.current.state.drafts[tabId].content).toBe('Only in memory');
+    expect(draftOf(result.current.state, tabId).content).toBe('Only in memory');
 
     expect(() => rerender('B')).not.toThrow();
     expect(result.current.state.scopeKey).toBe('B');
@@ -68,7 +69,7 @@ describe('workspace backup failures', () => {
     rerender('A');
     expect(result.current.backupFailedInCurrentWorkspace).toBe(true);
     // The older disk backup must not replace the newer in-memory draft.
-    expect(result.current.state.drafts[tabId].content).toBe('Only in memory');
+    expect(draftOf(result.current.state, tabId).content).toBe('Only in memory');
 
     storage.mockRestore();
     vi.restoreAllMocks();
@@ -82,11 +83,12 @@ describe('workspace backup failures', () => {
     const { result, rerender } = renderHook(useNoteWorkspaceTabs, { initialProps: 'A' });
     act(() => { result.current.openDraftNote({ title: 'Submitted', content: 'Body' }); });
     const tabId = result.current.activeTab!.tabId;
+    const { draftId } = result.current.activeTab as DraftOpenNoteTab;
     const origin = result.current;
     rerender('B');
     const storage = failWrites();
     const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Body', teamPath: null, updatedAtMillis: 2 } as NoteSummary;
-    expect(() => act(() => { origin.materializeDraftNote(tabId, note, { title: 'Submitted', content: 'Body' }); })).not.toThrow();
+    expect(() => act(() => { origin.materializeDraftNote(draftId, note, { title: 'Submitted', content: 'Body' }); })).not.toThrow();
     expect(result.current.state.scopeKey).toBe('B');
     expect(result.current.backupFailed).toBe(true);
     expect(result.current.backupFailedInOtherWorkspace).toBe(true);
@@ -112,7 +114,7 @@ describe('workspace backup failures', () => {
 
     const restarted = renderHook(useNoteWorkspaceTabs, { initialProps: 'A' });
     // The existing backup is kept, not deleted to make room.
-    expect(restarted.result.current.state.drafts[tabId].content).toBe('Backed up');
+    expect(draftOf(restarted.result.current.state, tabId).content).toBe('Backed up');
     expect(restarted.result.current.backupFailed).toBe(false);
   });
 

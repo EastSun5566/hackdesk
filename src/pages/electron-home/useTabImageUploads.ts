@@ -5,7 +5,7 @@ import { formatMarkdownImage } from '@/components/hackmd-live-preview/markdown-i
 import type { DocumentSummary, UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
 
 import { getLocalRevision, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
-import type { NoteWorkspaceState, OpenNoteTab, SavedNoteDocument } from './note-workspace';
+import { getDraftKey, getTabDraft, type NoteWorkspaceState, type OpenNoteTab, type SavedNoteDocument } from './note-workspace';
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 
@@ -88,15 +88,18 @@ export function useTabImageUploads(options: TabImageUploadOptions) {
       else toast.error(failure);
     }
 
-    // Closing the tab cancels insertion; the result is never applied to another tab.
-    if (!snapshot?.tabs[tab.tabId]) {
+    // The placeholder is in the note's text, which any tab showing the note leads to. Once no tab
+    // shows it, the image is not inserted.
+    const target = snapshot
+      && (Object.values(snapshot.tabs).find((candidate) => getDraftKey(candidate) === getDraftKey(tab)) ?? snapshot.tabs[tab.tabId]);
+    if (!snapshot || !target) {
       if (markdown) toast.info('An image finished uploading after its tab was closed, so it was not inserted.');
       return;
     }
 
-    const draft = snapshot.drafts[tab.tabId];
+    const draft = getTabDraft(snapshot, target);
     if (draft?.content.includes(placeholder)) {
-      current.replaceTabPlaceholder(scopeKey, tab.tabId, placeholder, replacement);
+      current.replaceTabPlaceholder(scopeKey, target.tabId, placeholder, replacement);
       return;
     }
 
@@ -104,10 +107,10 @@ export function useTabImageUploads(options: TabImageUploadOptions) {
     // possibly in a workspace that is no longer visible.
     if (!draft) {
       const document = current.scopeKey === scopeKey
-        ? current.getTabDocument(tab)
-        : await current.readTabDocument(scopeKey, tab).catch(() => undefined);
+        ? current.getTabDocument(target)
+        : await current.readTabDocument(scopeKey, target).catch(() => undefined);
       if (document?.content.includes(placeholder)) {
-        current.replaceTabPlaceholder(scopeKey, tab.tabId, placeholder, replacement, {
+        current.replaceTabPlaceholder(scopeKey, target.tabId, placeholder, replacement, {
           title: document.title,
           content: document.content,
           baseRevision: getLocalRevision(document),

@@ -12,8 +12,8 @@ import {
  * deleting, uploading images. It is kept per note so one tab's work never shows on another, and
  * each request carries an id so a late response cannot overwrite newer state.
  *
- * Saved notes are keyed by identity, so every tab showing a note shows its state; drafts have no
- * identity yet and are keyed by their tab.
+ * Saved notes are keyed by identity and new drafts by their draft id, so every tab showing one shows
+ * its state.
  */
 export type SyncKey = string;
 
@@ -53,14 +53,14 @@ export function noteSyncKey(identity: NoteIdentity): SyncKey {
   return `note:${getNoteIdentityKey(identity)}`;
 }
 
-export function draftSyncKey(tabId: string): SyncKey {
-  return `draft:${tabId}`;
+export function draftSyncKey(draftId: string): SyncKey {
+  return `draft:${draftId}`;
 }
 
 /** The key a tab's progress is kept under, or null for a blank tab. */
 export function tabSyncKey(tab: OpenNoteTab): SyncKey | null {
   if (isBlankNoteTab(tab)) return null;
-  if (isDraftNoteTab(tab)) return draftSyncKey(tab.tabId);
+  if (isDraftNoteTab(tab)) return draftSyncKey(tab.draftId);
   const identity = getSavedTabNoteIdentity(tab);
   return identity ? noteSyncKey(identity) : null;
 }

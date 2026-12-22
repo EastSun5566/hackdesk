@@ -3,7 +3,7 @@ import { toast } from '@/components/ui/toast';
 
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 
-import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
+import { getTabDraft, type NoteWorkspaceState, type OpenNoteTab } from './note-workspace';
 import { useDraftTextActions } from './useDraftTextActions';
 import type { WorkspaceBackupNoticeProps } from './WorkspaceBackupNotice';
 
@@ -21,7 +21,7 @@ export type WorkspaceBackupNoticeOptions = {
 
 export function useWorkspaceBackupNotice({ api, workspace }: WorkspaceBackupNoticeOptions): WorkspaceBackupNoticeProps | null {
   const { activeTab, backupFailed, backupFailedInCurrentWorkspace, backupFailedInOtherWorkspace, retryBackup } = workspace;
-  const draft = activeTab ? workspace.state.drafts[activeTab.tabId] ?? null : null;
+  const draft = getTabDraft(workspace.state, activeTab);
 
   const { copyDraftText, exportDraftText } = useDraftTextActions(api);
   const copyDraft = useCallback(() => {

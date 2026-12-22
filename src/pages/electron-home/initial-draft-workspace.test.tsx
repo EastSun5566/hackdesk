@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyNoteWorkspaceState, openDraftNoteTab, readNoteWorkspaceLayoutStorage, writeNoteWorkspaceLayoutStorage } from './note-workspace';
+import { draftOf } from './note-workspace.test-utils';
 import { INITIAL_DRAFT_SCOPE_KEY, mergeInitialDrafts } from './initial-draft-workspace';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 
@@ -17,7 +18,7 @@ describe('initial drafts', () => {
     first.unmount();
     const restored = renderHook(() => useNoteWorkspaceTabs(INITIAL_DRAFT_SCOPE_KEY, true));
     expect(restored.result.current.activeTab!.tabId).toBe(id);
-    expect(restored.result.current.state.drafts[id].content).toBe('Latest input');
+    expect(draftOf(restored.result.current.state, id).content).toBe('Latest input');
     act(() => { restored.result.current.closeTab(id); });
     restored.unmount();
     const empty = renderHook(() => useNoteWorkspaceTabs(INITIAL_DRAFT_SCOPE_KEY, true));
@@ -68,7 +69,7 @@ describe('initial drafts', () => {
     const next = mergeInitialDrafts(source, target, selected);
     expect(next.layout).toEqual(target.layout);
     expect(next.backStack).toEqual(target.backStack);
-    expect(next.drafts[target.panes[0].activeTabId!].content).toBe('Existing target');
+    expect(draftOf(next, target.panes[0].activeTabId!).content).toBe('Existing target');
     expect(next.panes[0].tabIds).toEqual([...target.panes[0].tabIds, ...source.panes[0].tabIds]);
     expect(next.panes[0].activeTabId).toBe(selected);
     expect(mergeInitialDrafts(source, next, selected)).toEqual(next);
@@ -87,14 +88,14 @@ describe('initial drafts', () => {
       return setItem.call(this, key, value);
     });
     act(() => { expect(() => result.current.transferInitialDrafts('local:vault-a')).toThrow('Your text is still here'); });
-    expect(result.current.state.drafts[id].content).toBe('Last input');
+    expect(draftOf(result.current.state, id).content).toBe('Last input');
     broken.mockRestore();
     act(() => { result.current.updateDraft(id, { title: '', content: 'Even newer input' }); });
     act(() => { result.current.transferInitialDrafts('local:vault-a'); });
     rerender('local:vault-a');
-    expect(result.current.state.drafts[id].content).toBe('Even newer input');
+    expect(draftOf(result.current.state, id).content).toBe('Even newer input');
     expect(result.current.state.panes.flatMap(pane => pane.tabIds).filter(tabId => tabId === id)).toHaveLength(1);
-    expect(result.current.state.drafts[target.panes[0].activeTabId!].content).toBe('Existing target');
+    expect(draftOf(result.current.state, target.panes[0].activeTabId!).content).toBe('Existing target');
   });
 
   it('does not create or persist a draft until a workspace identity is ready', () => {
@@ -116,7 +117,7 @@ describe('initial drafts', () => {
     act(() => { result.current.transferInitialDrafts('personal'); });
     rerender('personal');
     expect(Object.keys(result.current.state.tabs)).toHaveLength(2);
-    expect(result.current.state.drafts[id].content).toBe('Last input after restart');
-    expect(result.current.state.drafts[personal.panes[0].activeTabId!].content).toBe('Earlier remote draft');
+    expect(draftOf(result.current.state, id).content).toBe('Last input after restart');
+    expect(draftOf(result.current.state, personal.panes[0].activeTabId!).content).toBe('Earlier remote draft');
   });
 });

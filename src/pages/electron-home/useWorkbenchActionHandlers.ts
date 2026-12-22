@@ -11,7 +11,7 @@ import type { EditorMode } from '@/lib/settings';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { copyNoteContentText } from './useDocumentCommands';
-import { isDraftNoteTab, type OpenNoteTab } from './note-workspace';
+import { isDraftNoteTab, type DraftOpenNoteTab, type OpenNoteTab } from './note-workspace';
 import type { BookSession } from './useBookSession';
 import type { ElectronFocusZone } from './useElectronFocusZones';
 import {
@@ -76,7 +76,7 @@ export type WorkbenchActionHandlersOptions = {
   requestDeleteFolder: (folderId: string) => void;
   reopenLastClosedTab: () => void;
   saveNote: (note: DocumentSummary, input: { title: string; content: string }) => void;
-  saveDraftNote: (tab: OpenNoteTab, input: { title: string; content: string }) => void;
+  saveDraftNote: (tab: DraftOpenNoteTab, input: { title: string; content: string }) => void;
   setEditorMode: (mode: EditorMode) => void;
   selectedDocument?: DocumentSummary;
   selectedFolderId: string | null;

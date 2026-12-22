@@ -45,4 +45,25 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
     expect(dispatchSpy).toHaveBeenCalledTimes(dispatchCountAfterUnmount);
     dispatchSpy.mockRestore();
   });
+
+  it('reports what is typed, but not text its owner put in', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<HackmdMarkdownEditorCore value="One" onChange={onChange} />);
+    const view = EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!;
+
+    rerender(<HackmdMarkdownEditorCore value="One more" onChange={onChange} />);
+    expect(view.state.doc.toString()).toBe('One more');
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() => { view.dispatch({ changes: { from: 0, insert: '# ' } }); });
+    expect(onChange.mock.calls).toEqual([['# One more']]);
+  });
+
+  it('opens a note with Windows line endings without reporting a change', () => {
+    const onChange = vi.fn();
+    render(<HackmdMarkdownEditorCore value={'One\r\nTwo'} onChange={onChange} />);
+    const view = EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!;
+    expect(view.state.doc.toString()).toBe('One\nTwo');
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

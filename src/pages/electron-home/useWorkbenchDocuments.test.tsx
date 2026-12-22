@@ -7,6 +7,7 @@ import { HACKMD_NOTE_CHANGED_MESSAGE, HACKMD_NOTE_NOT_FOUND_MESSAGE, LOCAL_NOTE_
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import {
+  getDraftKey,
   getNoteIdentityKey,
   type NoteDocumentDraft,
   type NoteIdentity,
@@ -111,7 +112,7 @@ describe('useWorkbenchDocuments', () => {
     const document = createDocument();
     const options = createOptions({
       clearDraft,
-      drafts: { [tab.tabId]: {
+      drafts: { [getDraftKey(tab)!]: {
         title: document.title, content: document.content,
         baseTitle: 'Older title', baseContent: 'Older body',
       } },
@@ -147,7 +148,7 @@ describe('useWorkbenchDocuments', () => {
     const { result, rerender } = renderHook((props: WorkbenchDocumentsOptions) => useWorkbenchDocuments(props), {
       initialProps: createOptions({
         activeTab: tab,
-        drafts: { [tab.tabId]: baseDraft },
+        drafts: { [getDraftKey(tab)!]: baseDraft },
         tabs: { [tab.tabId]: tab },
       }),
     });
@@ -157,7 +158,7 @@ describe('useWorkbenchDocuments', () => {
 
     rerender(createOptions({
       activeTab: tab,
-      drafts: { [tab.tabId]: { ...baseDraft, title: 'Draft title' } },
+      drafts: { [getDraftKey(tab)!]: { ...baseDraft, title: 'Draft title' } },
       tabs: { [tab.tabId]: tab },
     }));
 
@@ -178,7 +179,7 @@ describe('useWorkbenchDocuments', () => {
     const { result, rerender } = renderHook((props: WorkbenchDocumentsOptions) => useWorkbenchDocuments(props), {
       initialProps: createOptions({
         activeTab: draftTab,
-        drafts: { [draftTab.tabId]: empty },
+        drafts: { [getDraftKey(draftTab)!]: empty },
         tabs: { [draftTab.tabId]: draftTab },
       }),
     });
@@ -190,7 +191,7 @@ describe('useWorkbenchDocuments', () => {
 
     rerender(createOptions({
       activeTab: draftTab,
-      drafts: { [draftTab.tabId]: { ...empty, content: '# Plan' } },
+      drafts: { [getDraftKey(draftTab)!]: { ...empty, content: '# Plan' } },
       tabs: { [draftTab.tabId]: draftTab },
     }));
     expect(result.current.isTabDirty(draftTab)).toBe(true);
@@ -257,7 +258,7 @@ describe('useWorkbenchDocuments', () => {
     const pane = createPane(tab);
     const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
       drafts: {
-        [tab.tabId]: {
+        [getDraftKey(tab)!]: {
           baseContent: 'Body',
           baseTitle: 'Document title',
           content: 'Body',
@@ -356,7 +357,7 @@ describe('useWorkbenchDocuments', () => {
       activeTab: tab,
       documentsByKey: new Map([[key, remoteDocument(document)]]),
       drafts: {
-        [tab.tabId]: {
+        [getDraftKey(tab)!]: {
           baseContent: 'Body',
           baseRevision,
           baseTitle: 'Document title',
@@ -422,6 +423,24 @@ describe('useWorkbenchDocuments', () => {
       .toMatchObject({ content: 'Next body', baseContent: 'Saved body' });
   });
 
+  it('leaves nothing unsaved when an edit to a note with Windows line endings is undone', () => {
+    const tab = createTab();
+    const updateDraft = vi.fn();
+    const windows = createDocument({ content: 'One\r\nTwo' });
+    const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
+      tabs: { [tab.tabId]: tab },
+      readLatestDocument: () => ({ source: 'remote', data: windows }),
+      updateDraft,
+    })));
+
+    result.current.handleDocumentContentChange(tab, 'One\nTwo!');
+    const edited = updateDraft.mock.calls[0][1](undefined);
+    expect(edited).toMatchObject({ content: 'One\nTwo!', baseContent: 'One\r\nTwo' });
+
+    result.current.handleDocumentContentChange(tab, 'One\nTwo');
+    expect(updateDraft.mock.calls[1][1](edited)).toMatchObject({ content: 'One\r\nTwo', baseContent: 'One\r\nTwo' });
+  });
+
   describe('unavailable original notes', () => {
     const tab = createTab({ teamPath: LOCAL_VAULT_TEAM_PATH });
     const key = getNoteIdentityKey({ id: tab.noteId, teamPath: tab.teamPath });
@@ -429,7 +448,7 @@ describe('useWorkbenchDocuments', () => {
     const optionsWith = (result: RepositoryValue<DocumentSummary> | undefined, query = { isFetching: false, isLoading: false }) => createOptions({
       activeTab: tab,
       tabs: { [tab.tabId]: tab },
-      drafts: { [tab.tabId]: draft },
+      drafts: { [getDraftKey(tab)!]: draft },
       documentQueriesByKey: new Map([[key, query]]),
       documentsByKey: new Map([[key, result]]),
     });
@@ -471,7 +490,7 @@ describe('useWorkbenchDocuments', () => {
       const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
         activeTab: tab,
         tabs: { [tab.tabId]: tab, [second.tabId]: second },
-        drafts: { [tab.tabId]: draft, [second.tabId]: { ...draft, title: 'Second', content: 'Second body' } },
+        drafts: { [getDraftKey(tab)!]: draft, [getDraftKey(second)!]: { ...draft, title: 'Second', content: 'Second body' } },
         documentQueriesByKey: new Map([[key, { isFetching: false }], [secondKey, { isFetching: false }]]),
         documentsByKey: new Map([[key, missing], [secondKey, missing]]),
       })));

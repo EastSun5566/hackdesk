@@ -6,6 +6,7 @@ import type { DocumentSummary, NoteSummary, UploadNoteImageResult } from '@/lib/
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { useTabImageUploads } from './useTabImageUploads';
 import type { OpenNoteTab } from './note-workspace';
+import { draftOf } from './note-workspace.test-utils';
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn() }));
 vi.mock('@/components/ui/toast', () => ({ toast }));
@@ -73,14 +74,14 @@ describe('image uploads finish in their own tab', () => {
     act(() => result.current.cancel(other));
     expect(signal.aborted).toBe(false);
     act(() => {
-      result.current.workspace.updateDraft(origin.tabId, { ...result.current.workspace.state.drafts[origin.tabId], content: `Intro ${PLACEHOLDER} later edit` });
+      result.current.workspace.updateDraft(origin.tabId, { ...draftOf(result.current.workspace.state, origin.tabId), content: `Intro ${PLACEHOLDER} later edit` });
       result.current.cancel(origin);
     });
     expect(signal.aborted).toBe(true);
     upload.resolve({ link: 'https://assets.example/diagram.png' });
     await act(async () => { await pending; });
-    expect(result.current.workspace.state.drafts[origin.tabId].content).toBe('Intro  later edit');
-    expect(result.current.workspace.state.drafts[other.tabId].content).toBe('Other edits');
+    expect(draftOf(result.current.workspace.state, origin.tabId).content).toBe('Intro  later edit');
+    expect(draftOf(result.current.workspace.state, other.tabId).content).toBe('Other edits');
     expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('cancelled'));
   });
 
@@ -90,13 +91,13 @@ describe('image uploads finish in their own tab', () => {
     let pending!: Promise<unknown>;
     act(() => { pending = result.current.attach(origin, imageFile(), PLACEHOLDER); });
     const other = openWithDraft(result, 'b', `Other ${PLACEHOLDER}`);
-    act(() => { result.current.workspace.updateDraft(origin.tabId, { ...result.current.workspace.state.drafts[origin.tabId], content: `Intro ${PLACEHOLDER} later edit` }); });
+    act(() => { result.current.workspace.updateDraft(origin.tabId, { ...draftOf(result.current.workspace.state, origin.tabId), content: `Intro ${PLACEHOLDER} later edit` }); });
 
     upload.resolve({ link: 'https://assets.example/diagram.png' } as UploadNoteImageResult);
     await act(async () => { await pending; });
 
-    expect(result.current.workspace.state.drafts[origin.tabId].content).toBe('Intro ![diagram.png](https://assets.example/diagram.png) later edit');
-    expect(result.current.workspace.state.drafts[other.tabId].content).toBe(`Other ${PLACEHOLDER}`);
+    expect(draftOf(result.current.workspace.state, origin.tabId).content).toBe('Intro ![diagram.png](https://assets.example/diagram.png) later edit');
+    expect(draftOf(result.current.workspace.state, other.tabId).content).toBe(`Other ${PLACEHOLDER}`);
     expect(result.current.workspace.activeTab?.tabId).toBe(other.tabId);
   });
 
@@ -107,7 +108,7 @@ describe('image uploads finish in their own tab', () => {
     act(() => { pending = result.current.attach(origin, imageFile(), PLACEHOLDER); });
     upload.reject(new Error('HackMD is having trouble right now.'));
     await act(async () => { await pending; });
-    expect(result.current.workspace.state.drafts[origin.tabId].content).toBe(`Text ${OTHER}`);
+    expect(draftOf(result.current.workspace.state, origin.tabId).content).toBe(`Text ${OTHER}`);
     expect(toast.error).toHaveBeenCalledWith('HackMD is having trouble right now.');
   });
 
@@ -116,11 +117,24 @@ describe('image uploads finish in their own tab', () => {
     const origin = openWithDraft(result, 'a', `Text ${PLACEHOLDER}`);
     let pending!: Promise<unknown>;
     act(() => { pending = result.current.attach(origin, imageFile(), PLACEHOLDER); });
-    act(() => { result.current.workspace.updateDraft(origin.tabId, { ...result.current.workspace.state.drafts[origin.tabId], content: 'Text ![Uploading image 1a2b' }); });
+    act(() => { result.current.workspace.updateDraft(origin.tabId, { ...draftOf(result.current.workspace.state, origin.tabId), content: 'Text ![Uploading image 1a2b' }); });
     upload.resolve({ link: 'https://assets.example/diagram.png' } as UploadNoteImageResult);
     await act(async () => { await pending; });
-    expect(result.current.workspace.state.drafts[origin.tabId].content).toBe('Text ![Uploading image 1a2b');
+    expect(draftOf(result.current.workspace.state, origin.tabId).content).toBe('Text ![Uploading image 1a2b');
     expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('placeholder was changed'), { description: '![diagram.png](https://assets.example/diagram.png)' });
+  });
+
+  it('inserts the image when its tab closed but another tab shows the note', async () => {
+    const { result, upload } = setup();
+    const origin = openWithDraft(result, 'a', `Text ${PLACEHOLDER}`);
+    act(() => { result.current.workspace.duplicateActiveTab(); });
+    const copy = result.current.workspace.activeTab!;
+    let pending!: Promise<unknown>;
+    act(() => { pending = result.current.attach(origin, imageFile(), PLACEHOLDER); });
+    act(() => { result.current.workspace.closeTab(origin.tabId); });
+    upload.resolve({ link: 'https://assets.example/diagram.png' } as UploadNoteImageResult);
+    await act(async () => { await pending; });
+    expect(draftOf(result.current.workspace.state, copy.tabId).content).toBe('Text ![diagram.png](https://assets.example/diagram.png)');
   });
 
   it('discards the result when the originating tab was closed', async () => {
@@ -133,7 +147,7 @@ describe('image uploads finish in their own tab', () => {
     upload.resolve({ link: 'https://assets.example/diagram.png' } as UploadNoteImageResult);
     await act(async () => { await pending; });
     expect(result.current.workspace.state.tabs[origin.tabId]).toBeUndefined();
-    expect(result.current.workspace.state.drafts[other.tabId].content).toBe(`Same text ${PLACEHOLDER}`);
+    expect(draftOf(result.current.workspace.state, other.tabId).content).toBe(`Same text ${PLACEHOLDER}`);
     expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('after its tab was closed'));
   });
 
@@ -148,9 +162,9 @@ describe('image uploads finish in their own tab', () => {
     upload.resolve({ link: 'https://assets.example/diagram.png' } as UploadNoteImageResult);
     await act(async () => { await pending; });
     expect(result.current.workspace.state).toEqual(teamB);
-    expect(result.current.workspace.state.drafts[other.tabId].content).toBe(`Team B ${PLACEHOLDER}`);
+    expect(draftOf(result.current.workspace.state, other.tabId).content).toBe(`Team B ${PLACEHOLDER}`);
     rerender({ scope: 'team:a' });
-    expect(result.current.workspace.state.drafts[origin.tabId].content).toBe('Team A ![diagram.png](https://assets.example/diagram.png)');
+    expect(draftOf(result.current.workspace.state, origin.tabId).content).toBe('Team A ![diagram.png](https://assets.example/diagram.png)');
   });
 
   it('updates the saved content when the note was saved with the placeholder', async () => {
@@ -161,7 +175,7 @@ describe('image uploads finish in their own tab', () => {
     act(() => { pending = result.current.attach(origin, imageFile(), PLACEHOLDER); });
     upload.resolve({ link: 'https://assets.example/diagram.png' } as UploadNoteImageResult);
     await act(async () => { await pending; });
-    expect(result.current.workspace.state.drafts[origin.tabId]).toMatchObject({
+    expect(draftOf(result.current.workspace.state, origin.tabId)).toMatchObject({
       content: 'Saved ![diagram.png](https://assets.example/diagram.png)',
       baseContent: `Saved ${PLACEHOLDER}`,
     });
@@ -182,7 +196,7 @@ describe('image uploads finish in their own tab', () => {
     expect(result.current.workspace.state).toEqual(teamB);
     expect(toast.info).not.toHaveBeenCalled();
     rerender({ scope: 'team:a' });
-    expect(result.current.workspace.state.drafts[origin.tabId].content).toBe('Saved ![diagram.png](https://assets.example/diagram.png)');
+    expect(draftOf(result.current.workspace.state, origin.tabId).content).toBe('Saved ![diagram.png](https://assets.example/diagram.png)');
   });
 
   it('rejects an attachment for an unsaved draft and removes its placeholder', async () => {
@@ -191,7 +205,7 @@ describe('image uploads finish in their own tab', () => {
     const draftTab = result.current.workspace.activeTab!;
     await act(async () => { await result.current.attach(draftTab, imageFile(), PLACEHOLDER); });
     expect(uploadImage).not.toHaveBeenCalled();
-    expect(result.current.workspace.state.drafts[draftTab.tabId].content).toBe('Draft ');
+    expect(draftOf(result.current.workspace.state, draftTab.tabId).content).toBe('Draft ');
     expect(toast.error).toHaveBeenCalledWith('Save the draft before attaching images.');
   });
 });

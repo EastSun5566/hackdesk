@@ -14,7 +14,7 @@ import {
   type LocalDocumentSummary,
   type LocalNoteListSummary,
 } from './local-vault-adapter';
-import { isBlankNoteTab, isDraftNoteTab, type NoteDocumentDraft, type NoteIdentity, type OpenNoteTab } from './note-workspace';
+import { getTabDraft, isBlankNoteTab, isDraftNoteTab, type NoteDocumentDraft, type NoteIdentity, type OpenNoteTab } from './note-workspace';
 import {
   getLocalVaultDocumentQueryKey,
   cacheLocalVaultSnapshot,
@@ -117,7 +117,7 @@ export function useLocalDocumentRecovery({
         continue;
       }
 
-      if (tab.teamPath !== LOCAL_VAULT_TEAM_PATH || drafts[tab.tabId]) {
+      if (tab.teamPath !== LOCAL_VAULT_TEAM_PATH || getTabDraft({ drafts }, tab)) {
         continue;
       }
 

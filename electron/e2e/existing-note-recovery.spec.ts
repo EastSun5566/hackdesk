@@ -182,6 +182,50 @@ test('restores independent edits to two saved notes in dual panes', async () => 
   } finally { await crash(app); }
 });
 
+test('shares one text between two panes of a note, through typing, a crash, closing a pane and saving', async () => {
+  const { home, vault } = await fixture();
+  let { app, page } = await launch(home);
+  try {
+    await expect(page.locator('.cm-content')).toContainText('Saved body');
+    await page.getByRole('button', { name: 'Pane actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Split Right', exact: true }).click();
+    const editors = page.locator('.cm-content');
+    await expect(editors).toHaveCount(2);
+
+    // Typing in either pane shows in the other, and each keeps its own cursor.
+    await editors.last().click();
+    await page.keyboard.press(`${primary}+End`);
+    await page.keyboard.type(' right');
+    await editors.first().click();
+    await page.keyboard.press(`${primary}+Home`);
+    await page.keyboard.type('Left ');
+    await editors.last().focus();
+    await page.keyboard.type(' again');
+    const text = 'Left # Original\n\nSaved body right again';
+    await waitForDraft(page, text);
+    await expect(editors.first()).toContainText('Saved body right again');
+    await expect(editors.last()).toContainText('Left # Original');
+
+    await flushDiskStorage(app, home, page);
+    await crash(app);
+    ({ app, page } = await launch(home));
+    await expect(page.locator('.cm-content')).toHaveCount(2);
+    for (const editor of await page.locator('.cm-content').all()) await expect(editor).toContainText('Saved body right again');
+
+    // The text is still open in the other pane, so closing one asks nothing and loses nothing.
+    await page.locator('.cm-content').last().click();
+    await page.keyboard.press(`${primary}+w`);
+    await expect(page.locator('.cm-content')).toHaveCount(1);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(page.locator('.cm-content')).toContainText('Saved body right again');
+    expect(await readFile(join(vault, 'Original.md'), 'utf8')).toBe('# Original\n\nSaved body');
+
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(() => readFile(join(vault, 'Original.md'), 'utf8')).toBe(text);
+    await expect.poll(async () => Object.keys((await readLocalLayout(page))?.drafts ?? {}).length).toBe(0);
+  } finally { await crash(app); }
+});
+
 test('keeps an edited tab through external rename, move, save and restart without recreating old paths', async () => {
   const { home, vault } = await fixture();
   let { app, page } = await launch(home);

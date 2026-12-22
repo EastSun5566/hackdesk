@@ -16,6 +16,7 @@ import {
 import {
   getSavedTabNoteIdentity,
   getNoteIdentityKey,
+  getTabDraft as findTabDraft,
   isBlankNoteTab,
   isDraftNoteTab,
   isMeaningfulDraft,
@@ -81,9 +82,9 @@ export function useWorkbenchDocuments({
     teamPath: getSavedTabNoteIdentity(tab)?.teamPath ?? null,
   }), []);
 
-  // A draft has no note yet, so its progress is kept under its tab; a saved note's under the note.
+  // A draft has no note yet, so its progress is kept under the draft; a saved note's under the note.
   const getTabSyncKey = useCallback((tab: OpenNoteTab) => (
-    isDraftNoteTab(tab) ? draftSyncKey(tab.tabId) : noteSyncKey(getTabIdentity(tab))
+    isDraftNoteTab(tab) ? draftSyncKey(tab.draftId) : noteSyncKey(getTabIdentity(tab))
   ), [getTabIdentity]);
 
   const getTabDocumentResult = useCallback((tab: OpenNoteTab) => (
@@ -112,22 +113,25 @@ export function useWorkbenchDocuments({
     (current: NoteDocumentDraft | undefined): NoteDocumentDraft => {
       const document = (current ? undefined : documentFromResult(tab, readLatestDocument?.(getTabIdentity(tab)))) ?? fallback;
       const baseRevision = current?.baseRevision ?? getLocalRevision(document) ?? undefined;
+      const baseContent = current?.baseContent ?? document.content;
+      const content = change.content ?? current?.content ?? document.content;
       return {
         title: change.title ?? current?.title ?? document.title,
-        content: change.content ?? current?.content ?? document.content,
+        // The editor writes every line ending as \n, so an edit undone in a Windows file is the file's text again.
+        content: content === baseContent.replace(/\r\n?/g, '\n') ? baseContent : content,
         baseTitle: current?.baseTitle ?? document.title,
-        baseContent: current?.baseContent ?? document.content,
+        baseContent,
         ...(baseRevision ? { baseRevision } : {}),
       };
     }
   ), [documentFromResult, getTabIdentity, readLatestDocument]);
 
-  const getTabDraft = useCallback((tab: OpenNoteTab) => drafts[tab.tabId] ?? null, [drafts]);
+  const getTabDraft = useCallback((tab: OpenNoteTab) => findTabDraft({ drafts }, tab), [drafts]);
 
   useEffect(() => {
     for (const tab of Object.values(tabs)) {
       if (isDraftNoteTab(tab) || isBlankNoteTab(tab)) continue;
-      const draft = drafts[tab.tabId];
+      const draft = getTabDraft(tab);
       if (!draft) continue;
       const documentResult = getTabDocumentResult(tab);
       const document = getTabDocument(tab);
@@ -140,7 +144,7 @@ export function useWorkbenchDocuments({
         clearDraft(tab.tabId);
       }
     }
-  }, [clearDraft, documentQueriesByKey, drafts, getTabDocument, getTabDocumentResult, getTabIdentity, latestLocalRevisionByNoteId, tabs]);
+  }, [clearDraft, documentQueriesByKey, getTabDocument, getTabDocumentResult, getTabDraft, getTabIdentity, latestLocalRevisionByNoteId, tabs]);
 
   const getTabTitle = useCallback((tab: OpenNoteTab) => {
     if (isBlankNoteTab(tab)) {
@@ -362,7 +366,7 @@ export function useWorkbenchDocuments({
     const identity = tab && !isDraftNoteTab(tab) && !isBlankNoteTab(tab) ? getTabIdentity(tab) : null;
     const noteKey = identity ? noteSyncKey(identity) : null;
     const isSavingTab = Boolean(noteKey && isSyncSaving(syncActivity, noteKey));
-    const isSavingDraftTab = Boolean(tab && isDraftNoteTab(tab) && isSyncSaving(syncActivity, draftSyncKey(tab.tabId)));
+    const isSavingDraftTab = Boolean(tab && isDraftNoteTab(tab) && isSyncSaving(syncActivity, draftSyncKey(tab.draftId)));
     const isUploadingTab = Boolean(noteKey && isSyncUploading(syncActivity, noteKey));
     const isDeletingTab = Boolean(noteKey && isSyncDeleting(syncActivity, noteKey));
 

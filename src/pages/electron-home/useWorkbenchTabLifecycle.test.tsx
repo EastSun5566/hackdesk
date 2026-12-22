@@ -179,6 +179,26 @@ describe('useWorkbenchTabLifecycle', () => {
     }));
   });
 
+  it('asks about a note only when its last tab closes, and counts it once', async () => {
+    const tabs = {
+      'tab-1': createTab({ tabId: 'tab-1', title: 'One' }),
+      'tab-2': createTab({ tabId: 'tab-2', title: 'One' }),
+    };
+    const options = createOptions({ isTabDirty: () => true, tabs });
+    const { result } = renderHook(() => useWorkbenchTabLifecycle(options));
+
+    // The note's unsaved text stays open in the other tab.
+    await act(async () => { await result.current.requestCloseTab('tab-1'); });
+    expect(confirmDialogMock).not.toHaveBeenCalled();
+    expect(options.closeTab).toHaveBeenCalledWith('tab-1');
+
+    await act(async () => { await result.current.confirmCloseUnsafeTabs(Object.values(tabs), 'Close Tabs', 'Close'); });
+    expect(confirmDialogMock).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Close “One”?',
+      detail: expect.stringContaining('1 note has unsaved changes'),
+    }));
+  });
+
   it('closes other tabs and tabs to the right in the target pane only after confirmation', async () => {
     const options = createOptions({
       isTabDirty: vi.fn((tab: OpenNoteTab) => tab.tabId === 'tab-2'),

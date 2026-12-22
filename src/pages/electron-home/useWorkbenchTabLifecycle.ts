@@ -7,7 +7,7 @@ import type { NoteSummary } from '@/lib/electron-api';
 import type { FolderTreeNote } from '@/lib/hackmd-folders';
 
 import type { DocumentSyncState } from './DocumentDetail';
-import { isBlankNoteTab, type NotePane, type OpenNoteTab } from './note-workspace';
+import { getDraftKey, isBlankNoteTab, type NotePane, type OpenNoteTab } from './note-workspace';
 
 export type WorkbenchTabLifecycleOptions = {
   autoSelectSuppressionRef: MutableRefObject<string | null>;
@@ -44,9 +44,18 @@ export function useWorkbenchTabLifecycle({
   visibleEntries,
   selectTab,
 }: WorkbenchTabLifecycleOptions) {
-  const getUnsafeTabs = useCallback((candidateTabs: OpenNoteTab[]) => (
-    candidateTabs.filter((tab) => isTabDirty(tab) || getTabSyncState(tab) === 'save_failed')
-  ), [getTabSyncState, isTabDirty]);
+  // One tab per note whose unsaved text goes when these tabs close. A note still open in another tab
+  // keeps its text there.
+  const getUnsafeTabs = useCallback((closingTabs: OpenNoteTab[]) => {
+    const closingIds = new Set(closingTabs.map((tab) => tab.tabId));
+    const settled = new Set(Object.values(tabs).filter((tab) => !closingIds.has(tab.tabId)).map(getDraftKey));
+    return closingTabs.filter((tab) => {
+      const key = getDraftKey(tab);
+      if (settled.has(key)) return false;
+      settled.add(key);
+      return isTabDirty(tab) || getTabSyncState(tab) === 'save_failed';
+    });
+  }, [getTabSyncState, isTabDirty, tabs]);
 
   const confirmCloseUnsafeTabs = useCallback(async (candidateTabs: OpenNoteTab[], title: string, confirmLabel: string, draftDisposition: 'discard' | 'retain' = 'discard') => {
     const unsafeTabs = getUnsafeTabs(candidateTabs);

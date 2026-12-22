@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SavedOpenNoteTab } from './note-workspace';
+import { getDraftKey, type SavedOpenNoteTab } from './note-workspace';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
@@ -133,7 +133,7 @@ describe('useLocalDocumentRecovery', () => {
     const { Wrapper } = createWrapper();
     const options = createOptions({
       drafts: {
-        'tab-1': {
+        [getDraftKey(createTab())!]: {
           baseContent: 'Disk body',
           baseRevision: { contentHash: 'old', mtimeMs: 1 },
           baseTitle: 'Note',
