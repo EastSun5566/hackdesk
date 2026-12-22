@@ -159,6 +159,28 @@
   "overrides": [
     {
       "files": [
+        "plugins/**/*.{ts,tsx}"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/**",
+                  "**/src/**",
+                  "electron"
+                ],
+                "message": "A plugin uses only the public API: import from @hackdesk/plugin."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
         "**/*.{ts,tsx}"
       ],
       "rules": {

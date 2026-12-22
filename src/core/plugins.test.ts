@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { PluginApi } from './plugins';
+import type { PluginApi } from './plugin-api';
 import { parsePluginManifest } from './plugin-manifest';
 import { loadPlugins } from './plugins';
+import { pluginServices as services } from './plugins.test-utils';
 
 function manifest(id: string, commands: string[], keybindings: { command: string; key: string }[] = []) {
   return {
@@ -27,7 +28,7 @@ describe('loading plugins', () => {
     const { commands, failures } = loadPlugins({
       manifests: { '/plugins/acme.word-count/plugin.json': manifest('acme.word-count', ['show']) },
       entries: { '/plugins/acme.word-count/ui.ts': load },
-    }, { builtIn: false });
+    }, { builtIn: false, services });
 
     expect(failures).toEqual([]);
     expect(commands.list()).toEqual([
@@ -55,7 +56,7 @@ describe('loading plugins', () => {
           hd.commands.handle('acme.b.run', () => 'from b');
         }),
       },
-    }, { builtIn: false });
+    }, { builtIn: false, services });
 
     await expect(commands.run('acme.a.run')).resolves.toBe('from b');
   });
@@ -77,7 +78,7 @@ describe('loading plugins', () => {
           hd.commands.handle('acme.fine.run', () => 'fine');
         }),
       },
-    }, { builtIn: false });
+    }, { builtIn: false, services });
 
     expect(failures).toEqual([
       { plugin: 'acme.broken', error: expect.stringMatching(/^version: /) },
@@ -109,7 +110,7 @@ describe('loading plugins', () => {
           });
         }),
       },
-    }, { builtIn: false });
+    }, { builtIn: false, services });
 
     await expect(commands.run('acme.a.run')).rejects.toThrow('acme.b.run is not declared in acme.a\'s plugin.json.');
     await expect(commands.run('acme.a.forgotten')).rejects.toThrow('acme.a did not handle acme.a.forgotten.');
@@ -119,7 +120,7 @@ describe('loading plugins', () => {
     const { commands } = loadPlugins({
       manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run'], [{ command: 'acme.a.run', key: 'mod+shift+y' }]) },
       entries: { '/plugins/acme.a/ui.ts': entry((hd) => { hd.commands.handle('acme.a.run', () => 'ran'); }) },
-    }, { builtIn: false });
+    }, { builtIn: false, services });
     const listener = vi.fn();
     commands.subscribe(listener);
     await commands.run('acme.a.run');
@@ -147,7 +148,7 @@ describe('loading plugins', () => {
           },
         }),
       },
-    }, { builtIn: false });
+    }, { builtIn: false, services });
     await expect(commands.run('acme.a.run')).resolves.toBe('version 1');
 
     version = 2;
@@ -161,7 +162,7 @@ describe('loading plugins', () => {
     const { commands } = loadPlugins({
       manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
       entries: {},
-    }, { builtIn: false });
+    }, { builtIn: false, services });
     expect(() => commands.addPlugin(parsePluginManifest(manifest('acme.a', ['other']), { builtIn: false })))
       .toThrow('acme.a is already loaded.');
     expect(commands.has('acme.a.other')).toBe(false);

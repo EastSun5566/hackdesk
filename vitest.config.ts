@@ -53,6 +53,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@hackdesk/plugin': path.resolve(__dirname, './src/core/plugin-api.ts'),
     },
   },
 });

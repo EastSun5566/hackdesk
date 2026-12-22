@@ -131,7 +131,7 @@ export type DocumentDetailActions = {
   onCopyLink: (document: DocumentSummary) => void;
   onCopyMarkdownLink: (document: DocumentSummary) => void;
   onDelete: (document: DocumentSummary) => void;
-  onExportMarkdown: (document: DocumentSummary, title: string, content: string) => void;
+  onExportMarkdown: (document: DocumentSummary) => void;
   onOpenEditor: (document: DocumentSummary) => void;
   onOpenExternal: (url: string) => void;
   /** Opens a linked note in a tab, switching workspace when needed. */
@@ -1050,7 +1050,7 @@ function DocumentActionsMenu({
           Ask AI…
           <ActionMenuShortcut actionId="ai-assist" />
         </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => actions.onExportMarkdown(documentState.document, documentState.title, documentState.content)}>
+        <DropdownMenuItem onSelect={() => actions.onExportMarkdown(documentState.document)}>
           <Download aria-hidden="true" className="h-4 w-4" />
           Export Markdown
           <ActionMenuShortcut actionId="export-note-markdown" />

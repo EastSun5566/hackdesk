@@ -33,6 +33,7 @@ import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getL
 
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
 import { usePluginCommands } from './electron-home/usePluginCommands';
+import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { ElectronHomeWorkspace, NOTE_NAVIGATOR_PANEL_ID } from './electron-home/ElectronHomeWorkspace';
 import { readNewTabOpens } from './electron-home/new-tab-preference';
 import { useSplitStatusLine } from './electron-home/split-status-line-preference';
@@ -772,21 +773,47 @@ export function Home() {
     overlayControls,
   });
 
+  const pluginCommands = usePluginCommands({
+    shortcuts: settings?.shortcuts,
+    characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
+    platform: api?.platform ?? navigator.platform,
+  });
+
+  const runPluginCommand = pluginCommands.run;
+  const findLocalNote = useCallback((noteId: string) => {
+    const owner = snapshotForLocalNote({ id: noteId, teamPath: LOCAL_VAULT_TEAM_PATH });
+    const found = owner?.notes.find((candidate) => candidate.id === noteId);
+    return owner && found ? { vaultId: owner.vaultId, relativePath: found.relativePath } : null;
+  }, [snapshotForLocalNote]);
+  const getNoteUri = usePluginDocuments({
+    api,
+    activeTab,
+    tabs: noteWorkspace.state.tabs,
+    findLocalNote,
+    localSnapshots: useMemo(
+      () => (vaultSession.snapshot ? [vaultSession.snapshot, ...workspaceSnapshots] : workspaceSnapshots),
+      [vaultSession.snapshot, workspaceSnapshots],
+    ),
+    workbenchDocuments,
+  });
+  const handleExportNoteMarkdown = useCallback((target: NoteSummary) => {
+    const uri = getNoteUri(target);
+    if (uri) runPluginCommand('hackdesk.export.markdown', { uri });
+    else toast.error(`${target.title} is no longer in its folder.`);
+  }, [getNoteUri, runPluginCommand]);
+
   const {
     handleCopyNoteContent,
     handleCopyNoteLink,
     handleCopyNoteMarkdownLink,
     handleDeleteRequest,
     handleDuplicateNote,
-    handleExportMarkdown,
-    handleExportNoteMarkdown,
     handleImportMarkdownNote,
     handleOpenEditor,
     handleOpenExternal,
   } = useDocumentCommands({
     api,
     documentContent,
-    documentTitle,
     duplicateNote: mutations.duplicateNoteMutation.mutate,
     importMarkdownNote: mutations.importMarkdownNoteMutation.mutate,
     scopeType: scope.type,
@@ -899,7 +926,7 @@ export function Home() {
     documentTitle,
     duplicateActiveTab: noteWorkspace.duplicateActiveTab,
     openBlankTab: noteWorkspace.openBlankTab,
-    exportMarkdown: handleExportMarkdown,
+    exportMarkdown: () => runPluginCommand('hackdesk.export.markdown'),
     focusNextPane: noteWorkspace.focusNextPane,
     focusPaneToward: noteWorkspace.focusPaneToward,
     togglePaneZoom,
@@ -1080,16 +1107,12 @@ export function Home() {
   const getAgentEditorSnapshot = useCallback(() => buildAgentEditorSnapshot({
     state: noteWorkspace.state,
     windowScope: getNoteSearchScope(scope),
-    findLocalNote: (noteId) => {
-      const owner = snapshotForLocalNote({ id: noteId, teamPath: LOCAL_VAULT_TEAM_PATH });
-      const note = owner?.notes.find((candidate) => candidate.id === noteId);
-      return owner && note ? { vaultId: owner.vaultId, relativePath: note.relativePath } : null;
-    },
+    findLocalNote,
     getTabTitle,
     getTabContent: workbenchDocuments.getTabContent,
     isTabDirty,
     readSelection: readActiveEditorSelection,
-  }), [getTabTitle, isTabDirty, noteWorkspace.state, scope, snapshotForLocalNote, workbenchDocuments.getTabContent]);
+  }), [findLocalNote, getTabTitle, isTabDirty, noteWorkspace.state, scope, workbenchDocuments.getTabContent]);
 
   const revealAgentProposalTab = useCallback((tabId: string) => {
     const pane = noteWorkspace.getTabHostPane(tabId);
@@ -1183,12 +1206,6 @@ export function Home() {
     switchWorkspaceScope({ type: 'team', label: team.name, teamPath: team.path });
     return true;
   }, [switchWorkspaceScope, workspaceNavigation.pinnedTeams]);
-
-  const pluginCommands = usePluginCommands({
-    shortcuts: settings?.shortcuts,
-    characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
-    platform: api?.platform ?? navigator.platform,
-  });
 
   useWorkbenchShortcuts({
     activeFinderState,
@@ -1301,7 +1318,6 @@ export function Home() {
       handleCopyNoteMarkdownLink,
       handleDeleteRequest,
       handleDuplicateNote,
-      handleExportMarkdown,
       handleExportNoteMarkdown,
       handleImportMarkdownNote,
       handleCreateNoteFromTemplate: folderCommands.handleCreateNoteFromTemplate,

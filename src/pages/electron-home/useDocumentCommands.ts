@@ -14,7 +14,6 @@ import {
   toOpenHackmdEditorInput,
 } from '@/lib/electron-note-links';
 import {
-  buildMarkdownExportInput,
   buildMarkdownImportInput,
 } from '@/lib/electron-note-portability';
 
@@ -41,7 +40,6 @@ function createDeleteNoteTarget(note: NoteSummary): DocumentSummary {
 export type DocumentCommandOptions = {
   api?: HackDeskElectronAPI;
   documentContent: string;
-  documentTitle: string;
   duplicateNote: (note: NoteSummary) => void;
   importMarkdownNote: (input: CreateNoteInput) => void;
   scopeType: WorkspaceScope['type'];
@@ -55,7 +53,6 @@ export type DocumentCommandOptions = {
 export function useDocumentCommands({
   api,
   documentContent,
-  documentTitle,
   duplicateNote,
   importMarkdownNote,
   scopeType,
@@ -65,64 +62,6 @@ export function useDocumentCommands({
   overlayControls,
   trackRecentNote,
 }: DocumentCommandOptions) {
-  const handleExportMarkdown = useCallback((_note: DocumentSummary, title: string, content: string) => {
-    if (!api) {
-      return;
-    }
-
-    void api.app.saveTextFile(buildMarkdownExportInput(title, content))
-      .then((filePath) => {
-        if (filePath) {
-          toast.success('Note exported.', { description: filePath });
-        }
-      })
-      .catch((error) => {
-        toast.error(error instanceof Error ? error.message : 'Failed to export note.');
-      });
-  }, [api]);
-
-  const handleExportNoteMarkdown = useCallback((note: NoteSummary) => {
-    if (!api) {
-      return;
-    }
-
-    if (noteIdentityMatches(note, selectedNote) && selectedDocument) {
-      handleExportMarkdown(selectedDocument, documentTitle, documentContent);
-      return;
-    }
-
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
-      void api.localVault.readNote(note.id)
-        .then((document) => api.app.saveTextFile(buildMarkdownExportInput(document.title, document.content)))
-        .then((filePath) => {
-          if (filePath) {
-            toast.success('Note exported.', { description: filePath });
-          }
-        })
-        .catch((error) => {
-          toast.error(error instanceof Error ? error.message : 'Failed to export note.');
-        });
-      return;
-    }
-
-    void api.hackmd.getNote(note.id, note.teamPath ?? null)
-      .then((result) => {
-        if (result.source === 'error') {
-          throw new Error(result.error);
-        }
-
-        return api.app.saveTextFile(buildMarkdownExportInput(result.data.title, result.data.content));
-      })
-      .then((filePath) => {
-        if (filePath) {
-          toast.success('Note exported.', { description: filePath });
-        }
-      })
-      .catch((error) => {
-        toast.error(error instanceof Error ? error.message : 'Failed to export note.');
-      });
-  }, [api, documentContent, documentTitle, handleExportMarkdown, selectedDocument, selectedNote]);
-
   const handleImportMarkdownNote = useCallback(() => {
     if (!api) {
       return;
@@ -233,8 +172,6 @@ export function useDocumentCommands({
     handleCopyNoteMarkdownLink,
     handleDeleteRequest,
     handleDuplicateNote,
-    handleExportMarkdown,
-    handleExportNoteMarkdown,
     handleImportMarkdownNote,
     handleOpenEditor,
     handleOpenExternal,

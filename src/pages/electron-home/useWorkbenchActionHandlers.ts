@@ -44,7 +44,7 @@ export type WorkbenchActionHandlersOptions = {
   documentTitle: string;
   duplicateActiveTab: () => void;
   openBlankTab: () => void;
-  exportMarkdown: (note: DocumentSummary, title: string, content: string) => void;
+  exportMarkdown: () => void;
   focusNextPane: () => void;
   focusPaneToward: (direction: PaneDirection) => void;
   togglePaneZoom: () => void;
@@ -213,7 +213,7 @@ export function useWorkbenchActionHandlers({
     exportDebugLogs: () => exportDebugLogs(api),
     exportSelectedMarkdown: () => {
       if (selectedDocument) {
-        exportMarkdown(selectedDocument, documentTitle, documentContent);
+        exportMarkdown();
       }
     },
     attachImage: bumpAttachImageRequest,

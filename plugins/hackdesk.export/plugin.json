@@ -1,0 +1,10 @@
+{
+  "id": "hackdesk.export",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Export",
+  "description": "Saves a note as a Markdown file.",
+  "contributes": {
+    "commands": [{ "id": "hackdesk.export.markdown", "title": "Export Note as Markdown" }]
+  }
+}
