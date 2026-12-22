@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import type { Extension } from '@codemirror/state';
 
-import type { DictationHost } from '@/components/hackmd-live-preview/dictation/extension';
-import type { MarkdownEditorDictation } from '@/components/markdown-editor-types';
+import { trackView } from '@/components/hackmd-live-preview/attach';
 import { toast } from '@/components/ui/toast';
 import { getAiErrorMessage } from '@/lib/ai';
 import { onDictationSettingsChanged } from '@/lib/dictation';
@@ -9,11 +9,20 @@ import { resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { matchShortcutConfig } from '@/lib/keyboard-shortcuts';
 import type { DictationSettings } from '@/lib/settings';
+import { useLatest } from '@/lib/use-latest';
+import { ActionShortcutContext, useActionShortcut } from '@/pages/electron-home/ActionShortcutContext';
 
-import { ActionShortcutContext, useActionShortcut } from './ActionShortcutContext';
+import { dictation, toggleDictation, type DictationHost } from './extension';
+
+export type Dictation = {
+  /** Attaches dictation to the note's editor. */
+  extension: Extension;
+  /** Starts dictating at the selection, or stops and inserts. */
+  toggle: () => void;
+};
 
 /** Owns dictation for one note: whether it is on, and the recording it started. */
-export function useDictation(): MarkdownEditorDictation | null {
+export function useDictation(): Dictation | null {
   const api = getHackDeskAPI();
   const shortcutLabel = useActionShortcut('dictate') ?? '';
   const { shortcuts, platform, characterShortcutsEnabled } = useContext(ActionShortcutContext);
@@ -49,15 +58,15 @@ export function useDictation(): MarkdownEditorDictation | null {
   }, [api]);
 
   const start = useCallback<DictationHost['start']>((callbacks) => {
-    const dictation = api?.dictation;
-    if (!dictation || !settings) return null;
+    const recorder = api?.dictation;
+    if (!recorder || !settings) return null;
     if (!settings.enabled) {
       toast.error('Turn on dictation in Settings › Dictation first.');
       return null;
     }
     const requestId = crypto.randomUUID();
     activeRef.current = requestId;
-    void dictation.start({ requestId, locale: settings.locale }, callbacks.onEvent).then(callbacks.onDone, (error: unknown) => {
+    void recorder.start({ requestId, locale: settings.locale }, callbacks.onEvent).then(callbacks.onDone, (error: unknown) => {
       const message = getAiErrorMessage(error);
       toast.error(message);
       callbacks.onError(message);
@@ -65,10 +74,29 @@ export function useDictation(): MarkdownEditorDictation | null {
       if (activeRef.current === requestId) activeRef.current = null;
     });
     return {
-      stop: () => void dictation.stop(requestId).catch(() => undefined),
-      cancel: () => void dictation.cancel(requestId).catch(() => undefined),
+      stop: () => void recorder.stop(requestId).catch(() => undefined),
+      cancel: () => void recorder.cancel(requestId).catch(() => undefined),
     };
   }, [api, settings]);
 
-  return useMemo(() => (api?.dictation ? { start, shortcutLabel, isShortcut } : null), [api, isShortcut, shortcutLabel, start]);
+  // The editor keeps the extension it opened with, which asks for what is current.
+  const latest = useLatest({ start, shortcutLabel, isShortcut });
+  return useMemo(() => {
+    if (!api?.dictation) return null;
+    const view = trackView();
+    const host: DictationHost = {
+      start: callbacks => latest.current.start(callbacks),
+      shortcutLabel: () => latest.current.shortcutLabel,
+      isShortcut: event => latest.current.isShortcut(event),
+    };
+    return {
+      extension: [view.extension, dictation(host)],
+      toggle: () => {
+        const editor = view.current();
+        if (!editor) return;
+        editor.focus();
+        toggleDictation(editor, host);
+      },
+    };
+  }, [api, latest]);
 }

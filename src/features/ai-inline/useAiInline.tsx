@@ -1,15 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
-import type { MarkdownEditorAi } from '@/components/markdown-editor-types';
-import {
-  appendAiInlineOutput,
-  failAiInlineRun,
-  finishAiInlineRun,
-  getAiInlineState,
-  startAiInlineRun,
-  type AiInlineState,
-} from '@/components/hackmd-live-preview/ai-inline/state';
+import { trackView } from '@/components/hackmd-live-preview/attach';
 import {
   AI_ACTION_DETAILS,
   MAX_AI_CONTEXT_CHARACTERS,
@@ -21,9 +15,21 @@ import {
 } from '@/lib/ai';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import type { AiCustomCommand } from '@/lib/settings';
+import { useLatest } from '@/lib/use-latest';
+import { useAiProviders } from '@/pages/electron-home/useAiProviders';
 
 import { AiInlinePanel } from './AiInlinePanel';
-import { useAiProviders } from './useAiProviders';
+import { aiInline, formatAiShortcut, openAiInlineMenu, type AiInlineHost } from './extension';
+import {
+  appendAiInlineOutput,
+  failAiInlineRun,
+  finishAiInlineRun,
+  getAiInlineState,
+  getAiInlineTarget,
+  IDLE_AI_INLINE,
+  startAiInlineRun,
+  type AiInlineState,
+} from './state';
 
 export type AiInlineRun = {
   action: AiAction;
@@ -50,12 +56,21 @@ export type AiInlineController = {
   lastRun: AiInlineRun | null;
 };
 
+export type AiInline = {
+  /** Attaches inline AI to the note's editor. */
+  extension: Extension;
+  /** Opens the menu on the selection, or on the whole note; false when no provider is on. */
+  openMenu: () => boolean;
+  /** The menu and the status, drawn in the places the extension makes for them. */
+  panel: ReactNode;
+};
+
 function isLive(view: EditorView) {
   return view.dom.isConnected;
 }
 
 /** Owns inline AI for one note: which providers are on, the running request, and its cancellation. */
-export function useAiInline({ noteTitle, isTeamNote }: { noteTitle: string; isTeamNote: boolean }): MarkdownEditorAi | null {
+export function useAiInline({ noteTitle, isTeamNote }: { noteTitle: string; isTeamNote: boolean }): AiInline | null {
   const api = getHackDeskAPI();
   const { providers, settings, providerId, setProviderId } = useAiProviders();
   const selectionChip = settings?.selectionChip ?? true;
@@ -63,10 +78,9 @@ export function useAiInline({ noteTitle, isTeamNote }: { noteTitle: string; isTe
   const customCommands = useMemo(() => settings?.customCommands ?? [], [settings]);
   const [lastRun, setLastRun] = useState<AiInlineRun | null>(null);
   const activeRef = useRef<ActiveRequest | null>(null);
-  const noteTitleRef = useRef(noteTitle);
-  useLayoutEffect(() => {
-    noteTitleRef.current = noteTitle;
-  }, [noteTitle]);
+  const noteTitleRef = useLatest(noteTitle);
+  const [session, setSession] = useState<AiInlineState>(IDLE_AI_INLINE);
+  const [panelPlace, setPanelPlace] = useState<{ dom: HTMLElement; view: EditorView } | null>(null);
 
   const cancelActive = useCallback(() => {
     const active = activeRef.current;
@@ -120,7 +134,7 @@ export function useAiInline({ noteTitle, isTeamNote }: { noteTitle: string; isTe
       activeRef.current = null;
       view.dispatch({ effects: failAiInlineRun.of({ session: session.session, message: getAiErrorMessage(error) }) });
     });
-  }, [api, cancelActive, providerId, translateLanguage]);
+  }, [api, cancelActive, noteTitleRef, providerId, translateLanguage]);
 
   const retry = useCallback((view: EditorView) => {
     if (lastRun) run(view, lastRun);
@@ -149,10 +163,37 @@ export function useAiInline({ noteTitle, isTeamNote }: { noteTitle: string; isTe
     lastRun,
   }), [customCommands, isTeamNote, lastRun, providerId, providers, retry, run, setProviderId, translateLanguage]);
 
-  return useMemo<MarkdownEditorAi | null>(() => (api?.ai ? {
-    available: providers.length > 0,
-    selectionChip,
-    onSessionChange,
-    renderPanel: ({ view, session }) => <AiInlinePanel view={view} session={session} controller={controller} />,
-  } : null), [api, controller, onSessionChange, providers.length, selectionChip]);
+  // The editor keeps the extension it opened with, which asks for what is current.
+  const latest = useLatest({ available: providers.length > 0, selectionChip, onSessionChange });
+  const attached = useMemo(() => {
+    if (!api?.ai) return null;
+    const view = trackView();
+    const host: AiInlineHost = {
+      isAvailable: () => latest.current.available,
+      showSelectionChip: () => latest.current.selectionChip,
+      shortcutLabel: formatAiShortcut,
+      mountPanel: (dom, editor) => setPanelPlace({ dom, view: editor }),
+      releasePanel: dom => setPanelPlace(current => (current?.dom === dom ? null : current)),
+      onStateChange: (next, editor) => {
+        setSession(next);
+        latest.current.onSessionChange(next, editor);
+      },
+    };
+    return {
+      extension: [view.extension, aiInline(host)],
+      openMenu: () => {
+        const editor = view.current();
+        if (!editor) return false;
+        editor.focus();
+        return openAiInlineMenu(editor, host, getAiInlineTarget(editor.state));
+      },
+    };
+  }, [api, latest]);
+
+  return useMemo(() => attached && {
+    ...attached,
+    panel: panelPlace && session.phase !== 'idle'
+      ? createPortal(<AiInlinePanel view={panelPlace.view} session={session} controller={controller} />, panelPlace.dom)
+      : null,
+  }, [attached, controller, panelPlace, session]);
 }

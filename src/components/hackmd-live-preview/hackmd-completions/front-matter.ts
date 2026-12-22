@@ -10,7 +10,8 @@ import type { EditorView } from '@codemirror/view';
 
 import { SLIDE_THEMES } from '@/lib/slides';
 
-import { isInCodeBlock, isInFrontMatter, type NoteLinksHost } from './note-links';
+import { isInCodeBlock, isInFrontMatter } from '../text-context';
+import { noteLinksHost } from './host';
 import { textAround } from './syntax';
 
 // Front matter keys hackmd.io still reads, plus `type`, which HackDesk reads to offer Present.
@@ -120,9 +121,9 @@ function frontMatterSource(context: CompletionContext): CompletionResult | null 
 }
 
 /** The workspace's tags that match what is typed and are not on the line yet. */
-function tagOptions(host: NoteLinksHost, typed: string, existing: string[], format: (tag: string) => string): Completion[] {
+function tagOptions(state: EditorState, typed: string, existing: string[], format: (tag: string) => string): Completion[] {
   const query = typed.trim().toLowerCase();
-  const tags = host.tags().filter(tag => !existing.includes(tag) && tag.toLowerCase().includes(query));
+  const tags = state.facet(noteLinksHost).tags().filter(tag => !existing.includes(tag) && tag.toLowerCase().includes(query));
   return (query ? tags : tags.slice(0, MAX_UNTYPED_TAGS)).map((tag): Completion => ({
     label: tag,
     type: 'text',
@@ -137,27 +138,23 @@ function tagOptions(host: NoteLinksHost, typed: string, existing: string[], form
 }
 
 /** `tags: a, b` in front matter, and the `###### tags: `a` `b`` line, offer the workspace's tags. */
-function tagsSource(host: NoteLinksHost) {
-  return (context: CompletionContext): CompletionResult | null => {
-    const { before } = textAround(context.state, context.pos);
-    if (isInFrontMatter(context.state, context.pos)) {
-      const match = /^tags:\s*(.*)$/.exec(before);
-      if (!match) return null;
-      const parts = match[1]!.split(',');
-      const typed = parts.at(-1)!.trimStart();
-      const options = tagOptions(host, typed, parts.slice(0, -1).map(part => part.trim()), tag => tag);
-      return options.length ? { from: context.pos - typed.length, options, filter: false } : null;
-    }
-    const match = /^#{6}\s+tags:\s*((?:`[^`]*`\s*)*)(`?)([^`\s]*)$/.exec(before);
-    // Tags are typed inside backticks, so only a code block keeps them quiet.
-    if (!match || isInCodeBlock(context.state, context.pos)) return null;
-    const existing = [...match[1]!.matchAll(/`([^`]+)`/g)].map(found => found[1]!);
-    const options = tagOptions(host, match[3]!, existing, tag => `\`${tag}\``);
-    return options.length ? { from: context.pos - match[3]!.length - match[2]!.length, options, filter: false } : null;
-  };
+function tagsSource(context: CompletionContext): CompletionResult | null {
+  const { before } = textAround(context.state, context.pos);
+  if (isInFrontMatter(context.state, context.pos)) {
+    const match = /^tags:\s*(.*)$/.exec(before);
+    if (!match) return null;
+    const parts = match[1]!.split(',');
+    const typed = parts.at(-1)!.trimStart();
+    const options = tagOptions(context.state, typed, parts.slice(0, -1).map(part => part.trim()), tag => tag);
+    return options.length ? { from: context.pos - typed.length, options, filter: false } : null;
+  }
+  const match = /^#{6}\s+tags:\s*((?:`[^`]*`\s*)*)(`?)([^`\s]*)$/.exec(before);
+  // Tags are typed inside backticks, so only a code block keeps them quiet.
+  if (!match || isInCodeBlock(context.state, context.pos)) return null;
+  const existing = [...match[1]!.matchAll(/`([^`]+)`/g)].map(found => found[1]!);
+  const options = tagOptions(context.state, match[3]!, existing, tag => `\`${tag}\``);
+  return options.length ? { from: context.pos - match[3]!.length - match[2]!.length, options, filter: false } : null;
 }
 
 /** Suggestions for YAML front matter and tag lines. */
-export function frontMatterSources(host: NoteLinksHost): CompletionSource[] {
-  return [frontMatterSource, tagsSource(host)];
-}
+export const frontMatterSources: CompletionSource[] = [frontMatterSource, tagsSource];

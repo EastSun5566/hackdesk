@@ -32,8 +32,10 @@ import {
   Trash2,
 } from 'lucide-react';
 
-import { MarkdownEditor, type MarkdownEditorHandle } from '@/components/MarkdownEditor';
-import type { MarkdownEditorAi, MarkdownEditorDictation, MarkdownEditorNoteLinks } from '@/components/markdown-editor-types';
+import { MarkdownEditor, type MarkdownEditorHandle, type MarkdownEditorProps } from '@/components/MarkdownEditor';
+import { useAiInline } from '@/features/ai-inline/useAiInline';
+import { useDictation } from '@/features/dictation/useDictation';
+import { useNoteLinks } from '@/features/note-links/useNoteLinks';
 import type { LocalImageContext } from '@/lib/local-image';
 import {
   DropdownMenu,
@@ -64,13 +66,10 @@ import { documentViews, type DocumentViewEntry } from './built-in-plugins';
 import { DocumentView } from './DocumentView';
 import { PluginIcon } from './PluginIcon';
 import { NoteDetails } from './NoteDetails';
-import { useAiInline } from './useAiInline';
-import { useDictation } from './useDictation';
 import { useNoteLinkOpener, type OpenNoteTarget } from './useNoteLinkOpener';
 import { useDocumentActions } from './DocumentActionsContext';
 import { BookPane, ChapterNav } from './BookContents';
 import { useBookSessionContext, usePaneTabId } from './useBookSession';
-import { useNoteLinks } from './useNoteLinks';
 import { NoteMetadataDialog } from './NoteMetadataDialog';
 import { NoteVersionsDialog } from './NoteVersionsDialog';
 import { RenameNoteDialog } from './RenameNoteDialog';
@@ -496,9 +495,10 @@ function ActiveDocumentDetail({
   }, [documentState.document, layout, renameRequestId]);
   const isTeamNote = Boolean(documentState.document?.teamPath) && documentState.document?.teamPath !== LOCAL_VAULT_TEAM_PATH;
   const ai = useAiInline({ noteTitle: documentState.title, isTeamNote });
-  const openAiAssist = useCallback((handle: MarkdownEditorHandle) => {
-    if (!handle.openAiMenu()) toast.error('Turn on Codex or Claude in Settings › AI to use AI in the editor.');
-  }, []);
+  const openAiMenu = ai?.openMenu;
+  const openAiAssist = useCallback(() => {
+    if (!openAiMenu?.()) toast.error('Turn on Codex or Claude in Settings › AI to use AI in the editor.');
+  }, [openAiMenu]);
   const dictation = useDictation();
   const openNoteLink = useNoteLinkOpener({
     document: documentState.document,
@@ -509,11 +509,15 @@ function ActiveDocumentDetail({
   const openTarget = useCallback((target: string, kind: 'url' | 'embed') => void openNoteLink(target, kind), [openNoteLink]);
   const linkableNotes = useMemo(() => folderTree.allNotes.map(entry => entry.note), [folderTree.allNotes]);
   const noteLinks = useNoteLinks({ document: documentState.document, notes: linkableNotes, openLink: openTarget });
-  const hasDictation = Boolean(dictation);
-  const toggleDictation = useCallback((handle: MarkdownEditorHandle) => {
-    if (!hasDictation) toast.error('Dictation is available in the HackDesk desktop app on macOS 26 or later.');
-    else handle.toggleDictation();
-  }, [hasDictation]);
+  const toggleDictation = useCallback(() => {
+    if (!dictation) toast.error('Dictation is available in the HackDesk desktop app on macOS 26 or later.');
+    else dictation.toggle();
+  }, [dictation]);
+  const aiExtension = ai?.extension;
+  const editorExtensions = useMemo(
+    () => [aiExtension, dictation?.extension, noteLinks].filter(extension => extension != null),
+    [aiExtension, dictation, noteLinks],
+  );
   const inspectorPanelId = layout.inspectorPanelId ?? NOTE_INSPECTOR_PANEL_ID;
   const noteDirty = documentState.isDraft
     || (documentState.document
@@ -561,13 +565,13 @@ function ActiveDocumentDetail({
     if (aiAssistRequestId > lastHandledAiAssistRequestRef.current) {
       lastHandledAiAssistRequestRef.current = aiAssistRequestId;
       onRequestHandled?.(aiAssistRequestId);
-      openAiAssist(handle);
+      openAiAssist();
     }
     const dictateRequestId = layout.dictateRequestId ?? 0;
     if (dictateRequestId > lastHandledDictateRequestRef.current) {
       lastHandledDictateRequestRef.current = dictateRequestId;
       onRequestHandled?.(dictateRequestId);
-      toggleDictation(handle);
+      toggleDictation();
     }
   }, [
     layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.aiAssistRequestId, layout.dictateRequestId,
@@ -619,7 +623,7 @@ function ActiveDocumentDetail({
 
   const requestAiAssist = useCallback(() => {
     // Leave the actions menu a frame to close and hand focus back before the editor opens its own.
-    withEditor((editor) => window.requestAnimationFrame(() => openAiAssist(editor)));
+    withEditor(() => window.requestAnimationFrame(openAiAssist));
   }, [openAiAssist, withEditor]);
 
   const handleAttachImageFile = useCallback((file: File) => {
@@ -721,14 +725,13 @@ function ActiveDocumentDetail({
           documentKey={documentState.documentKey}
           content={documentState.content}
           editorMode={editorMode}
-          ai={ai}
-          dictation={dictation}
-          noteLinks={noteLinks}
+          extensions={editorExtensions}
           onAttachImage={actions.onAttachImage}
           onContentChange={actions.onContentChange}
           onOpenExternal={openLink}
           setEditorRef={setEditorRef}
         />}
+        {ai?.panel}
         <input
           ref={fileInputRef}
           aria-label="Attach image"
@@ -1166,9 +1169,7 @@ function DocumentActionsMenu({
 }
 
 function DocumentBody({
-  ai,
-  dictation,
-  noteLinks,
+  extensions,
   localImageContext,
   documentKey,
   content,
@@ -1178,9 +1179,7 @@ function DocumentBody({
   onOpenExternal,
   setEditorRef,
 }: {
-  ai: MarkdownEditorAi | null;
-  dictation: MarkdownEditorDictation | null;
-  noteLinks: MarkdownEditorNoteLinks | null;
+  extensions: MarkdownEditorProps['extensions'];
   localImageContext: LocalImageContext | null;
   documentKey: string | null;
   content: string;
@@ -1193,9 +1192,7 @@ function DocumentBody({
   return (
     <MarkdownEditor
       ref={setEditorRef}
-      ai={ai}
-      dictation={dictation}
-      noteLinks={noteLinks}
+      extensions={extensions}
       localImageContext={localImageContext}
       editorMode={editorMode}
       documentKey={documentKey}

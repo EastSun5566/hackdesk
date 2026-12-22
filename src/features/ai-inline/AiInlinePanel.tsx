@@ -5,8 +5,6 @@ import { AlertCircle, BookmarkPlus, Check, Copy, GitCompareArrows, Loader2, Rota
 import { Button } from '@/components/ui/button';
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { toast } from '@/components/ui/toast';
-import { acceptAiInline, closeAiInline, getAiInlineState, openAiComparison, type AiInlineState } from '@/components/hackmd-live-preview/ai-inline/state';
-import { isDictatedRange } from '@/components/hackmd-live-preview/dictation/extension';
 import {
   AI_ACTION_DETAILS,
   AI_PROVIDER_TITLES,
@@ -17,11 +15,14 @@ import {
 } from '@/lib/ai';
 import { getHackDeskAPI } from '@/lib/electron-api';
 
-import { AiCommandDialog } from './AiCommandDialog';
-import { AiComparisonDialog } from './AiComparisonDialog';
-import { createAiCustomCommand, updateAiCustomCommands } from './ai-commands';
-import type { AiInlineController, AiInlineRun } from './useAiInline';
 import { writeClipboardText } from '@/lib/clipboard';
+import { AiCommandDialog } from '@/pages/electron-home/AiCommandDialog';
+import { createAiCustomCommand, updateAiCustomCommands } from '@/pages/electron-home/ai-commands';
+
+import { isDictatedRange } from '../dictation/extension';
+import { AiComparisonDialog } from './AiComparisonDialog';
+import { acceptAiInline, closeAiInline, getAiInlineState, openAiComparison, type AiInlineState } from './state';
+import type { AiInlineController, AiInlineRun } from './useAiInline';
 
 const MENU_ACTIONS: AiAction[] = ['fix', 'improve', 'shorter', 'longer', 'translate', 'summarize', 'continue', 'cleanup'];
 const PANEL_CLASS = 'rounded-lg border border-border-default bg-background-default text-text-default shadow-lg';

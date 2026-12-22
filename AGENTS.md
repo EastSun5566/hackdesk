@@ -116,8 +116,9 @@ Everything is in `src/components/hackmd-live-preview/`:
   (`--text-*`, `--background-*`, `--code-*`); never hard-code a colour that must work in both modes.
 
 The workbench knows nothing of CodeMirror: it asks the editor for its text, selection and keys through
-`src/core/editors.ts`, and `src/test/route-boundaries.test.ts` checks that. AI, dictation and note links still reach in,
-until they attach from outside (RFC 0001, step 3).
+`src/core/editors.ts`. The editor knows nothing of AI, dictation and note links either: each lives in `src/features/`
+and attaches to it as a CodeMirror extension (`<MarkdownEditor extensions>`), with what it needs of the editor from
+`attach.ts`. `src/test/route-boundaries.test.ts` checks both.
 
 Widgets build DOM with `createElement`/`textContent`. Never assign note content to `innerHTML`
 except output from a renderer that sanitizes it (KaTeX, Mermaid with its strict config).

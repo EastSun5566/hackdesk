@@ -1,0 +1,148 @@
+import { currentCompletions, startCompletion } from '@codemirror/autocomplete';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { EditorView } from '@codemirror/view';
+import { describe, expect, it, vi } from 'vitest';
+
+import { toast } from '@/components/ui/toast';
+import type { DictationEvent } from '@/lib/dictation';
+import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI } from '@/lib/electron-api';
+import { defaultSettings } from '@/lib/settings';
+
+import {
+  createApi,
+  createDeferred,
+  createSafeSettings,
+  document,
+  findRenderedNoteTitle,
+  note,
+  renderHome,
+  useHomeTestLifecycle,
+  type HackDeskElectronAPIOverrides,
+} from './Home.test-utils';
+
+vi.setConfig({ testTimeout: 15_000 });
+
+/** Opens the note in the real editor, with a way to run HackDesk's commands as its menus do. */
+async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
+  let runCommand: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
+  const api = createApi({
+    ...overrides,
+    app: {
+      onCommand: vi.fn((handler) => {
+        runCommand = handler;
+        return () => undefined;
+      }),
+    },
+  });
+  renderHome(api);
+  await findRenderedNoteTitle();
+  const editor = await screen.findByTestId('hackmd-markdown-editor', {}, { timeout: 5_000 });
+  await waitFor(() => expect(editor.querySelector('.cm-editor')).not.toBeNull());
+  return {
+    view: () => EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!,
+    run: (type: ElectronActionId) => act(() => runCommand!({ type })),
+  };
+}
+
+function aiApi(enabled: boolean) {
+  return {
+    listProviders: vi.fn(async () => [{ id: 'claude' as const, enabled, phase: 'ready' as const, message: null, version: '1', command: null, plan: null, models: [], usage: null, apiKeyInEnvironment: false }]),
+    refreshProvider: vi.fn(),
+    runTurn: vi.fn(() => new Promise<string>(() => undefined)),
+    cancelTurn: vi.fn(async () => undefined),
+  };
+}
+
+describe('AI in the open note', () => {
+  useHomeTestLifecycle();
+
+  it('asks about the whole note from the command, and stops when the note is edited under it', async () => {
+    const ai = aiApi(true);
+    const { view, run } = await openNote({ ai });
+    await waitFor(() => expect(ai.listProviders).toHaveBeenCalled());
+    run('ai-assist');
+
+    const menu = await screen.findByRole('dialog', { name: 'Ask AI' });
+    fireEvent.click(within(menu).getByText('Fix spelling & grammar'));
+    expect(ai.runTurn).toHaveBeenCalledWith(expect.objectContaining({ action: 'fix', text: view().state.doc.toString(), noteTitle: document.title }), expect.any(Function));
+    expect(screen.queryByRole('dialog', { name: 'Ask AI' })).toBeNull();
+    // Its status is drawn in the note.
+    expect(await within(view().dom).findByRole('button', { name: /Stop|Cancel|Discard/ })).toBeInTheDocument();
+
+    act(() => view().dispatch({ changes: { from: 1, insert: 'x' } }));
+    await waitFor(() => expect(ai.cancelTurn).toHaveBeenCalledOnce());
+    expect(within(view().dom).queryByRole('button', { name: /Stop|Cancel|Discard/ })).toBeNull();
+  });
+
+  it('says how to turn AI on when no provider is', async () => {
+    const error = vi.spyOn(toast, 'error');
+    const ai = aiApi(false);
+    const { run } = await openNote({ ai });
+    await waitFor(() => expect(ai.listProviders).toHaveBeenCalled());
+    run('ai-assist');
+    await waitFor(() => expect(error).toHaveBeenCalledWith('Turn on Codex or Claude in Settings › AI to use AI in the editor.'));
+    expect(screen.queryByRole('dialog', { name: 'Ask AI' })).toBeNull();
+  });
+});
+
+describe('Dictation in the open note', () => {
+  useHomeTestLifecycle();
+
+  it('starts and stops from the command, and writes the transcript at the cursor', async () => {
+    const transcript = createDeferred<string | null>();
+    let hear: ((event: DictationEvent) => void) | undefined;
+    const dictation = {
+      status: vi.fn(),
+      install: vi.fn(),
+      start: vi.fn((_input: unknown, onEvent: (event: DictationEvent) => void) => {
+        hear = onEvent;
+        return transcript.promise;
+      }),
+      stop: vi.fn(async () => undefined),
+      cancel: vi.fn(async () => undefined),
+    };
+    const get = vi.fn(async () => createSafeSettings({ dictation: { ...defaultSettings.dictation, enabled: true } }));
+    const { view, run } = await openNote({ dictation, settings: { get } });
+    act(() => view().dispatch({ selection: { anchor: view().state.doc.length } }));
+    const before = view().state.doc.toString();
+
+    run('dictate');
+    await waitFor(() => expect(dictation.start).toHaveBeenCalledOnce());
+    act(() => hear!({ type: 'ready' }));
+    expect(within(view().dom).getByRole('status')).toHaveTextContent('Listening · ⇧⌘D or Enter to insert');
+
+    run('dictate');
+    await waitFor(() => expect(dictation.stop).toHaveBeenCalledOnce());
+    await act(async () => transcript.resolve('hello there'));
+    expect(view().state.doc.toString()).toMatch(/hello there$/);
+    expect(view().state.doc.toString().startsWith(before)).toBe(true);
+  });
+
+  it('says where dictation works when it does not here', async () => {
+    const error = vi.spyOn(toast, 'error');
+    const { run } = await openNote();
+    run('dictate');
+    await waitFor(() => expect(error).toHaveBeenCalledWith('Dictation is available in the HackDesk desktop app on macOS 26 or later.'));
+  });
+});
+
+describe('Note links in the open note', () => {
+  useHomeTestLifecycle();
+
+  it('suggests the workspace\'s other notes and tags', async () => {
+    const other = { ...note, id: 'note-2', shortId: 'zeta', title: 'Zeta plan', tags: ['planning'] };
+    const noteIndex = { resolveLink: vi.fn(async () => null) } as unknown as NonNullable<HackDeskElectronAPI['noteIndex']>;
+    const { view } = await openNote({
+      noteIndex,
+      hackmd: { listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, other] })) },
+    });
+    const suggestions = async (text: string) => {
+      act(() => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text }, selection: { anchor: text.length } }));
+      act(() => void startCompletion(view()));
+      await waitFor(() => expect(currentCompletions(view().state)).not.toEqual([]));
+      return currentCompletions(view().state).map(option => option.label);
+    };
+    expect(await suggestions('[zeta](')).toEqual(['Zeta plan']);
+    expect(await suggestions('###### tags: `pl')).toEqual(['planning']);
+  });
+});

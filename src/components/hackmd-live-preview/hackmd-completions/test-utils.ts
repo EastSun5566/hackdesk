@@ -11,8 +11,9 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { expect, vi } from 'vitest';
 
-import { hackmdCompletions, type NoteLinksHost } from '.';
+import { hackmdCompletions } from '.';
 import { frontMatterSources } from './front-matter';
+import { noteLinksHost, type NoteLinksHost } from './host';
 import { syntaxSources } from './syntax';
 
 const host: NoteLinksHost = {
@@ -29,7 +30,7 @@ export function setup(doc: string, cursor = doc.length, overrides: Partial<NoteL
     state: EditorState.create({
       doc,
       selection: { anchor: cursor },
-      extensions: [markdown(), closeBrackets(), hackmdCompletions({ ...host, ...overrides })],
+      extensions: [markdown(), closeBrackets(), hackmdCompletions(), noteLinksHost.of({ ...host, ...overrides })],
     }),
   });
 }
@@ -71,9 +72,9 @@ export async function typeOnThenChoose(view: EditorView, more: string, label: st
 export async function offersWhileTyping(marked: string) {
   const cursor = marked.includes('|') ? marked.indexOf('|') : marked.length;
   const doc = marked.replace('|', '');
-  const state = EditorState.create({ doc, extensions: [markdown()] });
+  const state = EditorState.create({ doc, extensions: [markdown(), noteLinksHost.of(host)] });
   const context = new CompletionContext(state, cursor, false);
-  const results = await Promise.all([...syntaxSources(host), ...frontMatterSources(host)].map(source => source(context)));
+  const results = await Promise.all([...syntaxSources, ...frontMatterSources].map(source => source(context)));
   return results.some(Boolean);
 }
 

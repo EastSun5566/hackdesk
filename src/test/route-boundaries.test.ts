@@ -67,17 +67,13 @@ describe('renderer route boundaries', () => {
       file === 'src/pages/Home.tsx'
       || file.startsWith('src/pages/electron-home/')
       || file.startsWith('src/components/hackmd-live-preview/')
+      || file.startsWith('src/features/')
       || file === 'src/components/MarkdownEditor.tsx'
       || file === 'src/pages/Presentation.tsx'
     ));
     expect(workbench).toEqual([]);
   });
 });
-
-/** Parts of the editor that still live in the workbench. RFC 0001 step 3 moves them behind `addExtension`. */
-const EDITOR_FEATURES = [
-  'AiComparisonDialog.tsx', 'AiInlinePanel.tsx', 'useAiInline.tsx', 'useDictation.ts', 'useNoteLinks.ts',
-];
 
 describe('editor boundary', () => {
   // Another editor can take this one's place only while the workbench asks through src/core/editors.ts.
@@ -86,6 +82,23 @@ describe('editor boundary', () => {
       .filter((file) => /\.tsx?$/.test(file) && !/\.test(-utils)?\.tsx?$/.test(file) && !file.startsWith('quick-capture'))
       .filter((file) => /@codemirror|hackmd-live-preview|\bcm-[a-zA-Z]/.test(readFileSync(path.join(ROOT, 'src/pages', file), 'utf8')))
       .map((file) => path.basename(file));
-    expect(files.sort()).toEqual([...EDITOR_FEATURES].sort());
+    expect(files).toEqual([]);
+  });
+
+  // What attaches to the editor (src/features) may use it; the editor must not know what attaches.
+  it('keeps features that attach out of the editor', () => {
+    const editor = path.join(ROOT, 'src/components/hackmd-live-preview');
+    const files = readdirSync(editor, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => /@\/features\//.test(readFileSync(path.join(editor, file), 'utf8')));
+    expect(files).toEqual([]);
+  });
+
+  it('lets features reach the editor only through its attach point', () => {
+    const features = path.join(ROOT, 'src/features');
+    const imports = readdirSync(features, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .flatMap((file) => readFileSync(path.join(features, file), 'utf8').match(/hackmd-live-preview[^'"]*/g) ?? []);
+    expect([...new Set(imports)]).toEqual(['hackmd-live-preview/attach']);
   });
 });

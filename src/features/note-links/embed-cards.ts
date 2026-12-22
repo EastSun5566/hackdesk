@@ -3,7 +3,7 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemir
 
 import { parseEmbedLine, type EmbedLine } from '@/lib/note-links';
 
-import { isInCodeOrFrontMatter } from '../hackmd-completions/note-links';
+import { isInCodeOrFrontMatter } from '@/components/hackmd-live-preview/attach';
 
 /** What a card shows once the embedded or previewed note is known. */
 export type NoteEmbedCard = { title: string; snippet: string | null };
