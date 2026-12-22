@@ -604,8 +604,8 @@ describe('DocumentDetail', () => {
       },
     });
 
-    expect(screen.queryByRole('button', { name: 'Expand note details' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Collapse note details' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share note' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Version history' })).not.toBeInTheDocument();
     expect(screen.queryByText('Share…')).not.toBeInTheDocument();
   });
 

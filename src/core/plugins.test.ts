@@ -87,10 +87,10 @@ describe('loading plugins', () => {
     expect(commands.list().map((command) => command.id)).toEqual(['acme.throws.run', 'acme.no-code.run', 'acme.fine.run']);
 
     await expect(commands.run('acme.throws.run')).rejects.toThrow('boom');
-    await expect(commands.run('acme.no-code.run')).rejects.toThrow('it has commands but no ui.ts.');
+    await expect(commands.run('acme.no-code.run')).rejects.toThrow('it has no ui.ts.');
     expect(failures.slice(2)).toEqual([
       { plugin: 'acme.throws', error: 'Could not start: boom' },
-      { plugin: 'acme.no-code', error: 'Could not start: it has commands but no ui.ts.' },
+      { plugin: 'acme.no-code', error: 'Could not start: it has no ui.ts.' },
     ]);
     expect(commands.list().map((command) => command.id)).toEqual(['acme.fine.run']);
     await expect(commands.run('acme.throws.run')).rejects.toThrow('Unknown command: acme.throws.run');
@@ -117,13 +117,13 @@ describe('loading plugins', () => {
   });
 
   it('removes everything a plugin registered', async () => {
-    const { commands } = loadPlugins({
+    const { commands, remove } = loadPlugins({
       manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
       entries: { '/plugins/acme.a/ui.ts': entry((hd) => { hd.commands.handle('acme.a.run', () => 'ran'); }) },
     }, { builtIn: false, services });
     await commands.run('acme.a.run');
 
-    commands.removePlugin('acme.a');
+    remove('acme.a');
 
     expect(commands.list()).toEqual([]);
     expect(commands.has('acme.a.run')).toBe(false);
@@ -131,7 +131,7 @@ describe('loading plugins', () => {
 
   it('runs the code of a plugin that is removed and added again', async () => {
     let version = 1;
-    const { commands } = loadPlugins({
+    const { commands, add, remove } = loadPlugins({
       manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
       entries: {
         '/plugins/acme.a/ui.ts': async () => ({
@@ -145,19 +145,72 @@ describe('loading plugins', () => {
     await expect(commands.run('acme.a.run')).resolves.toBe('version 1');
 
     version = 2;
-    commands.removePlugin('acme.a');
-    commands.addPlugin(parsePluginManifest(manifest('acme.a', ['run']), { builtIn: false }));
+    remove('acme.a');
+    add(parsePluginManifest(manifest('acme.a', ['run']), { builtIn: false }));
 
     await expect(commands.run('acme.a.run')).resolves.toBe('version 2');
   });
 
   it('refuses a plugin that is already loaded', () => {
-    const { commands } = loadPlugins({
+    const { commands, add } = loadPlugins({
       manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
       entries: {},
     }, { builtIn: false, services });
-    expect(() => commands.addPlugin(parsePluginManifest(manifest('acme.a', ['other']), { builtIn: false })))
+    expect(() => add(parsePluginManifest(manifest('acme.a', ['other']), { builtIn: false })))
       .toThrow('acme.a is already loaded.');
     expect(commands.has('acme.a.other')).toBe(false);
+  });
+
+  describe('slots', () => {
+    const outline = { ...manifest('acme.outline', ['show']), contributes: {
+      commands: [{ id: 'acme.outline.show', title: 'Show' }],
+      slots: [{ slot: 'details', id: 'acme.outline.section', title: 'Outline' }],
+    } };
+    const load = (setup: (hd: PluginApi) => void) => {
+      const start = entry(setup);
+      const plugins = loadPlugins({
+        manifests: { '/plugins/acme.outline/plugin.json': outline },
+        entries: { '/plugins/acme.outline/ui.tsx': start },
+      }, { builtIn: false, services });
+      return { start, ...plugins };
+    };
+
+    it('lists entries from plugin.json, starts the plugin once, and removes them with it', async () => {
+      const Section = () => null;
+      const { start, commands, slots, remove } = load((hd) => {
+        hd.slots.render('acme.outline.section', Section);
+        hd.commands.handle('acme.outline.show', () => 'shown');
+      });
+      expect(slots.list('details')).toEqual([
+        { slot: 'details', id: 'acme.outline.section', title: 'Outline', pluginId: 'acme.outline' },
+      ]);
+      expect(start).not.toHaveBeenCalled();
+
+      await expect(slots.load('acme.outline.section')).resolves.toBe(Section);
+      await expect(commands.run('acme.outline.show')).resolves.toBe('shown');
+      expect(start).toHaveBeenCalledTimes(1);
+
+      remove('acme.outline');
+      expect(slots.list('details')).toEqual([]);
+      await expect(slots.load('acme.outline.section')).rejects.toThrow('Unknown slot entry: acme.outline.section');
+    });
+
+    it('starts a plugin once when its section and its command are first used together', async () => {
+      const { start, commands, slots } = load((hd) => {
+        hd.slots.render('acme.outline.section', () => null);
+        hd.commands.handle('acme.outline.show', () => 'shown');
+      });
+      await Promise.all([slots.load('acme.outline.section'), commands.run('acme.outline.show')]);
+      expect(start).toHaveBeenCalledTimes(1);
+    });
+
+    it('lets a plugin render only the entries it declares, and asks it to render each', async () => {
+      const other = load((hd) => { hd.slots.render('acme.other.section', () => null); });
+      await expect(other.slots.load('acme.outline.section')).rejects.toThrow('acme.other.section is not declared in acme.outline\'s plugin.json.');
+      expect(other.slots.list('details')).toEqual([]);
+
+      const none = load(() => undefined);
+      await expect(none.slots.load('acme.outline.section')).rejects.toThrow('acme.outline did not render acme.outline.section.');
+    });
   });
 });

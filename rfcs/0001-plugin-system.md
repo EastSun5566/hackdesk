@@ -172,7 +172,7 @@ word-count/
   "description": "Counts the words in the active note.",
   "contributes": {
     "commands": [{ "id": "acme.word-count.show", "title": "Show word count" }],
-    "slots": [{ "slot": "statusBar", "id": "acme.word-count.status" }],
+    "slots": [{ "slot": "statusBar", "id": "acme.word-count.status", "title": "Word count" }],
     "settings": {
       "ignoreCode": { "type": "boolean", "default": true, "title": "Ignore code blocks" }
     },
@@ -255,11 +255,15 @@ v1 slots:
 | Slot | Where |
 | --- | --- |
 | `sidebar` | A panel in the sidebar, with a title and an icon. The file trees of HackMD and Local Vault are entries here. |
-| `details` | A section in Note Details, the panel beside the note. |
+| `details` | A section in Note Details, the panel beside the note. Its title is one of the buttons at the top. |
 | `statusBar` | An item in the status bar. |
 | `titleBar` | An item in the window's title bar. |
 | `settings` | A custom page in Settings, for settings the generated form can't show. |
 | `menu.note`, `menu.tab`, `menu.editor` | A command in the note, tab or editor context menu. These take a command and a `when` condition, not a component. |
+
+A `details` section's component gets the note's `uri` and `setCount(n)`, which shows a number after the title, as in
+"Backlinks (3)". Every slot entry has a `title`; when a plugin fails to start or draw, HackDesk says so in the entry's
+place and the rest of the window keeps working.
 
 ### Commands and `when`
 
@@ -325,7 +329,8 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.slides` | The slides view, the default for `type: slide`. |
 | `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, the HackMD sidebar panel. |
 | `hackdesk.vault` | `vault://` provider, the file tree, attachments, trash. |
-| `hackdesk.search` | The note index, backlinks and quick open. |
+| `hackdesk.search` | The note index and quick open. |
+| `hackdesk.backlinks` | The Backlinks section in Note Details. |
 | `hackdesk.palette` | The command palette and the leader menu. |
 | `hackdesk.ai`, `hackdesk.dictation` | AI actions and dictation. |
 | `hackdesk.tray`, `hackdesk.quick-capture` | The tray and Quick Hack. |
@@ -343,11 +348,12 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:
 operations on notes, folders and teams, not `request`.
 
-`hackdesk.export` needs another:
+`hackdesk.export` and `hackdesk.backlinks` need these:
 
 | Proposed API | Where | What |
 | --- | --- | --- |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
+| `hd.proposed.notes` | ui | `backlinks(uri)` lists the notes that link to an open note, each with a title, the workspace it is in and `open()`. Until `hackdesk.search` owns the note index and exports this. |
 
 ## Loading and reloading
 

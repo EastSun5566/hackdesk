@@ -1,9 +1,10 @@
 import { createCommandRegistry } from './commands';
 import type { PluginApi } from './plugin-api';
-import { parsePluginManifest } from './plugin-manifest';
+import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
+import { createSlotRegistry } from './slots';
 
-/** What the app gives plugins besides commands. */
-type PluginServices = Omit<PluginApi, 'commands'>;
+/** What the app gives plugins besides commands and slots. */
+type PluginServices = Omit<PluginApi, 'commands' | 'slots'>;
 
 type PluginModule = { default: (hd: PluginApi) => void };
 
@@ -35,15 +36,36 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
   const failures: PluginFailure[] = [];
   const entryByPlugin = new Map(Object.entries(entries).map(([path, load]) => [folderOf(path), load]));
 
-  const commands = createCommandRegistry((pluginId) => activate(pluginId).catch((error: unknown) => {
+  /** Plugins whose code has started, so it starts once. A plugin added again starts again. */
+  const started = new Map<string, Promise<void>>();
+  const commands = createCommandRegistry(start);
+  const slots = createSlotRegistry(start);
+
+  function add(manifest: PluginManifest) {
+    commands.addPlugin(manifest);
+    slots.addPlugin(manifest);
+  }
+
+  /** Removes everything a plugin registered. */
+  function remove(pluginId: string) {
+    started.delete(pluginId);
     commands.removePlugin(pluginId);
-    failures.push({ plugin: pluginId, error: `Could not start: ${message(error)}` });
-    throw error;
-  }));
+    slots.removePlugin(pluginId);
+  }
+
+  function start(pluginId: string) {
+    const running = started.get(pluginId) ?? activate(pluginId).catch((error: unknown) => {
+      remove(pluginId);
+      failures.push({ plugin: pluginId, error: `Could not start: ${message(error)}` });
+      throw error;
+    });
+    started.set(pluginId, running);
+    return running;
+  }
 
   async function activate(pluginId: string) {
     const load = entryByPlugin.get(pluginId);
-    if (!load) throw new Error('it has commands but no ui.ts.');
+    if (!load) throw new Error('it has no ui.ts.');
     const module = await load() as Partial<PluginModule>;
     if (typeof module.default !== 'function') throw new Error('ui.ts must export a default function.');
     module.default({
@@ -51,6 +73,9 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
       commands: {
         handle: (commandId, handler) => commands.handle(pluginId, commandId, handler),
         run: (commandId, args) => commands.run(commandId, args),
+      },
+      slots: {
+        render: (entryId, component) => slots.render(pluginId, entryId, component),
       },
     });
   }
@@ -60,11 +85,11 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
     try {
       const manifest = parsePluginManifest(value, { builtIn });
       if (manifest.id !== folder) throw new Error(`id: ${manifest.id} must match its folder, ${folder}.`);
-      commands.addPlugin(manifest);
+      add(manifest);
     } catch (error) {
       failures.push({ plugin: folder, error: message(error) });
     }
   }
 
-  return { commands, failures };
+  return { commands, slots, failures, add, remove };
 }

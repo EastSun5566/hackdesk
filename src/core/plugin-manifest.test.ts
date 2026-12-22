@@ -18,6 +18,7 @@ const wordCount = {
       when: 'note',
     }],
     keybindings: [{ command: 'acme.word-count.show', key: 'mod+shift+w' }],
+    slots: [{ slot: 'details', id: 'acme.word-count.section', title: 'Word count' }],
   },
   permissions: [],
 };
@@ -35,7 +36,7 @@ describe('plugin manifests', () => {
         version: '1.0.0',
         api: '1',
         title: 'Empty',
-        contributes: { commands: [], keybindings: [] },
+        contributes: { commands: [], keybindings: [], slots: [] },
         permissions: [],
       });
   });
@@ -53,6 +54,7 @@ describe('plugin manifests', () => {
     };
     expect(parse(builtIn)).toThrow('id: hackdesk. is reserved for built-in plugins.');
     expect(parse(builtIn, true)).not.toThrow();
+    expect(parse({}, true)).toThrow('id: A built-in plugin is named hackdesk.<name>.');
   });
 
   it('names every command <plugin id>.<name>, once', () => {
@@ -68,6 +70,14 @@ describe('plugin manifests', () => {
         ],
       },
     })).toThrow('contributes.commands.1.id: acme.word-count.show is declared twice.');
+  });
+
+  it('names slot entries like commands, with ids no command has', () => {
+    expect(parse({ contributes: { slots: [{ slot: 'details', id: 'acme.other.section', title: 'Words' }] } }))
+      .toThrow('contributes.slots.0.id: Name it acme.word-count.<name>');
+    expect(parse({
+      contributes: { ...wordCount.contributes, slots: [{ slot: 'details', id: 'acme.word-count.show', title: 'Words' }] },
+    })).toThrow('contributes.slots.0.id: acme.word-count.show is declared twice.');
   });
 
   it('binds keys only to the plugin\'s own commands, with keys HackDesk allows', () => {
@@ -86,8 +96,9 @@ describe('plugin manifests', () => {
   });
 
   it('refuses a field HackDesk does not support yet, so nothing is declared that does nothing', () => {
-    expect(parse({ contributes: { slots: [{ slot: 'statusBar', id: 'acme.word-count.status' }] } }))
-      .toThrow(/^contributes: Unrecognized key: "slots"/);
+    expect(parse({ contributes: { views: [] } })).toThrow(/^contributes: Unrecognized key: "views"/);
+    expect(parse({ contributes: { slots: [{ slot: 'statusBar', id: 'acme.word-count.status', title: 'Words' }] } }))
+      .toThrow(/^contributes\.slots\.0\.slot: /);
     const command = { id: 'acme.word-count.show', title: 'Show' };
     expect(parse({ contributes: { commands: [{ ...command, args: {} }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "args"/);
     expect(parse({ contributes: { commands: [{ ...command, when: 'view == \'editor\'' }] } })).toThrow(/^contributes\.commands\.0\.when: /);

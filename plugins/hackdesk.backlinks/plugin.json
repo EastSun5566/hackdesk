@@ -1,0 +1,10 @@
+{
+  "id": "hackdesk.backlinks",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Backlinks",
+  "description": "Lists the notes that link to a note in Note Details.",
+  "contributes": {
+    "slots": [{ "slot": "details", "id": "hackdesk.backlinks.section", "title": "Backlinks" }]
+  }
+}

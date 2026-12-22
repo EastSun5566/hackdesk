@@ -37,6 +37,13 @@ const keybindingSchema = z.strictObject({
   }),
 });
 
+const slotEntrySchema = z.strictObject({
+  /** `details`: a section in Note Details, the panel beside the note. */
+  slot: z.literal('details'),
+  id: z.string(),
+  title: z.string().trim().min(1).max(80),
+});
+
 const manifestSchema = z.strictObject({
   id: pluginIdSchema,
   version: z.string().regex(SEMVER, 'Use a semantic version, like 0.1.0.'),
@@ -46,12 +53,14 @@ const manifestSchema = z.strictObject({
   contributes: z.strictObject({
     commands: z.array(commandSchema).max(200).default([]),
     keybindings: z.array(keybindingSchema).max(200).default([]),
-  }).default({ commands: [], keybindings: [] }),
+    slots: z.array(slotEntrySchema).max(50).default([]),
+  }).default({ commands: [], keybindings: [], slots: [] }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.string()).default([]),
 });
 
 export type PluginManifest = z.infer<typeof manifestSchema>;
+export type PluginSlotEntry = z.infer<typeof slotEntrySchema>;
 
 function issue(path: (string | number)[], message: string) {
   return new Error(`${path.join('.')}: ${message}`);
@@ -72,21 +81,25 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   if (manifest.id.startsWith('hackdesk.') && !builtIn) {
     throw issue(['id'], 'hackdesk. is reserved for built-in plugins.');
   }
+  // How HackDesk tells a built-in plugin's command from its own actions.
+  if (builtIn && !manifest.id.startsWith('hackdesk.')) {
+    throw issue(['id'], 'A built-in plugin is named hackdesk.<name>.');
+  }
 
-  const commandIds = new Set<string>();
-  manifest.contributes.commands.forEach((command, index) => {
-    const name = command.id.startsWith(`${manifest.id}.`) ? command.id.slice(manifest.id.length + 1) : null;
-    if (name === null || !CONTRIBUTION_NAME.test(name)) {
-      throw issue(['contributes', 'commands', index, 'id'], `Name it ${manifest.id}.<name>, in lowercase kebab-case.`);
-    }
-    if (commandIds.has(command.id)) {
-      throw issue(['contributes', 'commands', index, 'id'], `${command.id} is declared twice.`);
-    }
-    commandIds.add(command.id);
-  });
+  const ids = new Set<string>();
+  for (const kind of ['commands', 'slots'] as const) {
+    manifest.contributes[kind].forEach(({ id }, index) => {
+      const name = id.startsWith(`${manifest.id}.`) ? id.slice(manifest.id.length + 1) : null;
+      if (name === null || !CONTRIBUTION_NAME.test(name)) {
+        throw issue(['contributes', kind, index, 'id'], `Name it ${manifest.id}.<name>, in lowercase kebab-case.`);
+      }
+      if (ids.has(id)) throw issue(['contributes', kind, index, 'id'], `${id} is declared twice.`);
+      ids.add(id);
+    });
+  }
 
   manifest.contributes.keybindings.forEach((keybinding, index) => {
-    if (!commandIds.has(keybinding.command)) {
+    if (!manifest.contributes.commands.some((command) => command.id === keybinding.command)) {
       throw issue(['contributes', 'keybindings', index, 'command'], `${keybinding.command} is not one of this plugin's commands.`);
     }
   });

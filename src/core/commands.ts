@@ -15,15 +15,11 @@ type PluginCommand = {
   pluginTitle: string;
 };
 
-/** Loads a plugin's code, which calls `handle` for its commands. */
-type Activate = (pluginId: string) => Promise<void>;
-
-export function createCommandRegistry(activate: Activate) {
+/** `start` runs a plugin's code, once, which calls `handle` for its commands. */
+export function createCommandRegistry(start: (pluginId: string) => Promise<void>) {
   const plugins = new Map<string, PluginManifest>();
   const commands = new Map<string, PluginCommand>();
   const handlers = new Map<string, CommandHandler>();
-  /** Plugins whose code has started, so it starts once. A plugin added again starts again. */
-  const activations = new Map<string, Promise<void>>();
 
   return {
     addPlugin(manifest: PluginManifest) {
@@ -38,7 +34,6 @@ export function createCommandRegistry(activate: Activate) {
 
     removePlugin(pluginId: string) {
       if (!plugins.delete(pluginId)) return;
-      activations.delete(pluginId);
       for (const command of [...commands.values()]) {
         if (command.pluginId !== pluginId) continue;
         commands.delete(command.id);
@@ -64,11 +59,7 @@ export function createCommandRegistry(activate: Activate) {
     async run(commandId: string, args?: unknown) {
       const command = commands.get(commandId);
       if (!command) throw new Error(`Unknown command: ${commandId}`);
-      if (!handlers.has(commandId)) {
-        const activation = activations.get(command.pluginId) ?? activate(command.pluginId);
-        activations.set(command.pluginId, activation);
-        await activation;
-      }
+      if (!handlers.has(commandId)) await start(command.pluginId);
       const handler = handlers.get(commandId);
       if (!handler) throw new Error(`${command.pluginId} did not handle ${commandId}.`);
       return handler(args);
