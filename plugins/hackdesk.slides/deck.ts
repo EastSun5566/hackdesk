@@ -32,8 +32,8 @@ export const DEFAULT_SLIDE_OPTIONS: Record<string, unknown> = {
   hash: false,
 };
 
-// Options that would load scripts, which a note may not do.
-const BLOCKED_OPTIONS = ['dependencies', 'plugins'];
+// Options that would load scripts, or open the note's links as pages inside HackDesk. A note may do neither.
+const BLOCKED_OPTIONS = ['dependencies', 'plugins', 'previewLinks'];
 
 export function parseSlides(markdown: string): SlideDeck {
   const { yaml, body } = splitFrontMatter(markdown);

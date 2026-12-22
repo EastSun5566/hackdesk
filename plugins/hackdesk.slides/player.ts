@@ -159,6 +159,8 @@ export function playSlides(host: HTMLElement, first: SlideDeck, place: SlidePlac
       root.removeEventListener('click', followLink);
       root.removeEventListener('submit', ignore);
       reveal?.destroy();
+      // reveal.js keeps a timer, and with it these elements, after it is destroyed; at least let go of the slides.
+      slides.replaceChildren();
     },
   };
 }

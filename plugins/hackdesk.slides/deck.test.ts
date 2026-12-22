@@ -50,6 +50,7 @@ describe('parseSlides', () => {
       '  dependencies:',
       '    - src: https://example.com/evil.js',
       '  plugins: [Evil]',
+      '  previewLinks: true',
       '---',
       '',
       '# First',

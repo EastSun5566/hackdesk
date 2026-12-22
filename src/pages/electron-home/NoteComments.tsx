@@ -108,7 +108,7 @@ export function CommentsSection({
   id,
 }: {
   noteId: string;
-  onRevealComment: (comment: NoteComment) => boolean;
+  onRevealComment: (comment: NoteComment) => void;
   id?: string;
 }) {
   const [showResolved, setShowResolved] = useState(false);
@@ -118,10 +118,6 @@ export function CommentsSection({
     () => groupCommentThreads(comments.data?.pages.flatMap((page) => page.comments) ?? []),
     [comments.data],
   );
-
-  const reveal = (comment: NoteComment) => {
-    if (!onRevealComment(comment)) toast.info("Couldn't find the commented text in this note.");
-  };
 
   const updateResolved = (comment: NoteComment, resolved: boolean) => {
     setResolved.mutate({ commentId: comment.id, resolved }, {
@@ -140,7 +136,7 @@ export function CommentsSection({
           thread={thread}
           resolved={resolved}
           busy={setResolved.isPending}
-          onReveal={reveal}
+          onReveal={onRevealComment}
           onSetResolved={updateResolved}
         />
       ))}

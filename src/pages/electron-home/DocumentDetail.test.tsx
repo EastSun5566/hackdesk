@@ -4,8 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_SIDE_PADDING } from '@/components/hackmd-live-preview/editor-content-layout';
+import { toast } from '@/components/ui/toast';
 import type { ViewComponent } from '@/core/plugin-api';
-import type { DocumentSummary } from '@/lib/electron-api';
+import type { DocumentSummary, NoteComment } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import {
   expectDisabledToolbarAction,
@@ -26,6 +27,7 @@ const markdownEditorFocus = vi.hoisted(() => vi.fn());
 const markdownEditorReady = vi.hoisted(() => ({ current: true }));
 const markdownEditorInsertText = vi.hoisted(() => vi.fn());
 const markdownEditorOpenSearch = vi.hoisted(() => vi.fn());
+const markdownEditorRevealText = vi.hoisted(() => vi.fn(() => true));
 const markdownEditorMounts = vi.hoisted(() => ({ nextId: 0 }));
 
 vi.mock('./built-in-plugins', async (importOriginal) => {
@@ -42,6 +44,12 @@ vi.mock('./built-in-plugins', async (importOriginal) => {
     ],
   };
 });
+
+vi.mock('./NoteComments', () => ({
+  CommentsSection: ({ onRevealComment }: { onRevealComment: (comment: Partial<NoteComment>) => void }) => (
+    <button type="button" onClick={() => onRevealComment({ excerpt: 'ship date' })}>Show comment</button>
+  ),
+}));
 
 vi.mock('@/components/NoteComparisonView', () => ({ NoteComparisonView: ({ input, beforeLabel, afterLabel }: { input: { before: string; after: string }; beforeLabel: string; afterLabel: string }) => <><section aria-label={beforeLabel}>{input.before}</section><section aria-label={afterLabel}>{input.after}</section></> }));
 
@@ -69,6 +77,7 @@ vi.mock('@/components/MarkdownEditor', async () => {
         openAiMenu: vi.fn(() => false),
         toggleDictation: vi.fn(() => false),
         openSearch: markdownEditorOpenSearch,
+        revealText: markdownEditorRevealText,
       }) : null);
 
       return (
@@ -222,6 +231,7 @@ describe('DocumentDetail', () => {
     markdownEditorFocus.mockClear();
     markdownEditorInsertText.mockClear();
     markdownEditorOpenSearch.mockClear();
+    markdownEditorRevealText.mockClear();
     markdownEditorMounts.nextId = 0;
   });
 
@@ -322,6 +332,25 @@ describe('DocumentDetail', () => {
       rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: undefined } });
       expect(markdownEditorInsertText).toHaveBeenCalledOnce();
       expect(props.actions.onAttachImage).toHaveBeenCalledOnce();
+    });
+
+    it.each([true, false])('says when a comment\'s text is not in the note, also after leaving a view: %s', (inView) => {
+      const info = vi.spyOn(toast, 'info').mockImplementation(() => '');
+      markdownEditorRevealText.mockReturnValueOnce(true).mockReturnValueOnce(false);
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({
+        actions: { onVersionsOpenChange: vi.fn() }, documentState: { uri }, layout: { inspectorCollapsed: false },
+      });
+      const showComment = () => {
+        if (inView) rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: 'acme.a.board' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Show comment' }));
+        rerenderDocumentDetail(props);
+      };
+      showComment();
+      expect(markdownEditorRevealText).toHaveBeenCalledWith('ship date');
+      expect(info).not.toHaveBeenCalled();
+      showComment();
+      expect(info).toHaveBeenCalledWith("Couldn't find the commented text in this note.");
+      info.mockRestore();
     });
 
     it('keeps the rest of the note when a view fails', () => {

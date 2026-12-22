@@ -33,7 +33,7 @@ function installApi(overrides: Partial<NonNullable<typeof window.hackdeskAPI>['h
   return hackmd;
 }
 
-function renderSection(onRevealComment = vi.fn(() => true)) {
+function renderSection(onRevealComment = vi.fn()) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
@@ -69,18 +69,14 @@ describe('CommentsSection', () => {
     expect(screen.getByRole('button', { name: /^Resolved \(1\)/ })).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('shows the commented text in the note, and says when it is not found', async () => {
+  it('shows the commented text in the note', async () => {
     installApi();
-    const { onRevealComment } = renderSection(vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(false));
+    const { onRevealComment } = renderSection();
     await openSection();
 
     const excerpt = screen.getByRole('button', { name: 'Show “ship date” in note' });
     fireEvent.click(excerpt);
     expect(onRevealComment).toHaveBeenCalledWith(openHead);
-    expect(toast.info).not.toHaveBeenCalled();
-
-    fireEvent.click(excerpt);
-    expect(toast.info).toHaveBeenCalledWith("Couldn't find the commented text in this note.");
   });
 
   it('resolves an open thread and reopens a resolved one, then reloads', async () => {

@@ -591,15 +591,14 @@ function ActiveDocumentDetail({
   ]);
   // Anchors point at the saved note; revealRange falls back to the excerpt when unsaved edits moved it.
   const revealComment = useCallback(({ anchor, currentAnchor, excerpt }: NoteComment) => {
-    if (!excerpt) return false;
-    let found = true;
-    const reachable = withEditor((editor) => {
-      const range = currentAnchor ?? anchor;
-      found = range
+    const range = currentAnchor ?? anchor;
+    const notFound = () => toast.info("Couldn't find the commented text in this note.");
+    if (!excerpt || !withEditor((editor) => {
+      const found = range
         ? editor.revealRange(range.offset, range.offset + range.length, excerpt)
         : editor.revealText(excerpt);
-    });
-    return reachable && found;
+      if (!found) notFound();
+    })) notFound();
   }, [withEditor]);
   const setEditorRef = useCallback((handle: MarkdownEditorHandle | null) => {
     editorRef.current = handle;
@@ -1221,7 +1220,7 @@ function InspectorPanel({
   inspectorCollapsed: boolean;
   inspectorPanelId: string;
   isLocalDocument: boolean;
-  onRevealComment: (comment: NoteComment) => boolean;
+  onRevealComment: (comment: NoteComment) => void;
 }) {
   const actions = useDocumentActions();
   // The details mount when first opened and stay through the closing slide, then unmount, so a

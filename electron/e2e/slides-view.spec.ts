@@ -122,7 +122,8 @@ test('a note is shown as slides in its tab, on the slide it was left on, beside 
     await page.keyboard.press('ControlOrMeta+\\');
     await expect(slidesIn(page)).toHaveCount(2);
     await expect(slidesIn(page).nth(1).locator('.slides section.present:not(.stack) h2')).toHaveText('Code');
-    await page.getByRole('button', { name: 'Show Slides' }).nth(1).click();
+    // Its button works in the pane that isn't active, too, and gives the editor there the keyboard.
+    await page.getByRole('button', { name: 'Show Slides' }).first().click();
     const editor = page.locator('.cm-content');
     await expect(editor).toBeFocused();
     await page.keyboard.press('ControlOrMeta+End');
