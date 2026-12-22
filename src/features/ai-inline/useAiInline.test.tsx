@@ -95,12 +95,13 @@ describe('useAiInline', () => {
     render(<Note />);
     const view = openEditor();
     await waitFor(() => expect(openMenu()).toBe(true));
+    fireEvent.click(await screen.findByText('Fix spelling & grammar'));
     const title = document.body.appendChild(document.createElement('input'));
     act(() => title.focus());
+    // The session ends under the user, who has moved on to another field.
     act(() => view.dispatch({ effects: closeAiInline.of(null) }));
     expect(title).toHaveFocus();
 
-    act(() => title.blur());
     openMenu();
     act(() => (document.activeElement as HTMLElement).blur());
     act(() => view.dispatch({ effects: closeAiInline.of(null) }));

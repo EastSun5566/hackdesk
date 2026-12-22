@@ -1,10 +1,11 @@
+import { currentCompletions, startCompletion } from '@codemirror/autocomplete';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
 import type { DictationEvent } from '@/lib/dictation';
-import type { ElectronActionId, HackDeskCommandPaletteCommand } from '@/lib/electron-api';
+import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI } from '@/lib/electron-api';
 import { defaultSettings } from '@/lib/settings';
 
 import {
@@ -13,6 +14,7 @@ import {
   createSafeSettings,
   document,
   findRenderedNoteTitle,
+  note,
   renderHome,
   useHomeTestLifecycle,
   type HackDeskElectronAPIOverrides,
@@ -121,5 +123,26 @@ describe('Dictation in the open note', () => {
     const { run } = await openNote();
     run('dictate');
     await waitFor(() => expect(error).toHaveBeenCalledWith('Dictation is available in the HackDesk desktop app on macOS 26 or later.'));
+  });
+});
+
+describe('Note links in the open note', () => {
+  useHomeTestLifecycle();
+
+  it('suggests the workspace\'s other notes and tags', async () => {
+    const other = { ...note, id: 'note-2', shortId: 'zeta', title: 'Zeta plan', tags: ['planning'] };
+    const noteIndex = { resolveLink: vi.fn(async () => null) } as unknown as NonNullable<HackDeskElectronAPI['noteIndex']>;
+    const { view } = await openNote({
+      noteIndex,
+      hackmd: { listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, other] })) },
+    });
+    const suggestions = async (text: string) => {
+      act(() => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text }, selection: { anchor: text.length } }));
+      act(() => void startCompletion(view()));
+      await waitFor(() => expect(currentCompletions(view().state)).not.toEqual([]));
+      return currentCompletions(view().state).map(option => option.label);
+    };
+    expect(await suggestions('[zeta](')).toEqual(['Zeta plan']);
+    expect(await suggestions('###### tags: `pl')).toEqual(['planning']);
   });
 });
