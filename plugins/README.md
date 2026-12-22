@@ -10,7 +10,11 @@ plugins/
     ui.ts         optional: runs in each window when one of its commands first runs
 ```
 
-`src/pages/electron-home/built-in-plugins.ts` reads every `plugin.json` when the app is built. A plugin's `ui.ts` exports a default function
+Add a new plugin to `src/core/built-in-manifests.ts`, too; that is how its commands reach the menus, the leader menu, the
+palette and the shortcuts in Settings. A command can have a `description`, `keywords`, an `icon` and `"when": "note"`,
+which dims it while no saved note is selected (`src/core/plugin-manifest.ts` lists every field).
+
+`src/pages/electron-home/built-in-plugins.ts` loads the code. A plugin's `ui.ts` exports a default function
 that receives `hd` and handles the commands its `plugin.json` declares:
 
 ```ts

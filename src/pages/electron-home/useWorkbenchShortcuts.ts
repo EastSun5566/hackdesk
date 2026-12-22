@@ -37,9 +37,6 @@ export type WorkbenchShortcutHandlers = {
   handleCreateNote: () => void;
   noteDirty: boolean;
   openPalette: () => void;
-  /** The key each plugin command answers to, after HackDesk's own actions. */
-  pluginShortcuts?: ReadonlyMap<string, string>;
-  runPluginCommand?: (commandId: string) => void;
   /** Opens the leader menu; Space does too, outside text editing. */
   openLeaderMenu?: () => void;
   platform: string;
@@ -62,10 +59,8 @@ export function useWorkbenchShortcuts({
   openPalette,
   openLeaderMenu,
   platform,
-  pluginShortcuts,
   refreshWorkspace,
   runAction,
-  runPluginCommand,
   selectedFolderId,
   setFinderState,
   setSelectedFolderId,
@@ -119,16 +114,6 @@ export function useWorkbenchShortcuts({
       return;
     }
 
-    const pluginCommand = pluginShortcuts && runPluginCommand
-      ? [...pluginShortcuts].find(([, shortcut]) => matchShortcutConfig(shortcut, event, platform))?.[0]
-      : undefined;
-    if (pluginCommand && runPluginCommand) {
-      if (hasWorkbenchPopup()) return;
-      event.preventDefault();
-      runPluginCommand(pluginCommand);
-      return;
-    }
-
     if (event.key !== 'Escape') {
       return;
     }
@@ -165,10 +150,8 @@ export function useWorkbenchShortcuts({
     openPalette,
     openLeaderMenu,
     platform,
-    pluginShortcuts,
     refreshWorkspace,
     runAction,
-    runPluginCommand,
     selectedFolderId,
     setFinderState,
     setSelectedFolderId,

@@ -94,7 +94,7 @@ function createOptions(overrides: Partial<WorkbenchActionHandlersOptions> = {}):
     documentTitle: 'Draft title',
     duplicateActiveTab: vi.fn(),
     openBlankTab: vi.fn(),
-    exportMarkdown: vi.fn(),
+    runPluginCommand: vi.fn(),
     focusNextPane: vi.fn(),
     focusPaneToward: vi.fn(),
     togglePaneZoom: vi.fn(),

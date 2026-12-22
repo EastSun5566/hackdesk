@@ -44,7 +44,7 @@ export type WorkbenchActionHandlersOptions = {
   documentTitle: string;
   duplicateActiveTab: () => void;
   openBlankTab: () => void;
-  exportMarkdown: () => void;
+  runPluginCommand: (commandId: string) => void;
   focusNextPane: () => void;
   focusPaneToward: (direction: PaneDirection) => void;
   togglePaneZoom: () => void;
@@ -121,7 +121,7 @@ export function useWorkbenchActionHandlers({
   documentTitle,
   duplicateActiveTab,
   openBlankTab,
-  exportMarkdown,
+  runPluginCommand,
   focusNextPane,
   focusPaneToward,
   togglePaneZoom,
@@ -211,11 +211,7 @@ export function useWorkbenchActionHandlers({
     duplicateActiveTab,
     openBlankTab,
     exportDebugLogs: () => exportDebugLogs(api),
-    exportSelectedMarkdown: () => {
-      if (selectedDocument) {
-        exportMarkdown();
-      }
-    },
+    runPluginCommand,
     attachImage: bumpAttachImageRequest,
     aiAssist: bumpAiAssistRequest,
     dictate: bumpDictateRequest,
@@ -399,7 +395,7 @@ export function useWorkbenchActionHandlers({
     documentTitle,
   duplicateActiveTab,
   openBlankTab,
-  exportMarkdown,
+  runPluginCommand,
   focusNextPane,
     focusNextTab,
     focusPreviousPane,

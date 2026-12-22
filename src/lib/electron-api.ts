@@ -402,7 +402,11 @@ export type UpdateFolderInput = {
   parentFolderId?: string | null;
 };
 
+/** A command a built-in plugin declares in its `plugin.json`, such as `hackdesk.export.markdown`. */
+export type PluginCommandId = `hackdesk.${string}`;
+
 export type ElectronActionId =
+  | PluginCommandId
   | 'open-command-palette'
   | 'open-quick-open'
   | 'open-settings'
@@ -452,7 +456,6 @@ export type ElectronActionId =
   | 'ai-assist'
   | 'ask-notes'
   | 'dictate'
-  | 'export-note-markdown'
   | 'import-markdown-note'
   | 'open-note-web-editor'
   | 'show-note-versions'

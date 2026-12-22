@@ -45,25 +45,6 @@ describe('useWorkbenchShortcuts', () => {
     input.remove();
   });
 
-  it('runs a plugin command by its key, after HackDesk\'s own actions, and never while an input method composes', () => {
-    const runPluginCommand = vi.fn();
-    const handlers = createHandlers({
-      pluginShortcuts: new Map([['acme.word-count.show', 'mod+shift+w'], ['acme.board.palette', 'mod+k']]),
-      runPluginCommand,
-    });
-    renderHook(() => useWorkbenchShortcuts(handlers));
-
-    expect(fireEvent.keyDown(window, { key: 'w', metaKey: true, shiftKey: true })).toBe(false);
-    expect(runPluginCommand).toHaveBeenCalledWith('acme.word-count.show');
-
-    fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    expect(handlers.openPalette).toHaveBeenCalled();
-    expect(runPluginCommand).toHaveBeenCalledTimes(1);
-
-    fireEvent.keyDown(window, { key: 'w', metaKey: true, shiftKey: true, isComposing: true });
-    expect(runPluginCommand).toHaveBeenCalledTimes(1);
-  });
-
   it('releases Ctrl+Tab aliases when next/previous actions are overridden or disabled', () => {
     const handlers = createHandlers({ shortcuts: { 'focus-next-tab': 'none', 'focus-previous-tab': 'mod+e' } });
     renderHook(() => useWorkbenchShortcuts(handlers));

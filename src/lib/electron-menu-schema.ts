@@ -44,7 +44,7 @@ export const ELECTRON_MENU_SCHEMA: ElectronMenuSchemaSection[] = [
       { type: 'separator' },
       { type: 'action', actionId: 'save-note' },
       { type: 'action', actionId: 'attach-image' },
-      { type: 'action', actionId: 'export-note-markdown' },
+      { type: 'action', actionId: 'hackdesk.export.markdown' },
       { type: 'separator' },
       { type: 'action', actionId: 'close-tab' },
       { type: 'action', actionId: 'close-other-tabs' },

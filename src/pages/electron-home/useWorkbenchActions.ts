@@ -5,11 +5,13 @@ import { toast } from '@/components/ui/toast';
 import type {
   DocumentSummary,
   ElectronActionId,
+  PluginCommandId,
   HackDeskElectronAPI,
 } from '@/lib/electron-api';
 import {
   getActionDisabledReason,
   getElectronAction,
+  isPluginCommand,
   type ElectronActionContext,
 } from '@/lib/electron-actions';
 import { toOpenHackmdEditorInput } from '@/lib/electron-note-links';
@@ -57,7 +59,7 @@ export type WorkbenchActionHandlers = {
   duplicateActiveTab: () => void;
   openBlankTab: () => void;
   exportDebugLogs: () => void;
-  exportSelectedMarkdown: () => void;
+  runPluginCommand: (commandId: PluginCommandId) => void;
   attachImage: () => void;
   aiAssist: () => void;
   askNotes: () => void;
@@ -258,6 +260,11 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       return false;
     }
 
+    if (isPluginCommand(actionId)) {
+      handlers.runPluginCommand(actionId);
+      return;
+    }
+
     switch (actionId) {
     case 'show-keyboard-shortcuts':
       handlers.openKeyboardShortcuts();
@@ -384,9 +391,6 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       break;
     case 'dictate':
       handlers.dictate();
-      break;
-    case 'export-note-markdown':
-      handlers.exportSelectedMarkdown();
       break;
     case 'open-note-web-editor':
       handlers.openSelectedWebEditor();

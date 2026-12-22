@@ -16,7 +16,7 @@ export function providePluginDocuments(source: PluginApi['documents']) {
 }
 
 /** The plugins in this repository's `plugins/` folder, bundled with the app. */
-export const builtInPlugins = loadPlugins({
+const builtInPlugins = loadPlugins({
   manifests: import.meta.glob('/plugins/*/plugin.json', { eager: true, import: 'default' }),
   entries: import.meta.glob('/plugins/*/ui.{ts,tsx}'),
 }, {
@@ -56,8 +56,9 @@ for (const failure of builtInPlugins.failures) {
   console.error(`Built-in plugin ${failure.plugin} failed to load: ${failure.error}`);
 }
 
-/**
- * Plugin commands that one of HackDesk's own actions runs. The action keeps its place in the menus,
- * its shortcut and its leader key until those can hold commands, and the palette lists it as the action.
- */
-export const COMMANDS_RUN_BY_ACTIONS: ReadonlySet<string> = new Set(['hackdesk.export.markdown']);
+/** Runs a plugin's command and shows the error when it fails. */
+export function runPluginCommand(commandId: string, args?: unknown) {
+  builtInPlugins.commands.run(commandId, args).catch((error: unknown) => {
+    toast.error(error instanceof Error ? error.message : `Could not run ${commandId}.`);
+  });
+}

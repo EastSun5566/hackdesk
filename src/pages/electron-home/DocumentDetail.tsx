@@ -1053,7 +1053,7 @@ function DocumentActionsMenu({
         <DropdownMenuItem onSelect={() => actions.onExportMarkdown(documentState.document)}>
           <Download aria-hidden="true" className="h-4 w-4" />
           Export Markdown
-          <ActionMenuShortcut actionId="export-note-markdown" />
+          <ActionMenuShortcut actionId="hackdesk.export.markdown" />
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void copyNoteContentText(getHackDeskAPI(), documentState.content)}>
           <ClipboardCopy aria-hidden="true" className="h-4 w-4" />

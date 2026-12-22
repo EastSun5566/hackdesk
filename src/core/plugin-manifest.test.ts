@@ -9,7 +9,14 @@ const wordCount = {
   title: 'Word count',
   description: 'Counts the words in the active note.',
   contributes: {
-    commands: [{ id: 'acme.word-count.show', title: 'Show word count' }],
+    commands: [{
+      id: 'acme.word-count.show',
+      title: 'Show word count',
+      description: 'Shows how many words the note has.',
+      keywords: ['length'],
+      icon: 'download',
+      when: 'note',
+    }],
     keybindings: [{ command: 'acme.word-count.show', key: 'mod+shift+w' }],
   },
   permissions: [],
@@ -81,9 +88,10 @@ describe('plugin manifests', () => {
   it('refuses a field HackDesk does not support yet, so nothing is declared that does nothing', () => {
     expect(parse({ contributes: { slots: [{ slot: 'statusBar', id: 'acme.word-count.status' }] } }))
       .toThrow(/^contributes: Unrecognized key: "slots"/);
-    expect(parse({
-      contributes: { commands: [{ id: 'acme.word-count.show', title: 'Show', when: 'view == \'editor\'' }] },
-    })).toThrow(/^contributes\.commands\.0: Unrecognized key: "when"/);
+    const command = { id: 'acme.word-count.show', title: 'Show' };
+    expect(parse({ contributes: { commands: [{ ...command, args: {} }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "args"/);
+    expect(parse({ contributes: { commands: [{ ...command, when: 'view == \'editor\'' }] } })).toThrow(/^contributes\.commands\.0\.when: /);
+    expect(parse({ contributes: { commands: [{ ...command, icon: 'rocket' }] } })).toThrow(/^contributes\.commands\.0\.icon: /);
     expect(parse({ api: '2' })).toThrow(/^api: /);
     expect(parse({ version: 'one' })).toThrow('version: Use a semantic version, like 0.1.0.');
   });

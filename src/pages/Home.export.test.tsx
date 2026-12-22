@@ -43,7 +43,7 @@ async function setup({ saveTextFile = vi.fn(async (): Promise<string | null> => 
   // It may open by itself, as the most recent note.
   if (!screen.queryByRole('tab', { name: /Test note/ })) fireEvent.click(row);
   await findRenderedNoteTitle();
-  return { api, exportFromMenuBar: () => act(() => command?.({ type: 'export-note-markdown' })) };
+  return { api, exportFromMenuBar: () => act(() => command?.({ type: 'hackdesk.export.markdown' })) };
 }
 
 async function exportFromSidebar(name: string) {
