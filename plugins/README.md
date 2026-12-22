@@ -6,12 +6,13 @@ folder is named after the plugin's id:
 ```text
 plugins/
   hackdesk.example/
-    plugin.json   what the plugin declares: its commands, their keys, its slots
+    plugin.json   what the plugin declares: its commands, their keys, its slots, its views
     ui.tsx        optional (or ui.ts): runs in each window when something the plugin declares is first used
 ```
 
-Add a new plugin to `src/core/built-in-manifests.ts`, too; that is how its commands reach the menus, the leader menu, the
-palette and the shortcuts in Settings. A command can have a `description`, `keywords`, an `icon` and `"when": "note"`,
+Add a new plugin to `src/core/built-in-manifests.ts`, too; that is how its commands and views reach the palette and the
+shortcuts in Settings. To put one in a menu or the leader menu, list it in `src/lib/electron-menu-schema.ts` or
+`src/lib/leader-keys.ts`. A command can have a `description`, `keywords`, an `icon` and `"when": "note"`,
 which dims it while no saved note is selected (`src/core/plugin-manifest.ts` lists every field).
 
 `src/pages/electron-home/built-in-plugins.ts` loads the code. A plugin's `ui.ts` exports a default function
@@ -43,9 +44,29 @@ export default definePlugin((hd) => {
 });
 ```
 
+A view shows a whole note in its tab, in place of the editor. Declare it in `plugin.json`:
+
+```json
+{ "contributes": { "views": [{ "id": "hackdesk.example.view", "title": "Outline", "match": { "language": "markdown" } }] } }
+```
+
+and register its component in `ui.tsx`. HackDesk adds the command "Show Outline", which also goes back to the editor.
+With `"noteType": "slide"`, notes with `type: slide` get a button for it, too:
+
+```tsx
+export default definePlugin((hd) => {
+  hd.views.register('hackdesk.example.view', ({ document, state, setState }) => (
+    <button onClick={() => setState({ seen: true })}>{document.title}: {document.text.length} characters</button>
+  ));
+});
+```
+
+`document.text` includes unsaved changes and follows the typing in other panes. What a view gives `setState` stays with
+its tab, also after a restart. A view that fails shows a message in its place; the note and its tab keep working.
+
 `@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
 `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a command) and
-`hackdesk.backlinks` (a section) are small examples to copy.
+`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.

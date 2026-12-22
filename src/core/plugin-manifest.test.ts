@@ -19,6 +19,15 @@ const wordCount = {
     }],
     keybindings: [{ command: 'acme.word-count.show', key: 'mod+shift+w' }],
     slots: [{ slot: 'details', id: 'acme.word-count.section', title: 'Word count' }],
+    views: [{
+      id: 'acme.word-count.cloud',
+      title: 'Word cloud',
+      description: 'Shows the note as a word cloud.',
+      keywords: [],
+      icon: 'slides',
+      match: { language: 'markdown' },
+      noteType: 'slide',
+    }],
   },
   permissions: [],
 };
@@ -36,7 +45,7 @@ describe('plugin manifests', () => {
         version: '1.0.0',
         api: '1',
         title: 'Empty',
-        contributes: { commands: [], keybindings: [], slots: [] },
+        contributes: { commands: [], keybindings: [], slots: [], views: [] },
         permissions: [],
       });
   });
@@ -72,12 +81,15 @@ describe('plugin manifests', () => {
     })).toThrow('contributes.commands.1.id: acme.word-count.show is declared twice.');
   });
 
-  it('names slot entries like commands, with ids no command has', () => {
+  it('names slot entries and views like commands, with ids nothing else has', () => {
     expect(parse({ contributes: { slots: [{ slot: 'details', id: 'acme.other.section', title: 'Words' }] } }))
       .toThrow('contributes.slots.0.id: Name it acme.word-count.<name>');
     expect(parse({
       contributes: { ...wordCount.contributes, slots: [{ slot: 'details', id: 'acme.word-count.show', title: 'Words' }] },
     })).toThrow('contributes.slots.0.id: acme.word-count.show is declared twice.');
+    const view = { id: 'acme.word-count.section', title: 'Words', match: { language: 'markdown' } };
+    expect(parse({ contributes: { ...wordCount.contributes, views: [view] } }))
+      .toThrow('contributes.views.0.id: acme.word-count.section is declared twice.');
   });
 
   it('binds keys only to the plugin\'s own commands, with keys HackDesk allows', () => {
@@ -96,7 +108,9 @@ describe('plugin manifests', () => {
   });
 
   it('refuses a field HackDesk does not support yet, so nothing is declared that does nothing', () => {
-    expect(parse({ contributes: { views: [] } })).toThrow(/^contributes: Unrecognized key: "views"/);
+    expect(parse({ contributes: { settings: [] } })).toThrow(/^contributes: Unrecognized key: "settings"/);
+    expect(parse({ contributes: { views: [{ id: 'acme.word-count.table', title: 'Table', match: { extensions: ['csv'] } }] } }))
+      .toThrow(/^contributes\.views\.0\.match/);
     expect(parse({ contributes: { slots: [{ slot: 'statusBar', id: 'acme.word-count.status', title: 'Words' }] } }))
       .toThrow(/^contributes\.slots\.0\.slot: /);
     const command = { id: 'acme.word-count.show', title: 'Show' };

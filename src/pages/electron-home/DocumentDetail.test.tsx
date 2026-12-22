@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_SIDE_PADDING } from '@/components/hackmd-live-preview/editor-content-layout';
-import type { DocumentSummary } from '@/lib/electron-api';
+import { toast } from '@/components/ui/toast';
+import type { ViewComponent } from '@/core/plugin-api';
+import type { DocumentSummary, NoteComment } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import {
   expectDisabledToolbarAction,
@@ -25,7 +27,29 @@ const markdownEditorFocus = vi.hoisted(() => vi.fn());
 const markdownEditorReady = vi.hoisted(() => ({ current: true }));
 const markdownEditorInsertText = vi.hoisted(() => vi.fn());
 const markdownEditorOpenSearch = vi.hoisted(() => vi.fn());
+const markdownEditorRevealText = vi.hoisted(() => vi.fn(() => true));
 const markdownEditorMounts = vi.hoisted(() => ({ nextId: 0 }));
+
+vi.mock('./built-in-plugins', async (importOriginal) => {
+  const { lazy } = await import('react');
+  const Board: ViewComponent = ({ document, state, setState }) => (
+    <button type="button" onClick={() => setState({ row: 2 })}>{`Board of ${document.text} at ${JSON.stringify(state)}`}</button>
+  );
+  return {
+    ...await importOriginal<typeof import('./built-in-plugins')>(),
+    documentViews: [
+      { id: 'acme.a.board', title: 'Board', noteType: 'slide', Component: Board },
+      { id: 'acme.a.lazy', title: 'Late board', Component: lazy(async () => ({ default: Board })) },
+      { id: 'acme.b.broken', title: 'Broken', Component: () => { throw new Error('boom'); } },
+    ],
+  };
+});
+
+vi.mock('./NoteComments', () => ({
+  CommentsSection: ({ onRevealComment }: { onRevealComment: (comment: Partial<NoteComment>) => void }) => (
+    <button type="button" onClick={() => onRevealComment({ excerpt: 'ship date' })}>Show comment</button>
+  ),
+}));
 
 vi.mock('@/components/NoteComparisonView', () => ({ NoteComparisonView: ({ input, beforeLabel, afterLabel }: { input: { before: string; after: string }; beforeLabel: string; afterLabel: string }) => <><section aria-label={beforeLabel}>{input.before}</section><section aria-label={afterLabel}>{input.after}</section></> }));
 
@@ -53,6 +77,7 @@ vi.mock('@/components/MarkdownEditor', async () => {
         openAiMenu: vi.fn(() => false),
         toggleDictation: vi.fn(() => false),
         openSearch: markdownEditorOpenSearch,
+        revealText: markdownEditorRevealText,
       }) : null);
 
       return (
@@ -137,6 +162,8 @@ function renderDocumentDetail(overrides: DocumentDetailPropsOverrides = {}) {
       onSaveMetadata: vi.fn(),
       onSaveSharing: vi.fn(),
       onShareOpenChange: vi.fn(),
+      onShowView: vi.fn(),
+      onViewStateChange: vi.fn(),
       onTitleChange: vi.fn(),
       onToggleInspector: vi.fn(),
       onAttachImage: vi.fn(async () => undefined),
@@ -204,6 +231,7 @@ describe('DocumentDetail', () => {
     markdownEditorFocus.mockClear();
     markdownEditorInsertText.mockClear();
     markdownEditorOpenSearch.mockClear();
+    markdownEditorRevealText.mockClear();
     markdownEditorMounts.nextId = 0;
   });
 
@@ -225,6 +253,113 @@ describe('DocumentDetail', () => {
     expect(onRevealFolder).toHaveBeenLastCalledWith(['folder-blogs', 'folder-2026']);
     fireEvent.click(within(location).getByRole('button', { name: 'My Workspace' }));
     expect(onRevealFolder).toHaveBeenLastCalledWith([]);
+  });
+
+  it('shows Present in the header of a slide note only, and presents its unsaved text', () => {
+    const onPresent = vi.fn();
+    const content = '---\ntype: slide\n---\n\n# Deck, edited';
+    const { props, rerenderDocumentDetail } = renderDocumentDetail({ actions: { onPresent }, documentState: { content } });
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    expect(onPresent).toHaveBeenCalledWith({ title: 'Hello', content });
+
+    rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, content: '# Not a deck' } });
+    expect(screen.queryByRole('button', { name: 'Present' })).toBeNull();
+    rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, content: '# Deck', document: documentSummary({ publishType: 'slide' }) } });
+    expect(screen.getByRole('button', { name: 'Present' })).toBeVisible();
+  });
+
+  describe('views', () => {
+    const uri = 'hackmd://note/note-1';
+    const deck = '---\ntype: slide\n---\n\n# Deck';
+
+    it('offers a view for its note type, and for a note already shown in it', () => {
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({ documentState: { uri, content: deck } });
+      const button = screen.getByRole('button', { name: 'Show Board' });
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(button);
+      expect(props.actions.onShowView).toHaveBeenLastCalledWith('acme.a.board');
+
+      rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, content: '# Note' } });
+      expect(screen.queryByRole('button', { name: 'Show Board' })).toBeNull();
+
+      rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, content: '# Note', view: 'acme.a.board' } });
+      expect(screen.getByRole('button', { name: 'Show Board' })).toHaveAttribute('aria-pressed', 'true');
+      fireEvent.click(screen.getByRole('button', { name: 'Show Board' }));
+      expect(props.actions.onShowView).toHaveBeenLastCalledWith(null);
+    });
+
+    it('shows the note in its view with what the view kept, and the editor when the view is gone', () => {
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({
+        documentState: { uri, content: '# Text', view: 'acme.a.board', viewStates: { 'acme.a.board': { row: 1 } } },
+      });
+      expect(screen.queryByLabelText('Markdown editor')).toBeNull();
+      const board = within(screen.getByRole('region', { name: 'Board' })).getByRole('button', { name: 'Board of # Text at {"row":1}' });
+      fireEvent.click(board);
+      expect(props.actions.onViewStateChange).toHaveBeenCalledWith('acme.a.board', { row: 2 });
+
+      rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: 'acme.gone.view' } });
+      expect(screen.getByLabelText('Markdown editor')).toHaveValue('# Text');
+    });
+
+    it('gives the view the focus meant for the note', () => {
+      const onRequestHandled = vi.fn();
+      renderDocumentDetail({ documentState: { uri, view: 'acme.a.board' }, layout: { focusRequestId: 4, onRequestHandled } });
+      expect(screen.getByRole('button', { name: /^Board of/ })).toHaveFocus();
+      expect(onRequestHandled).toHaveBeenCalledWith(4);
+    });
+
+    it('gives a view that is still loading the focus once it is there', async () => {
+      renderDocumentDetail({ documentState: { uri, view: 'acme.a.lazy' }, layout: { focusRequestId: 4 } });
+      expect(screen.getByRole('region', { name: 'Late board' })).toHaveFocus();
+      expect(await screen.findByRole('button', { name: /^Board of/ })).toHaveFocus();
+    });
+
+    it('goes back to the editor for what only the editor can do, then does it', async () => {
+      const onRequestHandled = vi.fn();
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({
+        documentState: { uri, view: 'acme.a.board' }, layout: { searchRequestId: 5, onRequestHandled },
+      });
+      expect(props.actions.onShowView).toHaveBeenLastCalledWith(null);
+      expect(onRequestHandled).not.toHaveBeenCalled();
+      rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: undefined } });
+      expect(markdownEditorOpenSearch).toHaveBeenCalledOnce();
+
+      rerenderDocumentDetail(props);
+      vi.mocked(props.actions.onShowView).mockClear();
+      fireEvent.change(screen.getByLabelText('Attach image'), { target: { files: [new File(['x'], 'x.png', { type: 'image/png' })] } });
+      expect(props.actions.onShowView).toHaveBeenLastCalledWith(null);
+      expect(markdownEditorInsertText).not.toHaveBeenCalled();
+      rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: undefined } });
+      expect(markdownEditorInsertText).toHaveBeenCalledOnce();
+      expect(props.actions.onAttachImage).toHaveBeenCalledOnce();
+    });
+
+    it.each([true, false])('says when a comment\'s text is not in the note, also after leaving a view: %s', (inView) => {
+      const info = vi.spyOn(toast, 'info').mockImplementation(() => '');
+      markdownEditorRevealText.mockReturnValueOnce(true).mockReturnValueOnce(false);
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({
+        actions: { onVersionsOpenChange: vi.fn() }, documentState: { uri }, layout: { inspectorCollapsed: false },
+      });
+      const showComment = () => {
+        if (inView) rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: 'acme.a.board' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Show comment' }));
+        rerenderDocumentDetail(props);
+      };
+      showComment();
+      expect(markdownEditorRevealText).toHaveBeenCalledWith('ship date');
+      expect(info).not.toHaveBeenCalled();
+      showComment();
+      expect(info).toHaveBeenCalledWith("Couldn't find the commented text in this note.");
+      info.mockRestore();
+    });
+
+    it('keeps the rest of the note when a view fails', () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      renderDocumentDetail({ documentState: { uri, view: 'acme.b.broken' } });
+      expect(screen.getByText('Broken stopped working.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Show Broken' })).toBeVisible();
+      consoleError.mockRestore();
+    });
   });
 
   it('gives a Local Vault note\'s folders their vault paths as IDs', () => {
@@ -658,11 +793,14 @@ describe('DocumentDetail', () => {
     expect(screen.getByRole('status', { name: /^Sync state: / })).not.toHaveClass('sr-only');
   });
 
-  it('keeps document actions out of sight until needed, and in view while there are unsaved changes', () => {
+  it('keeps document actions out of sight until needed, and in view while there are unsaved changes or a view', () => {
     const { props, rerenderDocumentDetail } = renderDocumentDetail();
     const actions = () => screen.getByRole('toolbar', { name: 'Document actions' }).parentElement!;
     expect(actions()).toHaveClass('opacity-0');
 
+    // The way back to the editor stays in sight.
+    rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, uri: 'hackmd://note/note-1', view: 'acme.a.board' } });
+    expect(actions()).not.toHaveClass('opacity-0');
     rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, title: 'Renamed' } });
     expect(actions()).not.toHaveClass('opacity-0');
   });

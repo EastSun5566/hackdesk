@@ -323,6 +323,8 @@ function createProps(overrides: Partial<ElectronHomeWorkspaceProps> = {}): Elect
       onTitleChange: noop,
       onContentChange: noop,
       onToggleInspector: noop,
+      onShowView: noop,
+      onViewStateChange: noop,
       onRevealInFinder: noop,
       onReloadFromDisk: noop,
       onReloadFromHackmd: noop,

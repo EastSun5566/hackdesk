@@ -1,5 +1,5 @@
 import { BUILT_IN_MANIFESTS } from '@/core/built-in-manifests';
-import type { CommandIcon, PluginManifest } from '@/core/plugin-manifest';
+import type { PluginIconName, PluginManifest } from '@/core/plugin-manifest';
 
 import type { ElectronActionId, PluginCommandId } from './electron-api';
 import {
@@ -54,7 +54,7 @@ export type ElectronActionDefinition = {
   keywords: string[];
   category: ElectronActionCategory;
   /** Set for a plugin's command; the icons of HackDesk's own actions are the palette's. */
-  icon?: CommandIcon;
+  icon?: PluginIconName;
   scope?: ElectronActionScope;
   keyboardContext?: 'character' | 'region' | 'scroll';
   /**
@@ -1060,9 +1060,12 @@ const APP_ACTIONS: ElectronActionDefinition[] = [
   },
 ];
 
-/** A plugin's commands as actions, so menus, keys, Settings and the palette treat them all alike. */
+/**
+ * A plugin's commands as actions, so menus, keys, Settings and the palette treat them all alike.
+ * Each of its views has one, too, which shows the note in it or goes back to the editor.
+ */
 export function getPluginActions({ contributes }: PluginManifest): ElectronActionDefinition[] {
-  return contributes.commands.map(({ id, title, description, keywords, icon, when }) => ({
+  const commands = contributes.commands.map(({ id, title, description, keywords, icon, when }) => ({
     id: id as PluginCommandId,
     label: title,
     description,
@@ -1073,7 +1076,18 @@ export function getPluginActions({ contributes }: PluginManifest): ElectronActio
     scope: when === 'note' ? 'editor' : 'global',
     defaultKeybinding: contributes.keybindings.find((keybinding) => keybinding.command === id)?.key,
     getDisabledReason: when === 'note' ? requireSelectedNote : undefined,
-  }));
+  }) satisfies ElectronActionDefinition);
+  const views = contributes.views.map(({ id, title, description, keywords, icon }) => ({
+    id: id as PluginCommandId,
+    label: `Show ${title}`,
+    description,
+    keywords,
+    icon,
+    category: 'note',
+    scope: 'editor',
+    getDisabledReason: requireSelectedNote,
+  }) satisfies ElectronActionDefinition);
+  return [...commands, ...views];
 }
 
 /** Every command: HackDesk's own and the built-in plugins'. */
@@ -1081,6 +1095,13 @@ export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [...APP_ACTIONS, ...
 
 export function isPluginCommand(actionId: ElectronActionId): actionId is PluginCommandId {
   return actionId.startsWith('hackdesk.');
+}
+
+const VIEW_IDS = new Set<string>(BUILT_IN_MANIFESTS.flatMap(({ contributes }) => contributes.views.map(({ id }) => id)));
+
+/** Whether an action shows the note in a plugin's view. */
+export function isPluginView(actionId: ElectronActionId): actionId is PluginCommandId {
+  return VIEW_IDS.has(actionId);
 }
 
 export function getElectronAction(actionId: ElectronActionId) {

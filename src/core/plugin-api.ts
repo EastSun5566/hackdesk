@@ -2,6 +2,9 @@ import type { ComponentType } from 'react';
 
 import type { CommandHandler } from './commands';
 
+/** Splits a note into its front matter and the text after it, as HackDesk reads it. */
+export { splitFrontMatter } from '@/lib/front-matter';
+
 /**
  * `@hackdesk/plugin`: all a plugin may import from HackDesk (RFC 0001, API v1). It grows with the
  * API; this is the part that exists.
@@ -25,6 +28,22 @@ export type SlotComponent = ComponentType<{
    * function stays the same, so an effect may depend on it.
    */
   setCount: (count: number) => void;
+}>;
+
+/**
+ * A view of a note, in the note's tab. It is mounted again for each note, and when the tab's pane
+ * moves. The first thing in it that takes the keyboard gets the focus when its tab does.
+ */
+export type ViewComponent = ComponentType<{
+  /** The note, with unsaved changes; new each time its text changes. */
+  document: PluginDocument;
+  /**
+   * What the view last gave `setState`, such as the slide it was on: JSON, kept with the tab, also
+   * after a restart. It may come from an older version of the plugin, so check it.
+   */
+  state: unknown;
+  /** The function stays the same, so an effect may depend on it. */
+  setState: (state: unknown) => void;
 }>;
 
 /** A note that links to another one. */
@@ -54,6 +73,10 @@ export type PluginApi = {
   slots: {
     /** Shows `component` as a slot entry this plugin's `plugin.json` declares. */
     render: (entryId: string, component: SlotComponent) => void;
+  };
+  views: {
+    /** Shows notes as `component` in a view this plugin's `plugin.json` declares. */
+    register: (viewId: string, component: ViewComponent) => void;
   };
   ui: {
     /** Tells the user about something that is done. For a failure, throw: HackDesk shows the error. */

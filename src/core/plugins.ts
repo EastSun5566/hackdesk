@@ -1,10 +1,10 @@
 import { createCommandRegistry } from './commands';
-import type { PluginApi } from './plugin-api';
-import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
-import { createSlotRegistry } from './slots';
+import { createComponentRegistry } from './components';
+import type { PluginApi, SlotComponent, ViewComponent } from './plugin-api';
+import { parsePluginManifest, type PluginManifest, type PluginSlotEntry, type PluginView } from './plugin-manifest';
 
-/** What the app gives plugins besides commands and slots. */
-type PluginServices = Omit<PluginApi, 'commands' | 'slots'>;
+/** What the app gives plugins besides what they register. */
+type PluginServices = Omit<PluginApi, 'commands' | 'slots' | 'views'>;
 
 type PluginModule = { default: (hd: PluginApi) => void };
 
@@ -39,11 +39,13 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
   /** Plugins whose code has started, so it starts once. A plugin added again starts again. */
   const started = new Map<string, Promise<void>>();
   const commands = createCommandRegistry(start);
-  const slots = createSlotRegistry(start);
+  const slots = createComponentRegistry<PluginSlotEntry, SlotComponent>(start);
+  const views = createComponentRegistry<PluginView, ViewComponent>(start);
 
   function add(manifest: PluginManifest) {
     commands.addPlugin(manifest);
-    slots.addPlugin(manifest);
+    slots.addPlugin(manifest.id, manifest.contributes.slots);
+    views.addPlugin(manifest.id, manifest.contributes.views);
   }
 
   /** Removes everything a plugin registered. */
@@ -51,6 +53,7 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
     started.delete(pluginId);
     commands.removePlugin(pluginId);
     slots.removePlugin(pluginId);
+    views.removePlugin(pluginId);
   }
 
   function start(pluginId: string) {
@@ -75,7 +78,10 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
         run: (commandId, args) => commands.run(commandId, args),
       },
       slots: {
-        render: (entryId, component) => slots.render(pluginId, entryId, component),
+        render: (entryId, component) => slots.register(pluginId, entryId, component),
+      },
+      views: {
+        register: (viewId, component) => views.register(pluginId, viewId, component),
       },
     });
   }
@@ -91,5 +97,5 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
     }
   }
 
-  return { commands, slots, failures, add, remove };
+  return { commands, slots, views, failures, add, remove };
 }

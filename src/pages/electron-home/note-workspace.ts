@@ -20,7 +20,15 @@ import {
 
 export type NoteIdentity = Pick<NoteSummary, 'id' | 'teamPath'>;
 
-export type SavedOpenNoteTab = {
+/** How a tab shows its note, saved with the layout (RFC 0001, Views and tabs). */
+type NoteTabView = {
+  /** The plugin view the tab shows its note in; without one, the editor. */
+  view?: string;
+  /** What each view last kept, by view, so going to the editor and back keeps the place. */
+  viewStates?: Record<string, unknown>;
+};
+
+export type SavedOpenNoteTab = NoteTabView & {
   kind?: 'note';
   tabId: string;
   noteId: string;
@@ -41,7 +49,7 @@ export type SavedOpenNoteTab = {
   createdFromDraftId?: string;
 };
 
-export type DraftOpenNoteTab = {
+export type DraftOpenNoteTab = NoteTabView & {
   kind: 'draft';
   tabId: string;
   draftId: string;
@@ -682,16 +690,38 @@ export function openDraftNoteTab(state: NoteWorkspaceState, options?: string | O
   return withNavigationHistory(state, withDraft);
 }
 
+/** How a tab shows its note, from a saved layout too, where it may be anything. */
+function getTabView({ view, viewStates }: NoteTabView): NoteTabView {
+  return {
+    ...(typeof view === 'string' ? { view } : {}),
+    ...(viewStates && typeof viewStates === 'object' && !Array.isArray(viewStates) ? { viewStates } : {}),
+  };
+}
+
+/** Shows a tab's note in a plugin's view, or with `null` in the editor. */
+export function showNoteTabView(state: NoteWorkspaceState, tabId: string, viewId: string | null): NoteWorkspaceState {
+  const tab = state.tabs[tabId];
+  if (!tab || isBlankNoteTab(tab) || (tab.view ?? null) === viewId) return state;
+  return { ...state, tabs: { ...state.tabs, [tabId]: { ...tab, view: viewId ?? undefined } } };
+}
+
+/** Keeps what a view wants to find again in this tab. */
+export function setNoteTabViewState(state: NoteWorkspaceState, tabId: string, viewId: string, viewState: unknown): NoteWorkspaceState {
+  const tab = state.tabs[tabId];
+  if (!tab || isBlankNoteTab(tab)) return state;
+  return { ...state, tabs: { ...state.tabs, [tabId]: { ...tab, viewStates: { ...tab.viewStates, [viewId]: viewState } } } };
+}
+
 /** Turns every tab showing a new draft into a tab of the note it was saved as. */
 export function materializeDraftNoteTab(state: NoteWorkspaceState, draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) {
-  const draftTabs = Object.values(state.tabs).filter((tab) => isDraftNoteTab(tab) && tab.draftId === draftId);
+  const draftTabs = Object.values(state.tabs).filter((tab): tab is DraftOpenNoteTab => isDraftNoteTab(tab) && tab.draftId === draftId);
   if (draftTabs.length === 0) {
     return state;
   }
 
   const tabs = { ...state.tabs };
-  for (const { tabId } of draftTabs) {
-    tabs[tabId] = { ...createTabFromNote(note, tabId), createdFromDraftId: draftId };
+  for (const tab of draftTabs) {
+    tabs[tab.tabId] = { ...createTabFromNote(note, tab.tabId), ...getTabView(tab), createdFromDraftId: draftId };
   }
 
   const drafts = { ...state.drafts };
@@ -1536,7 +1566,7 @@ export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): N
           && typeof tab.localRevision.mtimeMs === 'number'
         ))
       );
-    }),
+    }).map(([tabId, tab]) => [tabId, isBlankNoteTab(tab) ? tab : { ...tab, view: undefined, viewStates: undefined, ...getTabView(tab) }]),
   );
 
   const panes = value.panes

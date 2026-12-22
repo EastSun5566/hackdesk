@@ -40,6 +40,8 @@ const toolbarButtonVariantClassNames = {
   default: '',
   /** A ghost icon button, the usual toolbar button. */
   icon: iconButtonClassName,
+  /** An icon button that stays filled while what it shows is on, by `aria-pressed`. */
+  'icon-toggle': cn(iconButtonClassName, 'aria-pressed:bg-background-selected aria-pressed:text-text-default'),
   /** An icon button in the window's title bar, with the larger radius of the tab bar. */
   'icon-topbar': cn(iconButtonClassName, 'rounded-md'),
   /** A small icon button beside text actions, quieter on hover. */

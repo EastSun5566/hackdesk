@@ -56,6 +56,7 @@ function createHandlers(overrides: Partial<WorkbenchActionHandlers> = {}): Workb
     openBlankTab: vi.fn(),
     exportDebugLogs: vi.fn(),
     runPluginCommand: vi.fn(),
+    toggleView: vi.fn(),
     attachImage: vi.fn(),
     aiAssist: vi.fn(),
     dictate: vi.fn(),
@@ -196,6 +197,16 @@ describe('useWorkbenchActions', () => {
 
     expect(handlers.openPalette).toHaveBeenCalledOnce();
     expect(handlers.openQuickOpen).toHaveBeenCalledOnce();
+  });
+
+  it('routes a plugin\'s view to showing it, and its commands to the plugin', () => {
+    const handlers = createHandlers();
+    const { result } = renderHook(() => useWorkbenchActions(createOptions({ handlers })));
+    result.current.runAction('hackdesk.slides.view');
+    expect(handlers.toggleView).toHaveBeenCalledWith('hackdesk.slides.view');
+    expect(handlers.runPluginCommand).not.toHaveBeenCalled();
+    result.current.runAction('hackdesk.export.markdown');
+    expect(handlers.runPluginCommand).toHaveBeenCalledWith('hackdesk.export.markdown');
   });
 
   it('routes show-trash to the trash handler', () => {

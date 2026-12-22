@@ -12,6 +12,7 @@ import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { FolderTree } from '@/lib/hackmd-folders';
 import type { EditorMode } from '@/lib/settings';
 import { Button } from '@/components/ui/button';
+import { formatResourceUri } from '@/core/resource-uri';
 import { cn } from '@/lib/utils';
 
 import { DocumentDetail, type DocumentSyncState } from './DocumentDetail';
@@ -26,6 +27,7 @@ import { NoteIcon } from './note-kind';
 import { PaneTabIdContext } from './useBookSession';
 import { useNoteSummaryLookup } from './NoteSummaryCard';
 import { useOverlay } from './WorkbenchOverlaysContext';
+import { getDocumentUri } from './usePluginNotes';
 import { PaneDocumentActions, useWorkbenchDocumentActions } from './DocumentActionsContext';
 import { useWorkspaceTabDnd } from './WorkspaceTabDnd';
 
@@ -44,6 +46,12 @@ function PaneGroup({ layout, id, orientation, ...props }: Omit<GroupProps, 'defa
     if (ids.some(id => Math.abs(current[id] - desired[id]) > 0.001)) group.setLayout(desired);
   }, [layoutKey, id, orientation]);
   return <Group {...props} id={id} orientation={orientation} defaultLayout={layout} groupRef={groupRef} />;
+}
+
+/** The resource URI of the note a pane shows, once it has loaded. */
+function getViewUri({ activeTab, document }: DocumentPaneView) {
+  if (isDraftNoteTab(activeTab)) return formatResourceUri({ scheme: 'draft', draftId: activeTab.draftId });
+  return document ? getDocumentUri(document) : null;
 }
 
 function movePaneHost(host: HTMLElement, target: HTMLElement) {
@@ -365,6 +373,8 @@ export function DocumentWorkspace({
                 isDraft: view.isDraft,
                 title: view.title,
                 documentKey: getDraftKey(view.activeTab),
+                uri: getViewUri(view),
+                ...(view.activeTab && !isBlankNoteTab(view.activeTab) ? { view: view.activeTab.view, viewStates: view.activeTab.viewStates } : {}),
                 content: view.content,
                 recovery: view.recovery,
                 syncState: view.syncState,

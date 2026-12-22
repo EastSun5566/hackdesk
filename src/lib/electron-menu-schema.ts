@@ -112,6 +112,7 @@ export const ELECTRON_MENU_SCHEMA: ElectronMenuSchemaSection[] = [
       { type: 'action', actionId: 'toggle-inspector' },
       { type: 'action', actionId: 'toggle-key-hints' },
       { type: 'separator' },
+      { type: 'action', actionId: 'hackdesk.slides.view' },
       { type: 'action', actionId: 'present-note' },
       { type: 'action', actionId: 'toggle-book-contents' },
       { type: 'action', actionId: 'close-book' },

@@ -34,6 +34,8 @@ function workbenchActions(overrides: Partial<WorkbenchDocumentActions> = {}): Wo
     onTitleChange: vi.fn(),
     onContentChange: vi.fn(),
     onToggleInspector: vi.fn(),
+    onShowView: vi.fn(),
+    onViewStateChange: vi.fn(),
     onCopyDraft: vi.fn(),
     onExportDraft: vi.fn(),
     onOpenAsNewDraft: vi.fn(),

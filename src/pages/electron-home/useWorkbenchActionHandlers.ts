@@ -11,7 +11,7 @@ import type { EditorMode } from '@/lib/settings';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { copyNoteContentText } from './useDocumentCommands';
-import { isDraftNoteTab, type DraftOpenNoteTab, type OpenNoteTab } from './note-workspace';
+import { isBlankNoteTab, isDraftNoteTab, type DraftOpenNoteTab, type OpenNoteTab } from './note-workspace';
 import type { BookSession } from './useBookSession';
 import type { ElectronFocusZone } from './useElectronFocusZones';
 import {
@@ -45,6 +45,7 @@ export type WorkbenchActionHandlersOptions = {
   duplicateActiveTab: () => void;
   openBlankTab: () => void;
   runPluginCommand: (commandId: string) => void;
+  showTabView: (tabId: string, viewId: string | null) => void;
   focusNextPane: () => void;
   focusPaneToward: (direction: PaneDirection) => void;
   togglePaneZoom: () => void;
@@ -122,6 +123,7 @@ export function useWorkbenchActionHandlers({
   duplicateActiveTab,
   openBlankTab,
   runPluginCommand,
+  showTabView,
   focusNextPane,
   focusPaneToward,
   togglePaneZoom,
@@ -212,6 +214,9 @@ export function useWorkbenchActionHandlers({
     openBlankTab,
     exportDebugLogs: () => exportDebugLogs(api),
     runPluginCommand,
+    toggleView: (viewId) => {
+      if (activeTab && !isBlankNoteTab(activeTab)) showTabView(activeTab.tabId, activeTab.view === viewId ? null : viewId);
+    },
     attachImage: bumpAttachImageRequest,
     aiAssist: bumpAiAssistRequest,
     dictate: bumpDictateRequest,
@@ -396,6 +401,7 @@ export function useWorkbenchActionHandlers({
   duplicateActiveTab,
   openBlankTab,
   runPluginCommand,
+  showTabView,
   focusNextPane,
     focusNextTab,
     focusPreviousPane,

@@ -47,6 +47,7 @@ import type {
   DocumentSummary,
   NoteComment,
   NoteSummary,
+  PluginCommandId,
   PresentationDeck,
   UpdateNoteInput,
 } from '@/lib/electron-api';
@@ -59,6 +60,9 @@ import { createImageUploadPlaceholder } from '@/components/hackmd-live-preview/m
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { EmptyState, PanelHeader, PanelShell, ToolbarDropdownMoreTrigger, ToolbarIconButton } from './interaction-primitives';
 import { copyNoteContentText } from './useDocumentCommands';
+import { documentViews, type DocumentViewEntry } from './built-in-plugins';
+import { DocumentView } from './DocumentView';
+import { PluginIcon } from './PluginIcon';
 import { NoteDetails } from './NoteDetails';
 import { useAiInline } from './useAiInline';
 import { useDictation } from './useDictation';
@@ -90,6 +94,11 @@ export type { DocumentSyncState } from './document-sync-state';
 export type DocumentDetailDocumentState = {
   /** Names the note's text (getDraftKey), which its editors in other panes share. */
   documentKey: string | null;
+  /** The note's resource URI, null when nothing says where it is. A plugin's view needs it. */
+  uri?: string | null;
+  /** The plugin view the tab shows the note in, which may be of a plugin that is gone; then it is the editor. */
+  view?: string;
+  viewStates?: Record<string, unknown>;
   content: string;
   document?: DocumentSummary;
   isDraft: boolean;
@@ -158,6 +167,9 @@ export type DocumentDetailActions = {
   onVersionsOpenChange?: (open: boolean) => void;
   onTitleChange: (title: string) => void;
   onToggleInspector: () => void;
+  /** Shows the note in a plugin's view, or with null in the editor, and focuses it. */
+  onShowView: (viewId: string | null) => void;
+  onViewStateChange: (viewId: string, state: unknown) => void;
   /** Uploads `file` and replaces `placeholder` in this tab's content when done. */
   onAttachImage: (file: File, placeholder: string) => Promise<unknown>;
   onCancelImageUpload?: () => void;
@@ -509,6 +521,24 @@ function ActiveDocumentDetail({
       : false);
   const isLocalDocument = documentState.document?.teamPath === LOCAL_VAULT_TEAM_PATH;
   const onRequestHandled = layout.onRequestHandled;
+  const { uri, title, content } = documentState;
+  const { onShowView } = actions;
+  const viewFrameRef = useRef<HTMLDivElement>(null);
+  const view = uri ? documentViews.find(({ id }) => id === documentState.view) : undefined;
+  const viewedDocument = useMemo(() => (uri ? { uri, title, text: content } : null), [uri, title, content]);
+  const editorTaskRef = useRef<((editor: MarkdownEditorHandle) => void) | null>(null);
+  /** Runs `task` in the editor, going back to it from a view first. Returns false when there is no editor. */
+  const withEditor = useCallback((task: (editor: MarkdownEditorHandle) => void) => {
+    const editor = editorRef.current;
+    if (editor?.getContentDOM()) {
+      task(editor);
+      return true;
+    }
+    if (!view) return false;
+    editorTaskRef.current = task;
+    onShowView(null);
+    return true;
+  }, [view, onShowView]);
   // The editor's ref callback is the readiness signal; no delayed focus retries.
   const handleEditorRequests = useCallback((handle: MarkdownEditorHandle | null) => {
     if (!handle?.getContentDOM()) return;
@@ -543,18 +573,40 @@ function ActiveDocumentDetail({
     layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.aiAssistRequestId, layout.dictateRequestId,
     onRequestHandled, openAiAssist, toggleDictation,
   ]);
+  // A view takes the focus meant for the note; what only the editor can do brings the editor back.
+  useEffect(() => {
+    if (!view) return;
+    if (layout.focusRequestId > lastHandledFocusRequestRef.current) {
+      lastHandledFocusRequestRef.current = layout.focusRequestId;
+      onRequestHandled?.(layout.focusRequestId);
+      viewFrameRef.current?.focus();
+    }
+    if (layout.searchRequestId > lastHandledSearchRequestRef.current
+      || layout.attachImageRequestId > lastHandledAttachImageRequestRef.current
+      || (layout.aiAssistRequestId ?? 0) > lastHandledAiAssistRequestRef.current
+      || (layout.dictateRequestId ?? 0) > lastHandledDictateRequestRef.current) onShowView(null);
+  }, [
+    view, onShowView, onRequestHandled,
+    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.aiAssistRequestId, layout.dictateRequestId,
+  ]);
   // Anchors point at the saved note; revealRange falls back to the excerpt when unsaved edits moved it.
-  const revealComment = useCallback((comment: NoteComment) => {
-    const editor = editorRef.current;
-    const anchor = comment.currentAnchor ?? comment.anchor;
-    if (!editor || !comment.excerpt) return false;
-    return anchor
-      ? editor.revealRange(anchor.offset, anchor.offset + anchor.length, comment.excerpt)
-      : editor.revealText(comment.excerpt);
-  }, []);
+  const revealComment = useCallback(({ anchor, currentAnchor, excerpt }: NoteComment) => {
+    const range = currentAnchor ?? anchor;
+    const notFound = () => toast.info("Couldn't find the commented text in this note.");
+    if (!excerpt || !withEditor((editor) => {
+      const found = range
+        ? editor.revealRange(range.offset, range.offset + range.length, excerpt)
+        : editor.revealText(excerpt);
+      if (!found) notFound();
+    })) notFound();
+  }, [withEditor]);
   const setEditorRef = useCallback((handle: MarkdownEditorHandle | null) => {
     editorRef.current = handle;
     handleEditorRequests(handle);
+    if (!handle?.getContentDOM()) return;
+    const task = editorTaskRef.current;
+    editorTaskRef.current = null;
+    task?.(handle);
   }, [handleEditorRequests]);
 
   useEffect(() => {
@@ -566,19 +618,12 @@ function ActiveDocumentDetail({
   }, []);
 
   const requestAiAssist = useCallback(() => {
-    const editor = editorRef.current;
     // Leave the actions menu a frame to close and hand focus back before the editor opens its own.
-    if (editor?.getContentDOM()) window.requestAnimationFrame(() => openAiAssist(editor));
-  }, [openAiAssist]);
+    withEditor((editor) => window.requestAnimationFrame(() => openAiAssist(editor)));
+  }, [openAiAssist, withEditor]);
 
   const handleAttachImageFile = useCallback((file: File) => {
     if (!file.type.startsWith('image/')) {
-      return;
-    }
-
-    const editor = editorRef.current;
-    if (!editor) {
-      toast.error('Editor is not ready for image insertion.');
       return;
     }
 
@@ -587,10 +632,13 @@ function ActiveDocumentDetail({
       return;
     }
 
-    const placeholder = createImageUploadPlaceholder();
-    editor.insertText(placeholder);
-    void actions.onAttachImage(file, placeholder);
-  }, [actions, documentState.document]);
+    const inserted = withEditor((editor) => {
+      const placeholder = createImageUploadPlaceholder();
+      editor.insertText(placeholder);
+      void actions.onAttachImage(file, placeholder);
+    });
+    if (!inserted) toast.error('Editor is not ready for image insertion.');
+  }, [actions, documentState.document, withEditor]);
 
   const handleFileInputChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
@@ -638,6 +686,7 @@ function ActiveDocumentDetail({
         onOpenRenameDialog={() => openDialogFromMenu(setRenameOpen)}
         layout={layout}
         status={status}
+        view={view}
       />
       {openBook?.position.isBook ? (
         // Editing the book's own note edits its table of contents; say so where the reader types.
@@ -657,7 +706,16 @@ function ActiveDocumentDetail({
       {/* Clip, not hide: Note Details slides in from past the right edge and takes focus at once, and a
           hidden overflow would scroll sideways to show it, shifting the whole note. */}
       <div className="relative flex min-h-0 flex-1 overflow-clip">
-        <DocumentBody
+        {view && viewedDocument ? (
+          <DocumentView
+            key={`${editorKey}:${view.id}`}
+            frameRef={viewFrameRef}
+            view={view}
+            document={viewedDocument}
+            state={documentState.viewStates?.[view.id]}
+            onStateChange={actions.onViewStateChange}
+          />
+        ) : <DocumentBody
           key={editorKey}
           localImageContext={getLocalImageContext(documentState.document)}
           documentKey={documentState.documentKey}
@@ -670,7 +728,7 @@ function ActiveDocumentDetail({
           onContentChange={actions.onContentChange}
           onOpenExternal={openLink}
           setEditorRef={setEditorRef}
-        />
+        />}
         <input
           ref={fileInputRef}
           aria-label="Attach image"
@@ -821,6 +879,7 @@ function DocumentHeader({
   onOpenVersionsDialog,
   onOpenRenameDialog,
   status,
+  view,
 }: {
   actionsOpen: boolean;
   documentState: DocumentDetailDocumentState;
@@ -835,6 +894,8 @@ function DocumentHeader({
   onOpenVersionsDialog?: () => void;
   onOpenRenameDialog: () => void;
   status: DocumentDetailStatus;
+  /** The plugin view the note is shown in; without one, the editor. */
+  view?: DocumentViewEntry;
 }) {
   const actions = useDocumentActions();
   const isLocalDocument = documentState.document?.teamPath === LOCAL_VAULT_TEAM_PATH;
@@ -855,8 +916,14 @@ function DocumentHeader({
     : undefined;
   const title = documentState.isDraft ? 'Unsaved draft' : documentState.title.trim() || documentState.document?.title || 'Untitled';
   const updated = documentState.document ? `Updated ${formatDate(documentState.document.updatedAtMillis)}` : undefined;
-  // Routine controls step back until the header is hovered or focused; pending work keeps them in view.
-  const revealActions = noteDirty || actionsOpen || status.saving
+  const isSlideNote = documentState.document?.publishType === 'slide' || hasSlideType(documentState.content);
+  // Any note can go to a view from the Command Palette; then the button leads back.
+  const offeredViews = documentState.uri
+    ? documentViews.filter((entry) => entry === view || (entry.noteType === 'slide' && isSlideNote))
+    : [];
+  // Routine controls step back until the header is hovered or focused; pending work keeps them in view,
+  // and so does a plugin's view, whose button leads back to the editor.
+  const revealActions = noteDirty || actionsOpen || status.saving || Boolean(view)
     || syncStateNeedsAttention(effectiveSyncState);
   const saveTooltip = status.saving
     ? 'Saving note…'
@@ -890,7 +957,20 @@ function DocumentHeader({
           >
             {status.saving ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" /> : <Save aria-hidden="true" className="h-4 w-4" />}
           </ToolbarIconButton>
-          {actions.onPresent && (documentState.document?.publishType === 'slide' || hasSlideType(documentState.content)) ? (
+          {offeredViews.map((entry) => (
+            <ToolbarIconButton
+              key={entry.id}
+              actionId={entry.id as PluginCommandId}
+              aria-pressed={entry === view}
+              variant="icon-toggle"
+              onClick={() => actions.onShowView(entry === view ? null : entry.id)}
+              label={`Show ${entry.title}`}
+              tooltip={entry === view ? 'Show Editor' : `Show ${entry.title}`}
+            >
+              <PluginIcon name={entry.icon} />
+            </ToolbarIconButton>
+          ))}
+          {actions.onPresent && isSlideNote ? (
             <ToolbarIconButton
               actionId="present-note"
               onClick={() => actions.onPresent?.({ title: documentState.title, content: documentState.content })}
@@ -1140,7 +1220,7 @@ function InspectorPanel({
   inspectorCollapsed: boolean;
   inspectorPanelId: string;
   isLocalDocument: boolean;
-  onRevealComment: (comment: NoteComment) => boolean;
+  onRevealComment: (comment: NoteComment) => void;
 }) {
   const actions = useDocumentActions();
   // The details mount when first opened and stay through the closing slide, then unmount, so a

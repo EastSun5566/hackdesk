@@ -181,7 +181,7 @@ describe('loading plugins', () => {
         hd.slots.render('acme.outline.section', Section);
         hd.commands.handle('acme.outline.show', () => 'shown');
       });
-      expect(slots.list('details')).toEqual([
+      expect(slots.list()).toEqual([
         { slot: 'details', id: 'acme.outline.section', title: 'Outline', pluginId: 'acme.outline' },
       ]);
       expect(start).not.toHaveBeenCalled();
@@ -191,8 +191,8 @@ describe('loading plugins', () => {
       expect(start).toHaveBeenCalledTimes(1);
 
       remove('acme.outline');
-      expect(slots.list('details')).toEqual([]);
-      await expect(slots.load('acme.outline.section')).rejects.toThrow('Unknown slot entry: acme.outline.section');
+      expect(slots.list()).toEqual([]);
+      await expect(slots.load('acme.outline.section')).rejects.toThrow('No plugin declares acme.outline.section.');
     });
 
     it('starts a plugin once when its section and its command are first used together', async () => {
@@ -207,10 +207,26 @@ describe('loading plugins', () => {
     it('lets a plugin render only the entries it declares, and asks it to render each', async () => {
       const other = load((hd) => { hd.slots.render('acme.other.section', () => null); });
       await expect(other.slots.load('acme.outline.section')).rejects.toThrow('acme.other.section is not declared in acme.outline\'s plugin.json.');
-      expect(other.slots.list('details')).toEqual([]);
+      expect(other.slots.list()).toEqual([]);
 
       const none = load(() => undefined);
-      await expect(none.slots.load('acme.outline.section')).rejects.toThrow('acme.outline did not render acme.outline.section.');
+      await expect(none.slots.load('acme.outline.section')).rejects.toThrow('acme.outline did not provide acme.outline.section.');
     });
+  });
+
+  it('lists views from plugin.json, starts the plugin when one is first shown, and removes them with it', async () => {
+    const view = { id: 'acme.board.board', title: 'Board', match: { language: 'markdown' } };
+    const Board = () => null;
+    const start = entry((hd) => { hd.views.register('acme.board.board', Board); });
+    const { views, remove } = loadPlugins({
+      manifests: { '/plugins/acme.board/plugin.json': { ...manifest('acme.board', []), contributes: { views: [view] } } },
+      entries: { '/plugins/acme.board/ui.tsx': start },
+    }, { builtIn: false, services });
+    expect(views.list()).toEqual([{ ...view, description: '', keywords: [], pluginId: 'acme.board' }]);
+    expect(start).not.toHaveBeenCalled();
+
+    await expect(views.load('acme.board.board')).resolves.toBe(Board);
+    remove('acme.board');
+    expect(views.list()).toEqual([]);
   });
 });

@@ -108,7 +108,9 @@ Choose a chapter, or use **Previous Chapter** and **Next Chapter**. Chapters fol
 
 ## Present slides
 
-Choose **Present** from **More actions**, the View menu, or the Command Palette. Slides open in a separate window and include unsaved edits. Notes with `type: slide` also show Present in the toolbar.
+To see a note as slides while you write, choose **Show Slides** in the toolbar of a note with `type: slide`, or from the View menu or the Command Palette for any note. The slides replace the editor in that tab; choose it again to go back. For both side by side, choose **Split Pane Right** in a pane with only that tab, then **Show Slides** in one of the two. The slides follow your typing, and each tab remembers its slide.
+
+To present, choose **Present** from **More actions**, the View menu, or the Command Palette. Slides open in a separate window and include unsaved edits. Notes with `type: slide` also show Present in the toolbar.
 
 - Use `---` on its own line, with blank lines above and below, for a new slide; use `----` for a slide below. These separators also apply inside code blocks.
 - Start a line with `note:` for hidden speaker notes.

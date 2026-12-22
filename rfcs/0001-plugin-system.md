@@ -126,7 +126,7 @@ The same model covers two windows showing one note, and leaves room for HackMD's
 ### Views and tabs
 
 A tab is `{ uri, view, state }`. `state` is the view's own JSON (scroll position, selection, folded sections), saved with
-the layout.
+the layout. It is kept for each view, so going to the editor and back returns to the same place.
 
 A view declares which resources it can show, by language, file extension or MIME type:
 
@@ -137,12 +137,14 @@ A view declares which resources it can show, by language, file extension or MIME
 `match` also takes `"extensions": ["csv"]` and `"mimeTypes": ["text/csv"]`. v1 views show text documents only; matching
 by extension and MIME type is there so views of other files can come later without changing the manifest.
 
+HackDesk gives every view a command, "Show Board", which shows the active note in it or goes back to the editor. A view
+with `"noteType": "slide"` also gets a button in the header of notes with `type: slide`.
+
 When a note opens, its view is chosen in this order:
 
 1. The view the user picked for this note.
 2. The view the user picked for its folder.
-3. The note type HackMD defines in front matter, such as `type: slide` for the slides view.
-4. The default editor, `hackdesk.editor`.
+3. The default editor, `hackdesk.editor`. A `type: slide` note opens here, too: most opens are to write.
 
 When several plugins' views match and the user hasn't picked one, HackDesk asks once and remembers the answer. The plugin
 loaded last never wins silently.
@@ -221,7 +223,7 @@ This is the whole list. Anything not here is not public.
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
 | `hd.documents` | both | `open(uri)`, `active()`, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `uri`, `title`, `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
 | `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
-| `hd.views` | ui | `register(viewId, Component)`; a view gets its document and its saved state. |
+| `hd.views` | ui | `register(viewId, Component)`; a view gets its document, its saved `state` and `setState`. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
 | `hd.markdown` | ui | `fences.register(language, render)`: a code fence shown as a widget in every view that renders Markdown. |
 | `hd.ui` | both | `notify`, `confirm`, `pick` (a list to choose from), `input`. |
@@ -230,6 +232,8 @@ This is the whole list. Anything not here is not public.
 | `hd.secrets` | main | `get`, `set`, `delete` for the plugin's own secrets, kept in the system keychain. It never reaches another plugin's secrets or the core's. |
 | `hd.plugins` | both | `get(id)`: the API another plugin exports. The plugin must be listed in `requires`. |
 | `hd.events` | both | `on(name, handler)` for core events: `window.focus`, `tab.open`, `tab.close`, `app.quit`. |
+
+The module also exports `splitFrontMatter(text)`, so plugins read front matter the way HackDesk does.
 
 `ui.tsx` imports React and the core's small set of UI components (`@hackdesk/plugin/ui`) from the app. A plugin never
 bundles its own React, so it renders with the app's theme and doesn't break hooks.
@@ -326,7 +330,7 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | --- | --- |
 | `hackdesk.editor` | The live-preview Markdown editor view (CodeMirror today), editor modes, and `addExtension` for other plugins. |
 | `hackdesk.markdown` | Fence renderers: math, Mermaid, CSV preview. |
-| `hackdesk.slides` | The slides view, the default for `type: slide`. |
+| `hackdesk.slides` | The slides view, with a button on `type: slide` notes. |
 | `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, the HackMD sidebar panel. |
 | `hackdesk.vault` | `vault://` provider, the file tree, attachments, trash. |
 | `hackdesk.search` | The note index and quick open. |
@@ -452,12 +456,12 @@ describe its current behaviour and fail when the behaviour is removed.
 
 1. **Foundations.** `@hackdesk/plugin` types; resource URIs; the document service with versions and edits; the plugin
    loader for built-in plugins; commands defined in `plugin.json`.
-2. **First built-in plugins.** Slots and views; move the palette, slides and tray into plugins.
+2. **First built-in plugins.** Slots and views; move the palette and slides into plugins.
 3. **The editor as a plugin.** Rewrite the editor around the document service as `hackdesk.editor`, with fence
    renderers in `hackdesk.markdown` and `addExtension` for other plugins. This is where a second view (an outline or a
    board) proves the model.
 4. **User plugins and the agent loop.** The user plugin folder, the plugin host, reload, the Plugins page, safe mode,
-   `hackdesk plugin …`, rollback.
+   `hackdesk plugin …`, rollback. The tray becomes a plugin here, since it needs the plugin host.
 5. **Workspaces as providers.** `hackdesk.hackmd` and `hackdesk.vault` as providers and sidebar panels.
 6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
    outside plugins.

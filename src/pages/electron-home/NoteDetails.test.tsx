@@ -141,7 +141,7 @@ describe('NoteDetails', () => {
     expect(listNoteComments).not.toHaveBeenCalled();
     unmount();
 
-    renderNoteDetails({ actions: { onRevealComment: vi.fn(() => true) } });
+    renderNoteDetails({ actions: { onRevealComment: vi.fn() } });
     const commentsButton = screen.getByRole('button', { name: /^Comments/ });
     expect(commentsButton).toHaveAttribute('aria-pressed', 'true');
     expect(await screen.findByText('No comments on this note.')).toBeVisible();
@@ -174,7 +174,7 @@ describe('Backlinks in Note Details', () => {
   it('lists the notes that link here, with their number, and opens them', async () => {
     const open = vi.fn();
     const backlinks = provideBacklinks([{ id: 'a', title: 'Roadmap', workspace: 'Team: team-a', open }]);
-    renderNoteDetails({ actions: { onRevealComment: vi.fn(() => true) } });
+    renderNoteDetails({ actions: { onRevealComment: vi.fn() } });
 
     const section = await screen.findByRole('region', { name: 'Backlinks' });
     fireEvent.click(await within(section).findByRole('button', { name: /^Roadmap\s*Team: team-a/ }));
@@ -212,7 +212,7 @@ describe('Backlinks in Note Details', () => {
 
   it('scrolls to a section from its button, and to the top for the first', async () => {
     provideBacklinks([]);
-    renderNoteDetails({ actions: { onRevealComment: vi.fn(() => true) } });
+    renderNoteDetails({ actions: { onRevealComment: vi.fn() } });
     const section = await screen.findByRole('region', { name: 'Backlinks' });
     section.scrollIntoView = vi.fn();
     const backlinks = await screen.findByRole('button', { name: /^Backlinks/ });

@@ -12,6 +12,7 @@ import {
   getActionDisabledReason,
   getElectronAction,
   isPluginCommand,
+  isPluginView,
   type ElectronActionContext,
 } from '@/lib/electron-actions';
 import { toOpenHackmdEditorInput } from '@/lib/electron-note-links';
@@ -60,6 +61,8 @@ export type WorkbenchActionHandlers = {
   openBlankTab: () => void;
   exportDebugLogs: () => void;
   runPluginCommand: (commandId: PluginCommandId) => void;
+  /** Shows the active tab's note in a plugin's view, or back in the editor when it already is. */
+  toggleView: (viewId: PluginCommandId) => void;
   attachImage: () => void;
   aiAssist: () => void;
   askNotes: () => void;
@@ -260,6 +263,10 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       return false;
     }
 
+    if (isPluginView(actionId)) {
+      handlers.toggleView(actionId);
+      return;
+    }
     if (isPluginCommand(actionId)) {
       handlers.runPluginCommand(actionId);
       return;

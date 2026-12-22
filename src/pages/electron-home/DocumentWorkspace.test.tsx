@@ -34,6 +34,8 @@ function createDocumentActions(): WorkbenchDocumentActions {
     onExportDraft: vi.fn(),
     onOpenAsNewDraft: vi.fn(),
     onRetryLoad: vi.fn(),
+    onShowView: vi.fn(),
+    onViewStateChange: vi.fn(),
   };
 }
 

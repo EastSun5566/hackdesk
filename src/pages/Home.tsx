@@ -287,8 +287,14 @@ export function Home() {
   // A dismissed dialog hands focus back to the open note's editor, so writing can go on (#322),
   // unless the command it ran is about to move focus somewhere else.
   const getDialogReturnFocus = useCallback(() => (hasPendingFocus() ? false : document.querySelector<HTMLElement>(
-    '[data-active-pane="true"] [data-hackdesk-focus="editor"] .cm-content[data-hackdesk-focus-target="true"]',
+    '[data-active-pane="true"] [data-hackdesk-focus="editor"] [data-hackdesk-focus-target="true"]',
   )), [hasPendingFocus]);
+  const { showTabView: showNoteTabView } = noteWorkspace;
+  /** Changes how a tab shows its note, and gives the keyboard to what it shows now. */
+  const showTabView = useCallback((tabId: string, viewId: string | null) => {
+    showNoteTabView(tabId, viewId);
+    requestEditorFocus();
+  }, [requestEditorFocus, showNoteTabView]);
   const openKeyboardShortcuts = useCallback(() => {
     overlayControls.set('shortcutHelp', { region: focusedZone, target: getLastFocusedTarget() });
   }, [focusedZone, getLastFocusedTarget, overlayControls]);
@@ -927,6 +933,7 @@ export function Home() {
     duplicateActiveTab: noteWorkspace.duplicateActiveTab,
     openBlankTab: noteWorkspace.openBlankTab,
     runPluginCommand,
+    showTabView,
     focusNextPane: noteWorkspace.focusNextPane,
     focusPaneToward: noteWorkspace.focusPaneToward,
     togglePaneZoom,
@@ -1317,6 +1324,7 @@ export function Home() {
       handleDeleteRequest,
       handleDuplicateNote,
       handleExportNoteMarkdown,
+      showTabView,
       handleImportMarkdownNote,
       handleCreateNoteFromTemplate: folderCommands.handleCreateNoteFromTemplate,
       handleHackmdDisconnected,
