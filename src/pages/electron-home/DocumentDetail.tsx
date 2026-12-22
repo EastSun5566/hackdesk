@@ -88,6 +88,8 @@ const NOTE_INSPECTOR_PANEL_ID = 'note-inspector-panel';
 export type { DocumentSyncState } from './document-sync-state';
 
 export type DocumentDetailDocumentState = {
+  /** Names the note's text (getDraftKey), which its editors in other panes share. */
+  documentKey: string | null;
   content: string;
   document?: DocumentSummary;
   isDraft: boolean;
@@ -658,6 +660,7 @@ function ActiveDocumentDetail({
         <DocumentBody
           key={editorKey}
           localImageContext={getLocalImageContext(documentState.document)}
+          documentKey={documentState.documentKey}
           content={documentState.content}
           editorMode={editorMode}
           ai={ai}
@@ -1088,6 +1091,7 @@ function DocumentBody({
   dictation,
   noteLinks,
   localImageContext,
+  documentKey,
   content,
   editorMode,
   onAttachImage,
@@ -1099,6 +1103,7 @@ function DocumentBody({
   dictation: MarkdownEditorDictation | null;
   noteLinks: MarkdownEditorNoteLinks | null;
   localImageContext: LocalImageContext | null;
+  documentKey: string | null;
   content: string;
   editorMode: EditorMode;
   onAttachImage: (file: File, placeholder: string) => Promise<unknown>;
@@ -1114,6 +1119,7 @@ function DocumentBody({
       noteLinks={noteLinks}
       localImageContext={localImageContext}
       editorMode={editorMode}
+      documentKey={documentKey}
       value={content}
       onAttachImage={onAttachImage}
       onChange={onContentChange}

@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 import { DocumentDetail, type DocumentSyncState } from './DocumentDetail';
-import { getNoteTabEditorKey, getSavedTabNoteIdentity, isDraftNoteTab, isBlankNoteTab, type NotePane, type OpenNoteTab } from './note-workspace';
+import { getDraftKey, getNoteTabEditorKey, getSavedTabNoteIdentity, isDraftNoteTab, isBlankNoteTab, type NotePane, type OpenNoteTab } from './note-workspace';
 import { ActionMenuShortcut } from './ActionShortcutContext';
 import { EmptyState } from './interaction-primitives';
 import { layoutNodeId, layoutPaneIds, leadingPaneId, topRowPaneIds, trailingPaneId, type PaneLayoutNode } from './pane-layout';
@@ -364,6 +364,7 @@ export function DocumentWorkspace({
                 document: view.document,
                 isDraft: view.isDraft,
                 title: view.title,
+                documentKey: getDraftKey(view.activeTab),
                 content: view.content,
                 recovery: view.recovery,
                 syncState: view.syncState,

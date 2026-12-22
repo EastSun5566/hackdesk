@@ -1,4 +1,4 @@
-import { forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { DragEvent } from 'react';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
@@ -6,7 +6,7 @@ import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { bracketMatching, foldKeymap, indentOnInput } from '@codemirror/language';
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, search } from '@codemirror/search';
-import { Annotation, Compartment, EditorState, Prec, Text, type Extension } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Prec, type ChangeSpec, type Extension } from '@codemirror/state';
 import {
   crosshairCursor,
   drawSelection,
@@ -27,6 +27,10 @@ import type {
   MarkdownEditorProps,
 } from '@/components/markdown-editor-types';
 import { useTheme } from '@/components/theme-provider';
+import { toDocumentText } from '@/core/documents/document';
+import { minimalChange } from '@/core/documents/minimal-change';
+import { openDocument } from '@/core/documents/open-documents';
+import { createReplica } from '@/core/documents/replica';
 import { registerEditorNavigationKeymap } from '@/lib/editor-navigation-keymap';
 import { resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import { toCodeMirrorKeys } from '@/lib/keyboard-shortcuts';
@@ -180,6 +184,8 @@ type EditorRuntime = {
   lastInitialRevealText: string | null;
   pendingFocus: boolean;
   value: string;
+  /** The editor's side of the note's document (RFC 0001, Documents). */
+  replica: ReturnType<typeof createReplica> | null;
   editorMode: EditorMode;
   editorModeStatusHidden: boolean;
   findKeys: readonly string[];
@@ -195,7 +201,6 @@ type CreateEditorViewOptions = {
   noteEmbedHost: NoteEmbedHost;
   noteLinksHost: NoteLinksHost;
   onAttachImageRef: LatestRef<MarkdownEditorProps['onAttachImage']>;
-  onChangeRef: LatestRef<MarkdownEditorProps['onChange']>;
   onOpenLinkRef: LatestRef<MarkdownEditorProps['onOpenLink']>;
 };
 
@@ -218,6 +223,7 @@ function createEditorRuntime(
     lastInitialRevealText: null,
     pendingFocus: false,
     value,
+    replica: null,
     editorMode,
     editorModeStatusHidden: false,
     findKeys,
@@ -265,25 +271,8 @@ function clearInitialRevealWithRuntime(runtime: EditorRuntime): void {
   }
 }
 
-/** Marks text the owner put in the editor, which it must not be told about again. */
-const fromOwner = Annotation.define<boolean>();
-
-/**
- * Replaces only the changed span, so the cursor stays put when the content
- * changes from outside the editor, e.g. a finished image upload.
- */
-function getChangedSpan(current: string, next: string) {
-  const maxPrefix = Math.min(current.length, next.length);
-  let from = 0;
-  while (from < maxPrefix && current[from] === next[from]) from += 1;
-  let to = current.length;
-  let nextEnd = next.length;
-  while (to > from && nextEnd > from && current[to - 1] === next[nextEnd - 1]) {
-    to -= 1;
-    nextEnd -= 1;
-  }
-  return { from, to, insert: next.slice(from, nextEnd) };
-}
+/** Marks a change that came from the note's document, which must not be sent back to it. */
+const fromDocument = Annotation.define<boolean>();
 
 function createHackmdEditorView({
   parent,
@@ -293,10 +282,9 @@ function createHackmdEditorView({
   noteEmbedHost,
   noteLinksHost,
   onAttachImageRef,
-  onChangeRef,
   onOpenLinkRef,
 }: CreateEditorViewOptions) {
-  const doc = Text.of(runtime.value.split(/\r\n?|\n/));
+  const doc = toDocumentText(runtime.value);
   return new EditorView({
     parent,
     state: EditorState.create({
@@ -347,8 +335,8 @@ function createHackmdEditorView({
           },
         }),
         EditorView.updateListener.of((update) => {
-          if (update.transactions.some((transaction) => transaction.docChanged && !transaction.annotation(fromOwner))) {
-            onChangeRef.current(update.state.doc.toString());
+          if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(fromDocument))) {
+            runtime.replica?.edit(update.changes);
           }
         }),
       ],
@@ -365,6 +353,7 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
     initialRevealText = null,
     localImageContext = null,
     value,
+    documentKey,
     onChange,
     onAttachImage,
     onOpenLink,
@@ -431,7 +420,6 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
         noteEmbedHost,
         noteLinksHost,
         onAttachImageRef,
-        onChangeRef,
         onOpenLinkRef,
       });
 
@@ -458,7 +446,40 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
           runtime.appliedResolvedMode = runtime.resolvedMode;
         }
       };
-    }, [aiHost, dictationHost, noteEmbedHost, noteLinksHost, onAttachImageRef, onChangeRef, onOpenLinkRef, runtime]);
+    }, [aiHost, dictationHost, noteEmbedHost, noteLinksHost, onAttachImageRef, onOpenLinkRef, runtime]);
+
+    useLayoutEffect(() => {
+      runtime.value = value;
+    }, [runtime, value]);
+
+    const ownKey = useId();
+    const openRef = useRef<ReturnType<typeof openDocument> | null>(null);
+    // Apart from creating the view: a new note gets another key when it is saved, and its editor stays.
+    useLayoutEffect(() => {
+      const view = runtime.view!;
+      const opened = openDocument(documentKey ?? ownKey, runtime.value, (content) => onChangeRef.current(content));
+      const { document } = opened;
+      const applyToView = (changes: ChangeSpec) => view.dispatch({ changes, annotations: fromDocument.of(true) });
+      const text = document.text.toString();
+      if (view.state.doc.toString() !== text) applyToView(minimalChange(view.state.doc.toString(), text));
+
+      const replica = createReplica({
+        id: crypto.randomUUID(),
+        version: document.version,
+        origin: 'editor',
+        send: document.receive,
+        apply: applyToView,
+      });
+      runtime.replica = replica;
+      openRef.current = opened;
+      const unsubscribe = document.onDidChange(replica.receive);
+      return () => {
+        unsubscribe();
+        opened.close();
+        runtime.replica = null;
+        openRef.current = null;
+      };
+    }, [documentKey, onChangeRef, ownKey, runtime]);
 
     // Publish the handle only after the CodeMirror view is ready.
     useImperativeHandle(ref, () => ({
@@ -662,20 +683,8 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
     }, [editorMode, runtime]);
 
     useLayoutEffect(() => {
-      runtime.value = value;
-      const view = runtime.view;
-
-      if (!view) {
-        return;
-      }
-
-      const currentValue = view.state.doc.toString();
-      // The editor holds every line ending as \n; comparing with \r would add a line.
-      const nextValue = value.includes('\r') ? value.replace(/\r\n?/g, '\n') : value;
-      if (nextValue !== currentValue) {
-        view.dispatch({ changes: getChangedSpan(currentValue, nextValue), annotations: fromOwner.of(true) });
-      }
-    }, [runtime, value]);
+      openRef.current?.takeContent(value);
+    }, [value]);
 
     useEffect(() => {
       const query = initialRevealText?.trim() ?? '';
