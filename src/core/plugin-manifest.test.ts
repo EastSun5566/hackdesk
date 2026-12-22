@@ -8,6 +8,7 @@ const wordCount = {
   api: '1',
   title: 'Word count',
   description: 'Counts the words in the active note.',
+  activation: ['startup'],
   contributes: {
     commands: [{
       id: 'acme.word-count.show',
@@ -45,6 +46,7 @@ describe('plugin manifests', () => {
         version: '1.0.0',
         api: '1',
         title: 'Empty',
+        activation: [],
         contributes: { commands: [], keybindings: [], slots: [], views: [] },
         permissions: [],
       });

@@ -15,9 +15,9 @@ describe('overlay store', () => {
     const { container } = render(<TrashFlag />, { wrapper });
     expect(renders).toBe(1);
 
-    // Typing in the palette changes the overlay state on every key.
+    // Typing in a picker changes the overlay state on every key.
     for (const search of ['n', 'no', 'not']) {
-      act(() => store.controls.set('palette', { mode: 'commands', open: true, search }));
+      act(() => store.controls.set('picker', { mode: 'quick-open', search }));
     }
     expect(renders).toBe(1);
 

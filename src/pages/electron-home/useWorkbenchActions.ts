@@ -84,7 +84,6 @@ export type WorkbenchActionHandlers = {
   moveTabToOtherPane: () => void;
   navigateBack: () => void;
   navigateForward: () => void;
-  openPalette: () => void;
   openQuickOpen: () => void;
   openSettings: () => void;
   openSelectedWebEditor: () => void;
@@ -287,9 +286,6 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       return scrollFocusedRegion(-1);
     case 'scroll-half-page-down':
       return scrollFocusedRegion(1);
-    case 'open-command-palette':
-      handlers.openPalette();
-      break;
     case 'open-quick-open':
       handlers.openQuickOpen();
       break;
@@ -330,7 +326,7 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       } else if (readNewTabOpens() === 'empty') {
         handlers.openBlankTab();
       } else {
-        handlers.openPalette();
+        handlers.runPluginCommand('hackdesk.palette.show');
       }
       break;
     case 'new-note':

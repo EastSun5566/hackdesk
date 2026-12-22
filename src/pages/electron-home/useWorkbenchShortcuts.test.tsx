@@ -11,7 +11,6 @@ function createHandlers(overrides: Partial<WorkbenchShortcutHandlers> = {}): Wor
     closeTransientLayer: vi.fn(() => false),
     handleCreateNote: vi.fn(),
     noteDirty: true,
-    openPalette: vi.fn(),
     platform: 'darwin',
     refreshWorkspace: vi.fn(),
     runAction: vi.fn(),
@@ -96,15 +95,13 @@ describe('useWorkbenchShortcuts', () => {
     fireEvent.keyDown(window, { key: 'p', metaKey: true, shiftKey: true });
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
 
-    expect(handlers.openPalette).toHaveBeenCalledTimes(2);
-    expect(handlers.runAction).toHaveBeenCalledOnce();
-    expect(handlers.runAction).toHaveBeenCalledWith('open-quick-open');
+    expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show'], ['hackdesk.palette.show'], ['open-quick-open']]);
   });
 
   it('uses custom shortcut overrides and replaces default aliases', () => {
     const handlers = createHandlers({
       shortcuts: {
-        'open-command-palette': 'mod+e',
+        'hackdesk.palette.show': 'mod+e',
         'open-quick-open': 'none',
       },
     });
@@ -128,8 +125,7 @@ describe('useWorkbenchShortcuts', () => {
 
     expect(defaultPaletteEvent.defaultPrevented).toBe(false);
     expect(disabledQuickOpenEvent.defaultPrevented).toBe(false);
-    expect(handlers.openPalette).toHaveBeenCalledOnce();
-    expect(handlers.runAction).not.toHaveBeenCalled();
+    expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show']]);
   });
 
   it('uses Ctrl+Shift+P and Ctrl+P on Windows', () => {
@@ -139,8 +135,7 @@ describe('useWorkbenchShortcuts', () => {
     fireEvent.keyDown(window, { key: 'p', ctrlKey: true, shiftKey: true });
     fireEvent.keyDown(window, { key: 'p', ctrlKey: true });
 
-    expect(handlers.openPalette).toHaveBeenCalledOnce();
-    expect(handlers.runAction).toHaveBeenCalledWith('open-quick-open');
+    expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show'], ['open-quick-open']]);
   });
 
   it('keeps bare Option+B for text input and uses Cmd+B for the sidebar', () => {
@@ -178,7 +173,6 @@ describe('useWorkbenchShortcuts', () => {
     }
 
     expect(handlers.runAction).not.toHaveBeenCalled();
-    expect(handlers.openPalette).not.toHaveBeenCalled();
     expect(handlers.refreshWorkspace).not.toHaveBeenCalled();
   });
 

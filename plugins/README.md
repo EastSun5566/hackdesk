@@ -7,7 +7,8 @@ folder is named after the plugin's id:
 plugins/
   hackdesk.example/
     plugin.json   what the plugin declares: its commands, their keys, its slots, its views
-    ui.tsx        optional (or ui.ts): runs in each window when something the plugin declares is first used
+    ui.tsx        optional (or ui.ts): runs in each window when something the plugin declares is first used,
+                  or as the window opens with "activation": ["startup"] in plugin.json
 ```
 
 Add a new plugin to `src/core/built-in-manifests.ts`, too; that is how its commands and views reach the palette and the
@@ -28,6 +29,22 @@ export default definePlugin((hd) => {
   });
 });
 ```
+
+`hd.commands.run` runs any command: another plugin's or one of HackDesk's own. `hd.ui.pick` lets the user pick from a
+searchable list, and resolves to the item, or to null when they close it:
+
+```ts
+hd.commands.handle('hackdesk.example.greet', async () => {
+  const picked = await hd.ui.pick({
+    title: 'Greet',
+    items: [{ id: 'hi', title: 'Hi' }, { id: 'hello', title: 'Hello', detail: 'More formal' }],
+  });
+  if (picked) hd.ui.notify(`${picked.title}!`);
+});
+```
+
+HackDesk searches that list as the user types. To search it yourself, give `items` a function that gets what was typed,
+as `hackdesk.palette` does.
 
 A plugin can also add a section to Note Details. Declare it in `plugin.json`:
 
@@ -66,7 +83,7 @@ its tab, also after a restart. A view that fails shows a message in its place; t
 
 `@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
 `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a command) and
-`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view.
+`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view and `hackdesk.palette` a list.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.

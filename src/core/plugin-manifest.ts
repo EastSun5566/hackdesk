@@ -33,6 +33,11 @@ const commandSchema = z.strictObject({
   ...listed,
   /** What the command needs. Without it, the command is dimmed and says why. */
   when: z.literal('note').optional(),
+  /**
+   * Where Settings lists the command. Without it, that is with the app's commands, or the note's when
+   * it needs one. More of HackDesk's categories are added when a plugin needs them.
+   */
+  category: z.literal('navigation').optional(),
 });
 
 const keybindingSchema = z.strictObject({
@@ -64,6 +69,8 @@ const manifestSchema = z.strictObject({
   api: z.literal('1'),
   title: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500).optional(),
+  /** `startup` runs the plugin's code when HackDesk starts, for one that must answer its first key at once. */
+  activation: z.array(z.literal('startup')).max(1).default([]),
   contributes: z.strictObject({
     commands: z.array(commandSchema).max(200).default([]),
     keybindings: z.array(keybindingSchema).max(200).default([]),

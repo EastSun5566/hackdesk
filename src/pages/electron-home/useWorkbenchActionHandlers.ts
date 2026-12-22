@@ -67,7 +67,6 @@ export type WorkbenchActionHandlersOptions = {
   toggleHackMode: () => void;
   openViewOptions: () => void;
   focusNextRegion: (backwards?: boolean) => boolean;
-  openPalette: () => void;
   openQuickOpen: () => void;
   refreshWorkspace: () => void;
   renameFolder: (folderId: string) => void;
@@ -145,7 +144,6 @@ export function useWorkbenchActionHandlers({
   toggleHackMode,
   openViewOptions,
   focusNextRegion,
-  openPalette,
   openQuickOpen,
   refreshWorkspace,
   renameFolder,
@@ -264,7 +262,6 @@ export function useWorkbenchActionHandlers({
     toggleHackMode,
     openViewOptions,
     focusNextRegion,
-    openPalette,
     openQuickOpen,
     openNewWindow: () => {
       void api?.app.newWindow?.().catch((error) => {
@@ -419,7 +416,6 @@ export function useWorkbenchActionHandlers({
     toggleHackMode,
     openViewOptions,
     focusNextRegion,
-    openPalette,
     openQuickOpen,
     refreshWorkspace,
     renameFolder,

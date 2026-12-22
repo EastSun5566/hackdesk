@@ -9,7 +9,7 @@ import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 function useElectronFocusZones() {
   const zones = useFocusZones();
   useWorkbenchShortcuts({ activeFinderState: DEFAULT_NOTE_FINDER_STATE, closeTransientLayer: () => false,
-    handleCreateNote: vi.fn(), noteDirty: false, openPalette: vi.fn(), platform: 'darwin', refreshWorkspace: vi.fn(),
+    handleCreateNote: vi.fn(), noteDirty: false, platform: 'darwin', refreshWorkspace: vi.fn(),
     runAction: id => id === 'focus-next-region' ? zones.focusNextZone() : id === 'focus-previous-region' ? zones.focusNextZone(true) : false,
     selectedFolderId: null, setFinderState: vi.fn(), setSelectedFolderId: vi.fn(), switchWorkspaceAtIndex: () => false });
   return zones;

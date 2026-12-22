@@ -60,7 +60,7 @@ async function main() {
       }
       assert.equal(errors.length, 0, errors.join('\n'));
       const sourceHash = createHash('sha256');
-      for (const file of ['src/pages/electron-home/CommandPaletteDialog.tsx', 'src/lib/electron-quick-open.ts', 'src/lib/fuzzy-search.ts']) {
+      for (const file of ['src/pages/electron-home/WorkbenchPicker.tsx', 'src/pages/electron-home/PickerDialog.tsx', 'src/lib/electron-quick-open.ts', 'src/lib/fuzzy-search.ts']) {
         sourceHash.update(await readFile(join(sourceRoot, file)));
       }
       const output = {

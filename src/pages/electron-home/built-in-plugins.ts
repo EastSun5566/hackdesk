@@ -23,8 +23,15 @@ function fromWorkspace<T>() {
 
 const documents = fromWorkspace<PluginApi['documents']>();
 const notes = fromWorkspace<PluginApi['proposed']['notes']>();
+const workbench = fromWorkspace<{
+  pick: PluginApi['ui']['pick'];
+  listCommands: PluginApi['proposed']['commands']['list'];
+  /** Runs one of HackDesk's own commands. Throws when there is none with this id. */
+  runCommand: (commandId: string, args?: unknown) => void;
+}>();
 export const providePluginDocuments = documents.provide;
 export const providePluginNotes = notes.provide;
+export const providePluginWorkbench = workbench.provide;
 
 /** The plugins in this repository's `plugins/` folder, bundled with the app. */
 const builtInPlugins = loadPlugins({
@@ -45,8 +52,21 @@ const builtInPlugins = loadPlugins({
       notify: (message, options) => {
         toast.success(message, options);
       },
+      pick: async (options) => {
+        const source = workbench.get();
+        if (!source) throw new Error('No workspace is open.');
+        return source.pick(options);
+      },
+    },
+    runAppCommand: async (commandId, args) => {
+      const source = workbench.get();
+      if (!source) throw new Error('No workspace is open.');
+      source.runCommand(commandId, args);
     },
     proposed: {
+      commands: {
+        list: () => workbench.get()?.listCommands() ?? [],
+      },
       files: {
         save: async ({ name, text, filters }) => {
           const api = getDesktopAPI();

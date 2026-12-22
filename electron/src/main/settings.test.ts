@@ -393,7 +393,7 @@ describe('Electron settings', () => {
       localVault: { path: '/tmp/vault' },
       editor: { mode: 'nano' },
       shortcuts: {
-        'open-command-palette': 'mod+shift+p',
+        'hackdesk.palette.show': 'mod+shift+p',
         'removed-action': 'mod+j',
       },
     }));
@@ -405,7 +405,7 @@ describe('Electron settings', () => {
       hackmdApiToken: '',
       localVault: { vaults: [{ id: expect.any(String), path: '/tmp/vault' }], activeVaultId: expect.any(String) },
       editor: { mode: 'standard' },
-      shortcuts: { 'open-command-palette': 'mod+shift+p' },
+      shortcuts: { 'hackdesk.palette.show': 'mod+shift+p' },
     });
 
     await updateStoredSettings({ title: 'Updated workspace' });
@@ -415,7 +415,7 @@ describe('Electron settings', () => {
       hackmdApiToken: '',
       localVault: { vaults: [{ id: expect.any(String), path: '/tmp/vault' }], activeVaultId: expect.any(String) },
       editor: { mode: 'standard' },
-      shortcuts: { 'open-command-palette': 'mod+shift+p' },
+      shortcuts: { 'hackdesk.palette.show': 'mod+shift+p' },
     });
     expect(await readHackmdApiToken()).toBe('secret-token');
     expect(JSON.stringify(stored)).not.toContain('secret-token');
@@ -542,17 +542,17 @@ describe('Electron settings', () => {
   it('persists and returns shortcut overrides', async () => {
     const safeSettings = await updateStoredSettings({
       shortcuts: {
-        'open-command-palette': 'mod+j',
+        'hackdesk.palette.show': 'mod+j',
         'open-quick-open': 'none',
       },
     });
     const content = await readFile(getSettingsPath(), 'utf8');
 
     expect(safeSettings.shortcuts).toEqual({
-      'open-command-palette': 'mod+j',
+      'hackdesk.palette.show': 'mod+j',
       'open-quick-open': 'none',
     });
-    expect(content).toContain('"open-command-palette": "mod+j"');
+    expect(content).toContain('"hackdesk.palette.show": "mod+j"');
     expect(content).not.toContain('hackmdApiToken": "secret-token');
   });
 
@@ -566,6 +566,9 @@ describe('Electron settings', () => {
       shortcuts: { 'hackdesk.export.markdown': 'mod+alt+m', 'export-note-markdown': 'mod+alt+e' },
     }));
     expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.export.markdown': 'mod+alt+m' });
+
+    await writeFile(path, JSON.stringify({ shortcuts: { 'open-command-palette': 'none' } }));
+    expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.palette.show': 'none' });
   });
 
   it('persists and returns the pinned workspace order', async () => {
@@ -582,7 +585,7 @@ describe('Electron settings', () => {
   it('rejects invalid shortcut overrides', async () => {
     await expect(updateStoredSettings({
       shortcuts: {
-        'open-command-palette': 'mod+d',
+        'hackdesk.palette.show': 'mod+d',
       },
     })).rejects.toThrow('Use a modifier-based shortcut');
   });

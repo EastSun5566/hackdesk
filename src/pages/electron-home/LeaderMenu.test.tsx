@@ -104,7 +104,7 @@ describe('LeaderMenu', () => {
     const { onRun, onClose } = setup();
     fireEvent.click(screen.getByRole('menuitem', { name: /Command Palette/ }));
     vi.advanceTimersToNextFrame();
-    expect(onRun).toHaveBeenCalledWith('open-command-palette');
+    expect(onRun).toHaveBeenCalledWith('hackdesk.palette.show');
 
     expect(onClose).toHaveBeenCalledOnce();
     cleanup();

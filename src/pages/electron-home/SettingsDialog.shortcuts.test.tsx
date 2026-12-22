@@ -79,7 +79,7 @@ describe('SettingsDialog: shortcuts and updates', () => {
       title: 'HackDesk',
       keyboardNavigation: { characterShortcutsEnabled: true, keyHintsVisible: true },
       shortcuts: {
-        'open-command-palette': 'mod+e',
+        'hackdesk.palette.show': 'mod+e',
       },
     });
   });

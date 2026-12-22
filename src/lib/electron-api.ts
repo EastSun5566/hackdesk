@@ -407,7 +407,6 @@ export type PluginCommandId = `hackdesk.${string}`;
 
 export type ElectronActionId =
   | PluginCommandId
-  | 'open-command-palette'
   | 'open-quick-open'
   | 'open-settings'
   | 'toggle-theme'

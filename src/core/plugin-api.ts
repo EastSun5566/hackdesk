@@ -1,9 +1,11 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 import type { CommandHandler } from './commands';
 
 /** Splits a note into its front matter and the text after it, as HackDesk reads it. */
 export { splitFrontMatter } from '@/lib/front-matter';
+/** Finds and ranks what matches a query, as HackDesk's own searches do: typos, initials and words in any order count. */
+export { fuzzySearch } from '@/lib/fuzzy-search';
 
 /**
  * `@hackdesk/plugin`: all a plugin may import from HackDesk (RFC 0001, API v1). It grows with the
@@ -57,11 +59,66 @@ export type LinkingNote = {
   open: () => void;
 };
 
+/** A line in a list to pick from. */
+export type PickItem = {
+  /** Different for each item in a list, and the same for an item that stays while the user types. */
+  id: string;
+  title: string;
+  /** Shown after the title, such as why the item can't be picked. */
+  detail?: string;
+  /** Words that find the item but aren't shown. */
+  keywords?: string[];
+  /** A heading above the item. Items of a group follow each other. */
+  group?: string;
+  icon?: ReactNode;
+  /** The keys that do the same, as they are shown: "⌘K". */
+  shortcut?: string;
+  /** Marks what is in use now and says so to screen readers: "Current theme". */
+  current?: string;
+  disabled?: boolean;
+  /** False to leave the title as it is, instead of marking the part that matches the query. */
+  highlight?: false;
+};
+
+export type PickOptions<Item extends PickItem> = {
+  /** Names the dialog. */
+  title: string;
+  /** Says what the field searches, such as "Search commands". */
+  label?: string;
+  /** Shown when nothing matches. */
+  empty?: string;
+  /**
+   * What to pick from. HackDesk searches a list itself. A function gets what the user typed and
+   * returns what to show, in order; it runs on every key, so it must be quick and change nothing.
+   */
+  items: Item[] | ((query: string) => Item[]);
+};
+
+/** Something HackDesk can do now: one of its own commands or a plugin's. */
+export type AppCommand = {
+  id: string;
+  /** What it is called now, such as "Hide Book Contents". */
+  title: string;
+  /** What it is called at other times, when that differs. */
+  otherTitle?: string;
+  description: string;
+  keywords: string[];
+  /** `create`, `note`, `folder`, `view`, `navigation`, `app`, `account`, `settings`, `appearance`, `theme`, … */
+  category: string;
+  icon: ReactNode;
+  /** Its keys, as they are shown. */
+  shortcut?: string;
+  /** Why it can't run now. */
+  disabledReason?: string;
+  /** Set when what it would choose is in use now: "Current theme". */
+  current?: string;
+};
+
 export type PluginApi = {
   commands: {
     /** Handles a command this plugin's `plugin.json` declares. Returns a function that stops handling it. */
     handle: (commandId: string, handler: CommandHandler) => () => void;
-    /** Runs any command, the plugin's own or another plugin's. */
+    /** Runs any command: the plugin's own, another plugin's or one of HackDesk's. */
     run: (commandId: string, args?: unknown) => Promise<unknown>;
   };
   documents: {
@@ -81,9 +138,18 @@ export type PluginApi = {
   ui: {
     /** Tells the user about something that is done. For a failure, throw: HackDesk shows the error. */
     notify: (message: string, options?: { description?: string }) => void;
+    /**
+     * Lets the user pick from a searchable list. Resolves to the item, or null when they close the
+     * list or something else opens in its place.
+     */
+    pick: <Item extends PickItem>(options: PickOptions<Item>) => Promise<Item | null>;
   };
   /** May still change, so only built-in plugins can use it (RFC 0001, Versioning). */
   proposed: {
+    commands: {
+      /** Everything the window can do now, as the command palette lists it. */
+      list: () => AppCommand[];
+    };
     files: {
       /**
        * Asks where to save a text file and writes it. `name` is what to suggest, without an

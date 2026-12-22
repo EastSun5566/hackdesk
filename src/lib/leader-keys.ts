@@ -54,7 +54,7 @@ export const LEADER_KEYS: Record<string, LeaderEntry> = {
   },
   a: { label: 'AI', keys: { a: 'ai-assist', q: 'ask-notes', d: 'dictate' } },
   f: { label: 'Folder', keys: { n: 'new-folder', r: 'rename-folder', x: 'delete-folder' } },
-  k: 'open-command-palette',
+  k: 'hackdesk.palette.show',
   '?': 'show-keyboard-shortcuts',
   ',': 'open-settings',
 };

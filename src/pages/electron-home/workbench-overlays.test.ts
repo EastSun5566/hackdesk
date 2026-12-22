@@ -27,10 +27,10 @@ describe('workbench overlays', () => {
     const state = run([
       { type: 'set', key: 'history', value: true },
       { type: 'open_settings', tab: 'editor' },
-      { type: 'set', key: 'palette', value: { mode: 'commands', open: true, search: '' } },
+      { type: 'set', key: 'picker', value: { mode: 'quick-open', search: '' } },
       { type: 'set', key: 'shortcutHelp', value: { region: 'editor', target: null } },
     ]);
-    expect(closeAll(state).closed).toEqual(['shortcutHelp', 'palette', 'settings', 'history']);
+    expect(closeAll(state).closed).toEqual(['shortcutHelp', 'picker', 'settings', 'history']);
   });
 
   it('shows one sidebar panel at a time: opening Trash closes History, and the other way round', () => {
@@ -58,18 +58,18 @@ describe('workbench overlays', () => {
 
   it('clears what an overlay held when it closes, but keeps the Settings tab', () => {
     const state = run([
-      { type: 'set', key: 'palette', value: { mode: 'move-note', open: true, search: 'plan' } },
+      { type: 'set', key: 'picker', value: { mode: 'move-note', search: 'plan' } },
       { type: 'set', key: 'createNote', value: { open: true, title: 'Plan' } },
       { type: 'open_settings', tab: 'shortcuts' },
       { type: 'set', key: 'leaderPath', value: ['g', 'n'] },
     ]);
     const closed = run([
-      { type: 'close', key: 'palette' },
+      { type: 'close', key: 'picker' },
       { type: 'close', key: 'createNote' },
       { type: 'close', key: 'settings' },
       { type: 'close', key: 'leaderPath' },
     ], state);
-    expect(closed.palette).toEqual(INITIAL_OVERLAYS.palette);
+    expect(closed.picker).toBeNull();
     expect(closed.createNote).toEqual(INITIAL_OVERLAYS.createNote);
     expect(closed.settings).toEqual({ open: false, tab: 'shortcuts' });
     expect(closed.leaderPath).toBeNull();
@@ -84,23 +84,23 @@ describe('workbench overlays', () => {
   it('hands New Note\'s location picker back to New Note with its title, however the picker closes', () => {
     const picking = run([
       { type: 'set', key: 'createNote', value: { open: false, title: 'Weekly plan' } },
-      { type: 'set', key: 'palette', value: { mode: 'choose-note-folder', open: true, search: '', target: { type: 'create', title: 'Weekly plan' } } },
+      { type: 'set', key: 'picker', value: { mode: 'choose-note-folder', search: '', target: { type: 'create', title: 'Weekly plan' } } },
     ]);
-    // A folder picked: the palette closes itself.
-    const picked = overlaysReducer(picking, { type: 'set', key: 'palette', value: { mode: 'commands', open: false, search: '' } });
+    // A folder picked: the picker closes itself.
+    const picked = overlaysReducer(picking, { type: 'set', key: 'picker', value: null });
     expect(picked.createNote).toEqual({ open: true, title: 'Weekly plan' });
     // Escape on the workbench closes the top overlay.
-    expect(overlaysReducer(picking, { type: 'close', key: 'palette' }).createNote).toEqual({ open: true, title: 'Weekly plan' });
+    expect(overlaysReducer(picking, { type: 'close', key: 'picker' }).createNote).toEqual({ open: true, title: 'Weekly plan' });
     // Typing in the picker keeps it, and its target, open.
-    const typed = overlaysReducer(picking, { type: 'set', key: 'palette', value: { ...picking.palette, search: 'pro' } });
+    const typed = overlaysReducer(picking, { type: 'set', key: 'picker', value: { ...picking.picker!, search: 'pro' } });
     expect(typed.createNote.open).toBe(false);
-    expect(typed.palette.target).toEqual({ type: 'create', title: 'Weekly plan' });
+    expect(typed.picker?.target).toEqual({ type: 'create', title: 'Weekly plan' });
   });
 
   it('opens nothing else when a move picker closes', () => {
-    const moving = run([{ type: 'set', key: 'palette', value: { mode: 'move-folder', open: true, search: '', target: { type: 'folder', id: 'folder-1' } } }]);
-    const closed = overlaysReducer(moving, { type: 'close', key: 'palette' });
-    expect(closed.palette).toEqual(INITIAL_OVERLAYS.palette);
+    const moving = run([{ type: 'set', key: 'picker', value: { mode: 'move-folder', search: '', target: { type: 'folder', id: 'folder-1' } } }]);
+    const closed = overlaysReducer(moving, { type: 'close', key: 'picker' });
+    expect(closed.picker).toBeNull();
     expect(closed.createNote).toEqual(INITIAL_OVERLAYS.createNote);
   });
 

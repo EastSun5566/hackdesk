@@ -4,7 +4,6 @@ import {
   ELECTRON_ACTIONS,
   getActionDisabledReason,
   getActionLabel,
-  getCommandPaletteActions,
   getElectronActionLabel,
   getElectronAction,
   getPluginActions,
@@ -102,9 +101,11 @@ describe('electron action registry', () => {
       label: 'New Folder',
       menuAccelerator: 'Shift+CmdOrCtrl+N',
     });
-    expect(getElectronAction('open-command-palette')).toMatchObject({
-      shortcut: '⌘K',
-      menuAccelerator: 'CmdOrCtrl+K',
+    expect(getElectronAction('hackdesk.palette.show')).toMatchObject({
+      label: 'Command Palette',
+      category: 'navigation',
+      defaultKeybinding: 'mod+k,mod+shift+p',
+      rendererShortcut: true,
     });
     expect(getElectronAction('open-quick-open')).toMatchObject({
       label: 'Quick Open',
@@ -223,15 +224,11 @@ describe('electron action registry', () => {
     });
   });
 
-  it('uses the same registry for command palette actions', () => {
-    expect(getCommandPaletteActions().map((action) => action.id)).toEqual(ELECTRON_ACTIONS.map((action) => action.id));
-  });
-
   it('exposes action labels and display shortcut helpers from the registry', () => {
     expect(getElectronActionLabel('toggle-navigator')).toBe('Toggle Sidebar');
-    expect(getResolvedActionShortcut('open-command-palette', undefined, 'darwin')).toBe('⌘K, ⇧⌘P');
-    expect(getResolvedActionShortcut('open-command-palette', { 'open-command-palette': 'mod+j' }, 'darwin')).toBe('⌘J');
-    expect(getResolvedActionShortcut('open-command-palette', { 'open-command-palette': 'none' }, 'darwin')).toBeUndefined();
+    expect(getResolvedActionShortcut('hackdesk.palette.show', undefined, 'darwin')).toBe('⌘K, ⇧⌘P');
+    expect(getResolvedActionShortcut('hackdesk.palette.show', { 'hackdesk.palette.show': 'mod+j' }, 'darwin')).toBe('⌘J');
+    expect(getResolvedActionShortcut('hackdesk.palette.show', { 'hackdesk.palette.show': 'none' }, 'darwin')).toBeUndefined();
     expect(getResolvedActionShortcut('open-quick-open', undefined, 'win32')).toBe('Ctrl+P');
     expect(getResolvedActionShortcut('import-markdown-note', undefined, 'darwin')).toBe('⌘O');
     expect(getResolvedActionShortcut('focus-workspace', undefined, 'darwin')).toBe('⇧⌘O');
