@@ -100,6 +100,23 @@ Start typing syntax to see suggestions. Use arrow keys and Enter to choose, or E
 
 HackMD tag fields also suggest existing tags. New code blocks and containers include a closing line.
 
+## See and rearrange the outline
+
+Choose **Show Outline** in the toolbar of a note, or from the View menu or the Command Palette. The outline replaces the editor in that tab and lists the note's headings, each with the number of words in its section. Click a heading to go there; choose **Show Outline** again to go back to where you were. For both side by side, choose **Split Pane Right** in a pane with only that tab, then **Show Outline** in one of the two.
+
+Drag a heading to move its section with everything under it. Drag it left or right to change its level: the line shows where the section goes, and a label shows the new level. Blank lines and slide separators between sections stay where they are.
+
+| Key | Action |
+| --- | --- |
+| Up, Down | Select a heading |
+| Left, Right | Fold or unfold a section |
+| Enter | Go to the section |
+| Alt+Up, Alt+Down (⌥ on macOS) | Move the section |
+| Alt+Left, Alt+Right | Change its level |
+| Ctrl+Z, Ctrl+Shift+Z (⌘ on macOS) | Undo or redo what you did in the outline |
+
+Headings in quotes, lists, `:::` containers and `<details>` are not sections, so they stay with the text around them.
+
 ## Read books
 
 A book note uses headings and bulleted links as its table of contents. Each open book has its own tab, with **Book contents** beside the editor. For another note, choose **Open as Book** from **More actions** or the Command Palette.

@@ -1,0 +1,20 @@
+{
+  "id": "hackdesk.outline",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Outline",
+  "description": "Shows a note's headings in its tab, to jump to a section or move it.",
+  "contributes": {
+    "views": [
+      {
+        "id": "hackdesk.outline.view",
+        "title": "Outline",
+        "description": "Show the selected note's headings in its tab. Drag one to move its section. Again for the editor.",
+        "keywords": ["outline", "headings", "sections", "structure", "table of contents", "toc", "reorder", "move", "view"],
+        "icon": "outline",
+        "match": { "language": "markdown" },
+        "noteType": "any"
+      }
+    ]
+  }
+}

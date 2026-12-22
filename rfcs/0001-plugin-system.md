@@ -121,6 +121,10 @@ doc.onDidChange(({ changes, version, origin }) => { /* ... */ });
 `edit` takes positions in `doc.text`, for every edit in the list. A view that was drawn before someone else's change still
 edits the right place, because the core moves its edit over that change.
 
+Each view undoes its own edits, so ⌘Z never takes back what someone typed in another pane. The editor has its own
+history; for every other view the core keeps one, handles the keys and leaves alone what has changed since. That history
+stays while a tab shows the note, so going to the editor and back doesn't lose it.
+
 Saving belongs to the core: it asks the resource's provider to write the text and owns the "unsaved changes" state,
 autosave and conflict handling. A view never writes a resource itself.
 
@@ -141,7 +145,8 @@ A view declares which resources it can show, by language, file extension or MIME
 by extension and MIME type is there so views of other files can come later without changing the manifest.
 
 HackDesk gives every view a command, "Show Board", which shows the active note in it or goes back to the editor. A view
-with `"noteType": "slide"` also gets a button in the header of notes with `type: slide`.
+with `"noteType": "slide"` also gets a button in the header of notes with `type: slide`, and one with `"noteType": "any"`
+in the header of every note.
 
 When a note opens, its view is chosen in this order:
 
@@ -226,7 +231,7 @@ This is the whole list. Anything not here is not public.
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
 | `hd.documents` | both | `open(uri)`, `active()`, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `uri`, `title`, `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
 | `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
-| `hd.views` | ui | `register(viewId, Component)`; a view gets its document, its saved `state` and `setState`. |
+| `hd.views` | ui | `register(viewId, Component)`; a view gets its document, which can also `reveal(position)` in the note's editor, its saved `state` and `setState`. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
 | `hd.markdown` | ui | `fences.register(language, render)` for fences in `plugin.json`: a code fence shown as a widget in every view that renders Markdown. |
 | `hd.ui` | both | `notify`, `confirm`, `pick` (a list to choose from), `input`. |
@@ -351,6 +356,7 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.editor` | The live-preview Markdown editor view (CodeMirror today), editor modes, and `addExtension` for other plugins. |
 | `hackdesk.markdown` | Fence renderers: math, Mermaid, CSV preview. |
 | `hackdesk.slides` | The slides view, with a button on `type: slide` notes. |
+| `hackdesk.outline` | The outline view: a note's headings, to jump to a section or move it. A button on every note. |
 | `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, the HackMD sidebar panel. |
 | `hackdesk.vault` | `vault://` provider, the file tree, attachments, trash. |
 | `hackdesk.search` | The note index and quick open. |
@@ -503,8 +509,9 @@ describe its current behaviour and fail when the behaviour is removed.
 
 ## Open questions
 
-1. **Undo across views.** Is undo per view (each view undoes its own edits, as with `@codemirror/collab`) or one history
-   per document? Per view is simpler; one history matches what people expect when they switch views.
+1. **Undo across views.** Undo is per view for now. After an edit in the outline, ⌘Z in the editor that replaces it in the
+   same tab doesn't take that edit back, though going back to the outline does. One history per document would, and
+   matches what people expect when they switch views; it fits better once documents live in the main process.
 2. **The UI kit.** Which components does `@hackdesk/plugin/ui` export in v1? Few is easier to keep stable.
 3. **Plugin sources.** When do npm and Git sources (`npm:`, `git:`, as in pi) come, and do they need a review step?
 4. **Isolation.** Is Node's permission model usable in Electron's `utilityProcess`, so that `files` and `network` can be
