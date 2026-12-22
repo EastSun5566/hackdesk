@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { toast } from '@/components/ui/toast';
 
-import { formatMarkdownImage } from '@/components/hackmd-live-preview/markdown-image';
+import { formatMarkdownImage } from '@/lib/markdown-image';
 import type { DocumentSummary, UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
 
 import { getLocalRevision, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';

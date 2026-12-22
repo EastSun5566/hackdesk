@@ -2,7 +2,7 @@ import { getElectronAction, resolveWorkbenchShortcut } from '@/lib/electron-acti
 import type { ElectronActionId } from '@/lib/electron-api';
 import { matchShortcutConfig, type ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 
-export const EDITING_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), .cm-editor, [data-hackdesk-focus="editor"]';
+export const EDITING_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-hackdesk-focus="editor"]';
 const POPUP_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 export function hasWorkbenchPopup(allowedPopup?: HTMLElement) {

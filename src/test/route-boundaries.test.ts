@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseAst, transformWithEsbuild } from 'vite';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -71,5 +71,21 @@ describe('renderer route boundaries', () => {
       || file === 'src/pages/Presentation.tsx'
     ));
     expect(workbench).toEqual([]);
+  });
+});
+
+/** Parts of the editor that still live in the workbench. RFC 0001 step 3 moves them behind `addExtension`. */
+const EDITOR_FEATURES = [
+  'AiComparisonDialog.tsx', 'AiInlinePanel.tsx', 'useAiInline.tsx', 'useDictation.ts', 'useNoteLinks.ts',
+];
+
+describe('editor boundary', () => {
+  // Another editor can take this one's place only while the workbench asks through src/core/editors.ts.
+  it('keeps CodeMirror out of the workbench', () => {
+    const files = readdirSync(path.join(ROOT, 'src/pages'), { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test(-utils)?\.tsx?$/.test(file) && !file.startsWith('quick-capture'))
+      .filter((file) => /@codemirror|hackmd-live-preview|\bcm-[a-zA-Z]/.test(readFileSync(path.join(ROOT, 'src/pages', file), 'utf8')))
+      .map((file) => path.basename(file));
+    expect(files.sort()).toEqual([...EDITOR_FEATURES].sort());
   });
 });

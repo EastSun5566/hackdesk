@@ -22,7 +22,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/components/theme-provider';
-import { minimalChange } from '@/core/documents/minimal-change';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { ElectronSafeSettings, FolderSummary, NoteSummary } from '@/lib/electron-api';
@@ -86,7 +85,7 @@ import { useWorkbenchFinder } from './electron-home/useWorkbenchFinder';
 import { useWorkbenchFolderCommands } from './electron-home/useWorkbenchFolderCommands';
 import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
-import { buildAgentEditorSnapshot, findActiveEditorView, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
+import { buildAgentEditorSnapshot, getActiveEditor, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
 import { AgentProposalDialog } from './electron-home/AgentProposalDialog';
 import { useAgentProposal } from './electron-home/useAgentProposal';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
@@ -1149,11 +1148,7 @@ export function Home() {
   }, [noteWorkspace]);
   const applyAgentProposal = useCallback((tab: OpenNoteTab, before: string, after: string) => {
     // Through the editor when it shows the tab, so the change can be undone like typing.
-    const view = noteWorkspace.activeTab?.tabId === tab.tabId ? findActiveEditorView() : null;
-    if (view && view.state.doc.toString() === before) {
-      view.dispatch({ changes: minimalChange(before, after), userEvent: 'input' });
-      return;
-    }
+    if (noteWorkspace.activeTab?.tabId === tab.tabId && getActiveEditor()?.replaceText(before, after)) return;
     workbenchDocuments.handleDocumentContentChange(tab, after);
   }, [noteWorkspace.activeTab?.tabId, workbenchDocuments]);
   const agentProposal = useAgentProposal({

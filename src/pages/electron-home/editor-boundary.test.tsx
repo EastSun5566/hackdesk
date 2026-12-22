@@ -35,6 +35,7 @@ describe('the editor as the workbench sees it', () => {
   });
 
   it('gives no selection from a pane that is not active', () => {
+    expect(readActiveEditorSelection('')).toBeNull();
     renderPane({ active: false });
     expect(readActiveEditorSelection('# Plan\n\nShip it')).toBeNull();
   });

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_SIDE_PADDING } from '@/components/hackmd-live-preview/editor-content-layout';
+import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_SIDE_PADDING } from '@/lib/editor-content-layout';
 import { toast } from '@/components/ui/toast';
 import type { ViewComponent } from '@/core/plugin-api';
 import type { DocumentSummary, NoteComment } from '@/lib/electron-api';

@@ -6,7 +6,7 @@ import { redo, undo } from '@codemirror/commands';
 
 import { revealInitialSelection } from './hackmd-live-preview/hfm-decoration-ranges';
 import { hfmFixtures } from './hackmd-live-preview/hfm-fixtures';
-import { formatMarkdownImage } from './hackmd-live-preview/markdown-image';
+import { formatMarkdownImage } from '@/lib/markdown-image';
 import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
 import { ActionShortcutContext } from '@/pages/electron-home/ActionShortcutContext';
 import { ThemeProvider, useTheme } from './theme-provider';

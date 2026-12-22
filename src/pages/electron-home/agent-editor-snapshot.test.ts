@@ -1,8 +1,6 @@
-import { EditorSelection, EditorState } from '@codemirror/state';
-import { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { buildAgentEditorSnapshot, getTabResourceUri, readActiveEditorSelection } from './agent-editor-snapshot';
+import { buildAgentEditorSnapshot, getTabResourceUri } from './agent-editor-snapshot';
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 
@@ -38,10 +36,6 @@ function snapshot(overrides: Partial<Parameters<typeof buildAgentEditorSnapshot>
     ...overrides,
   });
 }
-
-afterEach(() => {
-  document.body.innerHTML = '';
-});
 
 describe('agent editor snapshot', () => {
   it('lists every tab pane by pane, with the workspace each saved note belongs to', () => {
@@ -89,34 +83,5 @@ describe('tab resource URI', () => {
   it('has none for a vault note its folder no longer lists', () => {
     const tab: OpenNoteTab = { tabId: 'x', noteId: 'gone', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'Gone', shortId: null, updatedAtMillis: null };
     expect(getTabResourceUri(tab, () => null)).toBeNull();
-  });
-});
-
-describe('active editor selection', () => {
-  function mountEditor(doc: string, anchor: number, head: number) {
-    const pane = document.createElement('div');
-    pane.dataset.activePane = 'true';
-    const editor = document.createElement('div');
-    editor.dataset.hackdeskFocus = 'editor';
-    pane.append(editor);
-    document.body.append(pane);
-    return new EditorView({
-      parent: editor,
-      state: EditorState.create({ doc, selection: EditorSelection.single(anchor, head) }),
-    });
-  }
-
-  it('reads the main selection of the active pane editor', () => {
-    const view = mountEditor('# Plan\n\nShip it', 8, 12);
-    expect(readActiveEditorSelection('# Plan\n\nShip it')).toEqual({ from: 8, to: 12, text: 'Ship' });
-    view.destroy();
-  });
-
-  it('gives nothing when the editor shows other text, or there is no active editor', () => {
-    const view = mountEditor('# Other', 0, 3);
-    expect(readActiveEditorSelection('# Plan')).toBeNull();
-    view.destroy();
-    document.body.innerHTML = '';
-    expect(readActiveEditorSelection('# Plan')).toBeNull();
   });
 });

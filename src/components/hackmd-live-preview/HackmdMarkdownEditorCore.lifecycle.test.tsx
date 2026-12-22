@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { readEditorNavigationKeymap } from '@/lib/editor-navigation-keymap';
+import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
 
+import { editorAt } from '@/core/editors';
 import { openDocument } from '@/core/documents/open-documents';
 
 import { HackmdMarkdownEditorCore } from './HackmdMarkdownEditorCore';
@@ -34,9 +35,9 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
     });
 
     const editorRoot = editor.querySelector<HTMLElement>('.cm-editor')!;
-    expect(readEditorNavigationKeymap(editorRoot)).not.toBeNull();
+    expect(editorAt(editorRoot)).not.toBeNull();
     unmount();
-    expect(readEditorNavigationKeymap(editorRoot)).toBeNull();
+    expect(editorAt(editorRoot)).toBeNull();
     const dispatchCountAfterUnmount = dispatchSpy.mock.calls.length;
 
     deferredVimModule.resolve({ vim: () => [] });
@@ -59,6 +60,25 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
 
     act(() => { view.dispatch({ changes: { from: 0, insert: '# ' } }); });
     expect(onChange.mock.calls).toEqual([['# One more']]);
+  });
+
+  it('takes a whole new text as one edit that can be undone, but only over the text it was made from', () => {
+    const onChange = vi.fn();
+    render(<HackmdMarkdownEditorCore value="one two three" onChange={onChange} />);
+    const root = screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!;
+    const view = EditorView.findFromDOM(root)!;
+    const editor = editorAt(view.contentDOM)!;
+    view.dispatch({ selection: { anchor: 8, head: 13 } });
+
+    expect(editor.replaceText('older text', 'anything')).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+
+    act(() => { expect(editor.replaceText('one two three', 'one 2 three')).toBe(true); });
+    expect(onChange.mock.calls).toEqual([['one 2 three']]);
+    // Only the words that differ changed, so the selection stays on its word.
+    expect(editor.getSelection()).toEqual({ from: 6, to: 11, text: 'three' });
+    act(() => { undo(view); });
+    expect(editor.getText()).toBe('one two three');
   });
 
   it('opens a note with Windows line endings without reporting a change', () => {
