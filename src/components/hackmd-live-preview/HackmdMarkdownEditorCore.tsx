@@ -1,11 +1,11 @@
-import { forwardRef, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { bracketMatching, foldKeymap, indentOnInput } from '@codemirror/language';
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, search } from '@codemirror/search';
-import { Annotation, Compartment, EditorState, Prec, type ChangeSpec, type Extension } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Prec, type ChangeSpec, type Extension, type Text } from '@codemirror/state';
 import {
   crosshairCursor,
   drawSelection,
@@ -18,25 +18,15 @@ import {
 } from '@codemirror/view';
 import { inlineAttachmentExtension } from 'inline-attacher';
 
-import type {
-  MarkdownEditorHandle,
-  MarkdownEditorProps,
-} from '@/components/markdown-editor-types';
-import { useTheme } from '@/components/theme-provider';
 import { toDocumentText } from '@/core/documents/document';
 import { minimalChange } from '@/core/documents/minimal-change';
-import { openDocument } from '@/core/documents/open-documents';
-import { createReplica } from '@/core/documents/replica';
-import { registerEditor } from '@/core/editors';
-import { resolveWorkbenchShortcut } from '@/lib/electron-actions';
-import { toCodeMirrorKeys } from '@/lib/keyboard-shortcuts';
+import type { DocumentConnection, EditorComponent, EditorHost } from '@/core/editor-host';
+import type { Editor } from '@/core/editors';
 import type { EditorMode } from '@/lib/settings';
 import type { ResolvedThemeMode } from '@/lib/themes';
 import type { LocalImageContext } from '@/lib/local-image';
 import { createImageUploadPlaceholder, IMAGE_UPLOAD_PROGRESS_TEXT } from '@/lib/markdown-image';
-import { ActionShortcutContext } from '@/pages/electron-home/ActionShortcutContext';
-import { markdownFences } from '@/pages/electron-home/built-in-plugins';
-import { readFocusEditorOnOpen } from '@/pages/electron-home/note-focus-preference';
+import { useLatest } from '@/lib/use-latest';
 import { getInitialCursor, hideInitialSelection } from './hfm-decoration-ranges';
 
 import { hackmdCompletions } from './hackmd-completions';
@@ -63,8 +53,6 @@ import { getShortcutLetters } from './shortcut-letters';
 import { treeProgressPlugin } from './tree-progress';
 import { editorHistoryKeymap } from './history-keymap';
 import { editorStatusExtension } from './editor-status-extension';
-import { useSplitStatusLine } from '@/pages/electron-home/split-status-line-preference';
-import { useStatusLineVisible } from '@/pages/electron-home/status-line-preference';
 
 // Find in Note keeps its keys ahead of the modal keymaps (Vim and Kakoune bind Ctrl-f), so it
 // follows the user's Settings → Shortcuts choice: rebinding or clearing it frees those keys.
@@ -78,14 +66,6 @@ function createReservedAppShortcutExtension(editorMode: EditorMode, findKeys: re
     key,
     run: (view: EditorView) => openSearchPanel(view),
   }))));
-}
-
-function useFindInNoteKeys() {
-  const { shortcuts, characterShortcutsEnabled } = useContext(ActionShortcutContext);
-  const config = resolveWorkbenchShortcut('find-in-note', shortcuts, characterShortcutsEnabled);
-  // CodeMirror resolves its own `Mod` from navigator.platform; match it.
-  const keys = toCodeMirrorKeys(config, navigator.platform).join('\n');
-  return useMemo(() => (keys ? keys.split('\n') : []), [keys]);
 }
 
 type MenuShortcutPolicySetter = NonNullable<
@@ -120,7 +100,8 @@ function syncNativeMenuShortcutsForActiveEditor() {
   void activeMenuShortcutPolicySetter(shouldIgnore);
 }
 
-const editorExtensions: Extension[] = [
+/** Made once; every editor uses them. */
+const writingExtensions: Extension[] = [
   history(),
   drawSelection(),
   dropCursor(),
@@ -148,7 +129,9 @@ const editorExtensions: Extension[] = [
   hackmdInlinePreview(),
   initialRevealExtension(),
   hackmdRichPreviewNavigation(),
-  hackmdRichPreviewWidgets(markdownFences),
+];
+
+const layoutAndKeyExtensions: Extension[] = [
   hackmdPanelSpacing(),
   EditorView.lineWrapping,
   keymap.of([
@@ -162,10 +145,6 @@ const editorExtensions: Extension[] = [
   ]),
 ];
 
-type LatestRef<T> = {
-  current: T;
-};
-
 type EditorRuntime = {
   view: EditorView | null;
   editorModeCompartment: Compartment;
@@ -175,11 +154,8 @@ type EditorRuntime = {
   appliedResolvedMode: ResolvedThemeMode;
   editorModeRequestId: number;
   initialRevealClearTimer: number | null;
-  lastInitialRevealText: string | null;
-  pendingFocus: boolean;
-  value: string;
-  /** The editor's side of the note's document (RFC 0001, Documents). */
-  replica: ReturnType<typeof createReplica> | null;
+  /** The editor's side of the note's document. */
+  connection: DocumentConnection | null;
   editorMode: EditorMode;
   editorModeStatusHidden: boolean;
   findKeys: readonly string[];
@@ -187,50 +163,23 @@ type EditorRuntime = {
   localImageContext: LocalImageContext | null;
 };
 
-type CreateEditorViewOptions = {
-  parent: HTMLDivElement;
-  runtime: EditorRuntime;
-  extensions: Extension;
-  onAttachImageRef: LatestRef<MarkdownEditorProps['onAttachImage']>;
-  onOpenLinkRef: LatestRef<MarkdownEditorProps['onOpenLink']>;
-};
-
-function createEditorRuntime(
-  value: string,
-  editorMode: EditorMode,
-  findKeys: readonly string[],
-  resolvedMode: ResolvedThemeMode,
-  localImageContext: LocalImageContext | null,
-): EditorRuntime {
+function createEditorRuntime({ mode, findKeys, theme, images }: EditorHost): EditorRuntime {
   return {
     view: null,
     editorModeCompartment: new Compartment(),
     reservedShortcutCompartment: new Compartment(),
     themeCompartment: new Compartment(),
     appliedEditorMode: 'standard',
-    appliedResolvedMode: resolvedMode,
+    appliedResolvedMode: theme,
     editorModeRequestId: 0,
     initialRevealClearTimer: null,
-    lastInitialRevealText: null,
-    pendingFocus: false,
-    value,
-    replica: null,
-    editorMode,
+    connection: null,
+    editorMode: mode,
     editorModeStatusHidden: false,
     findKeys,
-    resolvedMode,
-    localImageContext,
+    resolvedMode: theme,
+    localImageContext: images,
   };
-}
-
-function useLatestRef<T>(value: T): LatestRef<T> {
-  const ref = useRef(value);
-
-  useLayoutEffect(() => {
-    ref.current = value;
-  }, [value]);
-
-  return ref;
 }
 
 function revealWithRuntime(runtime: EditorRuntime, reveal: (view: EditorView) => boolean): boolean {
@@ -265,40 +214,42 @@ function clearInitialRevealWithRuntime(runtime: EditorRuntime): void {
 /** Marks a change that came from the note's document, which must not be sent back to it. */
 const fromDocument = Annotation.define<boolean>();
 
-function createHackmdEditorView({
-  parent,
-  runtime,
-  extensions,
-  onAttachImageRef,
-  onOpenLinkRef,
-}: CreateEditorViewOptions) {
-  const doc = toDocumentText(runtime.value);
+function createHackmdEditorView({ parent, runtime, doc, hostRef }: {
+  parent: HTMLDivElement;
+  runtime: EditorRuntime;
+  doc: Text;
+  hostRef: { readonly current: EditorHost };
+}) {
+  const host = hostRef.current;
+  const openLinkRef = { get current() { return hostRef.current.openLink; } };
   return new EditorView({
     parent,
     state: EditorState.create({
       doc,
       selection: { anchor: getInitialCursor(doc) },
       extensions: [
-        ...(!readFocusEditorOnOpen() ? hideInitialSelection : []),
+        ...(host.focusOnOpen ? [] : hideInitialSelection),
         runtime.reservedShortcutCompartment.of(createReservedAppShortcutExtension(runtime.editorMode, runtime.findKeys)),
         runtime.editorModeCompartment.of([]),
-        hackmdLinkOpenAffordance(onOpenLinkRef),
-        ...editorExtensions,
+        hackmdLinkOpenAffordance(openLinkRef),
+        ...writingExtensions,
+        hackmdRichPreviewWidgets(host.fences),
+        ...layoutAndKeyExtensions,
         hfmBlocks(runtime.localImageContext),
-        hackmdTables(onOpenLinkRef),
-        extensions,
+        hackmdTables(openLinkRef),
+        host.extensions,
         hackmdCompletions(),
         runtime.themeCompartment.of(createHackmdPreviewTheme(runtime.resolvedMode)),
         inlineAttachmentExtension({
           allowedTypes: ['image/jpeg', 'image/png', 'image/jpg', 'image/gif', 'image/webp'],
-          onFileReceived: (file) => Boolean(onAttachImageRef.current && file.type.startsWith('image/')),
+          onFileReceived: (file) => Boolean(hostRef.current.attachImage && file.type.startsWith('image/')),
           progressText: IMAGE_UPLOAD_PROGRESS_TEXT,
           // The owner replaces the placeholder in the originating note, so this
           // view must not rewrite its document after it may have been destroyed.
           onFileUploadSucceed: () => false,
           onFileUploadError: () => false,
           uploadHandler: async ({ file }) => {
-            const handler = onAttachImageRef.current;
+            const handler = hostRef.current.attachImage;
             const view = runtime.view;
             if (!handler || !view) {
               throw new Error('Image attachments are unavailable.');
@@ -322,7 +273,7 @@ function createHackmdEditorView({
         }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged && !update.transactions.some((transaction) => transaction.annotation(fromDocument))) {
-            runtime.replica?.edit(update.changes);
+            runtime.connection?.edit(update.changes);
           }
         }),
       ],
@@ -330,35 +281,44 @@ function createHackmdEditorView({
   });
 }
 
-const NO_EXTENSIONS: Extension = [];
+/** What the app asks of this editor. */
+function createEditorContract(runtime: EditorRuntime, view: EditorView): Editor {
+  return {
+    getText: () => view.state.doc.toString(),
+    getSelection: () => {
+      const { from, to } = view.state.selection.main;
+      return { from, to, text: view.state.sliceDoc(from, to) };
+    },
+    replaceText: (before, after) => {
+      if (view.state.doc.toString() !== before) return false;
+      view.dispatch({ changes: minimalChange(before, after), userEvent: 'input' });
+      return true;
+    },
+    shortcutLetters: platform => getShortcutLetters(view, platform),
+    focus: () => view.focus(),
+    insertText: (text) => {
+      const { from, to } = view.state.selection.main;
+      view.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
+      view.focus();
+    },
+    openSearch: () => void openSearchPanel(view),
+    revealText: query => revealWithRuntime(runtime, () => revealTextInEditor(view, query)),
+    revealRange: (from, to, expectedText) => (
+      revealWithRuntime(runtime, () => revealExpectedRangeInEditor(view, from, to, expectedText))
+    ),
+  };
+}
 
-export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
-  function HackmdMarkdownEditorCore({
-    extensions = NO_EXTENSIONS,
-    editorMode = 'standard',
-    initialRevealText = null,
-    localImageContext = null,
-    value,
-    documentKey,
-    onChange,
-    onAttachImage,
-    onOpenLink,
-  }, ref) {
-    const { resolvedMode } = useTheme();
-    // The editor's own mode bar goes only while the split line shows the mode instead.
-    const splitStatusLine = useSplitStatusLine();
-    const statusLineVisible = useStatusLineVisible();
-    const hideEditorModeStatus = splitStatusLine && statusLineVisible;
-    const findKeys = useFindInNoteKeys();
+export const HackmdMarkdownEditorCore: EditorComponent = ({ text, host }) => {
+    const { mode: editorMode, showMode, findKeys, theme: resolvedMode, images: localImageContext, connect, register } = host;
+    const hideEditorModeStatus = !showMode;
     const parentRef = useRef<HTMLDivElement | null>(null);
-    const onAttachImageRef = useLatestRef(onAttachImage);
-    const onChangeRef = useLatestRef(onChange);
-    const onOpenLinkRef = useLatestRef(onOpenLink);
-    const extensionsRef = useLatestRef(extensions);
-    // `runtime` is the CodeMirror view's own mutable state, made once. Only the effects and the
-    // imperative handle below change or read it; render never does, so nothing memoizes it.
+    const hostRef = useLatest(host);
+    const openingText = useLatest(text);
+    // `runtime` is the CodeMirror view's own mutable state, made once. Only the effects below change or
+    // read it; render never does, so nothing memoizes it.
     /* oxlint-disable react/immutability */
-    const [runtime] = useState(() => createEditorRuntime(value, editorMode, findKeys, resolvedMode, localImageContext));
+    const [runtime] = useState(() => createEditorRuntime(host));
     const dragDepthRef = useRef(0);
     const [isImageDragging, setIsImageDragging] = useState(false);
 
@@ -368,42 +328,17 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
         return undefined;
       }
 
-      const view = createHackmdEditorView({
-        parent,
-        runtime,
-        extensions: extensionsRef.current,
-        onAttachImageRef,
-        onOpenLinkRef,
-      });
-
-      const unregisterEditor = registerEditor(view.dom, {
-        getText: () => view.state.doc.toString(),
-        getSelection: () => {
-          const { from, to } = view.state.selection.main;
-          return { from, to, text: view.state.sliceDoc(from, to) };
-        },
-        replaceText: (before, after) => {
-          if (view.state.doc.toString() !== before) return false;
-          view.dispatch({ changes: minimalChange(before, after), userEvent: 'input' });
-          return true;
-        },
-        shortcutLetters: platform => getShortcutLetters(view, platform),
-      });
+      const view = createHackmdEditorView({ parent, runtime, doc: toDocumentText(openingText.current), hostRef });
       runtime.view = view;
       runtime.appliedEditorMode = 'standard';
       runtime.appliedResolvedMode = runtime.resolvedMode;
       view.dom.dataset.editorMode = runtime.editorMode;
       view.dom.dataset.themeMode = runtime.resolvedMode;
       view.contentDOM.dataset.hackdeskFocusTarget = 'true';
-      if (runtime.pendingFocus) {
-        runtime.pendingFocus = false;
-        view.focus();
-      }
 
       return () => {
         runtime.editorModeRequestId += 1;
         clearInitialRevealWithRuntime(runtime);
-        unregisterEditor();
         view.destroy();
         if (runtime.view === view) {
           runtime.view = null;
@@ -411,88 +346,27 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
           runtime.appliedResolvedMode = runtime.resolvedMode;
         }
       };
-    }, [extensionsRef, onAttachImageRef, onOpenLinkRef, runtime]);
+    }, [hostRef, openingText, runtime]);
 
-    useLayoutEffect(() => {
-      runtime.value = value;
-    }, [runtime, value]);
-
-    const ownKey = useId();
-    const openRef = useRef<ReturnType<typeof openDocument> | null>(null);
-    // Apart from creating the view: a new note gets another key when it is saved, and its editor stays.
+    // Apart from creating the view: a new note gets another document when it is saved, and its editor stays.
     useLayoutEffect(() => {
       const view = runtime.view!;
-      const opened = openDocument(documentKey ?? ownKey, runtime.value, (content) => onChangeRef.current(content));
-      const { document } = opened;
       const applyToView = (changes: ChangeSpec) => view.dispatch({ changes, annotations: fromDocument.of(true) });
-      const text = document.text.toString();
-      if (view.state.doc.toString() !== text) applyToView(minimalChange(view.state.doc.toString(), text));
-
-      const replica = createReplica({
-        id: crypto.randomUUID(),
-        version: document.version,
-        origin: 'editor',
-        send: document.receive,
-        apply: applyToView,
-      });
-      runtime.replica = replica;
-      openRef.current = opened;
-      const unsubscribe = document.onDidChange(replica.receive);
+      const connection = connect(applyToView);
+      const shown = view.state.doc.toString();
+      if (shown !== connection.text) applyToView(minimalChange(shown, connection.text));
+      runtime.connection = connection;
       return () => {
-        unsubscribe();
-        opened.close();
-        runtime.replica = null;
-        openRef.current = null;
+        connection.close();
+        runtime.connection = null;
       };
-    }, [documentKey, onChangeRef, ownKey, runtime]);
+    }, [connect, runtime]);
 
-    // Publish the handle only after the CodeMirror view is ready.
-    useImperativeHandle(ref, () => ({
-      focus() {
-        const view = runtime.view;
-        if (!view) {
-          runtime.pendingFocus = true;
-          return;
-        }
-
-        view.focus();
-      },
-      getContentDOM() {
-        return runtime.view?.contentDOM ?? null;
-      },
-      getMarkdown() {
-        return runtime.view?.state.doc.toString() ?? runtime.value;
-      },
-      insertText(text: string) {
-        const view = runtime.view;
-
-        if (!view) {
-          onChangeRef.current(`${runtime.value}${text}`);
-          return;
-        }
-
-        const selection = view.state.selection.main;
-        view.dispatch({
-          changes: { from: selection.from, to: selection.to, insert: text },
-          selection: { anchor: selection.from + text.length },
-        });
-        view.focus();
-      },
-      openSearch() {
-        const view = runtime.view;
-        if (!view) {
-          return;
-        }
-
-        openSearchPanel(view);
-      },
-      revealText(query: string) {
-        return revealWithRuntime(runtime, (view) => revealTextInEditor(view, query));
-      },
-      revealRange(from: number, to: number, expectedText: string) {
-        return revealWithRuntime(runtime, (view) => revealExpectedRangeInEditor(view, from, to, expectedText));
-      },
-    }), [onChangeRef, runtime]);
+    // Only once the editor has the note's text: the app may ask for it, or edit it, right away.
+    useLayoutEffect(() => {
+      const view = runtime.view!;
+      return register(view.dom, createEditorContract(runtime, view));
+    }, [register, runtime]);
 
     useLayoutEffect(() => {
       const previous = runtime.localImageContext;
@@ -618,24 +492,6 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
       };
     }, [editorMode, runtime]);
 
-    useLayoutEffect(() => {
-      openRef.current?.takeContent(value);
-    }, [value]);
-
-    useEffect(() => {
-      const query = initialRevealText?.trim() ?? '';
-      if (!query) {
-        runtime.lastInitialRevealText = null;
-        return;
-      }
-
-      if (runtime.lastInitialRevealText === query) {
-        return;
-      }
-
-      runtime.lastInitialRevealText = query;
-      revealWithRuntime(runtime, (view) => revealTextInEditor(view, query));
-    }, [initialRevealText, runtime, value]);
     /* oxlint-enable react/immutability */
 
     const handleDragEnter = (event: DragEvent<HTMLDivElement>) => {
@@ -687,8 +543,7 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
         ) : null}
       </div>
     );
-  },
-);
+};
 
 type VimModule = typeof import('@replit/codemirror-vim');
 type HelixModule = typeof import('codemirror-helix');

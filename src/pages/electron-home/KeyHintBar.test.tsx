@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { registerEditor, type Editor } from '@/core/editors';
+import { registerEditor } from '@/core/editors';
 import type { ElectronActionContext } from '@/lib/electron-actions';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 
 import { publishEditorStatus, clearEditorStatus } from '@/lib/editor-status-store';
+import { createFakeEditor } from '@/test/fake-editor';
 
 import { KeyHintBar } from './KeyHintBar';
 
@@ -15,8 +16,7 @@ const actionContext = {
   selectedFolderId: null, canModifySelectedFolder: false, inspectorCollapsed: true, navigatorCollapsed: false,
 } as unknown as ElectronActionContext;
 
-const testEditor: Editor = { getText: () => '', getSelection: () => ({ from: 0, to: 0, text: '' }), replaceText: () => false, shortcutLetters: () => null };
-const registerTestEditor = (element: HTMLElement | null) => { if (element) registerEditor(element, testEditor); };
+const registerTestEditor = (element: HTMLElement | null) => { if (element) registerEditor(element, createFakeEditor()); };
 
 function setup({ shortcuts, characterShortcutsEnabled = true, platform = 'darwin', splitStatusLine = false, ...rest }: {
   shortcuts?: ShortcutOverrides;

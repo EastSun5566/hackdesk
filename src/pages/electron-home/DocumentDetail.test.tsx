@@ -73,8 +73,6 @@ vi.mock('@/components/MarkdownEditor', async () => {
 
       React.useImperativeHandle(ref, () => markdownEditorReady.current ? ({
         focus: markdownEditorFocus,
-        getContentDOM: vi.fn(() => contentRef.current),
-        getMarkdown: vi.fn(() => props.value),
         insertText: markdownEditorInsertText,
         openSearch: markdownEditorOpenSearch,
         revealText: markdownEditorRevealText,

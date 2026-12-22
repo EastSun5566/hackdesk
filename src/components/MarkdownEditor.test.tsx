@@ -7,11 +7,13 @@ import { redo, undo } from '@codemirror/commands';
 import { revealInitialSelection } from './hackmd-live-preview/hfm-decoration-ranges';
 import { hfmFixtures } from './hackmd-live-preview/hfm-fixtures';
 import { formatMarkdownImage } from '@/lib/markdown-image';
-import { MarkdownEditor, type MarkdownEditorHandle } from './MarkdownEditor';
+import type { Editor } from '@/core/editors';
+
+import { MarkdownEditor } from './MarkdownEditor';
 import { ActionShortcutContext } from '@/pages/electron-home/ActionShortcutContext';
 import { ThemeProvider, useTheme } from './theme-provider';
 
-function ThemedEditorHarness({ editorRef }: { editorRef: RefObject<MarkdownEditorHandle> }) {
+function ThemedEditorHarness({ editorRef }: { editorRef: RefObject<Editor> }) {
   const { cancelPreview, previewTheme, typography } = useTheme();
 
   return (
@@ -37,13 +39,13 @@ describe('MarkdownEditor', () => {
   });
 
   it('mounts a single CodeMirror editor with raw markdown as the source', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value="# Hello" onChange={vi.fn()} />);
 
     const editor = await screen.findByTestId('hackmd-markdown-editor', {}, { timeout: 5_000 });
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# Hello'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# Hello'));
     expect(editor.querySelector('.cm-content')).toHaveTextContent('# Hello');
   });
 
@@ -51,7 +53,7 @@ describe('MarkdownEditor', () => {
     let contentAtReady: HTMLElement | null = null;
     render(<MarkdownEditor value="# Hello" onChange={vi.fn()} ref={handle => {
       if (!handle) return;
-      contentAtReady = handle.getContentDOM();
+      contentAtReady = document.querySelector<HTMLElement>('.cm-content');
       handle.openSearch();
     }} />);
     await waitFor(() => expect(document.querySelector('.cm-search')).toBeInTheDocument());
@@ -60,7 +62,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('keeps one live CodeMirror instance through the StrictMode setup and cleanup cycle', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const { unmount } = render(
       <StrictMode>
         <MarkdownEditor ref={ref} value="# Hello" onChange={vi.fn()} />
@@ -68,7 +70,7 @@ describe('MarkdownEditor', () => {
     );
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# Hello'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# Hello'));
     expect(editor.querySelectorAll('.cm-editor')).toHaveLength(1);
 
     const codeMirror = editor.querySelector('.cm-editor');
@@ -80,19 +82,19 @@ describe('MarkdownEditor', () => {
   });
 
   it('hides editor gutters so notes read as a writing surface', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value={'# Hello\n\nBody'} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# Hello\n\nBody'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# Hello\n\nBody'));
     expect(editor.querySelector('.cm-gutters')).toBeNull();
     expect(editor.querySelector('.cm-lineNumbers')).toBeNull();
     expect(editor.querySelector('.cm-foldGutter')).toBeNull();
   });
 
   it('focuses the CodeMirror content through the imperative handle', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value="# Hello" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -105,7 +107,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('writes imperative editor changes back to React state without converting markdown', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
 
     render(<MarkdownEditor ref={ref} value="# Hello" onChange={onChange} />);
@@ -116,85 +118,66 @@ describe('MarkdownEditor', () => {
     });
 
     await waitFor(() => expect(onChange).toHaveBeenCalledWith('Intro\n# Hello'));
-    expect(ref.current?.getMarkdown()).toBe('Intro\n# Hello');
+    expect(ref.current?.getText()).toBe('Intro\n# Hello');
   });
 
   it('syncs external value changes into the editor', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const { rerender } = render(<MarkdownEditor ref={ref} value="# First" onChange={vi.fn()} />);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# First'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# First'));
     const codeMirror = screen.getByTestId('hackmd-markdown-editor').querySelector('.cm-editor');
 
     rerender(<MarkdownEditor ref={ref} value="# Second" onChange={vi.fn()} />);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# Second'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# Second'));
     expect(screen.getByTestId('hackmd-markdown-editor').querySelector('.cm-editor')).toBe(codeMirror);
   });
 
   it('does not undo into the previous document after the editor identity changes', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const { rerender } = render(
       <MarkdownEditor key="tab-a" ref={ref} value="# First note" onChange={vi.fn()} />,
     );
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# First note'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# First note'));
     act(() => {
       ref.current?.insertText('Edited ');
     });
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('Edited # First note'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('Edited # First note'));
 
     rerender(<MarkdownEditor key="tab-b" ref={ref} value="# Second note" onChange={vi.fn()} />);
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# Second note'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# Second note'));
 
     const content = screen.getByTestId('hackmd-markdown-editor').querySelector('.cm-content');
     expect(content).not.toBeNull();
     fireEvent.keyDown(content as Element, { code: 'KeyZ', ctrlKey: true, key: 'z' });
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# Second note'));
-  });
-
-  it('reveals initial text without changing markdown', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
-    const markdown = ['# First', '', 'Middle section', '', 'Find this exact reveal target'].join('\n');
-
-    render(
-      <MarkdownEditor
-        ref={ref}
-        initialRevealText="Find this exact reveal target"
-        value={markdown}
-        onChange={vi.fn()}
-      />,
-    );
-    const editor = await screen.findByTestId('hackmd-markdown-editor');
-
-    await waitFor(() => expect(editor.querySelector('.cm-hackmd-initial-reveal-match')).not.toBeNull());
-    expect(editor.querySelector('.cm-hackmd-initial-reveal-match')).toHaveTextContent('Find this exact reveal target');
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    await waitFor(() => expect(ref.current?.getText()).toBe('# Second note'));
   });
 
   it('exposes an imperative text reveal command', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = ['Alpha', 'Beta reveal target', 'Gamma'].join('\n');
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     expect(ref.current?.revealText('missing target')).toBe(false);
     expect(ref.current?.revealText('Beta reveal target')).toBe(true);
 
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-initial-reveal-match')).toHaveTextContent('Beta reveal target'));
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('reveals a saved range, or the first match when the range no longer holds the text', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = ['Alpha target', 'Beta target'].join('\n');
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     const matchLine = () => editor.querySelector('.cm-hackmd-initial-reveal-match')?.closest('.cm-line')?.textContent;
 
     const second = markdown.lastIndexOf('target');
@@ -208,7 +191,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('uses the latest change and attachment callbacks without remounting CodeMirror', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const firstOnChange = vi.fn();
     const latestOnChange = vi.fn();
     const firstOnAttachImage = vi.fn(async () => ({ link: 'https://assets.example/first.png' }));
@@ -251,7 +234,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('inserts a unique placeholder per pasted image and leaves completion to the owner', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onAttachImage = vi.fn(async () => undefined);
     const onChange = vi.fn();
 
@@ -279,7 +262,7 @@ describe('MarkdownEditor', () => {
     const [first, second] = onAttachImage.mock.calls.map((call) => (call as unknown as [File, string])[1]);
     expect(first).toMatch(/^!\[Uploading image [0-9a-f]{8}\.\.\.\]\(\)$/);
     expect(second).not.toBe(first);
-    expect(ref.current?.getMarkdown()).toBe(`${first}${second}`);
+    expect(ref.current?.getText()).toBe(`${first}${second}`);
     expect(onChange).toHaveBeenLastCalledWith(`${first}${second}`);
 
     // The owner replaces one placeholder; the editor applies only that span.
@@ -292,13 +275,13 @@ describe('MarkdownEditor', () => {
         onChange={onChange}
       />,
     );
-    expect(ref.current?.getMarkdown()).toBe(`![first.png](https://assets.example/first.png)${second} typed`);
+    expect(ref.current?.getText()).toBe(`![first.png](https://assets.example/first.png)${second} typed`);
     act(() => ref.current?.insertText('!'));
-    expect(ref.current?.getMarkdown()).toBe(`![first.png](https://assets.example/first.png)${second} typed!`);
+    expect(ref.current?.getText()).toBe(`![first.png](https://assets.example/first.png)${second} typed!`);
   });
 
   it('keeps the cursor when the value changes outside the editor', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
     const { rerender } = render(<MarkdownEditor ref={ref} value="" onChange={onChange} />);
     await screen.findByTestId('hackmd-markdown-editor');
@@ -306,11 +289,11 @@ describe('MarkdownEditor', () => {
     rerender(<MarkdownEditor ref={ref} value="Head ![Uploading image 12345678...]() tail" onChange={onChange} />);
     rerender(<MarkdownEditor ref={ref} value="Head ![image](https://assets.example/a.png) tail" onChange={onChange} />);
     act(() => ref.current?.insertText('!'));
-    expect(ref.current?.getMarkdown()).toBe('Head! ![image](https://assets.example/a.png) tail');
+    expect(ref.current?.getText()).toBe('Head! ![image](https://assets.example/a.png) tail');
   });
 
   it('does not attach non-image pasted files', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onAttachImage = vi.fn(async () => ({ link: 'https://assets.example/file.txt' }));
 
     render(
@@ -334,7 +317,7 @@ describe('MarkdownEditor', () => {
     });
 
     expect(onAttachImage).not.toHaveBeenCalled();
-    expect(ref.current?.getMarkdown()).toBe('');
+    expect(ref.current?.getText()).toBe('');
   });
 
   it('shows a subtle affordance only while image files are dragged over the editor', async () => {
@@ -364,7 +347,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('opens CodeMirror search through the imperative handle', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value={'# First\nSecond first'} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -398,7 +381,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('opens CodeMirror search from the native keyboard shortcut', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value="# First" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -414,7 +397,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('runs Vim mode with a visible status panel', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} editorMode="vim" value="# Hello" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -435,7 +418,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('runs Helix mode with visible mode and command panels', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} editorMode="helix" value="# Hello" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -467,7 +450,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('shows Helix pending keys in the status line, not in a second bar (#423)', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     const { rerender } = render(<MarkdownEditor ref={ref} editorMode="helix" value="# Hello" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -490,7 +473,7 @@ describe('MarkdownEditor', () => {
   });
 
   it.each(['helix', 'kakoune'] as const)('keeps selection and undo history when switching to %s', async editorMode => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const { rerender } = render(<MarkdownEditor ref={ref} value="alpha beta" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
     const root = editor.querySelector<HTMLElement>('.cm-editor')!;
@@ -507,7 +490,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('runs Emacs movement keys without opening HackDesk search', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} editorMode="emacs" value="abc" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -524,23 +507,23 @@ describe('MarkdownEditor', () => {
     expect(editor.querySelector('.cm-hackdesk-search-panel')).toBeNull();
 
     act(() => ref.current?.insertText('X'));
-    expect(ref.current?.getMarkdown()).toBe('aXbc');
+    expect(ref.current?.getText()).toBe('aXbc');
 
     fireEvent.keyDown(content as Element, { key: 'b', code: 'KeyB', ctrlKey: true });
     act(() => ref.current?.insertText('Y'));
-    expect(ref.current?.getMarkdown()).toBe('aYXbc');
+    expect(ref.current?.getText()).toBe('aYXbc');
 
     fireEvent.keyDown(content as Element, { key: 'e', code: 'KeyE', ctrlKey: true });
     act(() => ref.current?.insertText('Z'));
-    expect(ref.current?.getMarkdown()).toBe('aYXbcZ');
+    expect(ref.current?.getText()).toBe('aYXbcZ');
 
     fireEvent.keyDown(content as Element, { key: 'a', code: 'KeyA', ctrlKey: true });
     act(() => ref.current?.insertText('Q'));
-    expect(ref.current?.getMarkdown()).toBe('QaYXbcZ');
+    expect(ref.current?.getText()).toBe('QaYXbcZ');
   });
 
   it('runs experimental Kakoune select and insert modes with a compact status panel', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} editorMode="kakoune" value="abc" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -571,7 +554,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('scrolls Kakoune selections by half and full pages ahead of the bundled keymaps', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const value = Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n');
 
     render(<MarkdownEditor ref={ref} editorMode="kakoune" value={value} onChange={vi.fn()} />);
@@ -607,12 +590,12 @@ describe('MarkdownEditor', () => {
     press({ key: 'j', code: 'KeyJ' });
     expect(headLine()).toBe(20);
 
-    expect(ref.current?.getMarkdown()).toBe(value);
+    expect(ref.current?.getText()).toBe(value);
     expect(view.state.selection.ranges).toHaveLength(1);
   });
 
   it('keeps Mod-f as HackDesk search and leaves scroll chords to insert mode in Kakoune', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const value = Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n');
 
     render(<MarkdownEditor ref={ref} editorMode="kakoune" value={value} onChange={vi.fn()} />);
@@ -640,7 +623,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('frees Ctrl-f for Kakoune once Find in Note is given another shortcut', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const value = Array.from({ length: 80 }, (_, index) => `line ${index + 1}`).join('\n');
     const shortcutContext = { shortcuts: { 'find-in-note': 'mod+shift+f' }, platform: 'linux', characterShortcutsEnabled: true };
 
@@ -664,7 +647,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('ignores native menu shortcuts only while a non-macOS Emacs editor is focused', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const setMenuShortcutsIgnored = vi.fn(async () => undefined);
     window.hackdeskAPI = {
       platform: 'linux',
@@ -685,7 +668,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('switches editor modes without remounting CodeMirror or duplicating panels', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const { rerender } = render(
       <MarkdownEditor ref={ref} editorMode="standard" value="# Hello" onChange={vi.fn()} />,
     );
@@ -703,7 +686,7 @@ describe('MarkdownEditor', () => {
     rerender(<MarkdownEditor ref={ref} editorMode="vim" value="# Hello" onChange={vi.fn()} />);
     await waitFor(() => expect(editor.querySelectorAll('.cm-vim-panel')).toHaveLength(1));
     expect(editor.querySelector('.cm-editor')).toBe(codeMirror);
-    expect(ref.current?.getMarkdown()).toBe('# Hello');
+    expect(ref.current?.getText()).toBe('# Hello');
     expect(document.activeElement).toBe(content);
 
     rerender(<MarkdownEditor ref={ref} editorMode="helix" value="# Hello" onChange={vi.fn()} />);
@@ -711,21 +694,21 @@ describe('MarkdownEditor', () => {
     expect(editor.querySelectorAll('.cm-hx-status-panel')).toHaveLength(1);
     expect(editor.querySelectorAll('.cm-hx-command-panel')).toHaveLength(1);
     expect(editor.querySelector('.cm-editor')).toBe(codeMirror);
-    expect(ref.current?.getMarkdown()).toBe('# Hello');
+    expect(ref.current?.getText()).toBe('# Hello');
     expect(document.activeElement).toBe(content);
 
     rerender(<MarkdownEditor ref={ref} editorMode="emacs" value="# Hello" onChange={vi.fn()} />);
     await waitFor(() => expect(editor.querySelector('.cm-scroller')).toHaveClass('cm-emacsMode'));
     expect(editor.querySelector('.cm-hx-status-panel')).toBeNull();
     expect(editor.querySelector('.cm-editor')).toBe(codeMirror);
-    expect(ref.current?.getMarkdown()).toBe('# Hello');
+    expect(ref.current?.getText()).toBe('# Hello');
     expect(document.activeElement).toBe(content);
 
     rerender(<MarkdownEditor ref={ref} editorMode="kakoune" value="# Hello" onChange={vi.fn()} />);
     await waitFor(() => expect(editor.querySelectorAll('.cm-kakoune-status-panel')).toHaveLength(1));
     expect(editor.querySelector('.cm-scroller')).not.toHaveClass('cm-emacsMode');
     expect(editor.querySelector('.cm-editor')).toBe(codeMirror);
-    expect(ref.current?.getMarkdown()).toBe('# Hello');
+    expect(ref.current?.getText()).toBe('# Hello');
     expect(document.activeElement).toBe(content);
 
     rerender(<MarkdownEditor ref={ref} editorMode="standard" value="# Hello" onChange={vi.fn()} />);
@@ -738,7 +721,7 @@ describe('MarkdownEditor', () => {
 
   it('reconfigures light and dark themes without remounting or resetting Vim and focus state', async () => {
     localStorage.clear();
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(
       <ThemeProvider defaultTheme="light">
@@ -762,7 +745,7 @@ describe('MarkdownEditor', () => {
 
     await waitFor(() => expect(codeMirror).toHaveAttribute('data-theme-mode', 'dark'));
     expect(editor.querySelector('.cm-editor')).toBe(codeMirror);
-    expect(ref.current?.getMarkdown()).toBe('# Hello');
+    expect(ref.current?.getText()).toBe('# Hello');
     expect(document.activeElement).toBe(content);
     expect(editor.querySelector('.cm-vim-panel')).toHaveTextContent('INSERT');
 
@@ -773,7 +756,7 @@ describe('MarkdownEditor', () => {
       expect(document.getElementById('hackdesk-theme')?.textContent).toContain('--font-size-editor: 1.25rem');
     });
     expect(editor.querySelector('.cm-editor')).toBe(codeMirror);
-    expect(ref.current?.getMarkdown()).toBe('# Hello');
+    expect(ref.current?.getText()).toBe('# Hello');
     expect(document.activeElement).toBe(content);
     expect(editor.querySelector('.cm-vim-panel')).toHaveTextContent('INSERT');
 
@@ -788,7 +771,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('does not apply stale modal engines after quickly switching back to standard', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const { rerender } = render(
       <MarkdownEditor ref={ref} editorMode="standard" value="# Hello" onChange={vi.fn()} />,
     );
@@ -818,7 +801,7 @@ describe('MarkdownEditor', () => {
   });
 
   it.each(['vim', 'helix'] as const)('keeps HackDesk search on Ctrl+F in %s mode', async (editorMode) => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} editorMode={editorMode} value="# First" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -837,7 +820,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('closes the compact search panel with Escape and returns focus to the editor', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value="# First" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -855,7 +838,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('keeps the search panel open when Escape only cancels an input method composition', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value="# First" onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -871,12 +854,12 @@ describe('MarkdownEditor', () => {
   });
 
   it('hides common markdown syntax on inactive lines while preserving source text', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value={'# Heading\n\n**Bold**'} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('# Heading\n\n**Bold**'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('# Heading\n\n**Bold**'));
     await waitFor(() => {
       const text = editor.querySelector('.cm-content')?.textContent ?? '';
       expect(text).toContain('# Heading');
@@ -886,27 +869,27 @@ describe('MarkdownEditor', () => {
   });
 
   it('reveals raw markdown syntax on the active line', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value={'# Heading\n\n**Bold**'} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
     await waitFor(() => expect(editor.querySelector('.cm-content')?.textContent ?? '').toContain('# Heading'));
     await waitFor(() => expect(editor.querySelector('.cm-content')?.textContent ?? '').not.toContain('**Bold**'));
-    expect(ref.current?.getMarkdown()).toBe('# Heading\n\n**Bold**');
+    expect(ref.current?.getText()).toBe('# Heading\n\n**Bold**');
   });
 
   it('renders inactive horizontal rules as a rule and reveals raw source on the active line', async () => {
-    const inactiveRef = createRef<MarkdownEditorHandle>();
+    const inactiveRef = createRef<Editor>();
 
     render(<MarkdownEditor ref={inactiveRef} value={'Intro\n\n---\nOutro'} onChange={vi.fn()} />);
     const inactiveEditor = await screen.findByTestId('hackmd-markdown-editor');
 
     await waitFor(() => expect(inactiveEditor.querySelector('.cm-hackmd-hr')).not.toBeNull());
     expect(inactiveEditor.querySelector('.cm-content')).not.toHaveTextContent('---');
-    expect(inactiveRef.current?.getMarkdown()).toBe('Intro\n\n---\nOutro');
+    expect(inactiveRef.current?.getText()).toBe('Intro\n\n---\nOutro');
 
-    const activeRef = createRef<MarkdownEditorHandle>();
+    const activeRef = createRef<Editor>();
     render(<MarkdownEditor ref={activeRef} value={'---\n\nOutro'} onChange={vi.fn()} />);
     const editors = await screen.findAllByTestId('hackmd-markdown-editor');
     const activeEditor = editors.at(-1);
@@ -914,11 +897,11 @@ describe('MarkdownEditor', () => {
     expect(activeEditor).toBeDefined();
     await waitFor(() => expect(activeEditor?.querySelector('.cm-content')).toHaveTextContent('---'));
     expect(activeEditor?.querySelector('.cm-hackmd-hr')).toBeNull();
-    expect(activeRef.current?.getMarkdown()).toBe('---\n\nOutro');
+    expect(activeRef.current?.getText()).toBe('---\n\nOutro');
   });
 
   it('hides inactive container markers and reveals them when the block is active', async () => {
-    const inactiveRef = createRef<MarkdownEditorHandle>();
+    const inactiveRef = createRef<Editor>();
 
     render(<MarkdownEditor ref={inactiveRef} value={'Intro\n\n:::info\n:bulb: Free users can upload images.\n:::'} onChange={vi.fn()} />);
     const inactiveEditor = await screen.findByTestId('hackmd-markdown-editor');
@@ -926,9 +909,9 @@ describe('MarkdownEditor', () => {
     await waitFor(() => expect(inactiveEditor.querySelector('.cm-hackmd-container-block-info')).not.toBeNull());
     expect(inactiveEditor.querySelector('.cm-content')).toHaveTextContent('Free users can upload images.');
     expect(inactiveEditor.querySelector('.cm-content')).not.toHaveTextContent(':::info');
-    expect(inactiveRef.current?.getMarkdown()).toBe('Intro\n\n:::info\n:bulb: Free users can upload images.\n:::');
+    expect(inactiveRef.current?.getText()).toBe('Intro\n\n:::info\n:bulb: Free users can upload images.\n:::');
 
-    const activeRef = createRef<MarkdownEditorHandle>();
+    const activeRef = createRef<Editor>();
     render(<MarkdownEditor ref={activeRef} value={':::info\n:bulb: Free users can upload images.\n:::'} onChange={vi.fn()} />);
     const editors = await screen.findAllByTestId('hackmd-markdown-editor');
     const activeEditor = editors.at(-1);
@@ -936,11 +919,11 @@ describe('MarkdownEditor', () => {
     expect(activeEditor).toBeDefined();
     await waitFor(() => expect(activeEditor?.querySelector('.cm-content')).toHaveTextContent(':::info'));
     expect(activeEditor?.querySelector('.cm-content')).toHaveTextContent(':::');
-    expect(activeRef.current?.getMarkdown()).toBe(':::info\n:bulb: Free users can upload images.\n:::');
+    expect(activeRef.current?.getText()).toBe(':::info\n:bulb: Free users can upload images.\n:::');
   });
 
   it('hides inactive alert markers and reveals them when the block is active', async () => {
-    const inactiveRef = createRef<MarkdownEditorHandle>();
+    const inactiveRef = createRef<Editor>();
 
     render(<MarkdownEditor ref={inactiveRef} value={'Intro\n\n> [!note]\n> A useful note.'} onChange={vi.fn()} />);
     const inactiveEditor = await screen.findByTestId('hackmd-markdown-editor');
@@ -950,9 +933,9 @@ describe('MarkdownEditor', () => {
     expect(inactiveEditor.querySelector('.cm-hackmd-alert-heading-note')).toHaveTextContent('Note');
     expect(inactiveEditor.querySelector('.cm-content')).toHaveTextContent('A useful note.');
     expect(inactiveEditor.querySelector('.cm-content')).not.toHaveTextContent('[!note]');
-    expect(inactiveRef.current?.getMarkdown()).toBe('Intro\n\n> [!note]\n> A useful note.');
+    expect(inactiveRef.current?.getText()).toBe('Intro\n\n> [!note]\n> A useful note.');
 
-    const activeRef = createRef<MarkdownEditorHandle>();
+    const activeRef = createRef<Editor>();
     render(<MarkdownEditor ref={activeRef} value={'> [!note]\n> A useful note.'} onChange={vi.fn()} />);
     const editors = await screen.findAllByTestId('hackmd-markdown-editor');
     const activeEditor = editors.at(-1);
@@ -960,11 +943,11 @@ describe('MarkdownEditor', () => {
     expect(activeEditor).toBeDefined();
     await waitFor(() => expect(activeEditor?.querySelector('.cm-content')).toHaveTextContent('[!note]'));
     expect(activeEditor?.querySelector('.cm-content')).toHaveTextContent('A useful note.');
-    expect(activeRef.current?.getMarkdown()).toBe('> [!note]\n> A useful note.');
+    expect(activeRef.current?.getText()).toBe('> [!note]\n> A useful note.');
   });
 
   it('renders the alert types hackmd.io renders, with stable heading and rail classes', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -990,7 +973,7 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     for (const variant of ['note', 'tip', 'important', 'warning', 'caution']) {
       expect(editor.querySelector(`.cm-hackmd-alert-block-${variant}`)).not.toBeNull();
       expect(editor.querySelector(`.cm-hackmd-alert-heading-${variant}`)).not.toBeNull();
@@ -1002,7 +985,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('shows text after an alert marker as the title in place of the default one', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = 'Intro\n\n> [!TIP] Ship on Fridays\n> Body.';
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -1011,7 +994,7 @@ describe('MarkdownEditor', () => {
     expect(editor.querySelector('.cm-hackmd-alert-heading-tip')).not.toHaveTextContent('Tip');
     expect(editor.querySelector('.cm-hackmd-alert-custom-title')).toHaveTextContent('Ship on Fridays');
     expect(editor.querySelector('.cm-content')).not.toHaveTextContent('[!TIP]');
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it.each([
@@ -1023,17 +1006,17 @@ describe('MarkdownEditor', () => {
     ['tab-indented code', '\tcode', ['\tcode']],
     ['fenced code', '```\n    code\n```', []],
   ] as const)('styles only parsed indented code in %s', async (_name, markdown, expected) => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     const codeLines = [...editor.querySelectorAll('.cm-hackmd-indented-code')];
     expect(codeLines.map(line => line.textContent)).toEqual(expected);
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('previews unordered list markers with atomic-style hanging indent', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '- First',
       '- Second',
@@ -1042,7 +1025,7 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     const marker = await waitFor(() => {
       const node = editor.querySelector<HTMLElement>('.cm-hackmd-list-marker:not(.cm-hackmd-ordered-list-marker)');
       // The dot is drawn in CSS, so the marker has no text of its own.
@@ -1058,7 +1041,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('previews ordered list markers as sequential numbers without changing source', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '1. First',
       '1. Second',
@@ -1071,7 +1054,7 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => {
       expect([...editor.querySelectorAll('.cm-hackmd-ordered-list-marker')].map((node) => node.textContent)).toEqual([
         '2.',
@@ -1089,7 +1072,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('renders tables as editable source-preserving table widgets', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
     const markdown = [
       'Intro',
@@ -1128,7 +1111,7 @@ describe('MarkdownEditor', () => {
     dataCell.textContent = 'file path';
     fireEvent.input(dataCell);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toContain('| data | file path |'));
+    await waitFor(() => expect(ref.current?.getText()).toContain('| data | file path |'));
     expect(editor.querySelector('.cm-hackmd-table')).toBe(table);
     expect(onChange).toHaveBeenCalledWith([
       'Intro',
@@ -1140,7 +1123,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('renders table cell inline markdown without changing the source', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onOpenLink = vi.fn();
     const markdown = [
       'Intro',
@@ -1170,11 +1153,11 @@ describe('MarkdownEditor', () => {
     fireEvent.click(openButton as HTMLElement);
 
     expect(onOpenLink).toHaveBeenCalledWith('https://example.com/docs');
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('commits table cell composition only after IME composition ends', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
     const markdown = [
       'Intro',
@@ -1197,11 +1180,11 @@ describe('MarkdownEditor', () => {
     fireEvent.input(valueCell, { isComposing: true });
 
     expect(onChange).not.toHaveBeenCalled();
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
 
     fireEvent.compositionEnd(valueCell);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toContain('| city | 東京 |'));
+    await waitFor(() => expect(ref.current?.getText()).toContain('| city | 東京 |'));
     expect(onChange).toHaveBeenLastCalledWith([
       'Intro',
       '',
@@ -1212,7 +1195,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('flattens pasted table cell text and escapes pipes', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
     const markdown = [
       'Intro',
@@ -1243,7 +1226,7 @@ describe('MarkdownEditor', () => {
       },
     });
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toContain('| field | two lines \\| pipe |'));
+    await waitFor(() => expect(ref.current?.getText()).toContain('| field | two lines \\| pipe |'));
     expect(onChange).toHaveBeenLastCalledWith([
       'Intro',
       '',
@@ -1254,7 +1237,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('keeps column alignment and cells beyond the header when a table cell is edited', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1275,7 +1258,7 @@ describe('MarkdownEditor', () => {
     valueCell.textContent = '22';
     fireEvent.input(valueCell);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe([
+    await waitFor(() => expect(ref.current?.getText()).toBe([
       'Intro',
       '',
       '| Name | Value |',
@@ -1286,7 +1269,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('keeps column alignment and cells beyond the header when Tab appends a table row', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1306,7 +1289,7 @@ describe('MarkdownEditor', () => {
     lastCell.focus();
     fireEvent.keyDown(lastCell, { key: 'Tab' });
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe([
+    await waitFor(() => expect(ref.current?.getText()).toBe([
       'Intro',
       '',
       '| Name | Value |',
@@ -1317,7 +1300,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('does not rewrite markdown when preview affordances are only focused or clicked', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
     const markdown = [
       'Intro',
@@ -1366,11 +1349,11 @@ describe('MarkdownEditor', () => {
     tableCell.focus();
 
     expect(onChange).not.toHaveBeenCalled();
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('shows [name=] and [time=] tags with icons and paints the quote bar with [color=]', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1395,11 +1378,11 @@ describe('MarkdownEditor', () => {
     expect(lines()[5]!.querySelector('.cm-hackmd-metadata-tag-name')).toHaveTextContent('Ada');
     expect(lines()[7]).toHaveTextContent('Outside a quote [name=Nobody] is text.');
     expect(lines()[7]!.querySelector('.cm-hackmd-metadata-tag')).toBeNull();
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('shows a tag\'s source on the cursor line', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = '> [name=Michael] [color=red]\n> Quote body.';
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -1411,7 +1394,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('toggles task checkbox widgets without converting surrounding markdown', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
 
     render(<MarkdownEditor ref={ref} value={'Intro\n- [ ] Task'} onChange={onChange} />);
@@ -1425,12 +1408,12 @@ describe('MarkdownEditor', () => {
 
     fireEvent.click(checkbox);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe('Intro\n- [x] Task'));
+    await waitFor(() => expect(ref.current?.getText()).toBe('Intro\n- [x] Task'));
     expect(onChange).toHaveBeenLastCalledWith('Intro\n- [x] Task');
   });
 
   it('does not crash on multi-line link and image titles', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '[label](https://example.com "first line',
       'second line")',
@@ -1441,11 +1424,11 @@ describe('MarkdownEditor', () => {
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
   });
 
   it('opens safe markdown links from the preview affordance only', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onOpenLink = vi.fn();
     const markdown = 'Intro\n\n[Docs](https://example.com/docs)';
 
@@ -1470,11 +1453,11 @@ describe('MarkdownEditor', () => {
     fireEvent.click(openButton);
 
     expect(onOpenLink).toHaveBeenCalledWith('https://example.com/docs');
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('keeps bare URLs visible as autolinks and opens them from the affordance', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onOpenLink = vi.fn();
     const markdown = 'Intro\n\nVisit https://google.com for search.';
 
@@ -1496,7 +1479,7 @@ describe('MarkdownEditor', () => {
     fireEvent.click(openButton);
 
     expect(onOpenLink).toHaveBeenCalledWith('https://google.com/');
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('does not open unsafe markdown link schemes', async () => {
@@ -1516,7 +1499,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('shows a reduced image preview without modifying the source line', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = 'Intro\n![Diagram](https://example.com/diagram.png =320x180)';
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
@@ -1526,12 +1509,12 @@ describe('MarkdownEditor', () => {
     expect(editor.querySelector('.cm-hackmd-image-preview img')).toHaveAttribute('src', 'https://example.com/diagram.png');
     expect(editor.querySelector('.cm-hackmd-image-preview img')).toHaveAttribute('width', '320');
     expect(editor.querySelector('.cm-hackmd-image-preview img')).toHaveAttribute('height', '180');
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('caches loaded image dimensions so remounted previews reserve stable height', async () => {
     const markdown = 'Intro\n![Diagram](https://example.com/cached-dimensions.png)';
-    const firstRef = createRef<MarkdownEditorHandle>();
+    const firstRef = createRef<Editor>();
     const firstRender = render(<MarkdownEditor ref={firstRef} value={markdown} onChange={vi.fn()} />);
     const firstEditor = await screen.findByTestId('hackmd-markdown-editor');
 
@@ -1545,7 +1528,7 @@ describe('MarkdownEditor', () => {
     fireEvent.load(firstImage);
     firstRender.unmount();
 
-    const secondRef = createRef<MarkdownEditorHandle>();
+    const secondRef = createRef<Editor>();
     render(<MarkdownEditor ref={secondRef} value={markdown} onChange={vi.fn()} />);
     const secondEditor = await screen.findByTestId('hackmd-markdown-editor');
 
@@ -1556,12 +1539,12 @@ describe('MarkdownEditor', () => {
     });
     expect(secondImage).toHaveAttribute('width', '640');
     expect(secondImage).toHaveAttribute('height', '360');
-    expect(secondRef.current?.getMarkdown()).toBe(markdown);
+    expect(secondRef.current?.getText()).toBe(markdown);
   });
 
   it('updates a local image context without replacing the editor, source, selection or undo history', async () => {
     const markdown = 'Intro\n![Local](<my image.png>)';
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const onChange = vi.fn();
     const context = { vaultId: 'vault-a', noteId: 'note-a', relativePath: 'notes/Note.md' };
     const { rerender } = render(<MarkdownEditor ref={ref} value={markdown} onChange={onChange} localImageContext={context} />);
@@ -1580,16 +1563,16 @@ describe('MarkdownEditor', () => {
       });
       expect(EditorView.findFromDOM(editor.querySelector('.cm-editor')!)).toBe(view);
       expect(view.state.selection.main.anchor).toBe(6);
-      expect(ref.current?.getMarkdown()).toBe(content);
+      expect(ref.current?.getText()).toBe(content);
     }
     expect(onChange).toHaveBeenCalledTimes(calls);
     act(() => { expect(undo(view)).toBe(true); });
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('keeps failed image source and alt text with an unobtrusive unavailable message', async () => {
     const markdown = 'Intro\n![Diagram](image.png)';
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} localImageContext={{ vaultId: 'a', noteId: 'b', relativePath: 'Note.md' }} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
     const image = await waitFor(() => {
@@ -1600,11 +1583,11 @@ describe('MarkdownEditor', () => {
     fireEvent.error(image);
     expect(within(editor).getByText('Image unavailable')).toBeVisible();
     expect(within(editor).getByText('Diagram', { selector: 'figcaption' })).toBeVisible();
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('focuses the image source line when the image preview is clicked', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = 'Intro\n![Diagram](https://example.com/diagram.png =320x180)';
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
@@ -1625,7 +1608,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('keeps recognized HFM blocks as low-noise styled source without fallback labels', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '```mermaid',
       'graph TD',
@@ -1638,7 +1621,7 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-fenced-code')).not.toBeNull());
     expect(editor.querySelector('.cm-hackmd-external-youtube')).not.toBeNull();
     expect(editor.querySelector('.cm-hackmd-fallback-block')).toBeNull();
@@ -1647,7 +1630,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('keeps HackMD-looking text inside fenced code as raw code source', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1666,7 +1649,7 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-fenced-code')).not.toBeNull());
     expect(editor.querySelector('.cm-hackmd-alert-block')).toBeNull();
     expect(editor.querySelector('.cm-hackmd-container-block')).toBeNull();
@@ -1681,7 +1664,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('keeps HackMD code fence options in the editable source instead of showing a fallback panel', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '```javascript=101 [102-103]',
       'const value = 1;',
@@ -1691,13 +1674,13 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     expect(editor.querySelector('.cm-hackmd-fallback-block')).toBeNull();
     expect(editor).not.toHaveTextContent('HackMD code fence options');
   });
 
   it('renders emoji shortcodes and safe Font Awesome icon tags on inactive lines', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1707,7 +1690,7 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-rich-emoji')).toHaveTextContent('🚀'));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-rich-icon i')).toHaveClass('fa-pencil'));
     expect(editor.querySelector('.cm-content')).not.toHaveTextContent(':rocket:');
@@ -1715,7 +1698,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('does not render unsafe raw HTML as a Font Awesome widget', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1725,13 +1708,13 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     expect(editor.querySelector('.cm-hackmd-rich-icon')).toBeNull();
     expect(editor.querySelector('.cm-content')).toHaveTextContent('onclick');
   });
 
   it('renders csvpreview fences as read-only table previews without changing source', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1754,11 +1737,11 @@ describe('MarkdownEditor', () => {
     expect(table).toHaveTextContent('Name');
     expect(table).toHaveTextContent('two;parts');
     expect(table.querySelector('[contenteditable="true"]')).toBeNull();
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('renders inline and block KaTeX previews without changing markdown', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1779,14 +1762,14 @@ describe('MarkdownEditor', () => {
       expect(editor.querySelector('[data-fence="math"] .katex')).not.toBeNull();
     }, { timeout: 8000 });
     expect(editor.querySelector('.cm-content')).not.toHaveTextContent('$x^2 + y^2 = z^2$');
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   }, 15000);
 
   it.each([
     { name: 'bare', opener: '```' },
     { name: 'typed', opener: '```ts' },
   ])('does not render math previews inside $name code fences', async ({ opener }) => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1801,14 +1784,14 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     expect(editor.querySelector('[data-fence="math"]')).toBeNull();
     expect(editor.querySelector('.cm-hackmd-rich-math-inline')).toBeNull();
     expect(editor).toHaveTextContent('Inline $x^2$ should stay raw here.');
   });
 
   it('reveals raw math source on the active line', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Inline math $x^2$ should be raw while active.',
       '',
@@ -1820,13 +1803,13 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     expect(editor.querySelector('.cm-hackmd-rich-math-inline')).toBeNull();
     expect(editor).toHaveTextContent('Inline math $x^2$ should be raw while active.');
   });
 
   it('renders Mermaid fences as sanitized diagram previews without changing source', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1846,7 +1829,7 @@ describe('MarkdownEditor', () => {
       return target as HTMLElement;
     }, { timeout: 8000 });
     expect(diagram.innerHTML).not.toMatch(/<script|onload=/i);
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it.each([
@@ -1890,7 +1873,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('reveals rich preview source when keyboard navigation enters the block', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Before',
       '```mermaid',
@@ -1916,7 +1899,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('styles JavaScript fenced code through CodeMirror without a reader renderer', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '```javascript',
       'const value = "readerless";',
@@ -1926,13 +1909,13 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-fenced-code')).not.toBeNull());
     expect(editor.querySelector('.cm-hackmd-fallback-block')).toBeNull();
   });
 
   it('keeps unsupported code fences editable without fallback widgets', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '```python',
       'print("still editable")',
@@ -1942,13 +1925,13 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-fenced-code')).not.toBeNull());
     expect(editor.querySelector('.cm-hackmd-fallback-block')).toBeNull();
   });
 
   it('keeps an unclosed container opener and colons at the end of text visible', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = ['Intro', '', ':::warning', 'Body ends with:::', 'More'].join('\n');
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
@@ -1963,7 +1946,7 @@ describe('MarkdownEditor', () => {
   });
 
   it('shows spoilers with their summary, as hackmd.io shows the collapsed section', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -1993,11 +1976,11 @@ describe('MarkdownEditor', () => {
     expect(lines()[6]!.querySelector('.cm-hackmd-spoiler-disclosure-open')).not.toBeNull();
     expect(lines()[10]).toHaveTextContent(/^Details$/);
     expect(lines()[14]!.querySelector('.cm-hackmd-inline-spoiler')).toHaveTextContent(/^secret$/);
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('shows bracketed text as a link only when a definition gives it a URL', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       'Intro',
       '',
@@ -2015,12 +1998,12 @@ describe('MarkdownEditor', () => {
   });
 
   it('shows front matter as a metadata panel without reading its YAML as markdown', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = ['---', 'title: Hello', 'tags: [a, b] :smile:', '---', '', 'Body'].join('\n');
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     const lines = () => Array.from(editor.querySelectorAll<HTMLElement>('.cm-line'));
 
     await waitFor(() => expect(lines()[0]).toHaveTextContent('Metadata'));
@@ -2030,16 +2013,16 @@ describe('MarkdownEditor', () => {
     expect(lines()[2]).toHaveTextContent('tags: [a, b] :smile:');
     expect(lines()[2].querySelector('.cm-hackmd-link, .cm-hackmd-rich-emoji')).toBeNull();
     expect(editor.querySelector('.cm-hackmd-h2')).toBeNull();
-    expect(ref.current?.getMarkdown()).toBe(markdown);
+    expect(ref.current?.getText()).toBe(markdown);
   });
 
   it('reveals only the link under the cursor, not every link on its line', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = 'See [one](https://one.example) and [two](https://two.example) here.';
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     const view = EditorView.findFromDOM(editor.querySelector('.cm-editor')!)!;
     const line = () => editor.querySelector('.cm-line')!.textContent;
 
@@ -2056,18 +2039,18 @@ describe('MarkdownEditor', () => {
   });
 
   it('decorates active autolinks as source-safe links', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = 'Autoconverted link https://hackmd.io/features';
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-autolink')).not.toBeNull());
   });
 
   it('keeps CSV fence options as raw fenced code source', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       '```csvpreview {header="true" delimiter="."}',
       'firstName.lastName',
@@ -2078,14 +2061,14 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-fenced-code')).not.toBeNull());
     expect(editor.querySelector('.cm-hackmd-fence-meta')).toBeNull();
     expect(editor).toHaveTextContent('{header="true" delimiter="."}');
   });
 
   it('decorates HFM syntax outside the initial active line', async () => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
     const markdown = [
       ...Array.from({ length: 18 }, (_, index) => `Plain line ${index + 1}`),
       ':::warning',
@@ -2096,15 +2079,15 @@ describe('MarkdownEditor', () => {
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
     await waitFor(() => expect(editor.querySelector('.cm-hackmd-container-warning')).not.toBeNull());
   });
 
   it.each(hfmFixtures)('keeps HFM fixture editable and byte-preserved: $name', async ({ markdown }) => {
-    const ref = createRef<MarkdownEditorHandle>();
+    const ref = createRef<Editor>();
 
     render(<MarkdownEditor ref={ref} value={markdown} onChange={vi.fn()} />);
 
-    await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
+    await waitFor(() => expect(ref.current?.getText()).toBe(markdown));
   });
 });

@@ -9,6 +9,15 @@ export type Editor = {
   replaceText: (before: string, after: string) => boolean;
   /** The letters it uses with ⌘ (Ctrl on Windows and Linux), such as `b` for bold; null when it may use any. */
   shortcutLetters: (platform: string) => ReadonlySet<string> | null;
+  focus: () => void;
+  /** Puts `text` in place of the selection, and the cursor after it. */
+  insertText: (text: string) => void;
+  /** Opens its own search. */
+  openSearch: () => void;
+  /** Scrolls to the first place with this text and marks it for a moment; false when there is none. */
+  revealText: (query: string) => boolean;
+  /** Marks `[from, to)` if it still holds `expectedText`, else the first match of `expectedText`. */
+  revealRange: (from: number, to: number, expectedText: string) => boolean;
 };
 
 /** Marks an editor's element while the editor is registered. */

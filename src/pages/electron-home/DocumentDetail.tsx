@@ -32,7 +32,8 @@ import {
   Trash2,
 } from 'lucide-react';
 
-import { MarkdownEditor, type MarkdownEditorHandle, type MarkdownEditorProps } from '@/components/MarkdownEditor';
+import { MarkdownEditor, type MarkdownEditorProps } from '@/components/MarkdownEditor';
+import type { Editor } from '@/core/editors';
 import { useAiInline } from '@/features/ai-inline/useAiInline';
 import { useDictation } from '@/features/dictation/useDictation';
 import { useNoteLinks } from '@/features/note-links/useNoteLinks';
@@ -468,7 +469,7 @@ function ActiveDocumentDetail({
   status: DocumentDetailStatus;
 }) {
   const actions = useDocumentActions();
-  const editorRef = useRef<MarkdownEditorHandle | null>(null);
+  const editorRef = useRef<Editor | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lastHandledAttachImageRequestRef = useRef(0);
   const lastHandledFocusRequestRef = useRef(0);
@@ -530,11 +531,11 @@ function ActiveDocumentDetail({
   const viewFrameRef = useRef<HTMLDivElement>(null);
   const view = uri ? documentViews.find(({ id }) => id === documentState.view) : undefined;
   const viewedDocument = useMemo(() => (uri ? { uri, title, text: content } : null), [uri, title, content]);
-  const editorTaskRef = useRef<((editor: MarkdownEditorHandle) => void) | null>(null);
+  const editorTaskRef = useRef<((editor: Editor) => void) | null>(null);
   /** Runs `task` in the editor, going back to it from a view first. Returns false when there is no editor. */
-  const withEditor = useCallback((task: (editor: MarkdownEditorHandle) => void) => {
+  const withEditor = useCallback((task: (editor: Editor) => void) => {
     const editor = editorRef.current;
-    if (editor?.getContentDOM()) {
+    if (editor) {
       task(editor);
       return true;
     }
@@ -544,8 +545,8 @@ function ActiveDocumentDetail({
     return true;
   }, [view, onShowView]);
   // The editor's ref callback is the readiness signal; no delayed focus retries.
-  const handleEditorRequests = useCallback((handle: MarkdownEditorHandle | null) => {
-    if (!handle?.getContentDOM()) return;
+  const handleEditorRequests = useCallback((handle: Editor | null) => {
+    if (!handle) return;
     if (layout.focusRequestId > lastHandledFocusRequestRef.current) {
       lastHandledFocusRequestRef.current = layout.focusRequestId;
       onRequestHandled?.(layout.focusRequestId);
@@ -604,10 +605,10 @@ function ActiveDocumentDetail({
       if (!found) notFound();
     })) notFound();
   }, [withEditor]);
-  const setEditorRef = useCallback((handle: MarkdownEditorHandle | null) => {
+  const setEditorRef = useCallback((handle: Editor | null) => {
     editorRef.current = handle;
     handleEditorRequests(handle);
-    if (!handle?.getContentDOM()) return;
+    if (!handle) return;
     const task = editorTaskRef.current;
     editorTaskRef.current = null;
     task?.(handle);
@@ -1189,7 +1190,7 @@ function DocumentBody({
   onAttachImage: (file: File, placeholder: string) => Promise<unknown>;
   onContentChange: (content: string) => void;
   onOpenExternal: (url: string) => void;
-  setEditorRef: (handle: MarkdownEditorHandle | null) => void;
+  setEditorRef: (handle: Editor | null) => void;
 }) {
   return (
     <MarkdownEditor
