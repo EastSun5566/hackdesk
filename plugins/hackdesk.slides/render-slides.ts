@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import katex from 'katex';
 import MarkdownIt, { type StateBlock, type StateInline } from 'markdown-it';
 
-import type { Slide, SlideDeck } from '@/lib/slides';
+import type { Slide, SlideDeck } from './deck';
 
 // `.slide:` and `.element:` comments may set only these attributes.
 const COMMENT_ATTRIBUTE = /^(?:data-[\w-]+|id|class|style)$/i;

@@ -2,6 +2,9 @@ import type { ComponentType } from 'react';
 
 import type { CommandHandler } from './commands';
 
+/** Splits a note into its front matter and the text after it, as HackDesk reads it. */
+export { splitFrontMatter } from '@/lib/front-matter';
+
 /**
  * `@hackdesk/plugin`: all a plugin may import from HackDesk (RFC 0001, API v1). It grows with the
  * API; this is the part that exists.

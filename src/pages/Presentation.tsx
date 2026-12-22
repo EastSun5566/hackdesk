@@ -7,35 +7,15 @@ import RevealHighlight from 'reveal.js/plugin/highlight';
 import { Maximize2, Minimize2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { parseSlides, type SlideTheme } from '@/lib/slides';
-
-import { renderSlides } from './presentation/render-slides';
-
-// Loaded as text: the remote font imports some themes have would fail the whole stylesheet here.
-const THEME_STYLES: Record<SlideTheme, () => Promise<{ default: string }>> = {
-  black: () => import('reveal.js/theme/black.css?inline'),
-  white: () => import('reveal.js/theme/white.css?inline'),
-  league: () => import('reveal.js/theme/league.css?inline'),
-  beige: () => import('reveal.js/theme/beige.css?inline'),
-  sky: () => import('reveal.js/theme/sky.css?inline'),
-  night: () => import('reveal.js/theme/night.css?inline'),
-  serif: () => import('reveal.js/theme/serif.css?inline'),
-  simple: () => import('reveal.js/theme/simple.css?inline'),
-  solarized: () => import('reveal.js/theme/solarized.css?inline'),
-  blood: () => import('reveal.js/theme/blood.css?inline'),
-  moon: () => import('reveal.js/theme/moon.css?inline'),
-  dracula: () => import('reveal.js/theme/dracula.css?inline'),
-  'black-contrast': () => import('reveal.js/theme/black-contrast.css?inline'),
-  'white-contrast': () => import('reveal.js/theme/white-contrast.css?inline'),
-};
+// The slides plugin's own window, here until a plugin can open one.
+import { parseSlides } from '../../plugins/hackdesk.slides/deck';
+import { renderSlides } from '../../plugins/hackdesk.slides/render-slides';
+import { loadThemeStyle } from '../../plugins/hackdesk.slides/themes';
 
 const ESCAPE_KEY = 27;
 const F_KEY = 70;
 /** The full screen button shows while the pointer moves, then fades so it never sits on a talk. */
 const CONTROLS_IDLE_MS = 2000;
-
-/** Drops `@import`s of web fonts, which the app does not load; the theme falls back to system fonts. */
-const withoutRemoteImports = (css: string) => css.replace(/@import\s*(?:url\()?\s*["']?https?:[^;]*;/g, '');
 
 /**
  * The presentation window: the note it was opened with, as reveal.js slides, filling the window it
@@ -109,7 +89,7 @@ export default function Presentation() {
       document.title = slides.title ?? deck.title ?? 'Presentation';
       if (slides.lang) element.lang = slides.lang;
       const theme = document.createElement('style');
-      theme.textContent = withoutRemoteImports((await THEME_STYLES[slides.theme]()).default);
+      theme.textContent = await loadThemeStyle(slides.theme);
       if (cancelled) return;
       document.head.append(theme);
 

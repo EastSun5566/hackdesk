@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseSlides } from '@/lib/slides';
-
+import { parseSlides } from './deck';
 import { renderSlides } from './render-slides';
 
 const render = (markdown: string) => renderSlides(parseSlides(markdown));

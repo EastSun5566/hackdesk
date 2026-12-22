@@ -32,7 +32,7 @@ export default defineConfig({
           // Let jsdom own Web Storage instead of Node's file-backed globals.
           execArgv: ['--no-experimental-webstorage'],
           setupFiles: ['./src/test/setup.ts'],
-          include: ['src/**/*.test.{ts,tsx}'],
+          include: ['src/**/*.test.{ts,tsx}', 'plugins/**/*.test.{ts,tsx}'],
           exclude: ['src/test/**'],
         },
       },
@@ -42,6 +42,7 @@ export default defineConfig({
       reportsDirectory: '.local/coverage',
       include: [
         'src/**/*.{ts,tsx}',
+        'plugins/**/*.{ts,tsx}',
         'electron/src/**/*.ts',
         'scripts/**/*.ts',
         'docs/.vitepress/**/*.ts',
