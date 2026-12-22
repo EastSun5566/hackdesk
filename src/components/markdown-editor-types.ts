@@ -12,10 +12,6 @@ export type MarkdownEditorHandle = {
   getContentDOM: () => HTMLElement | null;
   getMarkdown: () => string;
   insertText: (text: string) => void;
-  /** The main selection; an empty selection has `from === to`. */
-  getSelection: () => { from: number; to: number; text: string };
-  /** Replaces `from..to` only while it still reads `expected`; false means the note changed meanwhile. */
-  replaceRange: (from: number, to: number, expected: string, text: string) => boolean;
   /** Opens the inline AI menu on the selection, or on the whole note; false when AI is unavailable. */
   openAiMenu: () => boolean;
   /** Starts dictating at the selection, or stops and inserts; false when dictation is unavailable. */

@@ -31,12 +31,13 @@ import { toDocumentText } from '@/core/documents/document';
 import { minimalChange } from '@/core/documents/minimal-change';
 import { openDocument } from '@/core/documents/open-documents';
 import { createReplica } from '@/core/documents/replica';
-import { registerEditorNavigationKeymap } from '@/lib/editor-navigation-keymap';
+import { registerEditor } from '@/core/editors';
 import { resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import { toCodeMirrorKeys } from '@/lib/keyboard-shortcuts';
 import type { EditorMode } from '@/lib/settings';
 import type { ResolvedThemeMode } from '@/lib/themes';
 import type { LocalImageContext } from '@/lib/local-image';
+import { createImageUploadPlaceholder, IMAGE_UPLOAD_PROGRESS_TEXT } from '@/lib/markdown-image';
 import { ActionShortcutContext } from '@/pages/electron-home/ActionShortcutContext';
 import { markdownFences } from '@/pages/electron-home/built-in-plugins';
 import { readFocusEditorOnOpen } from '@/pages/electron-home/note-focus-preference';
@@ -61,12 +62,12 @@ import {
   scheduleInitialRevealClear,
 } from './initial-reveal';
 import { createHackmdPreviewTheme } from './hackmd-preview-theme';
-import { createImageUploadPlaceholder, IMAGE_UPLOAD_PROGRESS_TEXT } from './markdown-image';
 import { emphasisPairSpace } from './emphasis-pairs';
 import { createHackdeskSearchPanel } from './hackmd-search-panel';
 import { hackmdLinkOpenAffordance } from './preview-links';
 import { hackmdRichPreviewNavigation } from './rich-preview-navigation';
 import { hackmdRichPreviewWidgets } from './rich-preview-widgets';
+import { getShortcutLetters } from './shortcut-letters';
 import { treeProgressPlugin } from './tree-progress';
 import { editorHistoryKeymap } from './history-keymap';
 import { editorStatusExtension } from './editor-status-extension';
@@ -424,7 +425,19 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
         onOpenLinkRef,
       });
 
-      const unregisterNavigationKeymap = registerEditorNavigationKeymap(view.dom, () => view.state.facet(keymap));
+      const unregisterEditor = registerEditor(view.dom, {
+        getText: () => view.state.doc.toString(),
+        getSelection: () => {
+          const { from, to } = view.state.selection.main;
+          return { from, to, text: view.state.sliceDoc(from, to) };
+        },
+        replaceText: (before, after) => {
+          if (view.state.doc.toString() !== before) return false;
+          view.dispatch({ changes: minimalChange(before, after), userEvent: 'input' });
+          return true;
+        },
+        shortcutLetters: platform => getShortcutLetters(view, platform),
+      });
       runtime.view = view;
       runtime.appliedEditorMode = 'standard';
       runtime.appliedResolvedMode = runtime.resolvedMode;
@@ -439,7 +452,7 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
       return () => {
         runtime.editorModeRequestId += 1;
         clearInitialRevealWithRuntime(runtime);
-        unregisterNavigationKeymap();
+        unregisterEditor();
         view.destroy();
         if (runtime.view === view) {
           runtime.view = null;
@@ -513,23 +526,6 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
           selection: { anchor: selection.from + text.length },
         });
         view.focus();
-      },
-      getSelection() {
-        const view = runtime.view;
-        if (!view) return { from: 0, to: 0, text: '' };
-        const { from, to } = view.state.selection.main;
-        return { from, to, text: view.state.sliceDoc(from, to) };
-      },
-      replaceRange(from: number, to: number, expected: string, text: string) {
-        const view = runtime.view;
-        if (!view || to > view.state.doc.length || view.state.sliceDoc(from, to) !== expected) return false;
-        view.dispatch({
-          changes: { from, to, insert: text },
-          selection: { anchor: from, head: from + text.length },
-          scrollIntoView: true,
-        });
-        view.focus();
-        return true;
       },
       openAiMenu() {
         const view = runtime.view;

@@ -1,10 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { registerEditorNavigationKeymap } from '@/lib/editor-navigation-keymap';
+import { registerEditor, type Editor } from '@/core/editors';
 import { allocateNavigationCodes, collectNavigationTargets, isNavigationVisible, navigationHintPositions, navigateToTarget, safeNavigationLetters } from './keyboard-navigation';
 
 function visibleRect<T extends HTMLElement>(element: T, top = 40) {
   vi.spyOn(element as HTMLElement, 'getBoundingClientRect').mockReturnValue(new DOMRect(40, top, 100, 30));
   return element;
+}
+function mountEditor(letters: ReadonlySet<string> | null) {
+  const root = document.body.appendChild(document.createElement('div'));
+  const typing = root.appendChild(document.createElement('div'));
+  const editor = { getText: () => '', getSelection: () => ({ from: 0, to: 0, text: '' }), replaceText: () => false, shortcutLetters: vi.fn<Editor['shortcutLetters']>(() => letters) };
+  registerEditor(root, editor);
+  return { editor, typing };
 }
 afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 
@@ -43,13 +50,12 @@ describe('navigation codes', () => {
   it('never allocates native, app, custom or installed editor bindings', () => {
     const mac = safeNavigationLetters('darwin', { 'new-note':'mod+i,mod+j' }, true, null);
     expect(mac).not.toMatch(/[acvxyzfhmpqwerij]/);
-    const editor=document.createElement('div');editor.dataset.editorMode='standard';
-    registerEditorNavigationKeymap(editor,()=>[[{key:'Mod-u'},{mac:'Meta-d',key:'Ctrl-d'}]]);
-    expect(safeNavigationLetters('darwin', {},true,editor)).not.toMatch(/[ud]/);
-    editor.dataset.editorMode='vim';
-    expect(safeNavigationLetters('win32',{},true,editor)).toBe('');
-    registerEditorNavigationKeymap(editor,()=>[[{any:()=>false}]]);
-    expect(safeNavigationLetters('darwin',{},true,editor)).toBe('');
+    const { editor, typing } = mountEditor(new Set(['u', 'd']));
+    expect(safeNavigationLetters('darwin', {},true,typing)).not.toMatch(/[ud]/);
+    expect(safeNavigationLetters('darwin', {},true,typing)).toMatch(/[g]/);
+    editor.shortcutLetters.mockReturnValue(null);
+    expect(safeNavigationLetters('darwin',{},true,typing)).toBe('');
+    expect(editor.shortcutLetters).toHaveBeenLastCalledWith('darwin');
   });
   it.each(['darwin', 'win32', 'linux'])('reserves plain primary chords without excluding modified-only chords on %s', platform => {
     const letters = safeNavigationLetters(platform, { 'new-note': 'mod+shift+l' }, true, null);
@@ -60,13 +66,6 @@ describe('navigation codes', () => {
     expect(allocateNavigationCodes(ids, safeNavigationLetters(platform, {}, true, null), new Map())?.size).toBe(40);
     expect(safeNavigationLetters(platform, { 'new-note': 'mod+l' }, true, null)).not.toContain('l');
     expect(safeNavigationLetters(platform, {}, true, null)).not.toContain('j');
-    const editor = document.createElement('div');
-    editor.dataset.editorMode = 'standard';
-    registerEditorNavigationKeymap(editor, () => [[{ key: 'Mod-Shift-l' }, { key: 'Mod-Alt-g' }, { key: 'Mod-i' }]]);
-    const editorLetters = safeNavigationLetters(platform, {}, true, editor);
-    expect(editorLetters).toContain('l');
-    expect(editorLetters).toContain('g');
-    expect(editorLetters).not.toContain('i');
   });
 });
 
@@ -79,6 +78,14 @@ describe('visible navigation targets', () => {
     const save=targets.at(-1)!;const click=vi.fn();save.element.onclick=click;
     expect(navigateToTarget(save)).toBe(true);expect(save.element).toHaveFocus();expect(click).not.toHaveBeenCalled();
     const note=targets[2];note.element.onclick=click;navigateToTarget(note);expect(click).toHaveBeenCalledOnce();
+  });
+  it('goes to what takes the focus in the editor region, or to the region while nothing does', () => {
+    document.body.innerHTML = '<section data-document-pane-id="left"><section data-hackdesk-focus="editor" data-navigation-editor-id="t1"><div data-hackdesk-focus-target="true"></div></section></section>';
+    const region = visibleRect(document.querySelector<HTMLElement>('[data-hackdesk-focus]')!);
+    const view = visibleRect(document.querySelector<HTMLElement>('[data-hackdesk-focus-target]')!);
+    expect(collectNavigationTargets({}, 'darwin', true)).toEqual([expect.objectContaining({ id: 'editor:left:t1', element: view })]);
+    view.remove();
+    expect(collectNavigationTargets({}, 'darwin', true)).toEqual([expect.objectContaining({ id: 'editor:left:t1', element: region })]);
   });
   it('excludes hidden, disabled, clipped, covered and offscreen targets', () => {
     const button=visibleRect(document.createElement('button'));document.body.append(button);

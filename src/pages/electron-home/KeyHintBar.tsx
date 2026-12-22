@@ -1,5 +1,6 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 
+import { editorAt } from '@/core/editors';
 import { getResolvedActionShortcut, type ElectronActionContext } from '@/lib/electron-actions';
 import { useEditorStatus, type EditorStatusSnapshot } from '@/lib/editor-status-store';
 import { getKeyHints, type KeyHint, type KeyHintContext } from '@/lib/key-hints';
@@ -146,7 +147,7 @@ export function KeyHintBar({
     const focus = () => setContext(current => currentContext(current));
     const keydown = (event: KeyboardEvent) => {
       if (MODIFIERS.has(event.key) || event.metaKey || event.ctrlKey || event.altKey) { settle(); return; }
-      if (!(event.target instanceof HTMLElement) || !event.target.closest('.cm-editor')) return;
+      if (!(event.target instanceof HTMLElement) || !editorAt(event.target)) return;
       setTyping(true);
       window.clearTimeout(timer);
       timer = window.setTimeout(() => setTyping(false), TYPING_PAUSE_MS);

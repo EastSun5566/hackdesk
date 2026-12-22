@@ -123,7 +123,8 @@ export function queryRenderedNoteTitle(title: string) {
 
 /** Types into the open note so it has unsaved changes. */
 export async function editNote(text = ' edited') {
-  const editor = await screen.findByTestId('hackmd-markdown-editor');
+  // The first editor in a test file waits for its code to load.
+  const editor = await screen.findByTestId('hackmd-markdown-editor', {}, { timeout: 5_000 });
   await waitFor(() => expect(editor.querySelector('.cm-editor')).not.toBeNull());
   const view = EditorView.findFromDOM(editor.querySelector<HTMLElement>('.cm-editor')!)!;
   act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: text } }));

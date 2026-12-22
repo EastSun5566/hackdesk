@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { registerEditor, type Editor } from '@/core/editors';
 import type { ElectronActionContext } from '@/lib/electron-actions';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 
@@ -13,6 +14,9 @@ const actionContext = {
   openTabCount: 1, paneCount: 1, activePaneTabCount: 1, activePaneTabsToLeftCount: 0, activePaneTabsToRightCount: 0,
   selectedFolderId: null, canModifySelectedFolder: false, inspectorCollapsed: true, navigatorCollapsed: false,
 } as unknown as ElectronActionContext;
+
+const testEditor: Editor = { getText: () => '', getSelection: () => ({ from: 0, to: 0, text: '' }), replaceText: () => false, shortcutLetters: () => null };
+const registerTestEditor = (element: HTMLElement | null) => { if (element) registerEditor(element, testEditor); };
 
 function setup({ shortcuts, characterShortcutsEnabled = true, platform = 'darwin', splitStatusLine = false, ...rest }: {
   shortcuts?: ShortcutOverrides;
@@ -30,7 +34,7 @@ function setup({ shortcuts, characterShortcutsEnabled = true, platform = 'darwin
         <input name="noteSearch" aria-label="Search notes" />
         <button type="button" role="treeitem">Plan</button>
       </div>
-      <div data-hackdesk-focus="editor"><div className="cm-editor"><div role="textbox" tabIndex={0} aria-label="Note" /></div></div>
+      <div data-hackdesk-focus="editor"><div ref={registerTestEditor}><div role="textbox" tabIndex={0} aria-label="Note" /></div></div>
       <KeyHintBar
         actionContext={actionContext}
         shortcuts={shortcuts}

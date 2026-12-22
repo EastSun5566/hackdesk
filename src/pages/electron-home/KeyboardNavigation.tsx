@@ -55,7 +55,7 @@ export function KeyboardNavigation({ workspaceKey, shortcuts: configuredShortcut
       if ((!workspaceKey && !scope) || hasWorkbenchPopup(scope ?? undefined) || document.querySelector('[data-hackdesk-dragging="true"]')) { clear(); return; }
       origin = document.activeElement;
       if (origin?.closest('[data-shortcut-recording="true"]')) { clear(); return; }
-      letters = safeNavigationLetters(platform, shortcuts, characterEnabled, origin?.closest<HTMLElement>('.cm-editor') ?? null);
+      letters = safeNavigationLetters(platform, shortcuts, characterEnabled, origin);
       // Controls that show only on demand appear first, so they get codes and the target list stays put.
       document.documentElement.dataset.navigationHints = 'true';
       const targets = signature();
@@ -81,7 +81,7 @@ export function KeyboardNavigation({ workspaceKey, shortcuts: configuredShortcut
       if (!shown || suspended) return;
       const targets = signature();
       if (getSettingsNavigationRoot() !== scope || document.activeElement !== origin || targets.length !== hints.length || targets.some((target, index) => target.id !== hints[index].id || target.element !== hints[index].element)
-        || letters !== safeNavigationLetters(platform, shortcuts, characterEnabled, origin?.closest<HTMLElement>('.cm-editor') ?? null)) { clear(); return; }
+        || letters !== safeNavigationLetters(platform, shortcuts, characterEnabled, origin)) { clear(); return; }
       const next = hints.map(hint => ({ ...hint, rect: navigationRect(hint.element) }));
       if (next.some((hint, index) => ['left', 'top', 'width', 'height'].some(key => hint.rect[key as keyof DOMRect] !== hints[index].rect[key as keyof DOMRect]))) {
         hints = next; publish();

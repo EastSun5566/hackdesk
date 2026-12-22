@@ -1,4 +1,4 @@
-import { readEditorNavigationKeymap } from '@/lib/editor-navigation-keymap';
+import { editorAt } from '@/core/editors';
 import { ELECTRON_ACTIONS, getResolvedActionShortcut, resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import type { ElectronActionId } from '@/lib/electron-api';
 import { isMacPlatform, parseShortcutConfig, type ShortcutOverrides } from '@/lib/keyboard-shortcuts';
@@ -9,7 +9,9 @@ export type NavigationHint = NavigationTarget & { code: string; rect: DOMRect };
 const ALPHABET = 'asdfghjklqwertyuiopzxcvbnm';
 // Native edit/window/application roles and common OS shortcuts, independent of user overrides.
 const NATIVE_LETTERS = 'acvxyzfhmpqwer';
-const TARGET_SELECTOR = '[data-workspace-navigation-id], [role="tab"][data-navigation-tab-id], [role="treeitem"], input[name="noteSearch"], [data-hackdesk-focus="editor"], [data-hackdesk-focus="editor"] .cm-content, [data-navigation-toolbar]';
+// What takes the focus in the editor's region: the editor's text, or a plugin's view of the note.
+const EDITOR_TARGET_SELECTOR = '[data-hackdesk-focus="editor"] [data-hackdesk-focus-target="true"]';
+const TARGET_SELECTOR = `[data-workspace-navigation-id], [role="tab"][data-navigation-tab-id], [role="treeitem"], input[name="noteSearch"], [data-hackdesk-focus="editor"], ${EDITOR_TARGET_SELECTOR}, [data-navigation-toolbar]`;
 
 export function navigationRect(element: HTMLElement) {
   const rect = element.getBoundingClientRect();
@@ -58,7 +60,7 @@ export function collectNavigationTargets(shortcuts: ShortcutOverrides | undefine
   const targets: NavigationTarget[] = [];
   const ids = new Set<string>();
   for (const element of document.querySelectorAll<HTMLElement>(TARGET_SELECTOR)) {
-    if (element.matches('[data-hackdesk-focus="editor"]') && element.querySelector('.cm-content')) continue;
+    if (element.matches('[data-hackdesk-focus="editor"]') && element.querySelector(EDITOR_TARGET_SELECTOR)) continue;
     if (!isNavigationVisible(element)) continue;
     const pane = element.closest<HTMLElement>('[data-document-pane-id]')?.dataset.documentPaneId ?? '';
     const treeRow = element.closest<HTMLElement>('[data-folder-tree-row-id]')?.dataset.folderTreeRowId;
@@ -67,7 +69,7 @@ export function collectNavigationTargets(shortcuts: ShortcutOverrides | undefine
     const toolbar = element.closest('[role="toolbar"]')?.getAttribute('aria-label') ?? element.closest<HTMLElement>('[data-hackdesk-focus]')?.dataset.hackdeskFocus ?? '';
     const action = element.dataset.navigationAction as ElectronActionId | undefined;
     const id = workspace ? `workspace:${workspace}` : tab ? `tab:${tab}` : treeRow ? `tree:${treeRow}`
-      : element.matches('.cm-content, [data-hackdesk-focus="editor"]') ? `editor:${pane}:${element.closest('[data-navigation-editor-id]')?.getAttribute('data-navigation-editor-id') ?? ''}`
+      : element.matches(`[data-hackdesk-focus="editor"], ${EDITOR_TARGET_SELECTOR}`) ? `editor:${pane}:${element.closest('[data-navigation-editor-id]')?.getAttribute('data-navigation-editor-id') ?? ''}`
         : element.matches('input') ? 'finder' : `toolbar:${pane}:${toolbar}:${action ?? element.getAttribute('aria-label')}`;
     if (ids.has(id)) continue;
     ids.add(id);
@@ -77,7 +79,7 @@ export function collectNavigationTargets(shortcuts: ShortcutOverrides | undefine
   return targets;
 }
 
-export function safeNavigationLetters(platform: string, shortcuts: ShortcutOverrides | undefined, characterEnabled: boolean, editor: HTMLElement | null) {
+export function safeNavigationLetters(platform: string, shortcuts: ShortcutOverrides | undefined, characterEnabled: boolean, focused: Element | null) {
   const mac = isMacPlatform(platform);
   const blocked = new Set(NATIVE_LETTERS);
   for (const action of ELECTRON_ACTIONS) {
@@ -86,26 +88,11 @@ export function safeNavigationLetters(platform: string, shortcuts: ShortcutOverr
       if ((mac ? binding.meta && !binding.ctrl : binding.ctrl && !binding.meta) && !binding.shift && !binding.alt) blocked.add(binding.key.toLowerCase());
     }
   }
+  const editor = editorAt(focused);
   if (editor) {
-    const mode = editor.dataset.editorMode;
-    if (editor.dataset.editorModeLoading === 'true') return '';
-    // Modal adapters handle some keys outside CodeMirror's public keymap facet.
-    // Their Ctrl bindings must win on Windows/Linux, where Ctrl is also primary.
-    if (!mac && mode && mode !== 'standard') return '';
-    const keymaps = readEditorNavigationKeymap(editor);
-    if (!keymaps) return '';
-    for (const bindings of keymaps) {
-      for (const binding of bindings) {
-        if (binding.any) return ''; // An opaque handler cannot safely be predicted.
-        const value = (mac ? binding.mac : platform === 'win32' ? binding.win : binding.linux) ?? binding.key;
-        for (const stroke of value?.split(' ') ?? []) {
-          const parts = stroke.toLowerCase().split('-');
-          const primary = parts.includes('mod') || parts.includes(mac ? 'meta' : 'ctrl');
-          const additional = parts.some(part => ['shift', 'alt', mac ? 'ctrl' : 'meta'].includes(part));
-          if (primary && !additional) blocked.add(parts.at(-1)!);
-        }
-      }
-    }
+    const used = editor.shortcutLetters(platform);
+    if (!used) return ''; // Its keys can't be told from codes.
+    for (const letter of used) blocked.add(letter);
   }
   return Array.from(ALPHABET).filter(letter => !blocked.has(letter)).join('');
 }

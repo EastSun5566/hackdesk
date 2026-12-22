@@ -1,5 +1,3 @@
-import { EditorView } from '@codemirror/view';
-
 import {
   formatWorkspaceId,
   MAX_AGENT_EDITOR_TABS,
@@ -9,28 +7,24 @@ import {
   type AgentEditorTab,
 } from '@/lib/agent-bridge';
 import type { NoteSearchScope } from '@/lib/note-index';
+import { EDITOR_SELECTOR, editorAt } from '@/core/editors';
 import { formatResourceUri } from '@/core/resource-uri';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteIdentity, NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 
-const ACTIVE_EDITOR_SELECTOR = '[data-active-pane="true"] [data-hackdesk-focus="editor"] .cm-content';
-
 /** The active pane's editor, when one is open. */
-export function findActiveEditorView(root: ParentNode = document) {
-  const element = root.querySelector<HTMLElement>(ACTIVE_EDITOR_SELECTOR);
-  return element ? EditorView.findFromDOM(element) : null;
+export function getActiveEditor() {
+  return editorAt(document.querySelector(`[data-active-pane="true"] [data-hackdesk-focus="editor"] ${EDITOR_SELECTOR}`));
 }
 
 /**
  * The selection in the active pane's editor, when that editor shows `content`; otherwise null, so
  * offsets never point into other text.
  */
-export function readActiveEditorSelection(content: string, root: ParentNode = document): AgentEditorSelection | null {
-  const view = findActiveEditorView(root);
-  if (!view || view.state.doc.toString() !== content) return null;
-  const { from, to } = view.state.selection.main;
-  return { from, to, text: view.state.sliceDoc(from, to) };
+export function readActiveEditorSelection(content: string): AgentEditorSelection | null {
+  const editor = getActiveEditor();
+  return editor?.getText() === content ? editor.getSelection() : null;
 }
 
 function tabWorkspace(tab: OpenNoteTab, windowScope: NoteSearchScope | null) {

@@ -115,6 +115,10 @@ Everything is in `src/components/hackmd-live-preview/`:
   `hackmd-syntax.ts`: the highlight style. Colours come from theme tokens in `src/lib/themes.ts`
   (`--text-*`, `--background-*`, `--code-*`); never hard-code a colour that must work in both modes.
 
+The workbench knows nothing of CodeMirror: it asks the editor for its text, selection and keys through
+`src/core/editors.ts`, and `src/test/route-boundaries.test.ts` checks that. AI, dictation and note links still reach in,
+until they attach from outside (RFC 0001, step 3).
+
 Widgets build DOM with `createElement`/`textContent`. Never assign note content to `innerHTML`
 except output from a renderer that sanitizes it (KaTeX, Mermaid with its strict config).
 

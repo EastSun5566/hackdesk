@@ -302,17 +302,20 @@ describe('useWorkbenchShortcuts', () => {
   it('leaves slash available in editors, form controls, and dialogs', () => {
     const handlers = createHandlers();
     const editor = document.createElement('div');
-    editor.className = 'cm-editor';
+    editor.dataset.hackdeskFocus = 'editor';
     const input = document.createElement('input');
     const dialog = document.createElement('div');
     dialog.setAttribute('role', 'dialog');
     const dialogButton = document.createElement('button');
     dialog.append(dialogButton);
-    document.body.append(editor, input, dialog);
+    document.body.append(editor, input);
 
     renderHook(() => useWorkbenchShortcuts(handlers));
     fireEvent.keyDown(editor, { key: '/' });
     fireEvent.keyDown(input, { key: '/' });
+    expect(handlers.runAction).not.toHaveBeenCalled();
+
+    document.body.append(dialog);
     fireEvent.keyDown(dialogButton, { key: '/' });
 
     expect(handlers.runAction).not.toHaveBeenCalled();
@@ -511,7 +514,7 @@ describe('useWorkbenchShortcuts', () => {
     const openLeaderMenu = vi.fn();
     const handlers = createHandlers({ openLeaderMenu });
     const { rerender } = renderHook((props: WorkbenchShortcutHandlers) => useWorkbenchShortcuts(props), { initialProps: handlers });
-    document.body.innerHTML = '<button role="treeitem">Plan</button><button>Refresh</button><input aria-label="Search"><div class="cm-editor"><div contenteditable="true">Note</div></div>';
+    document.body.innerHTML = '<button role="treeitem">Plan</button><button>Refresh</button><input aria-label="Search"><div data-hackdesk-focus="editor"><div contenteditable="true">Note</div></div>';
     const press = (target: Element) => fireEvent.keyDown(target, { key: ' ' });
 
     expect(press(document.querySelector('[role="treeitem"]')!)).toBe(false);
@@ -533,7 +536,7 @@ describe('useWorkbenchShortcuts', () => {
   it('opens the leader menu with ⌘J anywhere, including the editor', () => {
     const runAction = vi.fn(() => true);
     renderHook(() => useWorkbenchShortcuts(createHandlers({ runAction })));
-    document.body.innerHTML = '<div class="cm-editor"><div contenteditable="true">Note</div></div>';
+    document.body.innerHTML = '<div data-hackdesk-focus="editor"><div contenteditable="true">Note</div></div>';
     fireEvent.keyDown(document.querySelector('[contenteditable]')!, { key: 'j', metaKey: true });
     expect(runAction).toHaveBeenCalledWith('open-leader-menu');
     document.body.innerHTML = '';

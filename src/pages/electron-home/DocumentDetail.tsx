@@ -55,7 +55,7 @@ import type { FolderTree } from '@/lib/hackmd-folders';
 import { hasSlideType } from '@/lib/slides';
 import type { EditorMode } from '@/lib/settings';
 import { cn } from '@/lib/utils';
-import { createImageUploadPlaceholder } from '@/components/hackmd-live-preview/markdown-image';
+import { createImageUploadPlaceholder } from '@/lib/markdown-image';
 
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { EmptyState, PanelHeader, PanelShell, ToolbarDropdownMoreTrigger, ToolbarIconButton } from './interaction-primitives';
@@ -74,7 +74,7 @@ import { useNoteLinks } from './useNoteLinks';
 import { NoteMetadataDialog } from './NoteMetadataDialog';
 import { NoteVersionsDialog } from './NoteVersionsDialog';
 import { RenameNoteDialog } from './RenameNoteDialog';
-import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_CONTENT_WIDTH, EDITOR_SIDE_PADDING } from '@/components/hackmd-live-preview/editor-content-layout';
+import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_CONTENT_WIDTH, EDITOR_SIDE_PADDING } from '@/lib/editor-content-layout';
 import { ShareDialog } from './ShareDialog';
 import {
   FOCUS_RING_INSET_CLASS,
