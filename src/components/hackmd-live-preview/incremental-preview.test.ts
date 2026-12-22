@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { hackmdPanelSpacing } from './block-spacing';
 import { getCodeFences } from './code-fences';
+import { testFenceRenderers } from './fence-renderers.test-utils';
 import { hackmdTables } from './hackmd-tables';
 import { getOrderedListMarkerPreviews } from './list-markers';
 import { noteEmbeds } from './note-embeds/extension';
@@ -15,7 +16,7 @@ import { hackmdRichPreviewWidgets } from './rich-preview-widgets';
 // Whatever they reuse, the result must equal building from scratch.
 const extensions: Extension = [
   markdown({ base: markdownLanguage }),
-  hackmdRichPreviewWidgets(),
+  hackmdRichPreviewWidgets(testFenceRenderers),
   hackmdTables(),
   hackmdPanelSpacing(),
   noteEmbeds({ describe: async () => null, open: () => {} }),
@@ -139,7 +140,7 @@ describe('rich preview widgets', () => {
   };
 
   it('opens only the widgets on the cursor lines, and closes them when it leaves', () => {
-    let state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdown({ base: markdownLanguage }), hackmdRichPreviewWidgets()] });
+    let state = EditorState.create({ doc, selection: { anchor: doc.length }, extensions: [markdown({ base: markdownLanguage }), hackmdRichPreviewWidgets(testFenceRenderers)] });
     expect(widgetLines(state)).toEqual([1, 1, 3, 7]);
     state = state.update({ selection: { anchor: 1 } }).state;
     expect(widgetLines(state)).toEqual([3, 7]);

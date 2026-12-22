@@ -48,6 +48,27 @@ export type ViewComponent = ComponentType<{
   setState: (state: unknown) => void;
 }>;
 
+/** A code fence in a note. */
+export type Fence = {
+  /** What is between its first and last line. */
+  text: string;
+  /** What follows the language on its first line, such as `header="true" delimiter=";"`. */
+  info: string;
+  /**
+   * False when what it shows is part of a line of text. Only `math` gets that: HackDesk shows `$x$`
+   * and `$$x$$` with what a plugin has for `math` fences.
+   */
+  display: boolean;
+};
+
+/**
+ * Shows a fence in `element`, which is empty and in the page; the plugin may give it classes and
+ * styles. It runs again, with a new element, when the fence changes. When it throws, HackDesk shows
+ * the error's message in place of the fence, so it should say what is wrong with the text. A click
+ * shows the fence's source; a control in `element` stops that by stopping its `mousedown` event.
+ */
+export type FenceRenderer = (fence: Fence, element: HTMLElement) => void | Promise<void>;
+
 /** A note that links to another one. */
 export type LinkingNote = {
   /** Different for each note in a list. */
@@ -126,6 +147,12 @@ export type PluginApi = {
     active: () => PluginDocument | null;
     /** Reads a note by its URI, open or not. Fails when it can't be read. */
     open: (uri: string) => Promise<PluginDocument>;
+  };
+  markdown: {
+    fences: {
+      /** Shows code fences of a language this plugin's `plugin.json` declares, while the cursor is not in them. */
+      register: (language: string, render: FenceRenderer) => void;
+    };
   };
   slots: {
     /** Shows `component` as a slot entry this plugin's `plugin.json` declares. */

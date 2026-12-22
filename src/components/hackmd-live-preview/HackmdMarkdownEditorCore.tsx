@@ -38,6 +38,7 @@ import type { EditorMode } from '@/lib/settings';
 import type { ResolvedThemeMode } from '@/lib/themes';
 import type { LocalImageContext } from '@/lib/local-image';
 import { ActionShortcutContext } from '@/pages/electron-home/ActionShortcutContext';
+import { markdownFences } from '@/pages/electron-home/built-in-plugins';
 import { readFocusEditorOnOpen } from '@/pages/electron-home/note-focus-preference';
 import { getInitialCursor, hideInitialSelection } from './hfm-decoration-ranges';
 
@@ -154,7 +155,7 @@ const editorExtensions: Extension[] = [
   hackmdInlinePreview(),
   initialRevealExtension(),
   hackmdRichPreviewNavigation(),
-  hackmdRichPreviewWidgets(),
+  hackmdRichPreviewWidgets(markdownFences),
   hackmdPanelSpacing(),
   EditorView.lineWrapping,
   keymap.of([

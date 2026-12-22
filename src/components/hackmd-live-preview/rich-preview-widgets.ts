@@ -12,29 +12,14 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 
+import type { Fence } from '@/core/plugin-api';
+
 import { activeLinesChanged, getActiveLines, getFrontmatterRange, revealInitialSelection } from './hfm-decoration-ranges';
-import { fenceOpenPattern } from './hfm-patterns';
+import { ensureFontAwesomeCss, resolveEmojiShortcode } from './emoji-and-icons';
+import { fenceRenderers, MATH_LANGUAGE, parseFenceOpening, type FenceRenderers } from './fence-renderers';
 import { findInlineMath } from './inline-math';
-import {
-  ensureFontAwesomeCss,
-  parseCsvPreview,
-  renderMath,
-  renderMermaid,
-  resolveEmojiShortcode,
-  type CsvPreviewModel,
-} from './rich-preview-adapters';
 import { treeGrowthEffect } from './tree-progress';
 
-type FencePreview = {
-  content: string;
-  from: number;
-  language: string;
-  meta: string;
-  to: number;
-};
-
-const richFenceLanguages = new Set(['csvpreview', 'math', 'tex', 'latex', 'mermaid']);
-const mathFenceLanguages = new Set(['math', 'tex', 'latex']);
 const emojiPattern = /:([A-Za-z0-9_+-]+):/g;
 const fontAwesomeTagPattern = /<i\s+class=(["'])([^"']+)\1\s*><\/i>/gi;
 // Font Awesome 4.7 classes, as HackMD notes write them: `fa` plus `fa-*` names and modifiers.
@@ -106,21 +91,28 @@ class FontAwesomeIconWidget extends WidgetType {
   }
 }
 
-class AsyncHtmlWidget extends WidgetType {
+/** CodeMirror puts a widget in the page right after it asks for its DOM; a renderer may measure, so it waits for that. */
+async function renderFence(renderers: FenceRenderers, language: string, fence: Fence, element: HTMLElement) {
+  await Promise.resolve();
+  await renderers.render(language, fence, element);
+}
+
+/** A fence as what a plugin shows for its language. */
+class FenceWidget extends WidgetType {
   constructor(
-    private readonly className: string,
-    private readonly label: string,
-    private readonly source: string,
-    private readonly render: () => Promise<{ html: string }>,
+    private readonly renderers: FenceRenderers,
+    private readonly language: string,
+    private readonly title: string,
+    private readonly fence: Fence,
     private readonly sourceFrom: number,
   ) {
     super();
   }
 
-  eq(other: AsyncHtmlWidget): boolean {
-    return other.className === this.className
-      && other.label === this.label
-      && other.source === this.source
+  eq(other: FenceWidget): boolean {
+    return other.language === this.language
+      && other.fence.text === this.fence.text
+      && other.fence.info === this.fence.info
       && other.sourceFrom === this.sourceFrom;
   }
 
@@ -130,31 +122,25 @@ class AsyncHtmlWidget extends WidgetType {
 
   toDOM(view: EditorView): HTMLElement {
     const wrap = document.createElement('div');
-    wrap.className = this.className;
+    wrap.className = 'cm-hackmd-rich-block';
+    wrap.dataset.fence = this.language;
     wrap.setAttribute('contenteditable', 'false');
 
+    const pending = document.createElement('div');
+    pending.className = 'cm-hackmd-rich-render-pending';
+    pending.textContent = `Rendering ${this.title}...`;
     const body = document.createElement('div');
-    body.className = 'cm-hackmd-rich-render-body cm-hackmd-rich-render-pending';
-    body.textContent = `Rendering ${this.label}...`;
-    wrap.appendChild(body);
+    body.className = 'cm-hackmd-rich-render-body';
+    wrap.append(pending, body);
 
-    this.render()
-      .then((result) => {
-        if (!wrap.isConnected) {
-          return;
-        }
-        body.classList.remove('cm-hackmd-rich-render-pending');
-        body.innerHTML = result.html;
-        view.requestMeasure();
-      })
+    void renderFence(this.renderers, this.language, this.fence, body)
       .catch((error: unknown) => {
-        if (!wrap.isConnected) {
-          return;
-        }
-        body.classList.remove('cm-hackmd-rich-render-pending');
-        body.textContent = error instanceof Error ? error.message : `Unable to render ${this.label}.`;
+        body.textContent = error instanceof Error ? error.message : `Unable to render ${this.title}.`;
         wrap.classList.add('cm-hackmd-rich-render-error');
-        view.requestMeasure();
+      })
+      .finally(() => {
+        pending.remove();
+        if (wrap.isConnected) view.requestMeasure();
       });
 
     wrap.addEventListener('mousedown', (event) => focusSourceLine(event, view, this.sourceFrom));
@@ -166,78 +152,14 @@ class AsyncHtmlWidget extends WidgetType {
   }
 }
 
-class CsvPreviewWidget extends WidgetType {
-  constructor(
-    private readonly model: CsvPreviewModel,
-    private readonly sourceFrom: number,
-  ) {
-    super();
-  }
-
-  eq(other: CsvPreviewWidget): boolean {
-    return JSON.stringify(other.model) === JSON.stringify(this.model)
-      && other.sourceFrom === this.sourceFrom;
-  }
-
-  get estimatedHeight(): number {
-    const rowCount = this.model.rows.length + (this.model.header ? 1 : 0);
-    return Math.min(Math.max(rowCount * 38 + 34, 110), 420);
-  }
-
-  toDOM(view: EditorView): HTMLElement {
-    const wrap = document.createElement('div');
-    wrap.className = 'cm-hackmd-table cm-hackmd-csv-preview';
-    wrap.setAttribute('contenteditable', 'false');
-
-    const table = document.createElement('table');
-    const caption = document.createElement('caption');
-    caption.className = 'cm-hackmd-table-caption';
-    caption.textContent = 'CSV preview';
-    table.appendChild(caption);
-
-    if (this.model.header) {
-      const thead = document.createElement('thead');
-      const headerRow = document.createElement('tr');
-      for (const cell of this.model.header) {
-        const th = document.createElement('th');
-        th.setAttribute('scope', 'col');
-        th.textContent = cell;
-        headerRow.appendChild(th);
-      }
-      thead.appendChild(headerRow);
-      table.appendChild(thead);
-    }
-
-    const body = document.createElement('tbody');
-    for (const row of this.model.rows) {
-      const tableRow = document.createElement('tr');
-      for (const cell of row) {
-        const td = document.createElement('td');
-        td.textContent = cell;
-        tableRow.appendChild(td);
-      }
-      body.appendChild(tableRow);
-    }
-    table.appendChild(body);
-    const frame = document.createElement('div');
-    frame.className = 'cm-hackmd-table-frame';
-    frame.appendChild(table);
-    wrap.appendChild(frame);
-    wrap.addEventListener('mousedown', (event) => focusSourceLine(event, view, this.sourceFrom));
-    return wrap;
-  }
-
-  ignoreEvent(event: Event): boolean {
-    return event.type === 'mousedown' || event.type === 'click';
-  }
-}
-
+/** Math within a line of text. */
 class InlineMathWidget extends WidgetType {
   constructor(
+    private readonly renderers: FenceRenderers,
     private readonly source: string,
     private readonly sourceFrom: number,
     /** `$$…$$` within a line: display math, centred on a row of its own as HackMD shows it. */
-    private readonly display = false,
+    private readonly display: boolean,
   ) {
     super();
   }
@@ -247,31 +169,28 @@ class InlineMathWidget extends WidgetType {
   }
 
   toDOM(view: EditorView): HTMLElement {
-    const span = document.createElement('span');
-    span.className = 'cm-hackmd-rich-math-inline cm-hackmd-rich-math-inline-pending';
-    if (this.display) span.classList.add('cm-hackmd-rich-math-display');
-    span.setAttribute('contenteditable', 'false');
-    span.textContent = 'math';
+    const wrap = document.createElement('span');
+    wrap.className = 'cm-hackmd-rich-math-inline cm-hackmd-rich-math-inline-pending';
+    if (this.display) wrap.classList.add('cm-hackmd-rich-math-display');
+    wrap.setAttribute('contenteditable', 'false');
 
-    renderMath(this.source, { display: this.display })
-      .then((result) => {
-        if (span.isConnected) {
-          span.classList.remove('cm-hackmd-rich-math-inline-pending');
-          span.innerHTML = result.html;
-          view.requestMeasure();
-        }
-      })
+    const pending = document.createTextNode('math');
+    const body = document.createElement('span');
+    wrap.append(pending, body);
+
+    void renderFence(this.renderers, MATH_LANGUAGE, { text: this.source, info: '', display: this.display }, body)
       .catch(() => {
-        if (span.isConnected) {
-          span.classList.remove('cm-hackmd-rich-math-inline-pending');
-          span.textContent = this.source;
-          span.classList.add('cm-hackmd-rich-render-error');
-          view.requestMeasure();
-        }
+        body.textContent = this.source;
+        wrap.classList.add('cm-hackmd-rich-render-error');
+      })
+      .finally(() => {
+        pending.remove();
+        wrap.classList.remove('cm-hackmd-rich-math-inline-pending');
+        if (wrap.isConnected) view.requestMeasure();
       });
 
-    span.addEventListener('mousedown', (event) => focusSourceLine(event, view, this.sourceFrom));
-    return span;
+    wrap.addEventListener('mousedown', (event) => focusSourceLine(event, view, this.sourceFrom));
+    return wrap;
   }
 
   ignoreEvent(event: Event): boolean {
@@ -319,8 +238,8 @@ function hideActiveWidgets(all: DecorationSet, state: EditorState): DecorationSe
   });
 }
 
-export function hackmdRichPreviewWidgets(): Extension {
-  return richPreviewField;
+export function hackmdRichPreviewWidgets(renderers: FenceRenderers): Extension {
+  return [fenceRenderers.of(renderers), richPreviewField];
 }
 
 function buildRichPreviewDecorations(state: EditorState): DecorationSet {
@@ -338,24 +257,8 @@ function buildRichPreviewDecorations(state: EditorState): DecorationSet {
         fencedLineNumbers.add(lineNumber);
       }
 
-      const fence = getFencePreview(state, node.from, node.to);
-      if (!fence) {
-        return false;
-      }
-
-      if (!richFenceLanguages.has(fence.language)) {
-        return false;
-      }
-
-      const widget = getFenceWidget(fence);
-      if (!widget) {
-        return false;
-      }
-
-      ranges.push(Decoration.replace({
-        block: true,
-        widget,
-      }).range(fence.from, fence.to));
+      const fence = getFenceDecoration(state, node.from, node.to);
+      if (fence) ranges.push(fence);
       return false;
     },
   });
@@ -370,45 +273,13 @@ function buildRichPreviewDecorations(state: EditorState): DecorationSet {
   return Decoration.set(ranges, true);
 }
 
-function getFenceWidget(fence: FencePreview): WidgetType | null {
-  if (fence.language === 'csvpreview') {
-    return new CsvPreviewWidget(
-      parseCsvPreview(fence.content, parseFenceOptions(fence.meta)),
-      fence.from,
-    );
-  }
-
-  if (fence.language === 'mermaid') {
-    return new AsyncHtmlWidget(
-      'cm-hackmd-rich-block cm-hackmd-mermaid-preview',
-      'Mermaid',
-      fence.content,
-      () => renderMermaid(fence.content),
-      fence.from,
-    );
-  }
-
-  if (mathFenceLanguages.has(fence.language)) {
-    return new AsyncHtmlWidget(
-      'cm-hackmd-rich-block cm-hackmd-math-preview',
-      'math',
-      fence.content,
-      () => renderMath(fence.content, { display: true }),
-      fence.from,
-    );
-  }
-
-  return null;
-}
-
-function getFencePreview(state: EditorState, from: number, to: number): FencePreview | null {
+function getFenceDecoration(state: EditorState, from: number, to: number): Range<Decoration> | null {
   const startLine = state.doc.lineAt(from);
   const endLine = state.doc.lineAt(Math.max(from, to - 1));
-  const match = startLine.text.match(fenceOpenPattern);
-  const language = match?.[2]?.toLowerCase();
-  if (!language) {
-    return null;
-  }
+  const opening = parseFenceOpening(startLine.text);
+  const renderers = state.facet(fenceRenderers);
+  const title = opening && renderers.title(opening.language);
+  if (!title) return null;
 
   const contentLines: string[] = [];
   for (let lineNumber = startLine.number + 1; lineNumber <= endLine.number; lineNumber += 1) {
@@ -419,13 +290,11 @@ function getFencePreview(state: EditorState, from: number, to: number): FencePre
     contentLines.push(line.text);
   }
 
-  return {
-    content: contentLines.join('\n'),
-    from: startLine.from,
-    language,
-    meta: match?.[3] ?? '',
-    to: endLine.to,
-  };
+  const fence = { text: contentLines.join('\n'), info: opening.info.trim(), display: true };
+  return Decoration.replace({
+    block: true,
+    widget: new FenceWidget(renderers, opening.language, title, fence, startLine.from),
+  }).range(startLine.from, endLine.to);
 }
 
 function addDollarMathBlocks(
@@ -433,6 +302,10 @@ function addDollarMathBlocks(
   fencedLineNumbers: ReadonlySet<number>,
   ranges: Array<Range<Decoration>>,
 ) {
+  const renderers = state.facet(fenceRenderers);
+  const title = renderers.title(MATH_LANGUAGE);
+  if (!title) return;
+
   let opener: { from: number; to: number } | null = null;
   let lineNumber = 0;
   let from = 0;
@@ -458,13 +331,7 @@ function addDollarMathBlocks(
     if (source.trim().length > 0) {
       ranges.push(Decoration.replace({
         block: true,
-        widget: new AsyncHtmlWidget(
-          'cm-hackmd-rich-block cm-hackmd-math-preview',
-          'math',
-          source,
-          () => renderMath(source, { display: true }),
-          opener.from,
-        ),
+        widget: new FenceWidget(renderers, MATH_LANGUAGE, title, { text: source, info: '', display: true }, opener.from),
       }).range(opener.from, lineFrom + text.length));
     }
 
@@ -477,6 +344,8 @@ function addInlineWidgets(
   fencedLineNumbers: ReadonlySet<number>,
   ranges: Array<Range<Decoration>>,
 ) {
+  const renderers = state.facet(fenceRenderers);
+  const hasMath = renderers.title(MATH_LANGUAGE) !== null;
   let lineNumber = 0;
   let from = 0;
   for (const text of state.doc.iterLines()) {
@@ -490,7 +359,7 @@ function addInlineWidgets(
     // Each pattern needs its delimiter; most lines have none of them.
     if (text.includes(':')) addEmojiWidgets(text, lineFrom, ranges);
     if (text.includes('<')) addFontAwesomeWidgets(text, lineFrom, ranges);
-    if (text.includes('$')) addInlineMathWidgets(text, lineFrom, ranges);
+    if (hasMath && text.includes('$')) addInlineMathWidgets(renderers, text, lineFrom, ranges);
   }
 }
 
@@ -527,10 +396,10 @@ function addFontAwesomeWidgets(text: string, lineFrom: number, ranges: Array<Ran
   }
 }
 
-function addInlineMathWidgets(text: string, lineFrom: number, ranges: Array<Range<Decoration>>) {
+function addInlineMathWidgets(renderers: FenceRenderers, text: string, lineFrom: number, ranges: Array<Range<Decoration>>) {
   for (const match of findInlineMath(text)) {
     ranges.push(Decoration.replace({
-      widget: new InlineMathWidget(match.source, lineFrom + match.from, match.display),
+      widget: new InlineMathWidget(renderers, match.source, lineFrom + match.from, match.display),
     }).range(lineFrom + match.from, lineFrom + match.to));
   }
 }
@@ -547,21 +416,6 @@ function normalizeFontAwesomeClassName(className: string): string {
   const classes = new Set(className.trim().split(/\s+/));
   classes.add('fa');
   return Array.from(classes).join(' ');
-}
-
-function parseFenceOptions(meta: string): { delimiter?: string; header?: boolean } {
-  const options: { delimiter?: string; header?: boolean } = {};
-  for (const match of meta.matchAll(/([A-Za-z][\w-]*)=(?:"([^"]*)"|'([^']*)'|([^\s]+))/g)) {
-    const key = match[1]?.toLowerCase();
-    const value = match[2] ?? match[3] ?? match[4] ?? '';
-    if (key === 'delimiter') {
-      options.delimiter = value;
-    }
-    if (key === 'header') {
-      options.header = value.toLowerCase() === 'true';
-    }
-  }
-  return options;
 }
 
 function focusSourceLine(event: Event, view: EditorView, sourceFrom: number) {

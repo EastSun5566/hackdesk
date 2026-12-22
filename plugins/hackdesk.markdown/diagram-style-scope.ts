@@ -45,7 +45,7 @@ export function scopeDiagramStyles(html: string) {
     return template.innerHTML;
   }
 
-  const scope = `cm-hackmd-diagram-${++nextDiagramScope}`;
+  const scope = `hackdesk-diagram-scope-${++nextDiagramScope}`;
   root.classList.add(scope);
   for (const style of styles) {
     style.textContent = scopeDiagramCss(style.textContent ?? '', scope);

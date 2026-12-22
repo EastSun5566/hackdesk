@@ -33,7 +33,7 @@ describe('scopeDiagramStyles', () => {
     const svg = '<svg viewBox="0 0 1 1"><style>svg { --_text: red; } text { fill: red; }</style><text>A</text></svg>';
     const first = new DOMParser().parseFromString(scopeDiagramStyles(svg), 'text/html').querySelector('svg')!;
     const second = new DOMParser().parseFromString(scopeDiagramStyles(svg), 'text/html').querySelector('svg')!;
-    const scope = (root: Element) => [...root.classList].find((name) => name.startsWith('cm-hackmd-diagram-'));
+    const scope = (root: Element) => [...root.classList].find((name) => name.startsWith('hackdesk-diagram-scope-'));
 
     expect(scope(first)).toBeDefined();
     expect(scope(first)).not.toBe(scope(second));

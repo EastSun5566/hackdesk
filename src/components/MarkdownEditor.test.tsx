@@ -1745,7 +1745,7 @@ describe('MarkdownEditor', () => {
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
     const table = await waitFor(() => {
-      const target = editor.querySelector<HTMLElement>('.cm-hackmd-csv-preview');
+      const target = editor.querySelector<HTMLElement>('[data-fence="csvpreview"] table');
       expect(target).not.toBeNull();
       return target as HTMLElement;
     });
@@ -1773,10 +1773,10 @@ describe('MarkdownEditor', () => {
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
     await waitFor(() => {
-      expect(editor.querySelector('.cm-hackmd-rich-math-inline .katex, .cm-hackmd-rich-math-inline .cm-hackmd-math-fallback')).not.toBeNull();
+      expect(editor.querySelector('.cm-hackmd-rich-math-inline .katex')).not.toBeNull();
     }, { timeout: 8000 });
     await waitFor(() => {
-      expect(editor.querySelector('.cm-hackmd-math-preview .katex, .cm-hackmd-math-preview .cm-hackmd-math-fallback')).not.toBeNull();
+      expect(editor.querySelector('[data-fence="math"] .katex')).not.toBeNull();
     }, { timeout: 8000 });
     expect(editor.querySelector('.cm-content')).not.toHaveTextContent('$x^2 + y^2 = z^2$');
     expect(ref.current?.getMarkdown()).toBe(markdown);
@@ -1802,7 +1802,7 @@ describe('MarkdownEditor', () => {
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
     await waitFor(() => expect(ref.current?.getMarkdown()).toBe(markdown));
-    expect(editor.querySelector('.cm-hackmd-math-preview')).toBeNull();
+    expect(editor.querySelector('[data-fence="math"]')).toBeNull();
     expect(editor.querySelector('.cm-hackmd-rich-math-inline')).toBeNull();
     expect(editor).toHaveTextContent('Inline $x^2$ should stay raw here.');
   });
@@ -1840,13 +1840,53 @@ describe('MarkdownEditor', () => {
     const editor = await screen.findByTestId('hackmd-markdown-editor');
 
     const diagram = await waitFor(() => {
-      const target = editor.querySelector<HTMLElement>('.cm-hackmd-mermaid-preview');
+      const target = editor.querySelector<HTMLElement>('[data-fence="mermaid"]');
       expect(target).not.toBeNull();
       expect(target?.querySelector('svg')).not.toBeNull();
       return target as HTMLElement;
     }, { timeout: 8000 });
     expect(diagram.innerHTML).not.toMatch(/<script|onload=/i);
     expect(ref.current?.getMarkdown()).toBe(markdown);
+  });
+
+  it.each([
+    { source: '```math\nx\n```', display: true },
+    { source: '```tex\nx\n```', display: true },
+    { source: '```LaTeX\nx\n```', display: true },
+    { source: '$$\nx\n$$', display: true },
+    { source: 'In a line: $$x$$.', display: true },
+    { source: 'In a line: $x$.', display: false },
+  ])('renders $source as math', async ({ source, display }) => {
+    render(<MarkdownEditor value={`Intro\n\n${source}`} onChange={vi.fn()} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+
+    await waitFor(() => expect(editor.querySelectorAll('.katex')).toHaveLength(1), { timeout: 8000 });
+    expect(editor.querySelectorAll('.katex-display')).toHaveLength(display ? 1 : 0);
+  }, 15000);
+
+  it('says in place of a diagram why it cannot be drawn', async () => {
+    const markdown = ['Intro', '', '```mermaid', 'graph TD', 'A -->', '```'].join('\n');
+
+    render(<MarkdownEditor value={markdown} onChange={vi.fn()} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+
+    const message = await within(editor).findByText(/line 2/, undefined, { timeout: 8000 });
+    expect(message.closest('.cm-hackmd-rich-render-error')).not.toBeNull();
+    expect(editor).not.toHaveTextContent('Rendering');
+  }, 15000);
+
+  it('puts the cursor in the source of a rendered block that is clicked', async () => {
+    const markdown = ['Intro', '', '```csvpreview', 'alpha,beta', '```', '', 'End'].join('\n');
+
+    render(<MarkdownEditor value={markdown} onChange={vi.fn()} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const cell = await within(editor).findByRole('cell', { name: 'alpha' });
+    expect(within(editor).queryByRole('columnheader')).toBeNull();
+    fireEvent.mouseDown(cell);
+
+    await waitFor(() => expect(editor.querySelector('.cm-content')).toHaveTextContent('```csvpreview'));
+    expect(within(editor).queryByRole('cell')).toBeNull();
+    expect(editor).toHaveTextContent('alpha,beta');
   });
 
   it('reveals rich preview source when keyboard navigation enters the block', async () => {
@@ -1864,13 +1904,13 @@ describe('MarkdownEditor', () => {
     const editor = await screen.findByTestId('hackmd-markdown-editor');
     const content = editor.querySelector<HTMLElement>('.cm-content');
 
-    await waitFor(() => expect(editor.querySelector('.cm-hackmd-mermaid-preview')).not.toBeNull());
+    await waitFor(() => expect(editor.querySelector('[data-fence="mermaid"]')).not.toBeNull());
     act(() => {
       ref.current?.focus();
     });
     fireEvent.keyDown(content ?? editor, { key: 'ArrowDown' });
 
-    await waitFor(() => expect(editor.querySelector('.cm-hackmd-mermaid-preview')).toBeNull());
+    await waitFor(() => expect(editor.querySelector('[data-fence="mermaid"]')).toBeNull());
     expect(editor.querySelector('.cm-content')).toHaveTextContent('```mermaid');
     expect(editor.querySelector('.cm-content')).toHaveTextContent('A-->B');
   });

@@ -2,7 +2,7 @@
 type DeclaredComponent = { id: string };
 
 /**
- * What plugins draw in one kind of place: their slot entries, or their views (RFC 0001). Like
+ * What plugins draw in one kind of place: their slot entries, views or fences (RFC 0001). Like
  * commands, all of them are known from the start, and a plugin's code runs only when one of them is
  * first shown.
  */
@@ -33,6 +33,10 @@ export function createComponentRegistry<Entry extends DeclaredComponent, Compone
 
     list() {
       return [...entries.values()];
+    },
+
+    get(id: string) {
+      return entries.get(id) ?? null;
     },
 
     /** The component to show, once its plugin has started. */

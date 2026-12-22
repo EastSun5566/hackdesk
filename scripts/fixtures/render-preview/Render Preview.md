@@ -136,6 +136,11 @@ Inline math $a^2 + b^2 = c^2$ and display math within a line $$\sum_{i=1}^n i = 
 
 $$e^{i\pi} + 1 = 0$$
 
+```csvpreview header="true" delimiter=";"
+Plugin;Fences
+hackdesk.markdown;"math; mermaid; csvpreview"
+```
+
 ```math
 \int_0^1 x^2 \, dx = \frac{1}{3}
 ```

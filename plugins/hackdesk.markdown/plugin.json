@@ -1,0 +1,16 @@
+{
+  "id": "hackdesk.markdown",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Markdown",
+  "description": "Shows math, Mermaid diagrams and CSV tables in notes.",
+  "contributes": {
+    "fences": [
+      { "language": "math", "title": "math" },
+      { "language": "tex", "title": "math" },
+      { "language": "latex", "title": "math" },
+      { "language": "mermaid", "title": "Mermaid" },
+      { "language": "csvpreview", "title": "CSV" }
+    ]
+  }
+}

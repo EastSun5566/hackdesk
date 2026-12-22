@@ -1,0 +1,89 @@
+/* Math and diagrams stand on the page like the images do: no frame, tint or accent stripe. */
+.hackdesk-math,
+.hackdesk-diagram {
+  max-width: min(100%, 820px);
+}
+
+/* `$$…$$` within a line of text, which HackDesk gives a span, stays close to the text around it. */
+span.hackdesk-math .katex-display {
+  margin: 0.25em 0;
+}
+
+/* Pele draws Mermaid diagrams with these variables, so they follow the theme without a re-render. */
+.hackdesk-diagram {
+  /* It draws some labels in the note's background colour, which must stay opaque in translucent notes. */
+  --pele-bg: var(--background-note-opaque, var(--background-default));
+  --pele-fg: var(--text-default);
+  --pele-muted: var(--text-subtle);
+  --pele-line: var(--border-bold);
+  --pele-surface: var(--background-muted);
+  --pele-surface-alt: var(--element-bg-hover);
+  --pele-border: var(--border-default);
+  --pele-accent: var(--primary-default);
+  --pele-font: var(--font-sans);
+  --pele-font-mono: var(--font-mono);
+  /* Pie percentages and branch names are drawn in --pele-bg on these, so each theme's series
+     colors keep 4.5:1 against its background. */
+  --pele-series-1: var(--chart-series-1);
+  --pele-series-2: var(--chart-series-2);
+  --pele-series-3: var(--chart-series-3);
+  --pele-series-4: var(--chart-series-4);
+  --pele-series-5: var(--chart-series-5);
+  --pele-series-6: var(--chart-series-6);
+  --pele-series-7: var(--chart-series-7);
+  --pele-series-8: var(--chart-series-8);
+}
+
+.hackdesk-diagram > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* The frame draws the border, so the header and the last row meet it with no gap. */
+.hackdesk-csv-frame {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background-color: var(--background-default);
+}
+
+.hackdesk-csv table {
+  width: 100%;
+  min-width: max-content;
+  border-collapse: collapse;
+}
+
+/* Only for screen readers. */
+.hackdesk-csv caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.hackdesk-csv :is(th, td) {
+  min-width: 7rem;
+  border-right: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
+  padding: 0.42rem 0.58rem;
+  color: var(--text-subtle);
+  vertical-align: top;
+}
+
+.hackdesk-csv th {
+  background-color: var(--background-muted);
+  color: var(--text-default);
+  font-weight: 650;
+}
+
+.hackdesk-csv :is(th, td):last-child {
+  border-right: 0;
+}
+
+.hackdesk-csv tr:last-child td {
+  border-bottom: 0;
+}

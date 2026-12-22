@@ -6,7 +6,7 @@ folder is named after the plugin's id:
 ```text
 plugins/
   hackdesk.example/
-    plugin.json   what the plugin declares: its commands, their keys, its slots, its views
+    plugin.json   what the plugin declares: its commands, their keys, its slots, its views, its fences
     ui.tsx        optional (or ui.ts): runs in each window when something the plugin declares is first used,
                   or as the window opens with "activation": ["startup"] in plugin.json
 ```
@@ -81,9 +81,32 @@ export default definePlugin((hd) => {
 `document.text` includes unsaved changes and follows the typing in other panes. What a view gives `setState` stays with
 its tab, also after a restart. A view that fails shows a message in its place; the note and its tab keep working.
 
+A plugin can show a code fence as something else, such as a chart. Declare its language in `plugin.json`:
+
+```json
+{ "contributes": { "fences": [{ "language": "chart", "title": "Chart" }] } }
+```
+
+and draw it in `ui.ts`. Notes then show the chart in place of a ` ```chart ` fence, until the cursor enters it:
+
+```ts
+export default definePlugin((hd) => {
+  hd.markdown.fences.register('chart', async ({ text, info }, element) => {
+    const { drawChart } = await import('./chart');
+    element.append(drawChart(text, info));
+  });
+});
+```
+
+`text` is what is in the fence and `info` what follows the language on its first line. When the text is wrong, throw an
+error that says why: the note shows it in place of the chart. Never put note text in `innerHTML` unless a sanitizer has
+been over it. What shows `math` fences also shows `$x$` and `$$`. Each language has one plugin; a second one that
+declares it fails to load. Slides don't show plugins' fences yet.
+
 `@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
 `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a command) and
-`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view and `hackdesk.palette` a list.
+`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view, `hackdesk.palette` a list and
+`hackdesk.markdown` has fences.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.

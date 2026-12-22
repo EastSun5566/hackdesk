@@ -1066,14 +1066,6 @@ export const widgetTheme = {
     textDecorationColor: 'color-mix(in oklch, var(--link-text-default) 45%, transparent)',
     textUnderlineOffset: '0.15em',
   },
-  '.cm-hackmd-csv-preview th, .cm-hackmd-csv-preview td': {
-    minWidth: '7rem',
-    padding: '0.42rem 0.58rem',
-    color: 'var(--text-default)',
-  },
-  '.cm-hackmd-csv-preview td': {
-    color: 'var(--text-subtle)',
-  },
   // A figure is the image itself: no frame, tint or padding around it. Vertical rhythm comes from
   // padding (not margin), which CodeMirror's height map measures.
   '.cm-hackmd-image-preview': {
@@ -1114,59 +1106,31 @@ export const widgetTheme = {
   '.cm-hackmd-image-unavailable[hidden]': {
     display: 'none',
   },
-  // Rendered math and diagrams stand on the page like the images do: no frame, tint or accent stripe.
+  // What a plugin shows for a fence, `body`, over the message that it is on its way. The body has the
+  // padding, so the plugin's own size limits and overflow apply to all of what it shows.
   '.cm-hackmd-rich-block': {
-    maxWidth: 'min(100%, 820px)',
+    display: 'grid',
+    gridTemplateColumns: 'minmax(0, 1fr)',
+    maxWidth: '100%',
     contentVisibility: 'auto',
     containIntrinsicSize: 'auto none auto 220px',
     color: 'var(--text-default)',
     fontFamily: 'var(--font-sans)',
+  },
+  '.cm-hackmd-rich-render-body': {
+    gridArea: '1 / 1',
     overflow: 'auto',
     padding: '0.5rem 0',
   },
-  // Pele draws Mermaid diagrams with these variables, so they follow the theme without a re-render.
-  '.cm-hackmd-mermaid-preview': {
-    '--pele-bg': 'var(--background-default)',
-    '--pele-fg': 'var(--text-default)',
-    '--pele-muted': 'var(--text-subtle)',
-    '--pele-line': 'var(--border-bold)',
-    '--pele-surface': 'var(--background-muted)',
-    '--pele-surface-alt': 'var(--element-bg-hover)',
-    '--pele-border': 'var(--border-default)',
-    '--pele-accent': 'var(--primary-default)',
-    '--pele-font': 'var(--font-sans)',
-    '--pele-font-mono': 'var(--font-mono)',
-    // Pie percentages and branch names are drawn in --pele-bg on these, so each theme's series
-    // colors keep 4.5:1 against its background.
-    '--pele-series-1': 'var(--chart-series-1)',
-    '--pele-series-2': 'var(--chart-series-2)',
-    '--pele-series-3': 'var(--chart-series-3)',
-    '--pele-series-4': 'var(--chart-series-4)',
-    '--pele-series-5': 'var(--chart-series-5)',
-    '--pele-series-6': 'var(--chart-series-6)',
-    '--pele-series-7': 'var(--chart-series-7)',
-    '--pele-series-8': 'var(--chart-series-8)',
-  },
-  '.cm-hackmd-rich-render-body': {
-    minHeight: '1.5rem',
-    color: 'var(--text-subtle)',
-  },
   '.cm-hackmd-rich-render-pending': {
+    gridArea: '1 / 1',
     display: 'flex',
     alignItems: 'center',
     minHeight: '7rem',
+    padding: '0.5rem 0',
     color: 'var(--text-subtle)',
     fontFamily: 'var(--font-sans)',
     fontSize: '13px',
-  },
-  '.cm-hackmd-rich-render-body svg': {
-    display: 'block',
-    maxWidth: '100%',
-    height: 'auto',
-  },
-  '.cm-hackmd-rich-render-body .katex': {
-    margin: '0',
-    color: 'var(--text-default)',
   },
   '.cm-hackmd-rich-render-error, .cm-hackmd-rich-render-error .cm-hackmd-rich-render-body': {
     color: 'var(--destructive-default)',
@@ -1198,18 +1162,12 @@ export const widgetTheme = {
     color: 'var(--text-default)',
     verticalAlign: '-0.15em',
   },
-  '.cm-hackmd-rich-math-inline .katex': {
-    margin: '0',
-  },
   // `$$…$$` within a line is display math: centred on a row of its own, as HackMD shows it.
   '.cm-hackmd-rich-math-inline.cm-hackmd-rich-math-display': {
     display: 'flex',
     justifyContent: 'center',
     width: '100%',
     verticalAlign: 'baseline',
-  },
-  '.cm-hackmd-rich-math-display .katex-display': {
-    margin: '0.25em 0',
   },
   '.cm-hackmd-rich-math-inline-pending': {
     minWidth: '2.5rem',

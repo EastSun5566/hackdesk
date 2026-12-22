@@ -4,8 +4,8 @@ import {
 } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 
+import { fenceRenderers, MATH_LANGUAGE, parseFenceOpening } from './fence-renderers';
 import { parseImageLine } from './hfm-recognizers';
-import { fenceOpenPattern } from './hfm-patterns';
 
 export type RichPreviewRangeKind = 'fence' | 'image' | 'math-block' | 'table';
 
@@ -15,11 +15,10 @@ export type RichPreviewSourceRange = {
   to: number;
 };
 
-const richFenceLanguages = new Set(['csvpreview', 'math', 'tex', 'latex', 'mermaid']);
-
 export function getRichPreviewSourceRanges(state: EditorState): RichPreviewSourceRange[] {
   const ranges: RichPreviewSourceRange[] = [];
   const fencedLineNumbers = new Set<number>();
+  const renderers = state.facet(fenceRenderers);
   const tree = ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
 
   tree.iterate({
@@ -34,8 +33,8 @@ export function getRichPreviewSourceRanges(state: EditorState): RichPreviewSourc
         fencedLineNumbers.add(lineNumber);
       }
 
-      const language = startLine.text.match(fenceOpenPattern)?.[2]?.toLowerCase();
-      if (language && richFenceLanguages.has(language)) {
+      const opening = parseFenceOpening(startLine.text);
+      if (opening && renderers.title(opening.language) !== null) {
         ranges.push({
           from: startLine.from,
           kind: 'fence',
@@ -46,7 +45,7 @@ export function getRichPreviewSourceRanges(state: EditorState): RichPreviewSourc
     },
   });
 
-  addDollarMathBlockRanges(state, fencedLineNumbers, ranges);
+  if (renderers.title(MATH_LANGUAGE) !== null) addDollarMathBlockRanges(state, fencedLineNumbers, ranges);
   addTableRanges(state, ranges);
   addImageRanges(state, ranges);
 

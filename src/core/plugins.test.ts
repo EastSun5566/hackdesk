@@ -94,12 +94,12 @@ describe('loading plugins', () => {
       manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
       entries: {
         '/plugins/acme.a/ui.ts': entry((hd) => {
-          hd.commands.handle('acme.a.run', () => hd.commands.run('open-settings', { tab: 'ai' }));
+          hd.commands.handle('acme.a.run', () => hd.commands.run('search-notes', { query: 'plan' }));
         }),
       },
     }, { builtIn: false, services: { ...services, runAppCommand } });
     await expect(commands.run('acme.a.run')).resolves.toBe('from the app');
-    expect(runAppCommand).toHaveBeenCalledExactlyOnceWith('open-settings', { tab: 'ai' });
+    expect(runAppCommand).toHaveBeenCalledExactlyOnceWith('search-notes', { query: 'plan' });
   });
 
   it('turns off a plugin that fails to load or start, and keeps the others', async () => {
@@ -269,5 +269,28 @@ describe('loading plugins', () => {
     await expect(views.load('acme.board.board')).resolves.toBe(Board);
     remove('acme.board');
     expect(views.list()).toEqual([]);
+  });
+
+  it('shows fences of the languages in plugin.json, one plugin per language', async () => {
+    const chart = (id: string) => ({ ...manifest(id, []), contributes: { fences: [{ language: 'chart', title: 'Chart' }] } });
+    const render = vi.fn();
+    const start = entry((hd) => { hd.markdown.fences.register('chart', render); });
+    const { fences, failures, add, remove } = loadPlugins({
+      manifests: {
+        '/plugins/acme.charts/plugin.json': chart('acme.charts'),
+        '/plugins/acme.other/plugin.json': chart('acme.other'),
+      },
+      entries: { '/plugins/acme.charts/ui.ts': start },
+    }, { builtIn: false, services });
+    expect(fences.get('chart')).toEqual({ id: 'chart', title: 'Chart', pluginId: 'acme.charts' });
+    expect(fences.get('js')).toBeNull();
+    expect(failures).toEqual([{ plugin: 'acme.other', error: 'fences: acme.charts already shows chart.' }]);
+    expect(start).not.toHaveBeenCalled();
+    await expect(fences.load('chart')).resolves.toBe(render);
+
+    remove('acme.charts');
+    expect(fences.get('chart')).toBeNull();
+    add(parsePluginManifest(chart('acme.other'), { builtIn: false }));
+    expect(fences.get('chart')?.pluginId).toBe('acme.other');
   });
 });
