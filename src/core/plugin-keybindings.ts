@@ -3,9 +3,9 @@ import { shortcutConfigsOverlap, type ShortcutOverrides } from '@/lib/keyboard-s
 import type { PluginKeybinding } from './commands';
 
 /**
- * The key each plugin command answers to (RFC 0001, Keys). The user's own binding always wins. A
- * plugin's default yields to any key that is already taken: by a HackDesk action, by a binding the
- * user saved, or by a plugin loaded earlier.
+ * The key each plugin command answers to (RFC 0001, Keys). A key belongs to one command: HackDesk's
+ * own actions come first, then the user's bindings for plugin commands, then the plugins' defaults.
+ * A command whose key is taken gets none, so the palette never shows a key that runs something else.
  */
 export function resolvePluginShortcuts({
   commandIds,
@@ -23,19 +23,19 @@ export function resolvePluginShortcuts({
 }) {
   const resolved = new Map<string, string>();
   const taken = [...takenShortcuts];
+  const claim = (commandId: string, shortcut: string) => {
+    if (taken.some((other) => shortcutConfigsOverlap(other, shortcut, platform))) return;
+    resolved.set(commandId, shortcut);
+    taken.push(shortcut);
+  };
 
   for (const commandId of commandIds) {
     const override = overrides?.[commandId];
-    if (override === undefined) continue;
-    if (override !== 'none') resolved.set(commandId, override);
-    taken.push(override);
+    if (override !== undefined && override !== 'none') claim(commandId, override);
   }
 
   for (const { command, key } of keybindings) {
-    if (resolved.has(command) || overrides?.[command] !== undefined) continue;
-    if (taken.some((shortcut) => shortcut !== 'none' && shortcutConfigsOverlap(shortcut, key, platform))) continue;
-    resolved.set(command, key);
-    taken.push(key);
+    if (!resolved.has(command) && overrides?.[command] === undefined) claim(command, key);
   }
 
   return resolved;
