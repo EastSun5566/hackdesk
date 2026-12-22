@@ -47,6 +47,8 @@ import {
   reconcileSavedNote as reconcileSavedNoteState,
   replaceNoteTabPlaceholder,
   selectNoteTab,
+  setNoteTabViewState,
+  showNoteTabView,
   splitActiveTabRight,
   syncNoteTabSummary,
   updateNoteTabDraft,
@@ -220,6 +222,14 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   const materializeDraftNote = useCallback((draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) => {
     updateWorkspace(scopeKey, (current) => materializeDraftNoteTab(current, draftId, note, submittedDraft));
   }, [scopeKey, updateWorkspace]);
+
+  const showTabView = useCallback((tabId: string, viewId: string | null) => {
+    setState((current) => showNoteTabView(current, tabId, viewId));
+  }, []);
+
+  const setTabViewState = useCallback((tabId: string, viewId: string, viewState: unknown) => {
+    setState((current) => setNoteTabViewState(current, tabId, viewId, viewState));
+  }, []);
 
   const selectTab = useCallback((paneId: string, tabId: string) => {
     setState((current) => selectNoteTab(current, paneId, tabId));
@@ -401,6 +411,8 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     openRecoverableDraftNote,
     materializeDraftNote,
     focusPane,
+    showTabView,
+    setTabViewState,
     selectTab,
     reorderTab,
     closeTab,

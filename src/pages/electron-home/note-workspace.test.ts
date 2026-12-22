@@ -36,6 +36,8 @@ import {
   reconcileSavedNote,
   resizeNoteSplit,
   selectNoteTab,
+  setNoteTabViewState,
+  showNoteTabView,
   splitActivePane,
   splitActiveTabRight,
   splitPaneWithTab,
@@ -233,6 +235,29 @@ describe('note workspace tabs', () => {
     const secondId = getActiveTab(second)!.tabId;
     const secondSaved = materializeDraftNoteTab(second, draftIdOf(second, secondId), note({ id: 'note-3', title: 'Third' }));
     expect(getNoteTabEditorKey(secondSaved.tabs[secondId])).not.toBe(getNoteTabEditorKey(secondSaved.tabs[tabId]));
+  });
+
+  it('keeps the view of a tab and what each view kept, also when its draft is saved and after a restart', () => {
+    const initial = openDraftNoteTab(createEmptyNoteWorkspaceState('personal'), { content: '# Deck' });
+    const tabId = getActiveTab(initial)!.tabId;
+    const shown = setNoteTabViewState(showNoteTabView(initial, tabId, 'acme.a.board'), tabId, 'acme.a.board', { row: 2 });
+    const saved = materializeDraftNoteTab(shown, draftIdOf(shown, tabId), note({ id: 'note-1', title: 'Deck' }));
+    const restore = (layout: unknown) => hydrateNoteWorkspaceLayout('personal', JSON.parse(JSON.stringify(layout))).tabs[tabId];
+    for (const tab of [saved.tabs[tabId], restore(toPersistedNoteWorkspaceLayout(shown)), restore(toPersistedNoteWorkspaceLayout(saved))]) {
+      expect(tab).toMatchObject({ view: 'acme.a.board', viewStates: { 'acme.a.board': { row: 2 } } });
+    }
+
+    // Back in the editor, the view's place is still there for the next time.
+    const edited = showNoteTabView(saved, tabId, null).tabs[tabId];
+    expect(edited).toMatchObject({ view: undefined, viewStates: { 'acme.a.board': { row: 2 } } });
+    // Another copy of the note has its own view.
+    const split = splitActiveTabRight(saved);
+    const copyId = getActiveTab(split)!.tabId;
+    expect(showNoteTabView(split, copyId, null).tabs[tabId]).toMatchObject({ view: 'acme.a.board' });
+
+    const layout = toPersistedNoteWorkspaceLayout(saved);
+    const broken = { ...layout, tabs: { [tabId]: { ...layout.tabs[tabId], view: 3, viewStates: ['row'] } } };
+    expect(restore(broken)).toMatchObject({ noteId: 'note-1', view: undefined, viewStates: undefined });
   });
 
   it('rebases later draft input on the created note without keeping the provisional title', () => {
