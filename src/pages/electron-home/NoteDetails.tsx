@@ -1,5 +1,5 @@
 import { History } from 'lucide-react';
-import { useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import { Toolbar, ToolbarButton } from '@/components/ui/toolbar';
 import { countWordsInText } from '@/lib/editor-status-store';
@@ -7,25 +7,27 @@ import type { DocumentSummary, NoteComment, NotePermissionRole } from '@/lib/ele
 import { cn } from '@/lib/utils';
 
 import { ToolbarIconButton } from './interaction-primitives';
-import { BacklinksSection, useNoteBacklinks } from './NoteBacklinks';
+import { detailsSections } from './built-in-plugins';
+import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { CommentsSection } from './NoteComments';
+import { PluginSection } from './PluginSection';
 import { FOCUS_RING_CLASS, formatDate } from './ui';
 import { groupCommentThreads, useNoteComments } from './useNoteComments';
-import type { OpenNoteTarget } from './useNoteLinkOpener';
+import { getDocumentUri } from './usePluginNotes';
 
-export type NoteInspectorPanelActions = {
+const COMMENTS = 'comments';
+
+type NoteDetailsActions = {
   onOpenNoteSettings?: () => void;
   onOpenShare?: () => void;
   /** Opens the Version History dialog; absent where versions are not offered. */
   onShowVersions?: () => void;
   /** Highlights a comment's text in the editor and reports whether it was found; absent where comments are not offered. */
   onRevealComment?: (comment: NoteComment) => boolean;
-  /** Opens a note that links here; absent where notes cannot be opened from the inspector. */
-  onOpenNote?: OpenNoteTarget;
 };
 
-type NoteInspectorProps = {
-  actions: NoteInspectorPanelActions;
+type NoteDetailsProps = {
+  actions: NoteDetailsActions;
   content?: string;
   document: DocumentSummary;
 };
@@ -41,48 +43,56 @@ function getReadPermissionBadge(permission: NotePermissionRole) {
   }
 }
 
-export function NoteInspector(props: NoteInspectorProps) {
-  return <NoteInspectorPanel key={props.document.id} {...props} />;
+/**
+ * Note Details, beside the note: its comments, the sections plugins add and note data. A Local Vault
+ * note has no HackMD comments or sharing, so `actions` is empty for it.
+ */
+export function NoteDetails(props: NoteDetailsProps) {
+  return <NoteDetailsPanel key={props.document.id} {...props} />;
 }
 
-function NoteInspectorPanel({
+function NoteDetailsPanel({
   actions,
   content,
   document,
-}: NoteInspectorProps) {
-  const effectiveContent = content ?? document.content ?? '';
+}: NoteDetailsProps) {
+  const uri = getDocumentUri(document);
   const hasComments = Boolean(actions.onRevealComment);
-  const backlinksState = useNoteBacklinks(document, Boolean(actions.onOpenNote));
-  const hasBacklinks = Boolean(actions.onOpenNote && backlinksState.available);
   const commentsQuery = useNoteComments(document.id, hasComments);
-
   const openCommentCount = useMemo(
     () => (commentsQuery.data
       ? groupCommentThreads(commentsQuery.data.pages.flatMap((page) => page.comments)).open.length
-      : null),
+      : undefined),
     [commentsQuery.data],
   );
-  const backlinkCount = backlinksState.query.data ? backlinksState.query.data.notes.length : null;
 
-  const [activeTab, setActiveTab] = useState<'comments' | 'backlinks'>(hasComments ? 'comments' : 'backlinks');
+  const pluginSections = uri ? detailsSections : [];
+  const [pluginCounts, setPluginCounts] = useState<Record<string, number>>({});
+  const setPluginCount = useCallback((id: string, count: number) => {
+    setPluginCounts((counts) => ({ ...counts, [id]: count }));
+  }, []);
+  const sections = [
+    ...(hasComments ? [{ id: COMMENTS, title: 'Comments', count: openCommentCount }] : []),
+    ...pluginSections.map(({ id, title }) => ({ id, title, count: pluginCounts[id] })),
+  ];
+
+  const [selected, setSelected] = useState(sections[0]?.id);
   const scrollRegionRef = useRef<HTMLDivElement>(null);
-  const commentsSectionId = useId();
-  const backlinksSectionId = useId();
+  const idPrefix = useId();
 
   const hasToolbarActions = Boolean(
     actions.onOpenNoteSettings
     || actions.onOpenShare
     || actions.onShowVersions,
   );
-  const hasSections = Boolean(hasComments || hasBacklinks);
 
-  const selectTab = (tab: 'comments' | 'backlinks') => {
-    setActiveTab(tab);
-    if (tab === 'comments') {
+  const selectSection = (sectionId: string) => {
+    setSelected(sectionId);
+    if (sectionId === sections[0]?.id) {
       scrollRegionRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' });
       return;
     }
-    const target = globalThis.document?.getElementById(backlinksSectionId);
+    const target = globalThis.document.getElementById(`${idPrefix}${sectionId}`);
     target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   };
 
@@ -96,39 +106,24 @@ function NoteInspectorPanel({
       <h2 className="sr-only">Note Details</h2>
       <header className="scroll-edge-top relative flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-border-subtle px-3 py-2.5">
         <nav aria-label="Note details sections" className="flex min-w-0 items-center gap-1">
-          {hasComments ? (
+          {sections.map(({ id, title, count }) => (
             <button
+              key={id}
               type="button"
-              aria-pressed={activeTab === 'comments'}
+              aria-pressed={selected === id}
               className={cn(
                 'shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs transition-colors',
                 FOCUS_RING_CLASS,
-                activeTab === 'comments'
+                selected === id
                   ? 'bg-background-selected font-medium text-text-default'
                   : 'text-text-subtle hover:bg-element-bg-hover hover:text-text-default',
               )}
-              onClick={() => selectTab('comments')}
+              onClick={() => selectSection(id)}
             >
-              Comments{openCommentCount === null ? '' : ` (${openCommentCount})`}
+              {title}{count === undefined ? '' : ` (${count})`}
             </button>
-          ) : null}
-          {hasBacklinks ? (
-            <button
-              type="button"
-              aria-pressed={activeTab === 'backlinks'}
-              className={cn(
-                'shrink-0 whitespace-nowrap rounded-md px-2 py-1 text-xs transition-colors',
-                FOCUS_RING_CLASS,
-                activeTab === 'backlinks'
-                  ? 'bg-background-selected font-medium text-text-default'
-                  : 'text-text-subtle hover:bg-element-bg-hover hover:text-text-default',
-              )}
-              onClick={() => selectTab('backlinks')}
-            >
-              Backlinks{backlinkCount === null ? '' : ` (${backlinkCount})`}
-            </button>
-          ) : null}
-          {!hasComments && !hasBacklinks ? (
+          ))}
+          {sections.length === 0 ? (
             <span className="px-1 text-xs font-medium text-text-default">Details</span>
           ) : null}
         </nav>
@@ -175,19 +170,24 @@ function NoteInspectorPanel({
       >
         {actions.onRevealComment ? (
           <CommentsSection
-            id={commentsSectionId}
+            id={`${idPrefix}${COMMENTS}`}
             noteId={document.id}
             onRevealComment={actions.onRevealComment}
           />
         ) : null}
-        {actions.onOpenNote ? (
-          <BacklinksSection
-            id={backlinksSectionId}
-            document={document}
-            onOpenNote={actions.onOpenNote}
+        {uri ? pluginSections.map(({ id, title, Component }) => (
+          <PluginSection
+            // Another note, or the same one after its file moved, starts the section again.
+            key={`${id} ${uri}`}
+            id={id}
+            domId={`${idPrefix}${id}`}
+            title={title}
+            Component={Component}
+            uri={uri}
+            onCount={setPluginCount}
           />
-        ) : null}
-        {!hasSections ? (
+        )) : null}
+        {sections.length === 0 ? (
           <p className="py-4 text-xs text-text-subtle">
             Comments and backlinks for this note appear here.
           </p>
@@ -195,59 +195,8 @@ function NoteInspectorPanel({
       </div>
 
       <NoteDataFooter
-        content={effectiveContent}
-        sourceLabel={getReadPermissionBadge(document.readPermission)}
-        updatedAtMillis={document.updatedAtMillis}
-      />
-    </aside>
-  );
-}
-
-/** A Local Vault note has no HackMD comments or sharing, so its sidebar shows backlinks and note data. */
-export function LocalNoteInspector({
-  content,
-  document,
-  onOpenNote,
-}: {
-  content?: string;
-  document: DocumentSummary;
-  onOpenNote: OpenNoteTarget;
-}) {
-  const backlinksState = useNoteBacklinks(document);
-  const backlinkCount = backlinksState.query.data ? backlinksState.query.data.notes.length : null;
-  const scrollRegionRef = useRef<HTMLDivElement>(null);
-
-  return (
-    <aside
-      aria-label="Note details"
-      data-hackdesk-focus="inspector"
-      tabIndex={-1}
-      className="scroll-edges flex h-full w-full flex-col bg-background-muted outline-none"
-    >
-      <h2 className="sr-only">Note Details</h2>
-      <header className="scroll-edge-top relative flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-2.5">
-        <button
-          type="button"
-          aria-pressed="true"
-          className={cn(
-            'shrink-0 whitespace-nowrap rounded-md bg-background-selected px-2 py-1 text-xs font-medium text-text-default transition-colors',
-            FOCUS_RING_CLASS,
-          )}
-          onClick={() => scrollRegionRef.current?.scrollTo?.({ top: 0, behavior: 'smooth' })}
-        >
-          Backlinks{backlinkCount === null ? '' : ` (${backlinkCount})`}
-        </button>
-      </header>
-      <div
-        ref={scrollRegionRef}
-        data-inspector-scroll-region="true"
-        className="scroll-edges-source min-h-0 flex-1 overflow-auto overscroll-contain px-3.5 py-3 scrollbar-gutter-stable"
-      >
-        <BacklinksSection key={document.id} document={document} onOpenNote={onOpenNote} />
-      </div>
-      <NoteDataFooter
         content={content ?? document.content ?? ''}
-        sourceLabel="Local file"
+        sourceLabel={document.teamPath === LOCAL_VAULT_TEAM_PATH ? 'Local file' : getReadPermissionBadge(document.readPermission)}
         updatedAtMillis={document.updatedAtMillis}
       />
     </aside>

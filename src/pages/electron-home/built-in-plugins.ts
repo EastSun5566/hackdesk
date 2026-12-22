@@ -1,19 +1,29 @@
+import { lazy } from 'react';
+
 import { toast } from '@/components/ui/toast';
 import type { PluginApi } from '@/core/plugin-api';
 import { loadPlugins } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { sanitizeFileName } from '@/lib/electron-note-portability';
 
-/** Reads the notes of the workspace on screen, which `usePluginDocuments` knows. */
-let documents: PluginApi['documents'] | null = null;
-
-/** Lets plugins read notes through `source` until the returned function is called. */
-export function providePluginDocuments(source: PluginApi['documents']) {
-  documents = source;
-  return () => {
-    if (documents === source) documents = null;
+/** Something the workspace on screen provides, until the function `provide` returns is called. */
+function fromWorkspace<T>() {
+  let current: T | null = null;
+  return {
+    get: () => current,
+    provide: (source: T) => {
+      current = source;
+      return () => {
+        if (current === source) current = null;
+      };
+    },
   };
 }
+
+const documents = fromWorkspace<PluginApi['documents']>();
+const notes = fromWorkspace<PluginApi['proposed']['notes']>();
+export const providePluginDocuments = documents.provide;
+export const providePluginNotes = notes.provide;
 
 /** The plugins in this repository's `plugins/` folder, bundled with the app. */
 const builtInPlugins = loadPlugins({
@@ -23,10 +33,11 @@ const builtInPlugins = loadPlugins({
   builtIn: true,
   services: {
     documents: {
-      active: () => documents?.active() ?? null,
+      active: () => documents.get()?.active() ?? null,
       open: async (uri) => {
-        if (!documents) throw new Error('No workspace is open.');
-        return documents.open(uri);
+        const source = documents.get();
+        if (!source) throw new Error('No workspace is open.');
+        return source.open(uri);
       },
     },
     ui: {
@@ -48,6 +59,13 @@ const builtInPlugins = loadPlugins({
           });
         },
       },
+      notes: {
+        backlinks: async (uri) => {
+          const source = notes.get();
+          if (!source) throw new Error('No workspace is open.');
+          return source.backlinks(uri);
+        },
+      },
     },
   },
 });
@@ -62,3 +80,10 @@ export function runPluginCommand(commandId: string, args?: unknown) {
     toast.error(error instanceof Error ? error.message : `Could not run ${commandId}.`);
   });
 }
+
+/** The sections plugins add to Note Details. A plugin's code loads when its section is first shown. */
+export const detailsSections = builtInPlugins.slots.list('details').map(({ id, title }) => ({
+  id,
+  title,
+  Component: lazy(async () => ({ default: await builtInPlugins.slots.load(id) })),
+}));

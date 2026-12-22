@@ -1,3 +1,5 @@
+import type { ComponentType } from 'react';
+
 import type { CommandHandler } from './commands';
 
 /**
@@ -14,6 +16,28 @@ export type PluginDocument = {
   text: string;
 };
 
+/** What a section in Note Details gets. It is mounted again for each note. */
+export type SlotComponent = ComponentType<{
+  /** The note Note Details is about. */
+  uri: string;
+  /**
+   * Shows a number after the section's title at the top of Note Details, as in "Backlinks (3)". The
+   * function stays the same, so an effect may depend on it.
+   */
+  setCount: (count: number) => void;
+}>;
+
+/** A note that links to another one. */
+export type LinkingNote = {
+  /** Different for each note in a list. */
+  id: string;
+  title: string;
+  /** Where it is, for people: "My Workspace", "Team: design" or "Local Vault". */
+  workspace: string;
+  /** Shows it in a tab. */
+  open: () => void;
+};
+
 export type PluginApi = {
   commands: {
     /** Handles a command this plugin's `plugin.json` declares. Returns a function that stops handling it. */
@@ -26,6 +50,10 @@ export type PluginApi = {
     active: () => PluginDocument | null;
     /** Reads a note by its URI, open or not. Fails when it can't be read. */
     open: (uri: string) => Promise<PluginDocument>;
+  };
+  slots: {
+    /** Shows `component` as a slot entry this plugin's `plugin.json` declares. */
+    render: (entryId: string, component: SlotComponent) => void;
   };
   ui: {
     /** Tells the user about something that is done. For a failure, throw: HackDesk shows the error. */
@@ -40,6 +68,10 @@ export type PluginApi = {
        * when the user cancels.
        */
       save: (file: { name: string; text: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
+    };
+    notes: {
+      /** The notes HackDesk has indexed that link to an open note. Fails when no open note is at `uri`. */
+      backlinks: (uri: string) => Promise<LinkingNote[]>;
     };
   };
 };

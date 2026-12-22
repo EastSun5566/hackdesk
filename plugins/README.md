@@ -6,8 +6,8 @@ folder is named after the plugin's id:
 ```text
 plugins/
   hackdesk.example/
-    plugin.json   what the plugin declares: its commands and their keys
-    ui.ts         optional: runs in each window when one of its commands first runs
+    plugin.json   what the plugin declares: its commands, their keys, its slots
+    ui.tsx        optional (or ui.ts): runs in each window when something the plugin declares is first used
 ```
 
 Add a new plugin to `src/core/built-in-manifests.ts`, too; that is how its commands reach the menus, the leader menu, the
@@ -28,8 +28,24 @@ export default definePlugin((hd) => {
 });
 ```
 
+A plugin can also add a section to Note Details. Declare it in `plugin.json`:
+
+```json
+{ "contributes": { "slots": [{ "slot": "details", "id": "hackdesk.example.section", "title": "Example" }] } }
+```
+
+and render it in `ui.tsx` with a React component. It gets the note's `uri`, and `setCount` to show a number after its
+title:
+
+```tsx
+export default definePlugin((hd) => {
+  hd.slots.render('hackdesk.example.section', ({ uri }) => <p>About {uri}</p>);
+});
+```
+
 `@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
-`src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` is a small example to copy.
+`src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a command) and
+`hackdesk.backlinks` (a section) are small examples to copy.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.

@@ -34,6 +34,7 @@ import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getL
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
 import { runPluginCommand } from './electron-home/built-in-plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
+import { usePluginNotes } from './electron-home/usePluginNotes';
 import { ElectronHomeWorkspace, NOTE_NAVIGATOR_PANEL_ID } from './electron-home/ElectronHomeWorkspace';
 import { readNewTabOpens } from './electron-home/new-tab-preference';
 import { useSplitStatusLine } from './electron-home/split-status-line-preference';
@@ -845,6 +846,12 @@ export function Home() {
     setWorkspaceScope,
     teams,
     tree: folderTree,
+  });
+  usePluginNotes({
+    api,
+    tabs: noteWorkspace.state.tabs,
+    getTabDocument: workbenchDocuments.getTabDocument,
+    openNoteTarget,
   });
   const bookSession = useBookSession({
     document: selectedDocument,

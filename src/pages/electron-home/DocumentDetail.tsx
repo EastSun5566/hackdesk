@@ -59,7 +59,7 @@ import { createImageUploadPlaceholder } from '@/components/hackmd-live-preview/m
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { EmptyState, PanelHeader, PanelShell, ToolbarDropdownMoreTrigger, ToolbarIconButton } from './interaction-primitives';
 import { copyNoteContentText } from './useDocumentCommands';
-import { LocalNoteInspector, NoteInspector } from './NoteInspector';
+import { NoteDetails } from './NoteDetails';
 import { useAiInline } from './useAiInline';
 import { useDictation } from './useDictation';
 import { useNoteLinkOpener, type OpenNoteTarget } from './useNoteLinkOpener';
@@ -899,8 +899,7 @@ function DocumentHeader({
               <Presentation aria-hidden="true" className="h-4 w-4" />
             </ToolbarIconButton>
           ) : null}
-          {/* A vault note's details are only the notes linking to it. */}
-          {!documentState.document || (isLocalDocument && !actions.onOpenNoteTarget) ? null : (
+          {documentState.document ? (
             <ToolbarIconButton
               actionId="toggle-inspector"
               onClick={actions.onToggleInspector}
@@ -910,7 +909,7 @@ function DocumentHeader({
             >
               {layout.inspectorCollapsed ? <PanelRightOpen aria-hidden="true" className="h-4 w-4" /> : <PanelRightClose aria-hidden="true" className="h-4 w-4" />}
             </ToolbarIconButton>
-          )}
+          ) : null}
           {documentState.document ? (
             <DocumentActionsMenu
               documentState={{ ...documentState, document: documentState.document }}
@@ -1154,9 +1153,7 @@ function InspectorPanel({
     return () => window.clearTimeout(timer);
   }, [inspectorCollapsed]);
 
-  if (!document || (isLocalDocument && !actions.onOpenNoteTarget)) {
-    return null;
-  }
+  if (!document) return null;
 
   // An overlay over the editor's right side, so the editor keeps its width. Escape closes it;
   // a field or menu that handles Escape itself prevents the default and keeps it open. It stays
@@ -1178,22 +1175,19 @@ function InspectorPanel({
       )}
       style={{ '--inspector-width': `${INSPECTOR_WIDTH_DEFAULT}px` }}
     >
-      {!showContent ? null : isLocalDocument ? (
-        <LocalNoteInspector content={content} document={document} onOpenNote={actions.onOpenNoteTarget!} />
-      ) : (
-        <NoteInspector
+      {showContent ? (
+        <NoteDetails
           content={content}
           document={document}
-          actions={{
+          actions={isLocalDocument ? {} : {
             onOpenNoteSettings: actions.onNoteMetadataOpenChange && (() => actions.onNoteMetadataOpenChange?.(true)),
             onOpenShare: () => actions.onShareOpenChange(true),
             onShowVersions: actions.onVersionsOpenChange && (() => actions.onVersionsOpenChange?.(true)),
             // Comments live on HackMD, so they are offered where versions are.
             onRevealComment: actions.onVersionsOpenChange && onRevealComment,
-            onOpenNote: actions.onOpenNoteTarget,
           }}
         />
-      )}
+      ) : null}
     </div>
   );
 }
