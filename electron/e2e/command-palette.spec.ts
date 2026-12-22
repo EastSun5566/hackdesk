@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { test as hackdeskTest } from './fixtures/hackdesk';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -59,4 +60,62 @@ test('the palette highlights matches, moves and renames notes, and opens a Setti
   } finally {
     await app.close();
   }
+});
+
+hackdeskTest('the palette leads to Quick Open and back, and to themes, the Finder and Connect HackMD', async ({ hackdesk }) => {
+  const { page } = await hackdesk({
+    vault: { 'Plan.md': '# Plan\n\nShip it.\n', 'Archive/Old.md': '# Old\n\nLast year.\n' },
+    // A shortcut chosen in an earlier version still opens the palette.
+    settings: { shortcuts: { 'open-command-palette': 'mod+j' } },
+  });
+  const palette = page.getByRole('dialog', { name: 'Command Palette' });
+  const quickOpen = page.getByRole('dialog', { name: 'Quick Open' });
+  const editor = page.locator('.cm-content');
+  await page.getByRole('treeitem', { name: /^Plan/ }).first().click();
+  await expect(editor).toContainText('Ship it.');
+  await editor.click();
+
+  // Everything by keyboard: each picker takes what is typed as soon as it shows.
+  await page.keyboard.press(`${primary}+j`);
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await expect(palette.getByRole('option').first()).toHaveAccessibleName(/^New Tab/);
+  await page.keyboard.type('quick open');
+  await page.keyboard.press('Enter');
+  await expect(quickOpen.getByRole('combobox')).toBeFocused();
+  await expect(quickOpen).toHaveAccessibleDescription('Press Esc for commands.');
+  await page.keyboard.press('Escape');
+  await expect(palette.getByRole('combobox')).toBeFocused();
+  await expect(palette.getByRole('combobox')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(palette).toBeHidden();
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.press(`${primary}+j`);
+  await page.getByRole('combobox', { name: 'Search commands' }).fill('quick open');
+  await page.keyboard.press('Enter');
+  await quickOpen.getByRole('combobox').fill('Old');
+  await page.keyboard.press('Enter');
+  await expect(editor).toContainText('Last year.');
+  await expect(quickOpen).toBeHidden();
+  await expect(editor).toBeFocused();
+
+  await page.keyboard.press(`${primary}+j`);
+  await palette.getByRole('combobox').fill('dark theme');
+  await palette.getByRole('option', { name: /^Use Dark Theme/ }).click();
+  await expect(palette).toBeHidden();
+  await expect(page.locator('html')).toHaveClass(/\bdark\b/);
+  await page.keyboard.press(`${primary}+j`);
+  await palette.getByRole('combobox').fill('dark');
+  await expect(palette.getByRole('option', { name: /Use Dark Theme.*Current appearance/ })).toHaveAttribute('aria-disabled', 'true');
+
+  await palette.getByRole('combobox').fill('Plan');
+  await palette.getByRole('option', { name: 'Show Finder Results for “Plan”' }).click();
+  await expect(palette).toBeHidden();
+  await expect(page.getByPlaceholder('Search notes', { exact: true })).toHaveValue('Plan');
+
+  await page.keyboard.press(`${primary}+j`);
+  await palette.getByRole('combobox').fill('connect hackmd');
+  await palette.getByRole('option', { name: /^Connect HackMD/ }).click();
+  await expect(palette).toBeHidden();
+  await expect(page.getByRole('dialog', { name: /HackMD/ })).toBeVisible();
 });
