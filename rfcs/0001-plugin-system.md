@@ -233,7 +233,11 @@ This is the whole list. Anything not here is not public.
 | `hd.plugins` | both | `get(id)`: the API another plugin exports. The plugin must be listed in `requires`. |
 | `hd.events` | both | `on(name, handler)` for core events: `window.focus`, `tab.open`, `tab.close`, `app.quit`. |
 
-The module also exports `splitFrontMatter(text)`, so plugins read front matter the way HackDesk does.
+`hd.ui.pick({ title, items })` searches a list of items itself. With `items: (query) => …` the plugin decides what to
+show for each query; the command palette works that way. It resolves to the item, or null when the user closes the list.
+
+The module also exports `splitFrontMatter(text)` and `fuzzySearch(items, query, texts)`, so plugins read front matter and
+rank matches the way HackDesk does.
 
 `ui.tsx` imports React and the core's small set of UI components (`@hackdesk/plugin/ui`) from the app. A plugin never
 bundles its own React, so it renders with the app's theme and doesn't break hooks.
@@ -287,7 +291,7 @@ resource's URI scheme), `focus` (`editor`, `sidebar`, `palette`) and `platform`.
 stays listed, dimmed, with the reason. Until something needs more, `"note"` is the only expression HackDesk accepts.
 
 A command can also have a `description` and `keywords`, which the palette and Settings search, and an `icon` from a
-short list HackDesk keeps. Built-in plugins' commands are in the same list as HackDesk's own: the menus, the leader menu,
+short list HackDesk keeps. `"category": "navigation"` lists it with those shortcuts in Settings. Built-in plugins' commands are in the same list as HackDesk's own: the menus, the leader menu,
 the palette and the shortcuts in Settings show both alike. HackDesk decides which of them its menus hold.
 
 Commands run without a window too: the agent bridge, the `hackdesk` command and, later, schedules call them. A handler in
@@ -352,10 +356,11 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:
 operations on notes, folders and teams, not `request`.
 
-`hackdesk.export` and `hackdesk.backlinks` need these:
+`hackdesk.palette`, `hackdesk.export` and `hackdesk.backlinks` need these:
 
 | Proposed API | Where | What |
 | --- | --- | --- |
+| `hd.proposed.commands` | ui | `list()` returns everything the window can do now: HackDesk's commands and the plugins', each with its title, keys and, when it can't run, why. |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
 | `hd.proposed.notes` | ui | `backlinks(uri)` lists the notes that link to an open note, each with a title, the workspace it is in and `open()`. Until `hackdesk.search` owns the note index and exports this. |
 
