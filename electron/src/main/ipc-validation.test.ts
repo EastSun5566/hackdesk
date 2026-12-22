@@ -156,7 +156,7 @@ describe('IPC runtime validation', () => {
       onboarding: { hackmdTokenSetupDeferred: true },
       editor: { mode: 'kakoune' },
       shortcuts: {
-        'open-command-palette': 'mod+j',
+        'hackdesk.palette.show': 'mod+j',
       },
       workspaceNavigation: { pinnedTeamIds: ['team-2', 'team-1'] },
       appearance: {
@@ -173,7 +173,7 @@ describe('IPC runtime validation', () => {
     })).toMatchObject({
       onboarding: { hackmdTokenSetupDeferred: true },
       editor: { mode: 'kakoune' },
-      shortcuts: { 'open-command-palette': 'mod+j' },
+      shortcuts: { 'hackdesk.palette.show': 'mod+j' },
       workspaceNavigation: { pinnedTeamIds: ['team-2', 'team-1'] },
       appearance: { presetId: 'dracula' },
     });
@@ -298,13 +298,13 @@ describe('IPC runtime validation', () => {
 
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, {
       shortcuts: {
-        'open-command-palette': 'j',
+        'hackdesk.palette.show': 'j',
       },
     })).toThrow(/Invalid/);
 
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, {
       shortcuts: {
-        'open-command-palette': 'mod+d',
+        'hackdesk.palette.show': 'mod+d',
       },
     })).toThrow(/Invalid/);
   });

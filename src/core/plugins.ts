@@ -4,7 +4,10 @@ import type { PluginApi, SlotComponent, ViewComponent } from './plugin-api';
 import { parsePluginManifest, type PluginManifest, type PluginSlotEntry, type PluginView } from './plugin-manifest';
 
 /** What the app gives plugins besides what they register. */
-type PluginServices = Omit<PluginApi, 'commands' | 'slots' | 'views'>;
+type PluginServices = Omit<PluginApi, 'commands' | 'slots' | 'views'> & {
+  /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
+  runAppCommand: PluginApi['commands']['run'];
+};
 
 type PluginModule = { default: (hd: PluginApi) => void };
 
@@ -29,7 +32,7 @@ function message(error: unknown) {
  * Loads plugins from their files. A plugin that fails to load or activate is turned off for this
  * run and listed in `failures`; the others keep working (RFC 0001, Loading and reloading).
  */
-export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, services }: {
+export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, services: { runAppCommand, ...services } }: {
   builtIn: boolean;
   services: PluginServices;
 }) {
@@ -75,7 +78,7 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
       ...services,
       commands: {
         handle: (commandId, handler) => commands.handle(pluginId, commandId, handler),
-        run: (commandId, args) => commands.run(commandId, args),
+        run: (commandId, args) => (commands.has(commandId) ? commands.run : runAppCommand)(commandId, args),
       },
       slots: {
         render: (entryId, component) => slots.register(pluginId, entryId, component),
@@ -92,6 +95,11 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
       const manifest = parsePluginManifest(value, { builtIn });
       if (manifest.id !== folder) throw new Error(`id: ${manifest.id} must match its folder, ${folder}.`);
       add(manifest);
+      if (manifest.activation.includes('startup')) {
+        start(manifest.id).catch((error: unknown) => {
+          console.error(`Plugin ${manifest.id} could not start: ${message(error)}`);
+        });
+      }
     } catch (error) {
       failures.push({ plugin: folder, error: message(error) });
     }

@@ -194,7 +194,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     fireEvent.change(within(palette).getByPlaceholderText('Search commands…'), { target: { value: 'Design' } });
     fireEvent.click(await within(palette).findByText('Show Finder Results for “Design”'));
 
-    expect(screen.queryByRole('dialog', { name: 'Command Palette' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Command Palette' })).not.toBeInTheDocument());
     expect(screen.getByPlaceholderText('Search notes')).toHaveValue('Design');
     await screen.findByText('1 result');
     expect(getNoteRow('Design Spec')).toBeInTheDocument();

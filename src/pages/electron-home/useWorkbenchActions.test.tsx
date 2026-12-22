@@ -77,7 +77,6 @@ function createHandlers(overrides: Partial<WorkbenchActionHandlers> = {}): Workb
     navigateForward: vi.fn(),
     openKeyboardShortcuts: vi.fn(),
     focusNextRegion: vi.fn(() => true),
-    openPalette: vi.fn(),
     openQuickOpen: vi.fn(),
     openNewWindow: vi.fn(),
     openSelectedWebEditor: vi.fn(),
@@ -159,7 +158,7 @@ describe('useWorkbenchActions', () => {
     act(() => { result.current.runAction('new-note'); result.current.runAction('new-tab'); result.current.runAction('new-folder'); });
     expect(handlers.createNote).toHaveBeenCalledTimes(2);
     expect(handlers.createFolder).not.toHaveBeenCalled();
-    expect(handlers.openPalette).not.toHaveBeenCalled();
+    expect(handlers.runPluginCommand).not.toHaveBeenCalled();
   });
   it('runs save-note only when the action context allows saving', () => {
     const handlers = createHandlers();
@@ -188,14 +187,14 @@ describe('useWorkbenchActions', () => {
     expect(handlers.findInNote).toHaveBeenCalledOnce();
   });
 
-  it('routes Quick Open separately from the full command palette', () => {
+  it('routes Quick Open separately from the command palette plugin', () => {
     const handlers = createHandlers();
     const { result } = renderHook(() => useWorkbenchActions(createOptions({ handlers })));
 
-    result.current.runAction('open-command-palette');
+    result.current.runAction('hackdesk.palette.show');
     result.current.runAction('open-quick-open');
 
-    expect(handlers.openPalette).toHaveBeenCalledOnce();
+    expect(handlers.runPluginCommand).toHaveBeenCalledExactlyOnceWith('hackdesk.palette.show');
     expect(handlers.openQuickOpen).toHaveBeenCalledOnce();
   });
 
@@ -287,7 +286,7 @@ describe('useWorkbenchActions', () => {
     window.localStorage.setItem(NEW_TAB_OPENS_KEY, 'duplicate');
     rerender(createOptions({ handlers, hasActiveTab: false, workspaceState: createWorkspaceState([]) }));
     result.current.runAction('new-tab');
-    expect(handlers.openPalette).toHaveBeenCalledOnce();
+    expect(handlers.runPluginCommand).toHaveBeenCalledExactlyOnceWith('hackdesk.palette.show');
   });
 
   it('does not run disabled actions', () => {

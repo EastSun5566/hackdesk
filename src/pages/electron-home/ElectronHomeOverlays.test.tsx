@@ -1,26 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ElectronActionContext } from '@/lib/electron-actions';
+import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import { defaultSettings } from '@/lib/settings';
 
 import { ElectronHomeOverlays, type ElectronHomeOverlaysProps } from './ElectronHomeOverlays';
 import { createOverlayWrapper } from './test-overlays';
-
-vi.mock('./CommandPaletteDialog', () => ({
-  CommandPaletteDialog: ({
-    onRequestDisconnectHackmd,
-    onRunAction,
-  }: {
-    onRequestDisconnectHackmd: () => void;
-    onRunAction: (actionId: 'refresh') => void;
-  }) => (
-    <>
-      <button type="button" onClick={() => onRunAction('refresh')}>Palette mock</button>
-      <button type="button" onClick={onRequestDisconnectHackmd}>Palette disconnect mock</button>
-    </>
-  ),
-}));
 
 vi.mock('./ElectronHomeDialogs', () => ({
   ElectronHomeDialogs: ({ onCreateNote }: { onCreateNote: (title: string) => void }) => (
@@ -28,72 +13,22 @@ vi.mock('./ElectronHomeDialogs', () => ({
   ),
 }));
 
-const actionContext: ElectronActionContext = {
-  activeTabIsDraft: false,
-  activePaneTabCount: 0,
-  activePaneTabsToLeftCount: 0,
-  activePaneTabsToRightCount: 0,
-  canCreate: true,
-  canModifySelectedFolder: false,
-  editorMode: 'standard',
-  hasToken: true,
-  inspectorCollapsed: false,
-  isSavingNote: false,
-  navigationBackCount: 0,
-  navigationForwardCount: 0,
-  navigatorCollapsed: false,
-  noteDirty: false,
-  openTabCount: 0,
-  paneCount: 1,
-  recentlyClosedTabCount: 0,
-  scopeType: 'personal',
-  selectedFolderId: null,
-  selectedNoteId: null,
-  bookOpen: false,
-  bookContentsHidden: false,
-  hasLocalVault: false,
-  keyHintsVisible: true,
-};
-
 function createProps(overrides: Partial<ElectronHomeOverlaysProps> = {}): ElectronHomeOverlaysProps {
   return {
-    commandPalette: {
-      context: actionContext,
-      folderTree: {
-        allNotes: [],
-        nodesById: new Map(),
-        roots: [],
-        unfiled: {
-          children: [],
-          color: null,
-          folderPath: [],
-          icon: null,
-          id: '__hackdesk_unfiled__',
-          name: 'Root',
-          notes: [],
-          parentId: null,
-        },
-      },
-      onRunAction: vi.fn(),
-      onConnectHackmd: vi.fn(),
+    picker: {
+      folderTree: buildHackmdFolderTree([]),
+      onClosed: vi.fn(),
       onMoveNoteToFolder: vi.fn(),
-      onOpenSettingsTab: vi.fn(),
-      onSelectThemeMode: vi.fn(),
-      onSelectThemePreset: vi.fn(),
       onSelectFolder: vi.fn(),
       onSelectNote: vi.fn(),
       onSelectRecentNote: vi.fn(),
-      onShowFinderResults: vi.fn(),
+      onShowCommands: vi.fn(),
       onStateChange: vi.fn(),
       recentNotes: [],
       scope: { type: 'personal', label: 'My Workspace' },
       selectedFolderId: null,
       selectedNoteId: null,
-      hasHackmdApiToken: false,
-      state: { mode: 'commands', open: false, search: '' },
-      themeMode: 'system',
-      themePresetId: 'hackmd-neo',
-      themePresets: [],
+      state: null,
     },
     dialogs: {
       folderLabel: null,
@@ -167,48 +102,30 @@ function createProps(overrides: Partial<ElectronHomeOverlaysProps> = {}): Electr
 }
 
 describe('ElectronHomeOverlays', () => {
-  it('wires command palette and dialog callbacks through overlay composition', () => {
-    const onRunAction = vi.fn();
+  it('wires the picker and dialog callbacks through overlay composition', () => {
     const onCreateNote = vi.fn();
-    render(<ElectronHomeOverlays {...createProps({
-      commandPalette: {
-        ...createProps().commandPalette,
-        onRunAction,
-      },
-      dialogs: {
-        ...createProps().dialogs,
-        onCreateNote,
-      },
-    })}
-    />, { wrapper: createOverlayWrapper().wrapper });
+    const props = createProps({ dialogs: { ...createProps().dialogs, onCreateNote } });
+    props.picker.state = { mode: 'quick-open', search: 'plan' };
+    render(<ElectronHomeOverlays {...props} />, { wrapper: createOverlayWrapper().wrapper });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Palette mock' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Dialogs mock' }));
-
-    expect(onRunAction).toHaveBeenCalledWith('refresh');
+    expect(screen.getByRole('dialog', { name: 'Quick Open' })).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Dialogs mock'));
     expect(onCreateNote).toHaveBeenCalledWith('Draft');
   });
 
-  it('confirms HackMD disconnect requests from the command palette', () => {
+  it('asks before it disconnects HackMD', () => {
     const onDisconnectHackmd = vi.fn();
-    render(<ElectronHomeOverlays {...createProps({
-      dialogs: {
-        ...createProps().dialogs,
-        onDisconnectHackmd,
-      },
-    })}
-    />, { wrapper: createOverlayWrapper().wrapper });
+    const { store, wrapper } = createOverlayWrapper({ disconnectHackmd: true });
+    render(<ElectronHomeOverlays {...createProps({ dialogs: { ...createProps().dialogs, onDisconnectHackmd } })} />, { wrapper });
+    const dialog = () => screen.getByRole('alertdialog', { name: 'Disconnect HackMD?' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Palette disconnect mock' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Disconnect HackMD?' });
-
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     expect(onDisconnectHackmd).not.toHaveBeenCalled();
+    expect(store.getState().disconnectHackmd).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Palette disconnect mock' }));
-    fireEvent.click(within(screen.getByRole('alertdialog', { name: 'Disconnect HackMD?' }))
-      .getByRole('button', { name: 'Disconnect HackMD' }));
-
+    act(() => store.controls.set('disconnectHackmd', true));
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Disconnect HackMD' }));
     expect(onDisconnectHackmd).toHaveBeenCalledOnce();
+    expect(store.getState().disconnectHackmd).toBe(false);
   });
 });

@@ -75,9 +75,12 @@ hackdeskTest('the palette leads to Quick Open and back, and to themes, the Finde
   await expect(editor).toContainText('Ship it.');
   await editor.click();
 
-  // Everything by keyboard: each picker takes what is typed as soon as it shows.
+  // Everything by keyboard: each picker takes what is typed as soon as it shows, even the first time.
   await page.keyboard.press(`${primary}+j`);
-  await expect(palette.getByRole('combobox')).toBeFocused();
+  await page.keyboard.type('new');
+  await expect(palette.getByRole('combobox')).toHaveValue('new');
+  await expect(editor).not.toContainText('new');
+  await palette.getByRole('combobox').fill('');
   await expect(palette.getByRole('option').first()).toHaveAccessibleName(/^New Tab/);
   await page.keyboard.type('quick open');
   await page.keyboard.press('Enter');

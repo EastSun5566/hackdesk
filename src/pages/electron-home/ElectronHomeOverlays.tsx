@@ -1,5 +1,4 @@
 import type { ComponentProps } from 'react';
-import { useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 
 import {
@@ -13,33 +12,32 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-import { CommandPaletteDialog } from './CommandPaletteDialog';
 import { ElectronHomeDialogs } from './ElectronHomeDialogs';
+import { WorkbenchPicker, type WorkbenchPickerProps } from './WorkbenchPicker';
+import { useOverlay, useOverlayControls } from './WorkbenchOverlaysContext';
 
 export type ElectronHomeOverlaysProps = {
-  commandPalette: Omit<ComponentProps<typeof CommandPaletteDialog>, 'onRequestDisconnectHackmd'>;
+  picker: WorkbenchPickerProps;
   dialogs: ComponentProps<typeof ElectronHomeDialogs>;
 };
 
 export function ElectronHomeOverlays({
-  commandPalette,
+  picker,
   dialogs,
 }: ElectronHomeOverlaysProps) {
-  const [disconnectDialogOpen, setDisconnectDialogOpen] = useState(false);
+  const { set, close } = useOverlayControls();
+  const disconnectDialogOpen = useOverlay((overlays) => overlays.disconnectHackmd);
 
   const handleConfirmDisconnect = () => {
     dialogs.onDisconnectHackmd();
-    setDisconnectDialogOpen(false);
+    close('disconnectHackmd');
   };
 
   return (
     <>
-      <CommandPaletteDialog
-        {...commandPalette}
-        onRequestDisconnectHackmd={() => setDisconnectDialogOpen(true)}
-      />
+      <WorkbenchPicker {...picker} />
       <ElectronHomeDialogs {...dialogs} />
-      <AlertDialog open={disconnectDialogOpen} onOpenChange={setDisconnectDialogOpen}>
+      <AlertDialog open={disconnectDialogOpen} onOpenChange={(open) => set('disconnectHackmd', open)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect HackMD?</AlertDialogTitle>

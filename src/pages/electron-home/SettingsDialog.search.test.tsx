@@ -336,7 +336,7 @@ describe('SettingsDialog: search, tabs, resets', () => {
     fireEvent.keyDown(shortcutButton, { key: 'e', metaKey: true });
     await waitFor(() => expect(shortcutButton).toHaveTextContent('⌘E'));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      shortcuts: { 'open-command-palette': 'mod+e' },
+      shortcuts: { 'hackdesk.palette.show': 'mod+e' },
     }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear custom navigation shortcuts' }));

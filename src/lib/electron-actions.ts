@@ -838,18 +838,6 @@ const APP_ACTIONS: ElectronActionDefinition[] = [
     getDisabledReason: (context) => context.editorMode === 'kakoune' ? 'Kakoune editor mode is already active.' : null,
   },
   {
-    id: 'open-command-palette',
-    label: 'Command Palette',
-    description: 'Search and run HackDesk commands.',
-    keywords: ['commands', 'search'],
-    category: 'navigation',
-    scope: 'global',
-    defaultKeybinding: 'mod+k,mod+shift+p',
-    shortcut: '⌘K',
-    menuAccelerator: 'CmdOrCtrl+K',
-    rendererShortcut: true,
-  },
-  {
     id: 'open-quick-open',
     label: 'Quick Open',
     description: 'Search notes and folders.',
@@ -1065,18 +1053,23 @@ const APP_ACTIONS: ElectronActionDefinition[] = [
  * Each of its views has one, too, which shows the note in it or goes back to the editor.
  */
 export function getPluginActions({ contributes }: PluginManifest): ElectronActionDefinition[] {
-  const commands = contributes.commands.map(({ id, title, description, keywords, icon, when }) => ({
-    id: id as PluginCommandId,
-    label: title,
-    description,
-    keywords,
-    icon,
-    // A command that needs a note sits with the note's other commands.
-    category: when === 'note' ? 'note' : 'app',
-    scope: when === 'note' ? 'editor' : 'global',
-    defaultKeybinding: contributes.keybindings.find((keybinding) => keybinding.command === id)?.key,
-    getDisabledReason: when === 'note' ? requireSelectedNote : undefined,
-  }) satisfies ElectronActionDefinition);
+  const commands = contributes.commands.map(({ id, title, description, keywords, icon, when, category }) => {
+    const keys = contributes.keybindings.filter(({ command }) => command === id).map(({ key }) => key);
+    return {
+      id: id as PluginCommandId,
+      label: title,
+      description,
+      keywords,
+      icon,
+      // A command that needs a note sits with the note's other commands.
+      category: category ?? (when === 'note' ? 'note' : 'app'),
+      scope: when === 'note' ? 'editor' : 'global',
+      defaultKeybinding: keys.join(',') || undefined,
+      // Keys a plugin declares reach the page first, so a focused editor can use them.
+      rendererShortcut: keys.length > 0,
+      getDisabledReason: when === 'note' ? requireSelectedNote : undefined,
+    } satisfies ElectronActionDefinition;
+  });
   const views = contributes.views.map(({ id, title, description, keywords, icon }) => ({
     id: id as PluginCommandId,
     label: `Show ${title}`,
@@ -1127,6 +1120,10 @@ export const DEFAULT_ACTION_KEYBINDINGS = ELECTRON_ACTIONS.reduce((acc, action) 
 
 const ACTION_IDS = new Set<string>(ELECTRON_ACTIONS.map((action) => action.id));
 
+export function isElectronAction(id: string): id is ElectronActionId {
+  return ACTION_IDS.has(id);
+}
+
 /** Saved shortcuts of actions that exist; others (a plugin's, or a removed action's) are ignored here. */
 function liveActionShortcuts(shortcuts: ShortcutOverrides) {
   return Object.fromEntries(Object.entries(shortcuts).filter(([id]) => ACTION_IDS.has(id)));
@@ -1156,10 +1153,6 @@ export function getResolvedActionShortcut(
     resolved,
     platform,
   ) || undefined;
-}
-
-export function getCommandPaletteActions() {
-  return ELECTRON_ACTIONS;
 }
 
 export function getActionDisabledReason(action: ElectronActionDefinition, context: ElectronActionContext) {

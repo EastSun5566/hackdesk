@@ -36,7 +36,6 @@ export type WorkbenchShortcutHandlers = {
   closeTransientLayer: () => boolean;
   handleCreateNote: () => void;
   noteDirty: boolean;
-  openPalette: () => void;
   /** Opens the leader menu; Space does too, outside text editing. */
   openLeaderMenu?: () => void;
   platform: string;
@@ -56,7 +55,6 @@ export function useWorkbenchShortcuts({
   closeTransientLayer,
   handleCreateNote,
   noteDirty,
-  openPalette,
   openLeaderMenu,
   platform,
   refreshWorkspace,
@@ -104,8 +102,7 @@ export function useWorkbenchShortcuts({
     if (matchedAction) {
       const context = getElectronAction(matchedAction).keyboardContext;
       if (!context && hasWorkbenchPopup()) return;
-      if (matchedAction === 'open-command-palette') openPalette();
-      else if (matchedAction === 'new-note') handleCreateNote();
+      if (matchedAction === 'new-note') handleCreateNote();
       else if (matchedAction === 'refresh') refreshWorkspace();
       // An unavailable action still takes the key, so neither the page's own handling nor, on macOS,
       // the app menu acts on it; on Windows and Linux an app-menu key arrives marked as a shortcut.
@@ -147,7 +144,6 @@ export function useWorkbenchShortcuts({
     closeTransientLayer,
     handleCreateNote,
     noteDirty,
-    openPalette,
     openLeaderMenu,
     platform,
     refreshWorkspace,

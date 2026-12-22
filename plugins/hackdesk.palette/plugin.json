@@ -1,0 +1,23 @@
+{
+  "id": "hackdesk.palette",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Command Palette",
+  "description": "Searches every command and runs the one you pick.",
+  "activation": ["startup"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "hackdesk.palette.show",
+        "title": "Command Palette",
+        "description": "Search and run HackDesk commands.",
+        "keywords": ["commands", "search"],
+        "category": "navigation"
+      }
+    ],
+    "keybindings": [
+      { "command": "hackdesk.palette.show", "key": "mod+k" },
+      { "command": "hackdesk.palette.show", "key": "mod+shift+p" }
+    ]
+  }
+}

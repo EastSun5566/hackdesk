@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ElectronActionDefinition } from './electron-actions';
 import type { FolderSummary, NoteSummary } from './electron-api';
 import {
-  getQuickOpenActionResults,
   getQuickOpenFolderResults,
   getQuickOpenNoteResults,
   getQuickOpenRecentNoteResults,
-  shouldShowFinderQuickAction,
 } from './electron-quick-open';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from './hackmd-folders';
 
@@ -55,30 +52,6 @@ const childFolder: FolderSummary = {
   parentId: 'folder-1',
 };
 
-const actions: ElectronActionDefinition[] = [
-  {
-    id: 'new-note',
-    label: 'New Note',
-    description: 'Create a note.',
-    keywords: ['create'],
-    category: 'create',
-  },
-  {
-    id: 'refresh',
-    label: 'Refresh Notes',
-    description: 'Reload notes.',
-    keywords: ['sync'],
-    category: 'navigation',
-  },
-  {
-    id: 'rename-folder',
-    label: 'Edit Folder',
-    description: 'Edit selected folder.',
-    keywords: ['directory'],
-    category: 'folder',
-  },
-];
-
 describe('electron quick open', () => {
   it('matches notes using finder query fields', () => {
     const tree = buildHackmdFolderTree([
@@ -92,14 +65,13 @@ describe('electron quick open', () => {
     expect(getQuickOpenNoteResults(tree, 'projects').map((entry) => entry.note.id)).toEqual(['older']);
   });
 
-  it('tolerates typos across notes, folders, and actions', () => {
+  it('tolerates typos across notes and folders', () => {
     const tree = buildHackmdFolderTree([
       note({ id: 'roadmap', title: 'Roadmap' }),
     ], [childFolder]);
 
     expect(getQuickOpenNoteResults(tree, 'roadmp').map((entry) => entry.note.id)).toEqual(['roadmap']);
     expect(getQuickOpenFolderResults(tree, 'archve').map((entry) => entry.id)).toEqual(['folder-2']);
-    expect(getQuickOpenActionResults(actions, 'refesh').map((action) => action.id)).toEqual(['refresh']);
   });
 
   it('ranks note quick-open results by title match, recent tier, metadata, and updated time', () => {
@@ -154,12 +126,6 @@ describe('electron quick open', () => {
     ]);
   });
 
-  it('shows finder quick action only when query has text', () => {
-    expect(shouldShowFinderQuickAction('')).toBe(false);
-    expect(shouldShowFinderQuickAction('  ')).toBe(false);
-    expect(shouldShowFinderQuickAction('roadmap')).toBe(true);
-  });
-
   it('shows recent notes only when quick-open query is empty', () => {
     const recentNotes = [
       { noteId: 'one', teamPath: null, title: 'One', shortId: 'one', lastOpenedAtMillis: 2 },
@@ -168,11 +134,5 @@ describe('electron quick open', () => {
 
     expect(getQuickOpenRecentNoteResults(recentNotes, '').map((entry) => entry.noteId)).toEqual(['one', 'two']);
     expect(getQuickOpenRecentNoteResults(recentNotes, 'one')).toEqual([]);
-  });
-
-  it('filters actions by label, description, and keywords', () => {
-    expect(getQuickOpenActionResults(actions, '').map((action) => action.id)).toEqual(['new-note', 'rename-folder']);
-    expect(getQuickOpenActionResults(actions, 'sync').map((action) => action.id)).toEqual(['refresh']);
-    expect(getQuickOpenActionResults(actions, 'create').map((action) => action.id)).toEqual(['new-note']);
   });
 });

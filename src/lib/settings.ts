@@ -899,6 +899,7 @@ export const defaultSettings: AppSettings = {
 /** Actions that became plugin commands: a shortcut saved for the old id moves to the new one. */
 const RENAMED_COMMANDS: Record<string, string> = {
   'export-note-markdown': 'hackdesk.export.markdown',
+  'open-command-palette': 'hackdesk.palette.show',
 };
 
 const storedShortcutSettingsSchema = z.record(z.string(), z.unknown())

@@ -3,7 +3,7 @@ import type { FolderTreeNode } from '@/lib/hackmd-folders';
 
 import type { SettingsTab } from './SettingsDialogConfig';
 import type {
-  CommandPaletteState,
+  PickerState,
   CreateFolderDialogState,
   CreateNoteDialogState,
   RenameFolderDialogState,
@@ -11,12 +11,13 @@ import type {
 import type { ElectronFocusZone } from './useElectronFocusZones';
 
 /**
- * Everything the workbench shows over or beside the note: dialogs, the command palette, sidebar
+ * Everything the workbench shows over or beside the note: dialogs, lists to pick from, sidebar
  * panels and menus. Each one keeps its value while closed, so its content stays put while it
  * animates out. Several can be open at once (a dialog over the Trash panel, say).
  */
 export type WorkbenchOverlays = {
-  palette: CommandPaletteState;
+  /** The list to pick from: the command palette, Quick Open or a folder picker. */
+  picker: PickerState | null;
   createNote: CreateNoteDialogState;
   createFolder: CreateFolderDialogState;
   renameFolder: RenameFolderDialogState;
@@ -26,6 +27,8 @@ export type WorkbenchOverlays = {
   deleteFolder: FolderTreeNode | null;
   /** `tab` is where Settings opens. */
   settings: { open: boolean; tab: SettingsTab };
+  /** Asks before HackMD is disconnected. */
+  disconnectHackmd: boolean;
   noteMetadata: boolean;
   share: boolean;
   versions: boolean;
@@ -54,13 +57,14 @@ export function createClosedRenameFolderDialogState(): RenameFolderDialogState {
 }
 
 export const INITIAL_OVERLAYS: WorkbenchOverlays = {
-  palette: { mode: 'commands', open: false, search: '' },
+  picker: null,
   createNote: { open: false, title: '' },
   createFolder: createClosedFolderDialogState(),
   renameFolder: createClosedRenameFolderDialogState(),
   deleteNote: null,
   deleteFolder: null,
   settings: { open: false, tab: 'general' },
+  disconnectHackmd: false,
   noteMetadata: false,
   share: false,
   versions: false,
@@ -81,7 +85,7 @@ export const INITIAL_OVERLAYS: WorkbenchOverlays = {
  */
 export const OVERLAY_CLOSE_ORDER = [
   'shortcutHelp',
-  'palette',
+  'picker',
   'noteMetadata',
   'share',
   'versions',
@@ -96,7 +100,7 @@ export const OVERLAY_CLOSE_ORDER = [
 ] as const satisfies readonly OverlayKey[];
 
 /** Overlays whose value says `open` itself; the others are open while they hold a value. */
-const OPEN_FLAG_KEYS = new Set<OverlayKey>(['palette', 'createNote', 'createFolder', 'renameFolder', 'settings']);
+const OPEN_FLAG_KEYS = new Set<OverlayKey>(['createNote', 'createFolder', 'renameFolder', 'settings']);
 
 export function isOverlayOpen(overlays: WorkbenchOverlays, key: OverlayKey): boolean {
   const value = overlays[key];
@@ -130,8 +134,8 @@ const SIDEBAR_PANELS = { trash: 'history', history: 'trash' } as const;
  * a folder picked, Escape or a click outside.
  */
 function returnFromLocationPicker(state: WorkbenchOverlays, next: WorkbenchOverlays): WorkbenchOverlays {
-  const target = state.palette.target;
-  if (!state.palette.open || next.palette.open || target?.type !== 'create') return next;
+  const target = state.picker?.target;
+  if (next.picker || target?.type !== 'create') return next;
   return { ...next, createNote: { open: true, title: target.title } };
 }
 

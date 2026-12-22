@@ -14,14 +14,14 @@ describe('useWorkbenchOverlays', () => {
 
     act(() => {
       result.current.controls.openSettings();
-      result.current.controls.set('palette', { mode: 'commands', open: true, search: 'note' });
+      result.current.controls.set('picker', { mode: 'quick-open', search: 'note' });
     });
 
     act(() => {
       expect(result.current.closeTopOverlay()).toBe(true);
     });
 
-    expect(result.current.overlays.palette.open).toBe(false);
+    expect(result.current.overlays.picker).toBeNull();
     expect(result.current.overlays.settings.open).toBe(true);
 
     act(() => {
@@ -47,9 +47,9 @@ describe('useWorkbenchOverlays layers', () => {
 
   const layers: Array<{ name: string; open: (state: WorkbenchOverlayState) => void; isOpen: (state: WorkbenchOverlayState) => boolean }> = [
     {
-      name: 'palette',
-      open: (state) => state.controls.set('palette', { mode: 'move-note', open: true, search: 'plan' }),
-      isOpen: (state) => state.overlays.palette.open,
+      name: 'picker',
+      open: (state) => state.controls.set('picker', { mode: 'move-note', search: 'plan' }),
+      isOpen: (state) => state.overlays.picker !== null,
     },
     { name: 'share', open: (state) => state.controls.set('share', true), isOpen: (state) => state.overlays.share },
     { name: 'versions', open: (state) => state.controls.set('versions', true), isOpen: (state) => state.overlays.versions },
@@ -102,7 +102,7 @@ describe('useWorkbenchOverlays layers', () => {
     }
 
     expect(closed).toEqual([
-      'palette',
+      'picker',
       'share',
       'versions',
       'trash',
@@ -126,7 +126,7 @@ describe('useWorkbenchOverlays layers', () => {
       });
     }
 
-    expect(result.current.overlays.palette).toEqual({ mode: 'commands', open: false, search: '' });
+    expect(result.current.overlays.picker).toBeNull();
     expect(result.current.overlays.createNote).toEqual({ open: false, title: '' });
     expect(result.current.overlays.createFolder).toEqual({ open: false, name: '', description: '', icon: '', color: '' });
     expect(result.current.overlays.renameFolder).toEqual({

@@ -35,6 +35,8 @@ import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
 import { runPluginCommand } from './electron-home/built-in-plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { usePluginNotes } from './electron-home/usePluginNotes';
+import { usePluginWorkbench } from './electron-home/usePluginWorkbench';
+import { getActionCommands, getChoiceCommands } from './electron-home/workbench-commands';
 import { ElectronHomeWorkspace, NOTE_NAVIGATOR_PANEL_ID } from './electron-home/ElectronHomeWorkspace';
 import { readNewTabOpens } from './electron-home/new-tab-preference';
 import { useSplitStatusLine } from './electron-home/split-status-line-preference';
@@ -45,7 +47,7 @@ import { adaptLocalVaultSnapshot, LOCAL_VAULT_TEAM_PATH, toDocumentSummary } fro
 import type { WorkspaceScope } from './electron-home/types';
 import { useElectronHackmdQueries } from './electron-home/useElectronHackmdQueries';
 import { useElectronFocusZones } from './electron-home/useElectronFocusZones';
-import { useElectronHomeCommandPalette } from './electron-home/useElectronHomeCommandPalette';
+import { useHomeQuickOpen } from './electron-home/useHomeQuickOpen';
 import { useElectronHomeModel } from './electron-home/useElectronHomeModel';
 import { applyEditorTranslucency, applySidebarTranslucency, applyWindowVibrancy } from './electron-home/sidebar-translucency-preference';
 import { useElectronHomeRecentNotes } from './electron-home/useElectronHomeRecentNotes';
@@ -110,6 +112,8 @@ import { getWorkspaceNavigationTeams } from './electron-home/workspace-navigatio
 
 const EMPTY_LOCAL_VAULTS: { id: string; path: string }[] = [];
 const EMPTY_VAULT_IDS: string[] = [];
+
+const showCommandPalette = () => runPluginCommand('hackdesk.palette.show');
 
 export function Home() {
   const { presets, presetId, resolvedMode, setPresetId, setTheme, theme } = useTheme();
@@ -825,20 +829,17 @@ export function Home() {
   });
 
   const {
-    commandPaletteProps,
-    openPalette,
+    quickOpenProps,
     openQuickOpen,
     openNoteTarget,
     switchWorkspaceScope,
-  } = useElectronHomeCommandPalette({
+  } = useHomeQuickOpen({
     localVaultId: vaultSession.vaultId,
     displayScope,
     expandNavigator,
     focusNavigator: () => focusZone('navigator'),
-    handleShowFinderResults,
     isWorkspaceFetching,
     isWorkspaceLoading,
-    palette: overlays.palette,
     recentNotes,
     removeRecentNoteEntry,
     requestSelectNote,
@@ -903,7 +904,7 @@ export function Home() {
     copyNoteLink: handleCopyNoteLink,
     copyNoteMarkdownLink: handleCopyNoteMarkdownLink,
     duplicateNote: handleDuplicateNote,
-    openMoveNotePicker: () => overlayControls.set('palette', { mode: 'move-note', open: true, search: '' }),
+    openMoveNotePicker: () => overlayControls.set('picker', { mode: 'move-note', search: '' }),
     openShare: () => overlayControls.set('share', true),
     reorderTab: noteWorkspace.reorderTab,
     revealLocalNote: localVaultActions.revealLocalNote,
@@ -953,7 +954,6 @@ export function Home() {
     navigateBack: noteWorkspace.navigateBack,
     navigateForward: noteWorkspace.navigateForward,
     noteDirty,
-    openPalette,
     openQuickOpen,
     refreshWorkspace,
     renameFolder: folderCommands.handleRenameFolder,
@@ -1050,6 +1050,28 @@ export function Home() {
     }
     return runAction(id);
   }, [runAction, getLastFocusedTarget]);
+  const handlePickerClosed = usePluginWorkbench({
+    overlayStore,
+    listActions: () => getActionCommands(actionContext, {
+      shortcuts: settings?.shortcuts,
+      platform: api?.platform ?? navigator.platform,
+      characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
+    }),
+    listChoices: () => getChoiceCommands({
+      hasHackmdApiToken: settings?.hasHackmdApiToken === true,
+      themeMode: theme,
+      themePresetId: presetId,
+      themePresets: presets,
+      connectHackmd: () => overlayControls.set('onboarding', true),
+      disconnectHackmd: () => overlayControls.set('disconnectHackmd', true),
+      openSettings: overlayControls.openSettings,
+      selectThemeMode: setTheme,
+      selectThemePreset: setPresetId,
+    }),
+    runAction: runPaletteAction,
+    openQuickOpen,
+    showFinderResults: handleShowFinderResults,
+  });
 
   useWorkbenchClosePolicy({
     api,
@@ -1176,8 +1198,8 @@ export function Home() {
   const openSettingsTab = overlayControls.openSettings;
   const { handleNoteMove } = workbenchNavigator;
   const moveSelectedNoteToFolder = useCallback((folder: QuickOpenFolderResult) => {
-    // What the picker was opened for; closing the palette clears it (and hands back to New Note).
-    const action = overlayStore.getState().palette.target;
+    // What the picker was opened for; closing it clears that (and hands back to New Note).
+    const action = overlayStore.getState().picker?.target;
     const targetFolderId = folder.id === UNFILED_FOLDER_ID ? null : folder.id;
     if (action?.type === 'create') { setSelectedFolderId(targetFolderId ?? UNFILED_FOLDER_ID); return; }
     if (action?.type === 'folder') {
@@ -1220,7 +1242,6 @@ export function Home() {
     characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
     handleCreateNote: folderCommands.handleCreateNote,
     noteDirty,
-    openPalette,
     openLeaderMenu,
     platform: api?.platform ?? navigator.platform,
     refreshWorkspace,
@@ -1297,11 +1318,11 @@ export function Home() {
         focusZone('editor');
         return;
       }
-      openPalette();
+      showCommandPalette();
       return;
     }
     runShortcutAction('new-tab');
-  }, [focusZone, noteWorkspace, openPalette, runShortcutAction, usingInitialDrafts]);
+  }, [focusZone, noteWorkspace, runShortcutAction, usingInitialDrafts]);
   const workspaceProps = useHomeWorkspaceProps({
     api,
     openNoteTarget,
@@ -1334,7 +1355,7 @@ export function Home() {
       handleOpenExternal,
       openHackmdTokenSetup,
       openVaultSettings: () => openSettingsTab('vault'),
-      openPalette,
+      openPalette: showCommandPalette,
       openQuickOpen,
       setFinderState,
       switchWorkspaceScope,
@@ -1352,8 +1373,8 @@ export function Home() {
           mutations.updateNoteMutation.mutate({ note: result, input: { title: name }, intent: 'metadata' });
         })().catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to rename note.'));
       },
-      moveNoteRequest: (note) => overlayControls.set('palette', { mode: 'move-note', open: true, search: '', target: { type: 'note', note } }),
-      moveFolderRequest: (id) => overlayControls.set('palette', { mode: 'move-folder', open: true, search: '', target: { type: 'folder', id } }),
+      moveNoteRequest: (note) => overlayControls.set('picker', { mode: 'move-note', search: '', target: { type: 'note', note } }),
+      moveFolderRequest: (id) => overlayControls.set('picker', { mode: 'move-folder', search: '', target: { type: 'folder', id } }),
       chooseNewNoteLocation: (folderId) => {
         folderCommands.handleCreateNoteInside(folderId);
       },
@@ -1398,24 +1419,14 @@ export function Home() {
     recentNotes,
   });
   const overlayProps = useHomeOverlayProps({
-    actionContext,
     api,
-    commandPaletteProps: {
-      ...commandPaletteProps,
-      onStateChange: (next) => overlayControls.set('palette', next),
-    },
-    commandPaletteTheme: {
-      themeMode: theme,
-      themePresetId: presetId,
-      themePresets: presets,
-      onSelectThemeMode: setTheme,
-      onSelectThemePreset: setPresetId,
-    },
-    commandPaletteUtilities: {
-      hasHackmdApiToken: settings?.hasHackmdApiToken === true,
-      onConnectHackmd: openHackmdTokenSetup,
+    picker: {
+      ...quickOpenProps,
+      state: overlays.picker,
+      onStateChange: (next) => overlayControls.set('picker', next),
       onMoveNoteToFolder: moveSelectedNoteToFolder,
-      onOpenSettingsTab: openSettingsTab,
+      onShowCommands: showCommandPalette,
+      onClosed: handlePickerClosed,
     },
     overlayControls,
     displayScope,
@@ -1428,9 +1439,8 @@ export function Home() {
     onHackmdDisconnected: handleHackmdDisconnected,
     onChooseNoteLocation: () => {
       overlayControls.set('createNote', { ...overlays.createNote, open: false });
-      overlayControls.set('palette', { mode: 'choose-note-folder', open: true, search: '', target: { type: 'create', title: overlays.createNote.title } });
+      overlayControls.set('picker', { mode: 'choose-note-folder', search: '', target: { type: 'create', title: overlays.createNote.title } });
     },
-    runAction: runPaletteAction,
     selectedFolderLabel,
     onOnboardingConnected: handleOnboardingConnected,
     settings,

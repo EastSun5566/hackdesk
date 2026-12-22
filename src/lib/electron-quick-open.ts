@@ -1,7 +1,6 @@
-import type { ElectronActionDefinition } from './electron-actions';
 import { sortNoteFinderEntries } from './electron-note-finder';
 import type { ElectronRecentNote } from './electron-recent-notes';
-import { createFuzzySearch, fuzzySearch } from './fuzzy-search';
+import { createFuzzySearch } from './fuzzy-search';
 import type { FolderTree, FolderTreeNode, FolderTreeNote } from './hackmd-folders';
 import { UNFILED_FOLDER_ID } from './hackmd-folders';
 
@@ -115,32 +114,10 @@ export function createQuickOpenFolderSearch(tree: FolderTree) {
   return (query: string, limit = QUICK_OPEN_RESULT_LIMIT) => search(query).slice(0, limit);
 }
 
-export function shouldShowFinderQuickAction(query: string) {
-  return normalizeQuery(query).length > 0;
-}
-
 export function getQuickOpenRecentNoteResults(recentNotes: ElectronRecentNote[], query: string, limit = QUICK_OPEN_RESULT_LIMIT) {
   if (normalizeQuery(query)) {
     return [];
   }
 
   return recentNotes.slice(0, limit);
-}
-
-export function getQuickOpenActionResults(
-  actions: ElectronActionDefinition[],
-  query: string,
-  limit = QUICK_OPEN_RESULT_LIMIT,
-  // The label shown now, such as Show Book Contents, which can differ from the action's default.
-  labelOf: (action: ElectronActionDefinition) => string = (action) => action.label,
-) {
-  const normalizedQuery = normalizeQuery(query);
-  const results = normalizedQuery
-    ? fuzzySearch(actions, normalizedQuery, {
-        primary: (action) => [action.label, labelOf(action)],
-        secondary: (action) => [action.description, action.category, ...action.keywords],
-      })
-    : actions.filter((action) => action.category === 'create' || action.category === 'note' || action.category === 'folder' || action.category === 'view');
-
-  return results.slice(0, limit);
 }

@@ -4,32 +4,12 @@ import type { ElectronHomeOverlaysProps } from './ElectronHomeOverlays';
 import type { HomeLocalVaultActions } from './useHomeLocalVaultActions';
 import type { WorkspaceScope } from './types';
 import type { useElectronNoteMutations } from './useElectronNoteMutations';
-import type { useWorkbenchActions } from './useWorkbenchActions';
 import type { OverlayControls } from './workbench-overlays';
 
 type NoteMutations = ReturnType<typeof useElectronNoteMutations>;
-type WorkbenchActions = ReturnType<typeof useWorkbenchActions>;
-type CommandPaletteInjectedProps =
-  | 'context'
-  | 'hasHackmdApiToken'
-  | 'onConnectHackmd'
-  | 'onMoveNoteToFolder'
-  | 'onOpenSettingsTab'
-  | 'onRunAction'
-  | 'themeMode'
-  | 'themePresetId'
-  | 'themePresets'
-  | 'onSelectThemeMode'
-  | 'onSelectThemePreset'
-  | 'platform'
-  | 'shortcuts';
-
 export function useHomeOverlayProps({
-  actionContext,
   api,
-  commandPaletteProps,
-  commandPaletteTheme,
-  commandPaletteUtilities,
+  picker,
   overlayControls,
   displayScope,
   localVaultActions,
@@ -38,25 +18,12 @@ export function useHomeOverlayProps({
   mutations,
   onHackmdDisconnected,
   onChooseNoteLocation,
-  runAction,
   selectedFolderLabel,
   onOnboardingConnected,
   settings,
 }: {
-  actionContext: WorkbenchActions['actionContext'];
   api: HackDeskElectronAPI | undefined;
-  commandPaletteProps: Omit<ElectronHomeOverlaysProps['commandPalette'], CommandPaletteInjectedProps>;
-  commandPaletteTheme: Pick<
-    ElectronHomeOverlaysProps['commandPalette'],
-    'themeMode' | 'themePresetId' | 'themePresets' | 'onSelectThemeMode' | 'onSelectThemePreset'
-  >;
-  commandPaletteUtilities: Pick<
-    ElectronHomeOverlaysProps['commandPalette'],
-    | 'hasHackmdApiToken'
-    | 'onConnectHackmd'
-    | 'onMoveNoteToFolder'
-    | 'onOpenSettingsTab'
-  >;
+  picker: ElectronHomeOverlaysProps['picker'];
   overlayControls: OverlayControls;
   displayScope: WorkspaceScope;
   localVaultActions: HomeLocalVaultActions;
@@ -65,21 +32,12 @@ export function useHomeOverlayProps({
   mutations: NoteMutations;
   onHackmdDisconnected: () => void;
   onChooseNoteLocation?: () => void;
-  runAction: WorkbenchActions['runAction'];
   selectedFolderLabel: string | null;
   onOnboardingConnected: () => void;
   settings: ElectronSafeSettings | undefined;
 }): ElectronHomeOverlaysProps {
   return {
-    commandPalette: {
-      ...commandPaletteProps,
-      ...commandPaletteTheme,
-      ...commandPaletteUtilities,
-      context: actionContext,
-      onRunAction: runAction,
-      platform: api?.platform ?? navigator.platform,
-      shortcuts: settings?.shortcuts,
-    },
+    picker,
     dialogs: {
       api,
       folderLabel: selectedFolderLabel,

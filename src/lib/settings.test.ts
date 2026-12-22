@@ -62,7 +62,7 @@ describe('settings helpers', () => {
       shortcuts: {
         'acme.word-count.show': 'mod+shift+w',
         'removed-action': 'mod+j',
-        'open-command-palette': 'j',
+        'hackdesk.palette.show': 'j',
         'Not A Command': 'mod+k',
       },
     })).shortcuts).toEqual({ 'acme.word-count.show': 'mod+shift+w', 'removed-action': 'mod+j' });
@@ -327,11 +327,11 @@ describe('settings helpers', () => {
     expect(parseSettings(JSON.stringify({
       title: 'Workspace',
       shortcuts: {
-        'open-command-palette': 'mod+shift+p',
+        'hackdesk.palette.show': 'mod+shift+p',
         'open-quick-open': 'none',
       },
     })).shortcuts).toEqual({
-      'open-command-palette': 'mod+shift+p',
+      'hackdesk.palette.show': 'mod+shift+p',
       'open-quick-open': 'none',
     });
 
@@ -357,7 +357,7 @@ describe('settings helpers', () => {
     expect(() => parseSettings(JSON.stringify({
       title: 'Workspace',
       shortcuts: {
-        'open-command-palette': 'j',
+        'hackdesk.palette.show': 'j',
       },
     }))).toThrow('Use a modifier-based shortcut');
   });
@@ -395,7 +395,7 @@ describe('settings helpers', () => {
       localVault: { vaults: [{ id: 'vault-1', path: '/tmp/vault' }], activeVaultId: 'vault-1' },
       editor: { mode: 'nano' },
       shortcuts: {
-        'open-command-palette': 'mod+shift+p',
+        'hackdesk.palette.show': 'mod+shift+p',
         'removed-action': 'mod+j',
       },
     }));
@@ -405,7 +405,7 @@ describe('settings helpers', () => {
       localVault: { vaults: [{ id: 'vault-1', path: '/tmp/vault' }], activeVaultId: 'vault-1' },
       editor: defaultSettings.editor,
       shortcuts: {
-        'open-command-palette': 'mod+shift+p',
+        'hackdesk.palette.show': 'mod+shift+p',
       },
     });
     expect(getActiveLocalVaultPath(stored)).toBe('/tmp/vault');

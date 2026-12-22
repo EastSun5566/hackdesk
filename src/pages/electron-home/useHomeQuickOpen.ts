@@ -8,20 +8,18 @@ import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { readFocusEditorOnOpen } from './note-focus-preference';
 import type { InPlaceTarget, OpenNoteTargetOptions } from './useNoteLinkOpener';
 import type { RevealNoteOptions } from './useWorkbenchNavigator';
-import type { CommandPaletteState, WorkspaceScope } from './types';
+import type { WorkspaceScope } from './types';
 import { usePendingRecentNoteRestore } from './usePendingRecentNoteRestore';
 import { useWorkbenchQuickOpen } from './useWorkbenchQuickOpen';
 import type { OverlayControls } from './workbench-overlays';
 
-export type ElectronHomeCommandPaletteOptions = {
+export type HomeQuickOpenOptions = {
   localVaultId?: string | null;
   displayScope: WorkspaceScope;
   expandNavigator: () => void;
   focusNavigator: () => void;
-  handleShowFinderResults: (query: string) => void;
   isWorkspaceFetching: boolean;
   isWorkspaceLoading: boolean;
-  palette: CommandPaletteState;
   recentNotes: ElectronRecentNote[];
   removeRecentNoteEntry: (noteId: string, teamPath: string | null) => void;
   requestSelectNote: (note: NoteSummary, options?: { focusEditor?: boolean; trackRecent?: boolean; inPlace?: InPlaceTarget }) => Promise<boolean>;
@@ -37,15 +35,14 @@ export type ElectronHomeCommandPaletteOptions = {
   tree: FolderTree;
 };
 
-export function useElectronHomeCommandPalette({
+/** Quick Open, and opening notes and workspaces from elsewhere: links, books, recent notes. */
+export function useHomeQuickOpen({
   localVaultId,
   displayScope,
   expandNavigator,
   focusNavigator,
-  handleShowFinderResults,
   isWorkspaceFetching,
   isWorkspaceLoading,
-  palette,
   recentNotes,
   removeRecentNoteEntry,
   requestSelectNote,
@@ -59,13 +56,9 @@ export function useElectronHomeCommandPalette({
   setWorkspaceScope,
   teams,
   tree,
-}: ElectronHomeCommandPaletteOptions) {
-  const openPalette = useCallback(() => {
-    overlayControls.set('palette', { mode: 'commands', open: true, search: '' });
-  }, [overlayControls]);
-
-  const openQuickOpen = useCallback(() => {
-    overlayControls.set('palette', { mode: 'quick-open', open: true, search: '' });
+}: HomeQuickOpenOptions) {
+  const openQuickOpen = useCallback((openedFrom?: 'commands') => {
+    overlayControls.set('picker', { mode: 'quick-open', search: '', openedFrom });
   }, [overlayControls]);
 
   const {
@@ -123,20 +116,16 @@ export function useElectronHomeCommandPalette({
   }, [handleQuickOpenRecentNote, requestSelectNote, tree.allNotes]);
 
   return {
-    commandPaletteProps: {
+    quickOpenProps: {
       folderTree: tree,
       onSelectFolder: handleQuickOpenFolder,
       onSelectNote: handleQuickOpenNote,
       onSelectRecentNote: handleQuickOpenRecentNote,
-      onShowFinderResults: handleShowFinderResults,
-      onStateChange: (next: CommandPaletteState) => overlayControls.set('palette', next),
       recentNotes,
       scope: displayScope,
       selectedFolderId,
       selectedNoteId,
-      state: palette,
     },
-    openPalette,
     openQuickOpen,
     openNoteTarget,
     switchWorkspaceScope,

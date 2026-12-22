@@ -50,7 +50,7 @@ const HINTS: Record<KeyHintContext, HintSpec[]> = {
   ],
   editor: [
     { keys: 'leader', label: 'Commands' },
-    { action: 'open-command-palette', label: 'Palette' },
+    { action: 'hackdesk.palette.show', label: 'Palette' },
     { action: 'open-quick-open', label: 'Open note' },
     { action: 'save-note', label: 'Save' },
     { action: 'find-in-note', label: 'Find' },

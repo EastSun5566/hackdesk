@@ -7,7 +7,7 @@ import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 
-import { useElectronHomeCommandPalette, type ElectronHomeCommandPaletteOptions } from './useElectronHomeCommandPalette';
+import { useHomeQuickOpen, type HomeQuickOpenOptions } from './useHomeQuickOpen';
 
 vi.mock('@/components/ui/toast', () => ({
   toast: {
@@ -65,7 +65,7 @@ function recent(overrides: Partial<ElectronRecentNote> = {}): ElectronRecentNote
   };
 }
 
-function createOptions(overrides: Partial<ElectronHomeCommandPaletteOptions> = {}): ElectronHomeCommandPaletteOptions {
+function createOptions(overrides: Partial<HomeQuickOpenOptions> = {}): HomeQuickOpenOptions {
   const tree = buildHackmdFolderTree([
     note({ id: 'note-1', title: 'Loaded note' }),
   ]);
@@ -74,10 +74,8 @@ function createOptions(overrides: Partial<ElectronHomeCommandPaletteOptions> = {
     displayScope: { type: 'personal', label: 'My Workspace' },
     expandNavigator: vi.fn(),
     focusNavigator: vi.fn(),
-    handleShowFinderResults: vi.fn(),
     isWorkspaceFetching: false,
     isWorkspaceLoading: false,
-    palette: { mode: 'commands', open: false, search: '' },
     requestSelectNote: vi.fn(async () => true),
     recentNotes: [recent()],
     removeRecentNoteEntry: vi.fn(),
@@ -95,42 +93,31 @@ function createOptions(overrides: Partial<ElectronHomeCommandPaletteOptions> = {
   };
 }
 
-describe('useElectronHomeCommandPalette', () => {
-  it('opens the command palette with an empty search', () => {
-    const options = createOptions();
-    const { result } = renderHook(() => useElectronHomeCommandPalette(options));
-
-    act(() => {
-      result.current.openPalette();
-    });
-
-    expect(options.overlayControls.set).toHaveBeenCalledWith('palette', { mode: 'commands', open: true, search: '' });
-  });
-
+describe('useHomeQuickOpen', () => {
   it('opens Quick Open with an empty search', () => {
     const options = createOptions();
-    const { result } = renderHook(() => useElectronHomeCommandPalette(options));
+    const { result } = renderHook(() => useHomeQuickOpen(options));
 
     act(() => {
       result.current.openQuickOpen();
     });
 
-    expect(options.overlayControls.set).toHaveBeenCalledWith('palette', { mode: 'quick-open', open: true, search: '' });
+    expect(options.overlayControls.set).toHaveBeenCalledWith('picker', { mode: 'quick-open', search: '' });
   });
 
-  it('reveals a loaded recent note through command palette props', () => {
+  it('reveals a loaded recent note through Quick Open props', () => {
     const options = createOptions();
-    const { result } = renderHook(() => useElectronHomeCommandPalette(options));
+    const { result } = renderHook(() => useHomeQuickOpen(options));
 
     act(() => {
-      result.current.commandPaletteProps.onSelectRecentNote(recent());
+      result.current.quickOpenProps.onSelectRecentNote(recent());
     });
 
     expect(options.revealNoteEntry).toHaveBeenCalledWith(options.tree.allNotes[0], undefined);
     expect(options.removeRecentNoteEntry).not.toHaveBeenCalled();
   });
 
-  it('reveals folders through command palette props', () => {
+  it('reveals folders through Quick Open props', () => {
     const options = createOptions();
     const folder: QuickOpenFolderResult = {
       ancestorIds: ['parent'],
@@ -139,10 +126,10 @@ describe('useElectronHomeCommandPalette', () => {
       name: 'Folder A',
       noteCount: 2,
     };
-    const { result } = renderHook(() => useElectronHomeCommandPalette(options));
+    const { result } = renderHook(() => useHomeQuickOpen(options));
 
     act(() => {
-      result.current.commandPaletteProps.onSelectFolder(folder);
+      result.current.quickOpenProps.onSelectFolder(folder);
     });
 
     expect(options.expandNavigator).toHaveBeenCalledOnce();
@@ -153,10 +140,10 @@ describe('useElectronHomeCommandPalette', () => {
 
   it('queues a team recent note before switching scope', () => {
     const options = createOptions();
-    const { result } = renderHook(() => useElectronHomeCommandPalette(options));
+    const { result } = renderHook(() => useHomeQuickOpen(options));
 
     act(() => {
-      result.current.commandPaletteProps.onSelectRecentNote(recent({
+      result.current.quickOpenProps.onSelectRecentNote(recent({
         noteId: 'team-note',
         teamPath: 'team-one',
         title: 'Team note',
@@ -174,7 +161,7 @@ describe('useElectronHomeCommandPalette', () => {
 
   it('opens a linked HackMD note that no loaded list has directly, and a loaded one from its workspace', () => {
     const options = createOptions();
-    const { result } = renderHook(() => useElectronHomeCommandPalette(options));
+    const { result } = renderHook(() => useHomeQuickOpen(options));
 
     act(() => result.current.openNoteTarget(recent({ noteId: 'someone-else', shortId: 'abc', title: 'Shared plan' })));
     expect(options.requestSelectNote).toHaveBeenCalledWith(
@@ -189,7 +176,7 @@ describe('useElectronHomeCommandPalette', () => {
       expect.objectContaining({ note: expect.objectContaining({ id: 'note-1' }) }),
       { expandNavigator: false },
     );
-    act(() => result.current.commandPaletteProps.onSelectRecentNote(recent()));
+    act(() => result.current.quickOpenProps.onSelectRecentNote(recent()));
     expect(options.revealNoteEntry).toHaveBeenLastCalledWith(expect.objectContaining({ note: expect.objectContaining({ id: 'note-1' }) }), undefined);
   });
 });

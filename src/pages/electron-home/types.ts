@@ -1,3 +1,4 @@
+import type { PickItem } from '@/core/plugin-api';
 import type { AppIconId } from '@/lib/app-icons';
 import type { NoteSummary } from '@/lib/electron-api';
 import type {
@@ -23,16 +24,27 @@ export type FolderPickerTarget =
   | { type: 'folder'; id: string }
   | { type: 'create'; title: string };
 
-export type CommandPaletteState = {
-  /** move-note lists folders for the selected note instead of searching. */
-  mode: 'commands' | 'quick-open' | 'move-note' | 'move-folder' | 'choose-note-folder';
-  open: boolean;
-  search: string;
-  /** Quick Open entered from the command list, so Escape steps back to it instead of closing. */
-  openedFrom?: 'commands';
-  /** Set while the folder picker acts on something other than the selected note; cleared with the palette. */
-  target?: FolderPickerTarget;
+/** What a plugin asked with `hd.ui.pick`. */
+export type PickRequest = {
+  /** Different for each request. */
+  id: number;
+  title: string;
+  label: string;
+  empty: string;
+  items: (query: string) => PickItem[];
+  pick: (item: PickItem) => void;
+  /** Whether an item was picked; the list closes, or another takes its place, right after. */
+  picked: boolean;
 };
+
+/** The list the window shows to pick from. */
+export type PickerState = { search: string } & (
+  /** `openedFrom` commands: Escape steps back to the command palette instead of closing. */
+  | { mode: 'quick-open'; openedFrom?: 'commands'; target?: undefined }
+  /** Lists folders: to move the selected note or `target` to, or for a new note. */
+  | { mode: 'move-note' | 'move-folder' | 'choose-note-folder'; target?: FolderPickerTarget }
+  | { mode: 'plugin'; request: PickRequest; target?: undefined }
+);
 
 export type CreateNoteDialogState = {
   open: boolean;

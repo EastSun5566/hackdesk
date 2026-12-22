@@ -61,6 +61,47 @@ describe('loading plugins', () => {
     await expect(commands.run('acme.a.run')).resolves.toBe('from b');
   });
 
+  it('starts a plugin at once when its plugin.json asks for that, and the others keep working when it fails', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const early = entry((hd) => { hd.commands.handle('acme.early.run', () => 'early'); });
+    const late = entry((hd) => { hd.commands.handle('acme.late.run', () => 'late'); });
+    const { commands, failures } = loadPlugins({
+      manifests: {
+        '/plugins/acme.early/plugin.json': { ...manifest('acme.early', ['run']), activation: ['startup'] },
+        '/plugins/acme.broken/plugin.json': { ...manifest('acme.broken', ['run']), activation: ['startup'] },
+        '/plugins/acme.late/plugin.json': manifest('acme.late', ['run']),
+      },
+      entries: {
+        '/plugins/acme.early/ui.ts': early,
+        '/plugins/acme.broken/ui.ts': entry(() => { throw new Error('boom'); }),
+        '/plugins/acme.late/ui.ts': late,
+      },
+    }, { builtIn: false, services });
+
+    expect(early).toHaveBeenCalledOnce();
+    expect(late).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(failures).toEqual([{ plugin: 'acme.broken', error: 'Could not start: boom' }]));
+    expect(reported).toHaveBeenCalledExactlyOnceWith('Plugin acme.broken could not start: boom');
+    await expect(commands.run('acme.early.run')).resolves.toBe('early');
+    await expect(commands.run('acme.late.run')).resolves.toBe('late');
+    expect(early).toHaveBeenCalledOnce();
+    reported.mockRestore();
+  });
+
+  it('runs a command no plugin has through the app', async () => {
+    const runAppCommand = vi.fn(async () => 'from the app');
+    const { commands } = loadPlugins({
+      manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
+      entries: {
+        '/plugins/acme.a/ui.ts': entry((hd) => {
+          hd.commands.handle('acme.a.run', () => hd.commands.run('open-settings', { tab: 'ai' }));
+        }),
+      },
+    }, { builtIn: false, services: { ...services, runAppCommand } });
+    await expect(commands.run('acme.a.run')).resolves.toBe('from the app');
+    expect(runAppCommand).toHaveBeenCalledExactlyOnceWith('open-settings', { tab: 'ai' });
+  });
+
   it('turns off a plugin that fails to load or start, and keeps the others', async () => {
     const { commands, failures } = loadPlugins({
       manifests: {
