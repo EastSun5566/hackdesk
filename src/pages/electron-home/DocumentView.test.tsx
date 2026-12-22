@@ -1,12 +1,15 @@
 import { createRef, useLayoutEffect } from 'react';
 import { act, render, screen } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { HackmdMarkdownEditorCore } from '@/components/hackmd-live-preview/HackmdMarkdownEditorCore';
+import { NoteEditor } from './NoteEditor';
+import { loadEditor } from '@/test/load-editor';
 import type { TextEdit, ViewComponent, ViewDocument } from '@/core/plugin-api';
 
 import { DocumentView } from './DocumentView';
+
+beforeAll(loadEditor);
 
 /** Shows its note's text; the test edits through the documents it was given. */
 function createView() {
@@ -38,7 +41,7 @@ function openNote(text: string, { withEditor = false, key = `draft:${crypto.rand
         onContentChange={onContentChange}
         onStateChange={vi.fn()}
       />
-      {withEditor ? <HackmdMarkdownEditorCore documentKey={documentKey} value={content} onChange={onContentChange} /> : null}
+      {withEditor ? <NoteEditor documentKey={documentKey} value={content} onChange={onContentChange} /> : null}
     </>
   );
   const rendered = render(panes(text, key));

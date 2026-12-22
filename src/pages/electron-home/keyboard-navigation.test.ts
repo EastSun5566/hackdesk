@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { registerEditor, type Editor } from '@/core/editors';
+import { createFakeEditor } from '@/test/fake-editor';
 import { allocateNavigationCodes, collectNavigationTargets, isNavigationVisible, navigationHintPositions, navigateToTarget, safeNavigationLetters } from './keyboard-navigation';
 
 function visibleRect<T extends HTMLElement>(element: T, top = 40) {
@@ -9,7 +10,7 @@ function visibleRect<T extends HTMLElement>(element: T, top = 40) {
 function mountEditor(letters: ReadonlySet<string> | null) {
   const root = document.body.appendChild(document.createElement('div'));
   const typing = root.appendChild(document.createElement('div'));
-  const editor = { getText: () => '', getSelection: () => ({ from: 0, to: 0, text: '' }), replaceText: () => false, shortcutLetters: vi.fn<Editor['shortcutLetters']>(() => letters) };
+  const editor = createFakeEditor({ shortcutLetters: vi.fn<Editor['shortcutLetters']>(() => letters) });
   registerEditor(root, editor);
   return { editor, typing };
 }

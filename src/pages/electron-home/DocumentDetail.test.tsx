@@ -57,11 +57,11 @@ vi.mock('./NoteComments', () => ({
 
 vi.mock('@/components/NoteComparisonView', () => ({ NoteComparisonView: ({ input, beforeLabel, afterLabel }: { input: { before: string; after: string }; beforeLabel: string; afterLabel: string }) => <><section aria-label={beforeLabel}>{input.before}</section><section aria-label={afterLabel}>{input.after}</section></> }));
 
-vi.mock('@/components/MarkdownEditor', async () => {
+vi.mock('./NoteEditor', async () => {
   const React = await import('react');
 
   return {
-    MarkdownEditor: React.forwardRef((props: {
+    NoteEditor: React.forwardRef((props: {
       documentKey?: string | null;
       editorMode?: string;
       onAttachImage?: (file: File, placeholder: string) => Promise<unknown>;
@@ -73,8 +73,6 @@ vi.mock('@/components/MarkdownEditor', async () => {
 
       React.useImperativeHandle(ref, () => markdownEditorReady.current ? ({
         focus: markdownEditorFocus,
-        getContentDOM: vi.fn(() => contentRef.current),
-        getMarkdown: vi.fn(() => props.value),
         insertText: markdownEditorInsertText,
         openSearch: markdownEditorOpenSearch,
         revealText: markdownEditorRevealText,

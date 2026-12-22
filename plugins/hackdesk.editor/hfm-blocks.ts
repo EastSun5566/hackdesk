@@ -12,22 +12,24 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import type { EditorHost } from '@hackdesk/plugin';
 
 import { activeLinesChanged, getActiveLines, getFrontmatterRange, revealInitialSelection } from './hfm-decoration-ranges';
 import { getHfmDocumentIndex, hfmDocumentIndexExtension } from './hfm-document-index';
 import { formatImageSize, getImageCaption } from './hfm-images';
 import type { ImageSize } from './hfm-types';
 import { treeGrowthEffect } from './tree-progress';
-import { resolvePreviewImageSource, type LocalImageContext } from '@/lib/local-image';
 
-export const setLocalImageContext = StateEffect.define<LocalImageContext | null>();
-const localImageContextField = StateField.define<LocalImageContext | null>({
-  create: () => null,
-  update(context, transaction) {
+type ImageUrl = EditorHost['imageUrl'];
+
+export const setImageUrl = StateEffect.define<ImageUrl>();
+const imageUrlField = StateField.define<ImageUrl>({
+  create: () => () => null,
+  update(imageUrl, transaction) {
     for (const effect of transaction.effects) {
-      if (effect.is(setLocalImageContext)) context = effect.value;
+      if (effect.is(setImageUrl)) imageUrl = effect.value;
     }
-    return context;
+    return imageUrl;
   },
 });
 
@@ -149,14 +151,14 @@ function isSourceOnlyLine(state: EditorState, tree: ReturnType<typeof syntaxTree
 
 function buildHfmBlocks(state: EditorState): DecorationSet {
   const ranges: Array<Range<Decoration>> = [];
-  const context = state.field(localImageContextField);
+  const imageUrl = state.field(imageUrlField);
   const activeLines = getActiveLines(state);
   const tree = ensureSyntaxTree(state, state.doc.length, 200) ?? syntaxTree(state);
 
   for (const image of getHfmDocumentIndex(state).images) {
     if (isSourceOnlyLine(state, tree, image.lineTo)) continue;
     const widget = new ImagePreviewWidget(
-      resolvePreviewImageSource(image.src, context),
+      imageUrl(image.src),
       image.alt,
       getImageCaption(image),
       image.lineTo,
@@ -178,7 +180,7 @@ const hfmBlocksField = StateField.define<DecorationSet>({
   create: (state) => buildHfmBlocks(state),
   update(decorations, transaction) {
     for (const effect of transaction.effects) {
-      if (effect.is(treeGrowthEffect) || effect.is(setLocalImageContext) || effect.is(revealInitialSelection)) {
+      if (effect.is(treeGrowthEffect) || effect.is(setImageUrl) || effect.is(revealInitialSelection)) {
         return buildHfmBlocks(transaction.state);
       }
     }
@@ -192,8 +194,8 @@ const hfmBlocksField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-export function hfmBlocks(context: LocalImageContext | null = null): Extension {
-  return [hfmDocumentIndexExtension, localImageContextField.init(() => context), hfmBlocksField];
+export function hfmBlocks(imageUrl: ImageUrl): Extension {
+  return [hfmDocumentIndexExtension, imageUrlField.init(() => imageUrl), hfmBlocksField];
 }
 
 function sameSize(left?: ImageSize, right?: ImageSize): boolean {

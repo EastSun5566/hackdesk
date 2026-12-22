@@ -1,0 +1,10 @@
+{
+  "id": "hackdesk.editor",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Editor",
+  "description": "Edits notes as Markdown, shown as it will look.",
+  "contributes": {
+    "editors": [{ "id": "hackdesk.editor.markdown", "title": "Markdown" }]
+  }
+}

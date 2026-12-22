@@ -6,7 +6,7 @@ folder is named after the plugin's id:
 ```text
 plugins/
   hackdesk.example/
-    plugin.json   what the plugin declares: its commands, their keys, its slots, its views, its fences
+    plugin.json   what the plugin declares: its commands, their keys, its slots, its views, its fences, its editor
     ui.tsx        optional (or ui.ts): runs in each window when something the plugin declares is first used,
                   or as the window opens with "activation": ["startup"] in plugin.json
 ```
@@ -114,10 +114,35 @@ error that says why: the note shows it in place of the chart. Never put note tex
 been over it. What shows `math` fences also shows `$x$` and `$$`. Each language has one plugin; a second one that
 declares it fails to load. Slides don't show plugins' fences yet.
 
+A plugin can use another plugin. It names it in `plugin.json`, and HackDesk starts that one first:
+
+```json
+{ "requires": ["hackdesk.editor"] }
+```
+
+`hd.plugins.get` then gives what the other plugin's `definePlugin` function returned. `hackdesk.editor` offers
+`addExtension`, which adds a CodeMirror extension to every note's editor, open ones included. This one makes tabs 2 wide:
+
+```ts
+import { EditorState } from '@codemirror/state';
+import type { EditorApi } from '../hackdesk.editor/api';
+
+export default definePlugin((hd) => {
+  hd.plugins.get<EditorApi>('hackdesk.editor').addExtension(EditorState.tabSize.of(2));
+});
+```
+
+Such a plugin has nothing for the user to start it with, so it needs `"activation": ["startup"]`. When a plugin it
+requires is missing or fails, it is turned off, and the log says which one it needed.
+
+`hackdesk.editor` is the editor notes open in. It gets all it needs of HackDesk through one object, `EditorHost`
+(`src/core/editor-host.ts`), and HackDesk uses it through `Editor` (`src/core/editors.ts`), so another plugin can take its
+place. This is proposed API (`hd.proposed.editors`), only for built-in plugins.
+
 `@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
 `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a command) and
-`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view, `hackdesk.palette` a list and
-`hackdesk.markdown` has fences.
+`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view, `hackdesk.palette` a list,
+`hackdesk.markdown` has fences and `hackdesk.editor` is the editor.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.

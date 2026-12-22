@@ -128,3 +128,10 @@ export const markdownFences = {
     await render(fence, element);
   },
 };
+
+/** The editor notes open in. Its plugin's code loads with the first note. */
+export const NoteEditorComponent = lazy(async () => {
+  const [editor] = builtInPlugins.editors.list();
+  if (!editor) throw new Error('No plugin has an editor.');
+  return { default: await builtInPlugins.editors.load(editor.id) };
+});

@@ -1,19 +1,22 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { HackmdMarkdownEditorCore } from '@/components/hackmd-live-preview/HackmdMarkdownEditorCore';
+import { NoteEditor } from './NoteEditor';
+import { loadEditor } from '@/test/load-editor';
 import type { EditorMode } from '@/lib/settings';
 
 import { readActiveEditorSelection } from './agent-editor-snapshot';
 import { collectNavigationTargets, safeNavigationLetters } from './keyboard-navigation';
+
+beforeAll(loadEditor);
 
 /** What the workbench asks of the editor, asked of the real one. */
 function renderPane({ value = '# Plan\n\nShip it', editorMode = 'standard', active = true }: { value?: string; editorMode?: EditorMode; active?: boolean } = {}) {
   render(
     <section data-document-pane-id="left" data-active-pane={active} data-navigation-editor-id="tab-a">
       <section data-hackdesk-focus="editor">
-        <HackmdMarkdownEditorCore editorMode={editorMode} value={value} onChange={vi.fn()} />
+        <NoteEditor editorMode={editorMode} value={value} onChange={vi.fn()} />
       </section>
     </section>,
   );

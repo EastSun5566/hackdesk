@@ -9,7 +9,8 @@ node scripts/benchmark-inline-preview.ts --output=.local/benchmarks/inline-previ
 ```
 
 `--ref=HEAD` measures committed source; omitting `--ref` measures the working tree.
-Use a different commit with `--ref` when needed. Run comparisons sequentially with
+Use a different commit with `--ref` when needed, from when the editor moved to
+`plugins/hackdesk.editor` on. For an older one, run the script in a checkout of it. Run comparisons sequentially with
 identical dependencies and fixtures. Add `--profile` to capture a CPU profile.
 
 The harness uses an isolated Electron process, temporary app data, synthetic

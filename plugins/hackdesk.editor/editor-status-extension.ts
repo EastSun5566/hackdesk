@@ -1,15 +1,13 @@
-import type { EditorMode } from '@/lib/settings';
-import {
-  clearEditorStatus,
-  countWordsInText,
-  publishEditorStatus,
-  type EditorStatusSnapshot,
-} from '@/lib/editor-status-store';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
+import { countWordsInText, type EditorHost } from '@hackdesk/plugin';
+
+type EditorMode = EditorHost['mode'];
+type ReportStatus = EditorHost['reportStatus'];
 
 const WORD_COUNT_DEBOUNCE_MS = 250;
 
 type ActiveEditorStatus = {
+  report: ReportStatus;
   editorMode: EditorMode;
   vimMode: string | null;
   kakouneMode: string | null;
@@ -45,7 +43,7 @@ function selectionPosition(view: EditorView) {
   return { line: line.number, column: head - line.from + 1 };
 }
 
-function snapshotForView(status: ActiveEditorStatus): EditorStatusSnapshot {
+function snapshotForView(status: ActiveEditorStatus): NonNullable<Parameters<ReportStatus>[0]> {
   return {
     active: true,
     editorMode: status.editorMode,
@@ -58,16 +56,8 @@ function snapshotForView(status: ActiveEditorStatus): EditorStatusSnapshot {
 }
 
 function publishFocusedView() {
-  if (!focusedView) {
-    clearEditorStatus();
-    return;
-  }
-  const status = viewStatuses.get(focusedView);
-  if (!status) {
-    clearEditorStatus();
-    return;
-  }
-  publishEditorStatus(snapshotForView(status));
+  const status = focusedView && viewStatuses.get(focusedView);
+  status?.report(snapshotForView(status));
 }
 
 function scheduleWordCount(view: EditorView, status: ActiveEditorStatus) {
@@ -113,12 +103,13 @@ async function attachVimListener(view: EditorView, status: ActiveEditorStatus) {
   status.vimDispose = () => cm.off('vim-mode-change', onModeChange);
 }
 
-function ensureStatus(view: EditorView): ActiveEditorStatus {
+function ensureStatus(view: EditorView, report: ReportStatus): ActiveEditorStatus {
   let status = viewStatuses.get(view);
   if (status) return status;
   const editorMode = readEditorMode(view);
   const position = selectionPosition(view);
   status = {
+    report,
     editorMode,
     vimMode: null,
     kakouneMode: null,
@@ -140,8 +131,7 @@ function setFocusedView(view: EditorView | null) {
   publishFocusedView();
 }
 
-function updateViewState(view: EditorView, update: ViewUpdate) {
-  const status = ensureStatus(view);
+function updateViewState(view: EditorView, status: ActiveEditorStatus, update: ViewUpdate) {
   const editorMode = readEditorMode(view);
   if (status.editorMode !== editorMode) {
     status.editorMode = editorMode;
@@ -164,46 +154,36 @@ function updateViewState(view: EditorView, update: ViewUpdate) {
   }
 }
 
-const focusTracker = ViewPlugin.fromClass(class {
-  private readonly onFocus: () => void;
-
-  // No blur handling on purpose: leaving the editor keeps it as the status source, so the line
-  // dims that half instead of emptying it. Another editor takes over on focus, or on destroy.
-  constructor(private readonly view: EditorView) {
-    this.onFocus = () => {
-      setFocusedView(view);
-      const status = ensureStatus(view);
-      publishEditorStatus(snapshotForView(status));
-    };
-    view.dom.addEventListener('focusin', this.onFocus);
+/** Reports the mode, position and word count of the editor that has the focus, or had it last. */
+export function editorStatus(report: ReportStatus) {
+  return ViewPlugin.define((view) => {
+    const status = ensureStatus(view, report);
+    // No blur handling on purpose: leaving the editor keeps it as the status source, so the line
+    // dims that half instead of emptying it. Another editor takes over on focus, or on destroy.
+    const onFocus = () => setFocusedView(view);
+    view.dom.addEventListener('focusin', onFocus);
     // A new editor with no other source (the first one, or after switching tabs) reports at once.
     liveViews.add(view);
-    if (view.hasFocus || !focusedView) this.onFocus();
-    else ensureStatus(view);
-  }
+    if (view.hasFocus || !focusedView) onFocus();
 
-  update(update: ViewUpdate) {
-    if (focusedView === update.view) {
-      updateViewState(update.view, update);
-    } else if (update.view.hasFocus) {
-      this.onFocus();
-      updateViewState(update.view, update);
-    }
-  }
-
-  destroy() {
-    this.view.dom.removeEventListener('focusin', this.onFocus);
-    const status = viewStatuses.get(this.view);
-    status?.vimDispose?.();
-    window.clearTimeout(status?.wordCountTimer);
-    viewStatuses.delete(this.view);
-    liveViews.delete(this.view);
-    if (focusedView === this.view) {
-      const next = [...liveViews].at(-1) ?? null;
-      setFocusedView(next);
-      if (next) publishEditorStatus(snapshotForView(ensureStatus(next)));
-    }
-  }
-});
-
-export const editorStatusExtension = focusTracker;
+    return {
+      update(update) {
+        if (focusedView !== view) {
+          if (!view.hasFocus) return;
+          onFocus();
+        }
+        updateViewState(view, status, update);
+      },
+      destroy() {
+        view.dom.removeEventListener('focusin', onFocus);
+        status.vimDispose?.();
+        window.clearTimeout(status.wordCountTimer);
+        viewStatuses.delete(view);
+        liveViews.delete(view);
+        if (focusedView !== view) return;
+        setFocusedView([...liveViews].at(-1) ?? null);
+        if (!focusedView) report(null);
+      },
+    };
+  });
+}

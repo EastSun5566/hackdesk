@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
-import { trackView } from '@/components/hackmd-live-preview/attach';
+import { trackView } from '../../../plugins/hackdesk.editor/attach';
 import {
   AI_ACTION_DETAILS,
   MAX_AI_CONTEXT_CHARACTERS,

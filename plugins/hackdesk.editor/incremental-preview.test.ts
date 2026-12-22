@@ -1,7 +1,7 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
-import { EditorState, type Extension, type TransactionSpec } from '@codemirror/state';
-import { EditorView, type DecorationSet, type WidgetType } from '@codemirror/view';
+import { EditorState, type Extension } from '@codemirror/state';
+import { EditorView, type DecorationSet } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
 
 import { hackmdPanelSpacing } from './block-spacing';
@@ -9,7 +9,7 @@ import { getCodeFences } from './code-fences';
 import { testFenceRenderers } from './fence-renderers.test-utils';
 import { hackmdTables } from './hackmd-tables';
 import { getOrderedListMarkerPreviews } from './list-markers';
-import { noteEmbeds } from '@/features/note-links/embed-cards';
+import { expectSameAsFresh, runRandomEdits } from './random-edits.test-utils';
 import { hackmdRichPreviewWidgets } from './rich-preview-widgets';
 
 // The preview fields reuse earlier work when a transaction allows it (selection-only changes).
@@ -19,7 +19,6 @@ const extensions: Extension = [
   hackmdRichPreviewWidgets(testFenceRenderers),
   hackmdTables(),
   hackmdPanelSpacing(),
-  noteEmbeds({ describe: async () => null, open: () => {} }),
 ];
 
 const seedDocument = [
@@ -50,74 +49,9 @@ const seedDocument = [
   'Last line with $$z$$ display.',
 ].join('\n');
 
-const snippets = ['x', ' ', '|', '$', ':', '\n', '`', '-', '| c | d |', '\n$$\n', ':tada:', '```\n', '1. ', '> ', '{%hackmd x %}'];
-
-function random(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function randomTransaction(state: EditorState, next: () => number): TransactionSpec {
-  const length = state.doc.length;
-  const head = state.selection.main.head;
-  const pick = next();
-  if (pick < 0.45) {
-    const insert = snippets[Math.floor(next() * snippets.length)];
-    return { changes: { from: head, insert }, selection: { anchor: head + insert.length }, userEvent: 'input.type' };
-  }
-  if (pick < 0.6 && head > 0) {
-    return { changes: { from: head - 1, to: head }, selection: { anchor: head - 1 }, userEvent: 'delete.backward' };
-  }
-  if (pick < 0.7) {
-    // An edit elsewhere while the cursor stays put, as a collaborator's or a command's would be.
-    const at = Math.floor(next() * (length + 1));
-    return { changes: { from: at, insert: snippets[Math.floor(next() * snippets.length)] } };
-  }
-  if (pick < 0.9) {
-    return { selection: { anchor: Math.floor(next() * (length + 1)) }, userEvent: 'select' };
-  }
-  return { selection: { anchor: Math.floor(next() * (length + 1)), head: Math.floor(next() * (length + 1)) }, userEvent: 'select' };
-}
-
-function describeDecorations(state: EditorState) {
-  const sets = state.facet(EditorView.decorations).filter((value): value is DecorationSet => typeof value !== 'function');
-  return sets.map((set) => {
-    const rows: Array<{ from: number; to: number; widget: WidgetType | undefined; spec: string }> = [];
-    set.between(0, state.doc.length, (from, to, value) => {
-      const { widget, ...spec } = value.spec as { widget?: WidgetType };
-      rows.push({ from, to, widget, spec: JSON.stringify(spec) });
-    });
-    return rows;
-  });
-}
-
-function expectSameAsFresh(state: EditorState, step: string) {
-  const fresh = EditorState.create({ doc: state.doc, selection: state.selection, extensions });
-  const actual = describeDecorations(state);
-  const expected = describeDecorations(fresh);
-  const plain = (sets: typeof actual) => sets.map((rows) => rows.map(({ from, to, widget, spec }) => ({
-    from, to, spec, widget: widget?.constructor.name,
-  })));
-  expect(plain(actual), step).toEqual(plain(expected));
-  actual.forEach((rows, setIndex) => rows.forEach((row, rowIndex) => {
-    const other = expected[setIndex][rowIndex].widget;
-    if (row.widget && other) expect(row.widget.eq(other), `${step}: widget at ${row.from}`).toBe(true);
-  }));
-}
-
 describe('incremental preview updates', () => {
   it.each([1, 2, 3, 4, 5, 101, 106, 110])('match a fresh build after random edits and cursor moves (seed %i)', (seed) => {
-    const next = random(seed);
-    let state = EditorState.create({ doc: seedDocument, extensions });
-    for (let step = 0; step < 150; step += 1) {
-      const spec = randomTransaction(state, next);
-      state = state.update(spec).state;
-      expectSameAsFresh(state, `seed ${seed} step ${step}: ${JSON.stringify(spec)}`);
-    }
+    runRandomEdits({ seed, doc: seedDocument, extensions });
   });
 
   it('extends a table widget when a row is typed right below it', () => {
@@ -126,7 +60,7 @@ describe('incremental preview updates', () => {
     const below = doc.indexOf('\n\n') + 1;
     state = state.update({ selection: { anchor: below } }).state;
     state = state.update({ changes: { from: below, insert: 'x' }, selection: { anchor: below + 1 }, userEvent: 'input.type' }).state;
-    expectSameAsFresh(state, 'typed below the table');
+    expectSameAsFresh(state, extensions, 'typed below the table');
   });
 });
 

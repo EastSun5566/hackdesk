@@ -4,9 +4,10 @@ import { EditorView } from '@codemirror/view';
 import { undo, redo } from '@codemirror/commands';
 import { openSearchPanel } from '@codemirror/search';
 
-import { HackmdMarkdownEditorCore } from '@/components/hackmd-live-preview/HackmdMarkdownEditorCore';
-import { hfmFixtures } from '@/components/hackmd-live-preview/hfm-fixtures';
-import type { EditorMode } from '@/lib/settings';
+import type { EditorHost } from '@hackdesk/plugin';
+// The editor of the `--ref` being measured (scripts/benchmark-inline-preview.ts).
+import { hfmFixtures } from '@editor/hfm-fixtures';
+import { MarkdownEditor } from '@editor/MarkdownEditor';
 
 const host = document.getElementById('editor')!;
 const frames = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
@@ -16,11 +17,28 @@ let longTasks: number[] = [];
 new PerformanceObserver((list) => longTasks.push(...list.getEntries().map((entry) => entry.duration)))
   .observe({ type: 'longtask' });
 
-async function mount(doc: string, mode: EditorMode = 'standard') {
+/** What the workbench gives the editor, for a note on its own. */
+function createHost(mode: EditorHost['mode'], text: string): EditorHost {
+  return {
+    mode,
+    showMode: true,
+    findKeys: ['Mod-f'],
+    theme: 'dark',
+    focusOnOpen: true,
+    fences: { title: () => null, render: async () => undefined },
+    imageUrl: (source) => (/^https?:/.test(source) ? source : null),
+    extensions: [],
+    connect: () => ({ text, edit: () => undefined, close: () => undefined }),
+    register: () => () => undefined,
+    reportStatus: () => undefined,
+  };
+}
+
+async function mount(doc: string, mode: EditorHost['mode'] = 'standard') {
   const start = performance.now();
   root?.unmount();
   root = createRoot(host);
-  flushSync(() => root!.render(<HackmdMarkdownEditorCore value={doc} onChange={() => {}} editorMode={mode} />));
+  flushSync(() => root!.render(<MarkdownEditor text={doc} host={createHost(mode, doc)} />));
   for (let attempt = 0; attempt < 200; attempt++) {
     const dom = host.querySelector<HTMLElement>('.cm-editor');
     if (dom && !dom.hasAttribute('data-editor-mode-loading')) {

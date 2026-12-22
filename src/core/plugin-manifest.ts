@@ -4,7 +4,7 @@ import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 
 /**
  * `plugin.json`, as RFC 0001 describes it. Only the parts HackDesk can act on are accepted: a field
- * from the RFC that isn't supported yet (settings, themes, `requires`, …) is an error, not silently
+ * from the RFC that isn't supported yet (settings, themes, …) is an error, not silently
  * ignored, so a plugin never seems to declare something that does nothing.
  */
 
@@ -71,6 +71,12 @@ const fenceSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
 });
 
+/** An editor for notes. HackDesk uses the first one it has. */
+const editorSchema = z.strictObject({
+  id: z.string(),
+  title: z.string().trim().min(1).max(80),
+});
+
 const manifestSchema = z.strictObject({
   id: pluginIdSchema,
   version: z.string().regex(SEMVER, 'Use a semantic version, like 0.1.0.'),
@@ -79,13 +85,16 @@ const manifestSchema = z.strictObject({
   description: z.string().trim().max(500).optional(),
   /** `startup` runs the plugin's code when HackDesk starts, for one that must answer its first key at once. */
   activation: z.array(z.literal('startup')).max(1).default([]),
+  /** Plugins this one uses through `hd.plugins.get`. They start first; without one of them, this one is turned off. */
+  requires: z.array(pluginIdSchema).max(20).default([]),
   contributes: z.strictObject({
     commands: z.array(commandSchema).max(200).default([]),
     keybindings: z.array(keybindingSchema).max(200).default([]),
     slots: z.array(slotEntrySchema).max(50).default([]),
     views: z.array(viewSchema).max(50).default([]),
     fences: z.array(fenceSchema).max(50).default([]),
-  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [] }),
+    editors: z.array(editorSchema).max(1).default([]),
+  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [] }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.string()).default([]),
 });
@@ -93,6 +102,7 @@ const manifestSchema = z.strictObject({
 export type PluginManifest = z.infer<typeof manifestSchema>;
 export type PluginSlotEntry = z.infer<typeof slotEntrySchema>;
 export type PluginView = z.infer<typeof viewSchema>;
+export type PluginEditor = z.infer<typeof editorSchema>;
 
 function issue(path: (string | number)[], message: string) {
   return new Error(`${path.join('.')}: ${message}`);
@@ -118,8 +128,12 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     throw issue(['id'], 'A built-in plugin is named hackdesk.<name>.');
   }
 
+  if (manifest.contributes.editors.length > 0 && !builtIn) {
+    throw issue(['contributes', 'editors'], 'Only built-in plugins can have an editor for now.');
+  }
+
   const ids = new Set<string>();
-  for (const kind of ['commands', 'slots', 'views'] as const) {
+  for (const kind of ['commands', 'slots', 'views', 'editors'] as const) {
     manifest.contributes[kind].forEach(({ id }, index) => {
       const name = id.startsWith(`${manifest.id}.`) ? id.slice(manifest.id.length + 1) : null;
       if (name === null || !CONTRIBUTION_NAME.test(name)) {

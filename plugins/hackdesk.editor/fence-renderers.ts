@@ -1,6 +1,6 @@
 import { Facet } from '@codemirror/state';
 
-import type { Fence } from '@/core/plugin-api';
+import type { Fence } from '@hackdesk/plugin';
 
 import { fenceOpenPattern } from './hfm-patterns';
 
