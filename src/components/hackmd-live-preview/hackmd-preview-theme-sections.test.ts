@@ -1,3 +1,5 @@
+import { globSync, readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import { HACKDESK_THEME_PRESETS, resolveHackDeskTheme, type ResolvedThemeMode } from '@/lib/themes';
@@ -25,10 +27,12 @@ const editorThemeSections = {
 };
 
 function getReferencedThemeTokens() {
-  const serializedTheme = JSON.stringify(editorThemeSections);
+  const pluginStyles = globSync('plugins/**/*.css').map((file) => readFileSync(file, 'utf8'));
+  expect(pluginStyles).not.toEqual([]);
+  const serializedTheme = JSON.stringify([editorThemeSections, pluginStyles]);
   // `--cm-*` variables are per-line layout values set by decorations (like a code gutter's width),
-  // not palette tokens.
-  return new Set(Array.from(serializedTheme.matchAll(/var\((--(?!cm-)[\w-]+)/g), (match) => match[1]));
+  // not palette tokens. A variable with a fallback may be missing.
+  return new Set(Array.from(serializedTheme.matchAll(/var\((--(?!cm-)[\w-]+)\)/g), (match) => match[1]));
 }
 
 describe('HackMD preview widget theme', () => {
@@ -159,7 +163,7 @@ describe('HackMD preview widget theme', () => {
 
     expect(widgetTheme['.cm-hackmd-table']).toHaveProperty('padding');
     expect(widgetTheme['.cm-hackmd-image-preview']).toHaveProperty('padding');
-    expect(widgetTheme['.cm-hackmd-rich-block']).toHaveProperty('padding');
+    expect(widgetTheme['.cm-hackmd-rich-render-body']).toHaveProperty('padding');
   });
 
   it('reserves a stable pending shell for async rich previews', () => {

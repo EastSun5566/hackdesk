@@ -5,7 +5,7 @@ import type {
   HfmInlineMark,
 } from './hfm-types';
 import { getInlineHtmlDecorations } from './inline-html';
-import { resolveEmojiShortcode } from './rich-preview-adapters';
+import { resolveEmojiShortcode } from './emoji-and-icons';
 import { findInlineMath } from './inline-math';
 
 // HackMD's delimited inline marks (markdown-it-mark, -ins, -sub, -sup). Sub and sup content has no

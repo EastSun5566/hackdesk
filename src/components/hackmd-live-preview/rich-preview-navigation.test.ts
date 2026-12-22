@@ -3,6 +3,8 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it } from 'vitest';
 
+import { fenceRenderers } from './fence-renderers';
+import { testFenceRenderers } from './fence-renderers.test-utils';
 import { resolveCodeLanguage } from './hackmd-code-languages';
 import { getRichPreviewBoundaryTarget } from './rich-preview-navigation';
 import { getRichPreviewSourceRanges } from './rich-preview-ranges';
@@ -16,6 +18,7 @@ function createMarkdownState(markdownSource: string): EditorState {
         base: markdownLanguage,
         codeLanguages: resolveCodeLanguage,
       }),
+      fenceRenderers.of(testFenceRenderers),
     ],
   });
 }
@@ -24,7 +27,7 @@ describe('rich preview keyboard navigation', () => {
   it('reuses widgets within the same active lines but reveals source when a selection reaches another line', () => {
     let state = EditorState.create({
       doc: 'Before\n:smile:\nAfter',
-      extensions: [hackmdRichPreviewWidgets(), EditorState.allowMultipleSelections.of(true)],
+      extensions: [hackmdRichPreviewWidgets(testFenceRenderers), EditorState.allowMultipleSelections.of(true)],
     });
     const initial = state.facet(EditorView.decorations)[0];
     state = state.update({ selection: { anchor: 2 } }).state;
@@ -44,7 +47,7 @@ describe('rich preview keyboard navigation', () => {
   });
 
   it('rebuilds rich widgets for edits even when the cursor stays on the same line', () => {
-    const state = EditorState.create({ doc: 'Before\n:smile:', extensions: [hackmdRichPreviewWidgets()] });
+    const state = EditorState.create({ doc: 'Before\n:smile:', extensions: [hackmdRichPreviewWidgets(testFenceRenderers)] });
     const next = state.update({ changes: { from: state.doc.line(2).from, to: state.doc.length, insert: 'plain' } }).state;
     const decorations = next.facet(EditorView.decorations)[0];
     if (typeof decorations !== 'function') expect(decorations.size).toBe(0);

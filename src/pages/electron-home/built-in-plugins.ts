@@ -1,7 +1,7 @@
 import { lazy } from 'react';
 
 import { toast } from '@/components/ui/toast';
-import type { PluginApi, ViewComponent } from '@/core/plugin-api';
+import type { Fence, PluginApi, ViewComponent } from '@/core/plugin-api';
 import type { PluginView } from '@/core/plugin-manifest';
 import { loadPlugins } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
@@ -119,3 +119,12 @@ export const documentViews: DocumentViewEntry[] = builtInPlugins.views.list().ma
   noteType,
   Component: lazy(async () => ({ default: await builtInPlugins.views.load(id) })),
 }));
+
+/** The code fences plugins show as something else. A plugin's code loads with the first one on screen. */
+export const markdownFences = {
+  title: (language: string) => builtInPlugins.fences.get(language)?.title ?? null,
+  render: async (language: string, fence: Fence, element: HTMLElement) => {
+    const render = await builtInPlugins.fences.load(language);
+    await render(fence, element);
+  },
+};

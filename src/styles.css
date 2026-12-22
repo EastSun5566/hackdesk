@@ -704,8 +704,9 @@
      here, on the root. Only the card paints the tint: everything inside that would paint the note
      background paints nothing instead, or each nested surface (editor, panels, header) would stack
      another layer of tint. Menus and dialogs are portaled out of the card; what floats over the note
-     text inside it (CodeMirror tooltips, such as the AI chip and panel) gets the opaque colour back,
-     as do Mermaid diagrams, which draw some labels in the note background colour. */
+     text inside it (CodeMirror tooltips, such as the AI chip and panel) gets the opaque colour back.
+     Mermaid diagrams, which draw some labels in the note background colour, use
+     --background-note-opaque themselves. */
   :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] {
     --background-card-translucent: color-mix(in srgb, var(--background-default) 72%, transparent);
     --background-note-opaque: var(--background-default);
@@ -725,7 +726,7 @@
     --color-background-default: transparent;
   }
 
-  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface :is(.cm-tooltip, .cm-hackmd-mermaid-preview) {
+  :root[data-window-vibrancy][data-sidebar-translucency][data-editor-translucency] .card-surface .cm-tooltip {
     --background-default: var(--background-note-opaque);
     --color-background-default: var(--background-note-opaque);
   }
