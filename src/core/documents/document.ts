@@ -66,6 +66,15 @@ export function createDocument(content: string) {
     deliver();
   }
 
+  /** Commits an edit made at `version`, moved over the changes since. */
+  function commitFrom(version: number, changes: ChangeSet, origin: string, replicaId: string | null) {
+    if (version < 0 || version > history.length) {
+      throw new RangeError(`The document is at version ${history.length}, not ${version}.`);
+    }
+    // One at a time, as a replica moves them: mapping over a composed change can give another result.
+    commit(history.slice(version).reduce((edit, unseen) => edit.map(unseen.changes), changes), origin, replicaId);
+  }
+
   return {
     get text() {
       return text;
@@ -85,10 +94,13 @@ export function createDocument(content: string) {
       return !text.eq(savedText);
     },
 
-    /** Edits the current text, for code that has no copy of its own, such as an agent's edit. */
-    edit(spec: ChangeSpec, origin: string) {
-      const changes = ChangeSet.of(spec, text.length);
-      if (!changes.empty) commit(changes, origin, null);
+    /**
+     * Edits the text, for code that has no copy of its own to keep in step, such as an agent's edit.
+     * Positions are in the text as it was at `version`, which is the current one unless given.
+     */
+    edit(spec: ChangeSpec, origin: string, version = history.length) {
+      const changes = ChangeSet.of(spec, history[version]?.changes.length ?? text.length);
+      if (!changes.empty) commitFrom(version, changes, origin, null);
     },
 
     /**
@@ -96,12 +108,7 @@ export function createDocument(content: string) {
      * hears it back like everyone else, which tells it the edit has arrived.
      */
     receive({ replicaId, version, changes, origin }: ReplicaEdit) {
-      if (version < 0 || version > history.length) {
-        throw new RangeError(`The document is at version ${history.length}, not ${version}.`);
-      }
-      // One at a time, as the replica moves them: mapping over a composed change can give another result.
-      const moved = history.slice(version).reduce((edit, unseen) => edit.map(unseen.changes), changes);
-      commit(moved, origin, replicaId);
+      commitFrom(version, changes, origin, replicaId);
     },
 
     /**

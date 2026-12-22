@@ -81,6 +81,17 @@ export default definePlugin((hd) => {
 `document.text` includes unsaved changes and follows the typing in other panes. What a view gives `setState` stays with
 its tab, also after a restart. A view that fails shows a message in its place; the note and its tab keep working.
 
+A view edits its note with `document.edit`, one edit or a list. It works like typing: the note's other tabs show it at
+once, and HackDesk saves it. This button marks the first task as done:
+
+```tsx
+const task = document.text.indexOf('- [ ]');
+<button onClick={() => document.edit({ from: task + 3, to: task + 4, insert: 'x' })}>Done</button>
+```
+
+Positions are in `document.text`, also in a list of edits. When the note has changed since the view was drawn, HackDesk
+moves the edit to where that text is now.
+
 A plugin can show a code fence as something else, such as a chart. Declare its language in `plugin.json`:
 
 ```json

@@ -109,6 +109,18 @@ describe('documents', () => {
     expect(document.version).toBe(0);
   });
 
+  it('moves an edit made on an older text over what changed since', () => {
+    const document = createDocument('one two three');
+    document.edit({ from: 0, insert: '# ' }, 'editor');
+    document.edit({ from: 6, to: 9 }, 'editor');
+    expect(document.text.toString()).toBe('# one  three');
+    // 'three' and the end, as they were at version 0; 'two' is gone, so replacing it only inserts.
+    document.edit([{ from: 8, to: 13, insert: '3' }, { from: 13, insert: '!' }, { from: 4, to: 7, insert: '2' }], 'plugin', 0);
+    expect(document.text.toString()).toBe('# one 2 3!');
+    expect(() => document.edit({ from: 13, insert: 'x' }, 'plugin')).toThrow(RangeError);
+    expect(() => document.edit({ from: 0, insert: 'x' }, 'plugin', 9)).toThrow(RangeError);
+  });
+
   it('is dirty while its text differs from what was saved, and clean again after undoing', () => {
     const document = createDocument('Plan');
     expect(document.dirty).toBe(false);

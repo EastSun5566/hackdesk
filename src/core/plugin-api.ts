@@ -21,6 +21,21 @@ export type PluginDocument = {
   text: string;
 };
 
+/** Puts `insert` where the text from `from` up to `to` is. Without `to` it only inserts, and without `insert` it only deletes. */
+export type TextEdit = { from: number; to?: number; insert?: string };
+
+/** The note a view shows. */
+export type ViewDocument = PluginDocument & {
+  /**
+   * Edits the note as typing does: at once, in every tab that shows it, and saved the same way.
+   *
+   * Positions are in this object's `text`. That stays so with several edits, and when the note has
+   * changed since: HackDesk moves each edit over what it didn't know about. Throws when a position is
+   * outside `text`, or once the view is closed.
+   */
+  edit: (edits: TextEdit | TextEdit[]) => void;
+};
+
 /** What a section in Note Details gets. It is mounted again for each note. */
 export type SlotComponent = ComponentType<{
   /** The note Note Details is about. */
@@ -38,7 +53,7 @@ export type SlotComponent = ComponentType<{
  */
 export type ViewComponent = ComponentType<{
   /** The note, with unsaved changes; new each time its text changes. */
-  document: PluginDocument;
+  document: ViewDocument;
   /**
    * What the view last gave `setState`, such as the slide it was on: JSON, kept with the tab, also
    * after a restart. It may come from an older version of the plugin, so check it.

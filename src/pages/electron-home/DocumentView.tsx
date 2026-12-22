@@ -4,6 +4,7 @@ import type { PluginDocument } from '@/core/plugin-api';
 
 import type { DocumentViewEntry } from './built-in-plugins';
 import { PluginBoundary } from './PluginBoundary';
+import { useViewDocument } from './useViewDocument';
 
 const TAKES_FOCUS = 'button, input, textarea, select, a[href], [contenteditable="true"], [tabindex="0"]';
 
@@ -13,13 +14,18 @@ function Loaded({ onLoaded }: { onLoaded: () => void }) {
 }
 
 /** A note shown in a plugin's view, where the editor would be. */
-export function DocumentView({ frameRef, view: { id, title, Component }, document, state, onStateChange }: {
+export function DocumentView({ frameRef, view: { id, title, Component }, note, documentKey, state, onContentChange, onStateChange }: {
   frameRef: RefObject<HTMLDivElement>;
   view: DocumentViewEntry;
-  document: PluginDocument;
+  /** The note as the workspace holds it. */
+  note: PluginDocument;
+  /** Names the note, so the view and the note's editors work on one document. */
+  documentKey: string | null;
   state: unknown;
+  onContentChange: (content: string) => void;
   onStateChange: (viewId: string, state: unknown) => void;
 }) {
+  const document = useViewDocument({ note, documentKey, viewId: id, onContentChange });
   // The frame takes the focus commands give the note, and hands it to the view, now or once it has loaded.
   const passFocusOn = useCallback(() => {
     const frame = frameRef.current;
