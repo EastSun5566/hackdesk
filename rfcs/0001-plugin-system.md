@@ -225,7 +225,7 @@ This is the whole list. Anything not here is not public.
 | `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document, its saved `state` and `setState`. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
-| `hd.markdown` | ui | `fences.register(language, render)`: a code fence shown as a widget in every view that renders Markdown. |
+| `hd.markdown` | ui | `fences.register(language, render)` for fences in `plugin.json`: a code fence shown as a widget in every view that renders Markdown. |
 | `hd.ui` | both | `notify`, `confirm`, `pick` (a list to choose from), `input`. |
 | `hd.settings` | both | `get(key)`, `onDidChange`, for the plugin's own settings. |
 | `hd.storage` | both | JSON values that belong to the plugin and survive restarts and reloads. |
@@ -272,6 +272,16 @@ v1 slots:
 A `details` section's component gets the note's `uri` and `setCount(n)`, which shows a number after the title, as in
 "Backlinks (3)". Every slot entry has a `title`; when a plugin fails to start or draw, HackDesk says so in the entry's
 place and the rest of the window keeps working.
+
+### Fences
+
+```json
+{ "contributes": { "fences": [{ "language": "chart", "title": "Chart" }] } }
+```
+
+`render({ text, info, display }, element)` draws in a DOM element, so any view can show it, with or without React. The
+languages are in `plugin.json` so that a view knows which fences to draw before it runs any plugin's code. `math` also
+shows `$x$`, with `display: false`, and `$$`. A language belongs to one plugin.
 
 ### Commands and `when`
 
