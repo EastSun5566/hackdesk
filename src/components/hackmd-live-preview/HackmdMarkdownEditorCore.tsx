@@ -6,7 +6,7 @@ import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { bracketMatching, foldKeymap, indentOnInput } from '@codemirror/language';
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, search } from '@codemirror/search';
-import { Compartment, EditorState, Prec, Text, type Extension } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Prec, Text, type Extension } from '@codemirror/state';
 import {
   crosshairCursor,
   drawSelection,
@@ -265,6 +265,9 @@ function clearInitialRevealWithRuntime(runtime: EditorRuntime): void {
   }
 }
 
+/** Marks text the owner put in the editor, which it must not be told about again. */
+const fromOwner = Annotation.define<boolean>();
+
 /**
  * Replaces only the changed span, so the cursor stays put when the content
  * changes from outside the editor, e.g. a finished image upload.
@@ -344,7 +347,7 @@ function createHackmdEditorView({
           },
         }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) {
+          if (update.transactions.some((transaction) => transaction.docChanged && !transaction.annotation(fromOwner))) {
             onChangeRef.current(update.state.doc.toString());
           }
         }),
@@ -667,8 +670,10 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
       }
 
       const currentValue = view.state.doc.toString();
-      if (value !== currentValue) {
-        view.dispatch({ changes: getChangedSpan(currentValue, value) });
+      // The editor holds every line ending as \n; comparing with \r would add a line.
+      const nextValue = value.includes('\r') ? value.replace(/\r\n?/g, '\n') : value;
+      if (nextValue !== currentValue) {
+        view.dispatch({ changes: getChangedSpan(currentValue, nextValue), annotations: fromOwner.of(true) });
       }
     }, [runtime, value]);
 
