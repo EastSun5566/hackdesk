@@ -1,13 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
-import type { LinkingNote } from '@/core/plugin-api';
+import type { LinkingNote, PluginApi, SlotComponent } from '@/core/plugin-api';
 import type { DocumentSummary } from '@/lib/electron-api';
 import { expectToolbarRovingFocus } from '@/test/accessibility-contracts';
 
-import { providePluginNotes } from './built-in-plugins';
+import { plugins, providePluginNotes } from './plugins';
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { NoteDetails } from './NoteDetails';
 
@@ -224,5 +225,41 @@ describe('Backlinks in Note Details', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Comments/ }));
     expect(section.scrollIntoView).toHaveBeenCalledOnce();
     expect(backlinks).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
+describe('a plugin that comes and goes while Note Details is open', () => {
+  afterEach(() => act(() => plugins.remove('acme.a')));
+
+  const add = (Section: SlotComponent) => act(() => plugins.add([{
+    folder: 'acme.a',
+    manifest: { id: 'acme.a', version: '1.0.0', api: '1', title: 'A', contributes: { slots: [{ slot: 'details', id: 'acme.a.tasks', title: 'Tasks' }] } },
+    builtIn: false,
+    load: async () => ({ default: (hd: PluginApi) => hd.slots.render('acme.a.tasks', Section) }),
+  }]));
+
+  it('has its section, a new one after a reload, and leaves the others as they are', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const backlinks = provideBacklinks([]);
+    renderNoteDetails();
+    await screen.findByRole('heading', { name: 'Linked from · 0' });
+
+    add(() => { throw new Error('boom'); });
+    expect(await screen.findByText('Tasks stopped working.')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Tasks' }));
+
+    add(({ setCount }) => {
+      useEffect(() => setCount(3), [setCount]);
+      return <p>Three tasks</p>;
+    });
+    expect(await screen.findByText('Three tasks')).toBeVisible();
+    expect(screen.queryByText('Tasks stopped working.')).toBeNull();
+    expect(sectionButtons()).toEqual(['Backlinks (0)', 'Tasks (3)']);
+
+    act(() => plugins.remove('acme.a'));
+    expect(sectionButtons()).toEqual(['Backlinks (0)']);
+    expect(screen.getByRole('button', { name: /^Backlinks/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(backlinks).toHaveBeenCalledOnce();
+    consoleError.mockRestore();
   });
 });

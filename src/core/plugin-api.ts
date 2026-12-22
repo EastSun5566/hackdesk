@@ -1,6 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
 
-import type { CommandHandler } from './commands';
 import type { EditorComponent } from './editor-host';
 
 /** Splits a note into its front matter and the text after it, as HackDesk reads it. */
@@ -167,6 +166,14 @@ export type AppCommand = {
   current?: string;
 };
 
+export type CommandHandler = (args?: unknown) => unknown;
+
+/** A plugin that uses what another one offers. */
+export type PluginUser = {
+  /** Calls `callback` when that plugin is turned off or reloaded: the time to take out what it added. */
+  onStop: (callback: () => void) => void;
+};
+
 export type PluginApi = {
   commands: {
     /** Handles a command this plugin's `plugin.json` declares. Returns a function that stops handling it. */
@@ -186,10 +193,15 @@ export type PluginApi = {
       register: (language: string, render: FenceRenderer) => void;
     };
   };
+  /**
+   * Calls `callback` when the plugin is turned off or reloaded. HackDesk takes away all that was
+   * registered on `hd` itself; this is for the rest, such as a timer or a listener on `window`.
+   */
+  onStop: (callback: () => void) => void;
   plugins: {
     /**
-     * What another plugin offers to plugins: what the function it gives `definePlugin` returned. That
-     * plugin must be in `requires` in this one's `plugin.json`; HackDesk then starts it first.
+     * What another plugin offers to plugins. That plugin must be in `requires` in this one's
+     * `plugin.json`; HackDesk then starts it first.
      */
     get: <Exports>(pluginId: string) => Exports;
   };
@@ -235,7 +247,11 @@ export type PluginApi = {
   };
 };
 
-/** What `activate` returns is what plugins that require this one get from `hd.plugins.get`. */
-export function definePlugin<Exports = void>(activate: (hd: PluginApi) => Exports) {
+/**
+ * `activate` runs once, when something the plugin declares is first used. A plugin that offers something
+ * to other plugins returns a function: HackDesk calls it for each plugin that asks, and gives that one
+ * what it returns (`hd.plugins.get`).
+ */
+export function definePlugin<Exports = void>(activate: (hd: PluginApi) => void | ((user: PluginUser) => Exports)) {
   return activate;
 }

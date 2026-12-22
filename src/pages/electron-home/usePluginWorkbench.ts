@@ -4,7 +4,7 @@ import type { AppCommand } from '@/core/plugin-api';
 import { getElectronAction, isElectronAction } from '@/lib/electron-actions';
 import type { ElectronActionId } from '@/lib/electron-api';
 
-import { providePluginWorkbench } from './built-in-plugins';
+import { providePluginWorkbench } from './plugins';
 import { pickFromList } from './pick-from-list';
 import type { ChoiceCommand } from './workbench-commands';
 import type { OverlayStore } from './WorkbenchOverlaysContext';

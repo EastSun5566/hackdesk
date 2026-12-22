@@ -5,7 +5,7 @@ import { formatResourceUri } from '@/core/resource-uri';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { NoteBacklinksInput, NoteLinkTarget } from '@/lib/note-index';
 
-import { providePluginNotes } from './built-in-plugins';
+import { providePluginNotes } from './plugins';
 import { getLocalImageContext, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { OpenNoteTab } from './note-workspace';
 import { toRecentNote, type OpenNoteTarget } from './useNoteLinkOpener';

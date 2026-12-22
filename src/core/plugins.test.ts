@@ -1,8 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PluginApi } from './plugin-api';
-import { parsePluginManifest } from './plugin-manifest';
-import { loadPlugins } from './plugins';
+import type { PluginApi, PluginUser } from './plugin-api';
+import { createPlugins, type PluginSource } from './plugins';
 import { pluginServices as services } from './plugins.test-utils';
 
 function manifest(id: string, commands: string[], keybindings: { command: string; key: string }[] = []) {
@@ -15,370 +14,466 @@ function manifest(id: string, commands: string[], keybindings: { command: string
   };
 }
 
-function entry(setup: (hd: PluginApi) => void) {
+type Setup = (hd: PluginApi) => unknown;
+
+function entry(setup: Setup) {
   return vi.fn(async () => ({ default: setup }));
 }
 
+/** A plugin in the folder with its id. */
+function source(declared: { id: string }, code?: Setup | PluginSource['load'], options: Partial<PluginSource> = {}): PluginSource {
+  const load = code && (vi.isMockFunction(code) ? code as PluginSource['load'] : entry(code as Setup));
+  return { folder: declared.id, manifest: declared, builtIn: false, load, ...options };
+}
+
+/** A plugin with the command `run`, which gives `answer`. */
+const answering = (id: string, answer: string, declared: object = {}) => source(
+  { ...manifest(id, ['run']), ...declared },
+  (hd) => { hd.commands.handle(`${id}.run`, () => answer); },
+);
+
+function load(sources: PluginSource[], given = services) {
+  const plugins = createPlugins(given);
+  plugins.add(sources);
+  return plugins;
+}
+
+const commandsOf = (plugins: ReturnType<typeof createPlugins>) =>
+  plugins.manifests().flatMap(({ contributes }) => contributes.commands.map(({ id }) => id));
+
+afterEach(() => { vi.restoreAllMocks(); });
+
 describe('loading plugins', () => {
-  it('lists commands from plugin.json and starts a plugin only when one of its commands runs', async () => {
+  it('knows commands from plugin.json and starts a plugin only when one of its commands runs', async () => {
     const handler = vi.fn((args: unknown) => `counted ${JSON.stringify(args)}`);
-    const load = entry((hd) => {
-      hd.commands.handle('acme.word-count.show', handler);
-    });
-    const { commands, failures } = loadPlugins({
-      manifests: { '/plugins/acme.word-count/plugin.json': manifest('acme.word-count', ['show']) },
-      entries: { '/plugins/acme.word-count/ui.ts': load },
-    }, { builtIn: false, services });
+    const code = entry((hd) => { hd.commands.handle('acme.word-count.show', handler); });
+    const plugins = load([source(manifest('acme.word-count', ['show']), code)]);
 
-    expect(failures).toEqual([]);
-    expect(commands.list()).toEqual([
-      { id: 'acme.word-count.show', title: 'show', pluginId: 'acme.word-count', pluginTitle: 'Title of acme.word-count' },
-    ]);
-    expect(load).not.toHaveBeenCalled();
+    expect(plugins.failures()).toEqual([]);
+    expect(commandsOf(plugins)).toEqual(['acme.word-count.show']);
+    expect(code).not.toHaveBeenCalled();
 
-    await expect(commands.run('acme.word-count.show', { words: 3 })).resolves.toBe('counted {"words":3}');
-    await commands.run('acme.word-count.show');
-    expect(load).toHaveBeenCalledTimes(1);
+    await expect(plugins.runCommand('acme.word-count.show', { words: 3 })).resolves.toBe('counted {"words":3}');
+    await plugins.runCommand('acme.word-count.show');
+    expect(code).toHaveBeenCalledTimes(1);
     expect(handler).toHaveBeenCalledTimes(2);
   });
 
   it('lets a plugin run another plugin\'s command', async () => {
-    const { commands } = loadPlugins({
-      manifests: {
-        '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']),
-        '/plugins/acme.b/plugin.json': manifest('acme.b', ['run']),
-      },
-      entries: {
-        '/plugins/acme.a/ui.ts': entry((hd) => {
-          hd.commands.handle('acme.a.run', () => hd.commands.run('acme.b.run'));
-        }),
-        '/plugins/acme.b/ui.ts': entry((hd) => {
-          hd.commands.handle('acme.b.run', () => 'from b');
-        }),
-      },
-    }, { builtIn: false, services });
-
-    await expect(commands.run('acme.a.run')).resolves.toBe('from b');
+    const { runCommand } = load([
+      source(manifest('acme.a', ['run']), (hd) => {
+        hd.commands.handle('acme.a.run', () => hd.commands.run('acme.b.run'));
+      }),
+      answering('acme.b', 'from b'),
+    ]);
+    await expect(runCommand('acme.a.run')).resolves.toBe('from b');
   });
 
   it('starts a plugin at once when its plugin.json asks for that, and the others keep working when it fails', async () => {
     const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const early = entry((hd) => { hd.commands.handle('acme.early.run', () => 'early'); });
     const late = entry((hd) => { hd.commands.handle('acme.late.run', () => 'late'); });
-    const { commands, failures } = loadPlugins({
-      manifests: {
-        '/plugins/acme.early/plugin.json': { ...manifest('acme.early', ['run']), activation: ['startup'] },
-        '/plugins/acme.broken/plugin.json': { ...manifest('acme.broken', ['run']), activation: ['startup'] },
-        '/plugins/acme.late/plugin.json': manifest('acme.late', ['run']),
-      },
-      entries: {
-        '/plugins/acme.early/ui.ts': early,
-        '/plugins/acme.broken/ui.ts': entry(() => { throw new Error('boom'); }),
-        '/plugins/acme.late/ui.ts': late,
-      },
-    }, { builtIn: false, services });
+    const { runCommand, failures } = load([
+      source({ ...manifest('acme.early', ['run']), activation: ['startup'] } as never, early),
+      source({ ...manifest('acme.broken', ['run']), activation: ['startup'] } as never, () => { throw new Error('boom'); }),
+      source(manifest('acme.late', ['run']), late),
+    ]);
 
     expect(early).toHaveBeenCalledOnce();
     expect(late).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(failures).toEqual([{ plugin: 'acme.broken', error: 'Could not start: boom' }]));
+    await vi.waitFor(() => expect(failures()).toEqual([{ plugin: 'acme.broken', error: 'Could not start: boom' }]));
     expect(reported).toHaveBeenCalledExactlyOnceWith('Plugin acme.broken could not start: boom');
-    await expect(commands.run('acme.early.run')).resolves.toBe('early');
-    await expect(commands.run('acme.late.run')).resolves.toBe('late');
+    await expect(runCommand('acme.early.run')).resolves.toBe('early');
+    await expect(runCommand('acme.late.run')).resolves.toBe('late');
     expect(early).toHaveBeenCalledOnce();
-    reported.mockRestore();
   });
 
   it('runs a command no plugin has through the app', async () => {
     const runAppCommand = vi.fn(async () => 'from the app');
-    const { commands } = loadPlugins({
-      manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
-      entries: {
-        '/plugins/acme.a/ui.ts': entry((hd) => {
-          hd.commands.handle('acme.a.run', () => hd.commands.run('search-notes', { query: 'plan' }));
-        }),
-      },
-    }, { builtIn: false, services: { ...services, runAppCommand } });
-    await expect(commands.run('acme.a.run')).resolves.toBe('from the app');
+    const { runCommand } = load([source(manifest('acme.a', ['run']), (hd) => {
+      hd.commands.handle('acme.a.run', () => hd.commands.run('search-notes', { query: 'plan' }));
+    })], { ...services, runAppCommand });
+    await expect(runCommand('acme.a.run')).resolves.toBe('from the app');
     expect(runAppCommand).toHaveBeenCalledExactlyOnceWith('search-notes', { query: 'plan' });
   });
 
-  it('turns off a plugin that fails to load or start, and keeps the others', async () => {
-    const { commands, failures } = loadPlugins({
-      manifests: {
-        '/plugins/acme.broken/plugin.json': { id: 'acme.broken' },
-        '/plugins/acme.moved/plugin.json': manifest('acme.elsewhere', ['run']),
-        '/plugins/acme.throws/plugin.json': manifest('acme.throws', ['run']),
-        '/plugins/acme.no-code/plugin.json': manifest('acme.no-code', ['run']),
-        '/plugins/acme.fine/plugin.json': manifest('acme.fine', ['run']),
-      },
-      entries: {
-        '/plugins/acme.throws/ui.ts': entry(() => {
-          throw new Error('boom');
-        }),
-        '/plugins/acme.fine/ui.ts': entry((hd) => {
-          hd.commands.handle('acme.fine.run', () => 'fine');
-        }),
-      },
-    }, { builtIn: false, services });
-
-    expect(failures).toEqual([
+  it('turns off a plugin with a wrong plugin.json, says when one can\'t start, and keeps the others', async () => {
+    const plugins = load([
+      source({ id: 'acme.broken' }),
+      source(manifest('acme.elsewhere', ['run']), undefined, { folder: 'acme.moved' }),
+      source(manifest('acme.throws', ['run']), () => { throw new Error('boom'); }),
+      source(manifest('acme.no-code', ['run'])),
+      source(manifest('acme.odd', ['run']), vi.fn(async () => ({}))),
+      answering('acme.fine', 'fine'),
+    ]);
+    const wrong = [
       { plugin: 'acme.broken', error: expect.stringMatching(/^version: /) },
       { plugin: 'acme.moved', error: 'id: acme.elsewhere must match its folder, acme.moved.' },
-    ]);
-    expect(commands.list().map((command) => command.id)).toEqual(['acme.throws.run', 'acme.no-code.run', 'acme.fine.run']);
+    ];
+    expect(plugins.failures()).toEqual(wrong);
+    expect(commandsOf(plugins)).toEqual(['acme.throws.run', 'acme.no-code.run', 'acme.odd.run', 'acme.fine.run']);
 
-    await expect(commands.run('acme.throws.run')).rejects.toThrow('boom');
-    await expect(commands.run('acme.no-code.run')).rejects.toThrow('it has no ui.ts.');
-    expect(failures.slice(2)).toEqual([
+    await expect(plugins.runCommand('acme.throws.run')).rejects.toThrow('boom');
+    await expect(plugins.runCommand('acme.no-code.run')).rejects.toThrow('it has no ui.ts.');
+    await expect(plugins.runCommand('acme.odd.run')).rejects.toThrow('ui.ts must export a default function.');
+    expect(plugins.failures()).toEqual([
+      ...wrong,
       { plugin: 'acme.throws', error: 'Could not start: boom' },
       { plugin: 'acme.no-code', error: 'Could not start: it has no ui.ts.' },
+      { plugin: 'acme.odd', error: 'Could not start: ui.ts must export a default function.' },
     ]);
-    expect(commands.list().map((command) => command.id)).toEqual(['acme.fine.run']);
-    await expect(commands.run('acme.throws.run')).rejects.toThrow('Unknown command: acme.throws.run');
-    await expect(commands.run('acme.fine.run')).resolves.toBe('fine');
+    // What it declares stays where it was, and says why it doesn't work.
+    await expect(plugins.runCommand('acme.throws.run')).rejects.toThrow('boom');
+    await expect(plugins.runCommand('acme.unknown.run')).rejects.toThrow('Unknown command: acme.unknown.run');
+    await expect(plugins.runCommand('acme.fine.run')).resolves.toBe('fine');
   });
 
   it('refuses a handler for a command the plugin did not declare, and says when a command has none', async () => {
-    const { commands } = loadPlugins({
-      manifests: {
-        '/plugins/acme.a/plugin.json': manifest('acme.a', ['run', 'forgotten']),
-        '/plugins/acme.b/plugin.json': manifest('acme.b', ['run']),
-      },
-      entries: {
-        '/plugins/acme.a/ui.ts': entry((hd) => {
-          hd.commands.handle('acme.a.run', () => {
-            hd.commands.handle('acme.b.run', () => 'stolen');
-          });
-        }),
-      },
-    }, { builtIn: false, services });
-
-    await expect(commands.run('acme.a.run')).rejects.toThrow('acme.b.run is not declared in acme.a\'s plugin.json.');
-    await expect(commands.run('acme.a.forgotten')).rejects.toThrow('acme.a did not handle acme.a.forgotten.');
+    const { runCommand } = load([
+      source(manifest('acme.a', ['run', 'forgotten']), (hd) => {
+        hd.commands.handle('acme.a.run', () => {
+          hd.commands.handle('acme.b.run', () => 'stolen');
+        });
+      }),
+      source(manifest('acme.b', ['run'])),
+    ]);
+    await expect(runCommand('acme.a.run')).rejects.toThrow('acme.b.run is not declared in acme.a\'s plugin.json.');
+    await expect(runCommand('acme.a.forgotten')).rejects.toThrow('acme.a did not handle acme.a.forgotten.');
   });
 
-  it('removes everything a plugin registered', async () => {
-    const { commands, remove } = loadPlugins({
-      manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
-      entries: { '/plugins/acme.a/ui.ts': entry((hd) => { hd.commands.handle('acme.a.run', () => 'ran'); }) },
-    }, { builtIn: false, services });
-    await commands.run('acme.a.run');
-
-    remove('acme.a');
-
-    expect(commands.list()).toEqual([]);
-    expect(commands.has('acme.a.run')).toBe(false);
+  it('takes back a handler, but not one that came after it', async () => {
+    const takeBack: (() => void)[] = [];
+    const { runCommand } = load([source(manifest('acme.a', ['run']), (hd) => {
+      takeBack.push(hd.commands.handle('acme.a.run', () => 'first'), hd.commands.handle('acme.a.run', () => 'second'));
+    })]);
+    await expect(runCommand('acme.a.run')).resolves.toBe('second');
+    takeBack[0]();
+    await expect(runCommand('acme.a.run')).resolves.toBe('second');
+    takeBack[1]();
+    await expect(runCommand('acme.a.run')).rejects.toThrow('acme.a did not handle acme.a.run.');
   });
 
-  it('runs the code of a plugin that is removed and added again', async () => {
-    let version = 1;
-    const { commands, add, remove } = loadPlugins({
-      manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
-      entries: {
-        '/plugins/acme.a/ui.ts': async () => ({
-          default: (hd: PluginApi) => {
-            const loaded = version;
-            hd.commands.handle('acme.a.run', () => `version ${loaded}`);
-          },
-        }),
-      },
-    }, { builtIn: false, services });
-    await expect(commands.run('acme.a.run')).resolves.toBe('version 1');
-
-    version = 2;
-    remove('acme.a');
-    add(parsePluginManifest(manifest('acme.a', ['run']), { builtIn: false }));
-
-    await expect(commands.run('acme.a.run')).resolves.toBe('version 2');
-  });
-
-  it('refuses a plugin that is already loaded', () => {
-    const { commands, add } = loadPlugins({
-      manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
-      entries: {},
-    }, { builtIn: false, services });
-    expect(() => add(parsePluginManifest(manifest('acme.a', ['other']), { builtIn: false })))
-      .toThrow('acme.a is already loaded.');
-    expect(commands.has('acme.a.other')).toBe(false);
+  it('keeps what may still change to built-in plugins', async () => {
+    const lists: Setup = (hd) => hd.proposed.commands.list();
+    const { runCommand } = load([
+      source(manifest('acme.a', ['run']), lists),
+      source(manifest('hackdesk.b', ['run']), (hd) => {
+        lists(hd);
+        hd.commands.handle('hackdesk.b.run', () => 'built in');
+      }, { builtIn: true }),
+    ]);
+    await expect(runCommand('acme.a.run')).rejects.toThrow('hd.proposed may still change, so only built-in plugins can use it.');
+    await expect(runCommand('hackdesk.b.run')).resolves.toBe('built in');
   });
 
   describe('slots', () => {
-    const outline = { ...manifest('acme.outline', ['show']), contributes: {
+    const outline = { ...manifest('acme.outline', []), contributes: {
       commands: [{ id: 'acme.outline.show', title: 'Show' }],
       slots: [{ slot: 'details', id: 'acme.outline.section', title: 'Outline' }],
     } };
-    const load = (setup: (hd: PluginApi) => void) => {
-      const start = entry(setup);
-      const plugins = loadPlugins({
-        manifests: { '/plugins/acme.outline/plugin.json': outline },
-        entries: { '/plugins/acme.outline/ui.tsx': start },
-      }, { builtIn: false, services });
-      return { start, ...plugins };
-    };
 
-    it('lists entries from plugin.json, starts the plugin once, and removes them with it', async () => {
+    it('lists entries from plugin.json, and starts the plugin once when two are first used together', async () => {
       const Section = () => null;
-      const { start, commands, slots, remove } = load((hd) => {
+      const code = entry((hd) => {
         hd.slots.render('acme.outline.section', Section);
         hd.commands.handle('acme.outline.show', () => 'shown');
       });
-      expect(slots.list()).toEqual([
-        { slot: 'details', id: 'acme.outline.section', title: 'Outline', pluginId: 'acme.outline' },
-      ]);
-      expect(start).not.toHaveBeenCalled();
+      const { slots, runCommand } = load([source(outline, code)]);
+      expect(slots()).toEqual([expect.objectContaining({ slot: 'details', id: 'acme.outline.section', title: 'Outline', pluginId: 'acme.outline' })]);
+      expect(code).not.toHaveBeenCalled();
 
-      await expect(slots.load('acme.outline.section')).resolves.toBe(Section);
-      await expect(commands.run('acme.outline.show')).resolves.toBe('shown');
-      expect(start).toHaveBeenCalledTimes(1);
-
-      remove('acme.outline');
-      expect(slots.list()).toEqual([]);
-      await expect(slots.load('acme.outline.section')).rejects.toThrow('No plugin declares acme.outline.section.');
-    });
-
-    it('starts a plugin once when its section and its command are first used together', async () => {
-      const { start, commands, slots } = load((hd) => {
-        hd.slots.render('acme.outline.section', () => null);
-        hd.commands.handle('acme.outline.show', () => 'shown');
-      });
-      await Promise.all([slots.load('acme.outline.section'), commands.run('acme.outline.show')]);
-      expect(start).toHaveBeenCalledTimes(1);
+      await expect(Promise.all([slots()[0].load(), runCommand('acme.outline.show')])).resolves.toEqual([Section, 'shown']);
+      expect(code).toHaveBeenCalledTimes(1);
     });
 
     it('lets a plugin render only the entries it declares, and asks it to render each', async () => {
-      const other = load((hd) => { hd.slots.render('acme.other.section', () => null); });
-      await expect(other.slots.load('acme.outline.section')).rejects.toThrow('acme.other.section is not declared in acme.outline\'s plugin.json.');
-      expect(other.slots.list()).toEqual([]);
+      const other = load([source(outline, (hd) => { hd.slots.render('acme.other.section', () => null); })]);
+      await expect(other.slots()[0].load()).rejects.toThrow('acme.other.section is not declared in acme.outline\'s plugin.json.');
 
-      const none = load(() => undefined);
-      await expect(none.slots.load('acme.outline.section')).rejects.toThrow('acme.outline did not provide acme.outline.section.');
+      const none = load([source(outline, () => undefined)]);
+      await expect(none.slots()[0].load()).rejects.toThrow('acme.outline did not provide acme.outline.section.');
     });
   });
 
-  it('lists views from plugin.json, starts the plugin when one is first shown, and removes them with it', async () => {
+  it('lists views from plugin.json, and starts the plugin when one is first shown', async () => {
     const view = { id: 'acme.board.board', title: 'Board', match: { language: 'markdown' } };
     const Board = () => null;
-    const start = entry((hd) => { hd.views.register('acme.board.board', Board); });
-    const { views, remove } = loadPlugins({
-      manifests: { '/plugins/acme.board/plugin.json': { ...manifest('acme.board', []), contributes: { views: [view] } } },
-      entries: { '/plugins/acme.board/ui.tsx': start },
-    }, { builtIn: false, services });
-    expect(views.list()).toEqual([{ ...view, description: '', keywords: [], pluginId: 'acme.board' }]);
-    expect(start).not.toHaveBeenCalled();
-
-    await expect(views.load('acme.board.board')).resolves.toBe(Board);
-    remove('acme.board');
-    expect(views.list()).toEqual([]);
+    const code = entry((hd) => { hd.views.register('acme.board.board', Board); });
+    const { views } = load([source({ ...manifest('acme.board', []), contributes: { views: [view] } } as never, code)]);
+    expect(views()).toEqual([expect.objectContaining({ ...view, pluginId: 'acme.board' })]);
+    expect(code).not.toHaveBeenCalled();
+    await expect(views()[0].load()).resolves.toBe(Board);
   });
 
   it('shows fences of the languages in plugin.json, one plugin per language', async () => {
     const chart = (id: string) => ({ ...manifest(id, []), contributes: { fences: [{ language: 'chart', title: 'Chart' }] } });
     const render = vi.fn();
-    const start = entry((hd) => { hd.markdown.fences.register('chart', render); });
-    const { fences, failures, add, remove } = loadPlugins({
-      manifests: {
-        '/plugins/acme.charts/plugin.json': chart('acme.charts'),
-        '/plugins/acme.other/plugin.json': chart('acme.other'),
-      },
-      entries: { '/plugins/acme.charts/ui.ts': start },
-    }, { builtIn: false, services });
-    expect(fences.get('chart')).toEqual({ id: 'chart', title: 'Chart', pluginId: 'acme.charts' });
-    expect(fences.get('js')).toBeNull();
-    expect(failures).toEqual([{ plugin: 'acme.other', error: 'fences: acme.charts already shows chart.' }]);
-    expect(start).not.toHaveBeenCalled();
-    await expect(fences.load('chart')).resolves.toBe(render);
+    const plugins = load([
+      source(chart('acme.charts'), (hd) => { hd.markdown.fences.register('chart', render); }),
+      source(chart('acme.other')),
+    ]);
+    expect(plugins.fences()).toEqual([expect.objectContaining({ id: 'chart', title: 'Chart', pluginId: 'acme.charts' })]);
+    expect(plugins.failures()).toEqual([{ plugin: 'acme.other', error: 'fences: acme.charts already shows chart.' }]);
+    await expect(plugins.fences()[0].load()).resolves.toBe(render);
 
-    remove('acme.charts');
-    expect(fences.get('chart')).toBeNull();
-    add(parsePluginManifest(chart('acme.other'), { builtIn: false }));
-    expect(fences.get('chart')?.pluginId).toBe('acme.other');
+    // The other one has its turn once the language is free.
+    plugins.remove('acme.charts');
+    expect(plugins.fences().map(({ pluginId }) => pluginId)).toEqual(['acme.other']);
+    expect(plugins.failures()).toEqual([]);
   });
 
   it('loads an editor from the plugin that declares it', async () => {
     const Editor = () => null;
     const editor = { id: 'hackdesk.pad.plain', title: 'Plain' };
-    const { editors, remove } = loadPlugins({
-      manifests: { '/plugins/hackdesk.pad/plugin.json': { ...manifest('hackdesk.pad', []), contributes: { editors: [editor] } } },
-      entries: { '/plugins/hackdesk.pad/ui.ts': entry((hd) => { hd.proposed.editors.register('hackdesk.pad.plain', Editor); }) },
-    }, { builtIn: true, services });
-    expect(editors.list()).toEqual([{ ...editor, pluginId: 'hackdesk.pad' }]);
-    await expect(editors.load('hackdesk.pad.plain')).resolves.toBe(Editor);
-    remove('hackdesk.pad');
-    expect(editors.list()).toEqual([]);
+    const { editors } = load([source(
+      { ...manifest('hackdesk.pad', []), contributes: { editors: [editor] } } as never,
+      (hd) => { hd.proposed.editors.register('hackdesk.pad.plain', Editor); },
+      { builtIn: true },
+    )]);
+    expect(editors()).toEqual([expect.objectContaining({ ...editor, pluginId: 'hackdesk.pad' })]);
+    await expect(editors()[0].load()).resolves.toBe(Editor);
+  });
+});
+
+describe('plugins that come and go', () => {
+  it('replaces a plugin in place, runs its new code, and says so', async () => {
+    const plugins = load([answering('acme.a', 'version 1'), answering('acme.b', 'b')]);
+    await expect(plugins.runCommand('acme.a.run')).resolves.toBe('version 1');
+    const changed = vi.fn(() => commandsOf(plugins));
+    const stopListening = plugins.onDidChange(changed);
+
+    plugins.add([answering('acme.a', 'version 2')]);
+    expect(changed).toHaveLastReturnedWith(['acme.a.run', 'acme.b.run']);
+    await expect(plugins.runCommand('acme.a.run')).resolves.toBe('version 2');
+
+    plugins.remove('acme.a');
+    expect(changed).toHaveLastReturnedWith(['acme.b.run']);
+    await expect(plugins.runCommand('acme.a.run')).rejects.toThrow('Unknown command: acme.a.run');
+
+    plugins.remove('acme.a');
+    expect(changed).toHaveBeenCalledTimes(2);
+    stopListening();
+    plugins.add([answering('acme.a', 'version 3')]);
+    expect(changed).toHaveBeenCalledTimes(2);
+    await expect(plugins.runCommand('acme.a.run')).resolves.toBe('version 3');
   });
 
-  describe('plugins that need others', () => {
-    /** Plugins by id: what each requires and what its code does. Each has a command, `run`. */
-    function load(plugins: Record<string, { requires?: string[]; activation?: string[]; setup?: (hd: PluginApi) => unknown }>) {
-      const ids = Object.keys(plugins);
-      return loadPlugins({
-        manifests: Object.fromEntries(ids.map((id) => [`/plugins/${id}/plugin.json`, {
-          ...manifest(id, ['run']), requires: plugins[id].requires, activation: plugins[id].activation,
-        }])),
-        entries: Object.fromEntries(ids.map((id) => [`/plugins/${id}/ui.ts`, async () => ({ default: plugins[id].setup ?? (() => undefined) })])),
-      }, { builtIn: false, services });
-    }
+  it('gives another key only to what a reloaded plugin draws', () => {
+    const drawing = (id: string) => source({ ...manifest(id, []), contributes: {
+      slots: [{ slot: 'details', id: `${id}.section`, title: 'Section' }],
+    } } as never, () => undefined);
+    const plugins = load([drawing('acme.a'), drawing('acme.b')]);
+    const [firstA, firstB] = plugins.slots();
+    plugins.add([drawing('acme.a')]);
+    const [secondA, secondB] = plugins.slots();
+    expect(secondA.key).not.toBe(firstA.key);
+    expect(secondB).toBe(firstB);
+  });
 
-    it('starts the other one first, once, and gives what it offers', async () => {
-      const started: string[] = [];
-      const user = (id: string) => ({
-        requires: ['acme.words'],
-        setup: (hd: PluginApi) => {
-          started.push(id);
-          const { count } = hd.plugins.get<{ count: (text: string) => number }>('acme.words');
-          hd.commands.handle(`${id}.run`, () => count('one two'));
+  it('forgets why a plugin could not start once it is replaced', async () => {
+    const plugins = load([source(manifest('acme.a', ['run']), () => { throw new Error('boom'); })]);
+    await expect(plugins.runCommand('acme.a.run')).rejects.toThrow('boom');
+    expect(plugins.failures()).toHaveLength(1);
+    plugins.add([answering('acme.a', 'fixed')]);
+    expect(plugins.failures()).toEqual([]);
+    await expect(plugins.runCommand('acme.a.run')).resolves.toBe('fixed');
+  });
+
+  it('calls onStop once when a plugin goes, last first, and goes on when one fails', async () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const stopped: string[] = [];
+    const plugins = load([source(manifest('acme.a', ['run']), (hd) => {
+      hd.onStop(() => stopped.push('first'));
+      hd.onStop(() => { throw new Error('stuck'); });
+      hd.onStop(() => stopped.push('last'));
+      hd.commands.handle('acme.a.run', () => undefined);
+    })]);
+    await plugins.runCommand('acme.a.run');
+    expect(stopped).toEqual([]);
+    plugins.remove('acme.a');
+    expect(stopped).toEqual(['last', 'first']);
+    expect(reported).toHaveBeenCalledExactlyOnceWith('Plugin acme.a could not clean up.', new Error('stuck'));
+  });
+
+  it('cleans up after a plugin that fails to start', async () => {
+    const stopped = vi.fn();
+    let late: PluginApi['onStop'] = () => undefined;
+    const { runCommand } = load([source(manifest('acme.a', ['run']), (hd) => {
+      hd.onStop(stopped);
+      late = hd.onStop;
+      throw new Error('boom');
+    })]);
+    await expect(runCommand('acme.a.run')).rejects.toThrow('boom');
+    expect(stopped).toHaveBeenCalledOnce();
+    late(stopped);
+    expect(stopped).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not start the code of a plugin that went while it was loading', async () => {
+    const setup = vi.fn();
+    let loaded: (module: unknown) => void = () => undefined;
+    const plugins = load([source(manifest('acme.a', ['run']), vi.fn(() => new Promise((resolve) => { loaded = resolve; })))]);
+    const running = plugins.runCommand('acme.a.run');
+    plugins.add([answering('acme.a', 'new')]);
+    loaded({ default: setup });
+    await expect(running).rejects.toThrow('acme.a was turned off or reloaded.');
+    expect(setup).not.toHaveBeenCalled();
+    expect(plugins.failures()).toEqual([]);
+    await expect(plugins.runCommand('acme.a.run')).resolves.toBe('new');
+  });
+
+  it('keeps old code away from the new version, and cleans up what it still starts', async () => {
+    let old: PluginApi | null = null;
+    const plugins = load([source(manifest('acme.a', ['run']), (hd) => {
+      old = hd;
+      hd.commands.handle('acme.a.run', () => 'old');
+    })]);
+    await plugins.runCommand('acme.a.run');
+    plugins.add([answering('acme.a', 'new')]);
+    await plugins.runCommand('acme.a.run');
+
+    old!.commands.handle('acme.a.run', () => 'late');
+    await expect(plugins.runCommand('acme.a.run')).resolves.toBe('new');
+    const stopped = vi.fn();
+    old!.onStop(stopped);
+    expect(stopped).toHaveBeenCalledOnce();
+  });
+});
+
+describe('plugins that need others', () => {
+  /** A plugin with the command `run`. */
+  const needing = (id: string, requires: string[], setup: Setup = () => undefined, activation?: string[]) =>
+    source({ ...manifest(id, ['run']), requires, activation } as never, setup);
+
+  it('starts the other one first, once, and gives what it offers', async () => {
+    const started: string[] = [];
+    const user = (id: string) => needing(id, ['acme.words'], (hd) => {
+      started.push(id);
+      const { count } = hd.plugins.get<{ count: (text: string) => number }>('acme.words');
+      hd.commands.handle(`${id}.run`, () => count('one two'));
+    });
+    const { runCommand, failures } = load([user('acme.a'), user('acme.b'), needing('acme.words', [], () => {
+      started.push('acme.words');
+      return () => ({ count: (text: string) => text.split(' ').length });
+    })]);
+    expect(failures()).toEqual([]);
+    expect(started).toEqual([]);
+    await expect(Promise.all([runCommand('acme.a.run'), runCommand('acme.b.run')])).resolves.toEqual([2, 2]);
+    expect(started).toEqual(['acme.words', 'acme.a', 'acme.b']);
+  });
+
+  it('gives only what requires names, and says when there is nothing', async () => {
+    const { runCommand } = load([
+      needing('acme.a', [], (hd) => { hd.plugins.get('acme.b'); }),
+      needing('acme.b', []),
+      needing('acme.c', ['acme.b'], (hd) => { hd.plugins.get('acme.b'); }),
+    ]);
+    await expect(runCommand('acme.a.run')).rejects.toThrow("acme.b is not in requires in acme.a's plugin.json.");
+    await expect(runCommand('acme.c.run')).rejects.toThrow('acme.b offers nothing to other plugins.');
+  });
+
+  it('turns off a plugin whose other one is missing, off or needs it back, and says why', async () => {
+    const setup = vi.fn();
+    const plugins = load([
+      needing('acme.last', ['acme.middle'], setup, ['startup']),
+      needing('acme.middle', ['acme.gone']),
+      needing('acme.loop-a', ['acme.loop-b']),
+      needing('acme.loop-b', ['acme.loop-a']),
+      needing('acme.alone', []),
+    ]);
+    expect(commandsOf(plugins)).toEqual(['acme.alone.run']);
+    expect(plugins.failures()).toEqual([
+      { plugin: 'acme.last', error: 'requires: acme.gone, which acme.middle needs, is not available.' },
+      { plugin: 'acme.middle', error: 'requires: acme.gone, which acme.middle needs, is not available.' },
+      { plugin: 'acme.loop-a', error: 'requires: acme.loop-a needs acme.loop-b needs acme.loop-a.' },
+      { plugin: 'acme.loop-b', error: 'requires: acme.loop-a, which acme.loop-b needs, is not available.' },
+    ]);
+    // Its code would load a moment later.
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(setup).not.toHaveBeenCalled();
+
+    // They start as soon as the missing one is there.
+    plugins.add([needing('acme.gone', [])]);
+    expect(commandsOf(plugins)).toEqual(['acme.last.run', 'acme.middle.run', 'acme.alone.run', 'acme.gone.run']);
+    await vi.waitFor(() => expect(setup).toHaveBeenCalledOnce());
+  });
+
+  it('turns off a plugin that comes before the one it needs, when that one is off for another reason', () => {
+    const chart = (id: string) => source({ ...manifest(id, []), contributes: { fences: [{ language: 'chart', title: 'Chart' }] } } as never);
+    const plugins = load([needing('acme.a', ['acme.other']), chart('acme.charts'), chart('acme.other')]);
+    expect(plugins.failures()).toEqual([
+      { plugin: 'acme.a', error: 'requires: acme.other, which acme.a needs, is not available.' },
+      { plugin: 'acme.other', error: 'fences: acme.charts already shows chart.' },
+    ]);
+  });
+
+  it('does not start a plugin when the one it needs fails to', async () => {
+    const setup = vi.fn();
+    const { runCommand, failures } = load([
+      needing('acme.a', ['acme.b'], setup),
+      needing('acme.b', [], () => { throw new Error('boom'); }),
+    ]);
+    await expect(runCommand('acme.a.run')).rejects.toThrow('boom');
+    expect(setup).not.toHaveBeenCalled();
+    expect(failures().map(({ plugin }) => plugin)).toEqual(['acme.a', 'acme.b']);
+  });
+
+  /** One that keeps the names other plugins add to it, and one that adds its name. */
+  function keeperAndUser() {
+    const names: string[] = [];
+    const log: string[] = [];
+    const keeper = () => needing('acme.keeper', [], (hd) => {
+      hd.onStop(() => log.push('keeper'));
+      return ({ onStop }: PluginUser) => ({
+        add: (name: string) => {
+          names.push(name);
+          onStop(() => names.splice(names.indexOf(name), 1));
         },
       });
-      const { commands, failures } = load({
-        'acme.a': user('acme.a'),
-        'acme.b': user('acme.b'),
-        'acme.words': { setup: () => { started.push('acme.words'); return { count: (text: string) => text.split(' ').length }; } },
-      });
-      expect(failures).toEqual([]);
-      expect(started).toEqual([]);
-      await expect(Promise.all([commands.run('acme.a.run'), commands.run('acme.b.run')])).resolves.toEqual([2, 2]);
-      expect(started).toEqual(['acme.words', 'acme.a', 'acme.b']);
     });
+    const user = (id: string, requires = ['acme.keeper']) => needing(id, requires, (hd) => {
+      hd.onStop(() => log.push(id));
+      if (requires.includes('acme.keeper')) hd.plugins.get<{ add: (name: string) => void }>('acme.keeper').add(id);
+      hd.commands.handle(`${id}.run`, () => undefined);
+    });
+    return { names, log, keeper, user };
+  }
 
-    it('gives only what requires names', async () => {
-      const { commands } = load({
-        'acme.a': { setup: (hd) => { hd.plugins.get('acme.b'); } },
-        'acme.b': {},
-      });
-      await expect(commands.run('acme.a.run')).rejects.toThrow("acme.b is not in requires in acme.a's plugin.json.");
-    });
+  it('takes out what a plugin added to another one when it goes or comes back', async () => {
+    const { names, log, keeper, user } = keeperAndUser();
+    const plugins = load([keeper(), user('acme.a'), user('acme.b')]);
+    await plugins.runCommand('acme.a.run');
+    await plugins.runCommand('acme.b.run');
+    expect(names).toEqual(['acme.a', 'acme.b']);
 
-    it('turns off a plugin whose other one is missing, off or needs it back, and says why', async () => {
-      const activation = ['startup'];
-      const setup = vi.fn();
-      const { commands, failures } = load({
-        'acme.last': { requires: ['acme.middle'], activation, setup },
-        'acme.middle': { requires: ['acme.gone'] },
-        'acme.loop-a': { requires: ['acme.loop-b'] },
-        'acme.loop-b': { requires: ['acme.loop-a'] },
-        'acme.alone': {},
-      });
-      expect(commands.list().map(({ pluginId }) => pluginId)).toEqual(['acme.alone']);
-      expect(Object.fromEntries(failures.map(({ plugin, error }) => [plugin, error]))).toEqual({
-        'acme.last': 'requires: acme.gone, which acme.middle needs, is not available.',
-        'acme.middle': 'requires: acme.gone, which acme.middle needs, is not available.',
-        'acme.loop-a': 'requires: acme.loop-a needs acme.loop-b needs acme.loop-a.',
-        'acme.loop-b': 'requires: acme.loop-a, which acme.loop-b needs, is not available.',
-      });
-      // Its code would load a moment later.
-      await new Promise((resolve) => setTimeout(resolve));
-      expect(setup).not.toHaveBeenCalled();
-    });
+    plugins.add([user('acme.a')]);
+    expect(names).toEqual(['acme.b']);
+    await plugins.runCommand('acme.a.run');
+    expect(names).toEqual(['acme.b', 'acme.a']);
 
-    it('does not start a plugin when the one it needs fails to', async () => {
-      const setup = vi.fn();
-      const { commands, failures } = load({
-        'acme.a': { requires: ['acme.b'], setup },
-        'acme.b': { setup: () => { throw new Error('boom'); } },
-      });
-      await expect(commands.run('acme.a.run')).rejects.toThrow('boom');
-      expect(setup).not.toHaveBeenCalled();
-      expect(failures.map(({ plugin }) => plugin)).toEqual(['acme.b', 'acme.a']);
-    });
+    plugins.remove('acme.b');
+    expect(names).toEqual(['acme.a']);
+    // The one it was added to went on all the while.
+    expect(log).toEqual(['acme.a', 'acme.b']);
+  });
+
+  it('starts those that need a plugin again when it is replaced, and turns them off when it goes', async () => {
+    const { names, log, keeper, user } = keeperAndUser();
+    const plugins = load([keeper(), user('acme.a'), user('acme.b', ['acme.a']), user('acme.alone', [])]);
+    await plugins.runCommand('acme.b.run');
+    await plugins.runCommand('acme.alone.run');
+
+    plugins.add([keeper()]);
+    // Each before the one it needs.
+    expect(log).toEqual(['acme.b', 'acme.a', 'keeper']);
+    expect(names).toEqual([]);
+    await plugins.runCommand('acme.b.run');
+    expect(names).toEqual(['acme.a']);
+
+    plugins.remove('acme.keeper');
+    expect(names).toEqual([]);
+    expect(commandsOf(plugins)).toEqual(['acme.alone.run']);
+    expect(plugins.failures().map(({ plugin }) => plugin)).toEqual(['acme.a', 'acme.b']);
+    expect(log).not.toContain('acme.alone');
   });
 });

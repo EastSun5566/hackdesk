@@ -16,7 +16,7 @@ shortcuts in Settings. To put one in a menu or the leader menu, list it in `src/
 `src/lib/leader-keys.ts`. A command can have a `description`, `keywords`, an `icon` and `"when": "note"`,
 which dims it while no saved note is selected (`src/core/plugin-manifest.ts` lists every field).
 
-`src/pages/electron-home/built-in-plugins.ts` loads the code. A plugin's `ui.ts` exports a default function
+`src/pages/electron-home/plugins.ts` loads the code. A plugin's `ui.ts` exports a default function
 that receives `hd` and handles the commands its `plugin.json` declares:
 
 ```ts
@@ -124,8 +124,8 @@ A plugin can use another plugin. It names it in `plugin.json`, and HackDesk star
 { "requires": ["hackdesk.editor"] }
 ```
 
-`hd.plugins.get` then gives what the other plugin's `definePlugin` function returned. `hackdesk.editor` offers
-`addExtension`, which adds a CodeMirror extension to every note's editor, open ones included. This one makes tabs 2 wide:
+`hd.plugins.get` then gives what the other plugin offers. `hackdesk.editor` offers `addExtension`, which adds a CodeMirror
+extension to every note's editor, open ones included. This one makes tabs 2 wide:
 
 ```ts
 import { EditorState } from '@codemirror/state';
@@ -137,11 +137,33 @@ export default definePlugin((hd) => {
 ```
 
 Such a plugin has nothing for the user to start it with, so it needs `"activation": ["startup"]`. When a plugin it
-requires is missing or fails, it is turned off, and the log says which one it needed.
+requires is missing, it is turned off, and the log says which one it needed.
+
+To offer something, return a function. HackDesk calls it for each plugin that asks, with that plugin's `onStop`:
+
+```ts
+export default definePlugin((hd) => {
+  const greetings = new Set<string>();
+  return (user) => ({
+    addGreeting(greeting: string) {
+      greetings.add(greeting);
+      user.onStop(() => greetings.delete(greeting));
+    },
+  });
+});
+```
+
+A plugin can be turned off or reloaded while HackDesk runs. HackDesk takes away what it registered on `hd`, and what it
+added to other plugins goes through their `user.onStop`. A plugin that starts something else stops it itself:
+
+```ts
+const timer = setInterval(checkReminders, 60_000);
+hd.onStop(() => clearInterval(timer));
+```
 
 `hackdesk.editor` is the editor notes open in. It gets all it needs of HackDesk through one object, `EditorHost`
 (`src/core/editor-host.ts`), and HackDesk uses it through `Editor` (`src/core/editors.ts`), so another plugin can take its
-place. This is proposed API (`hd.proposed.editors`), only for built-in plugins.
+place. This is proposed API, like all of `hd.proposed`: it may still change, so only built-in plugins can use it.
 
 `@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
 `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a command) and

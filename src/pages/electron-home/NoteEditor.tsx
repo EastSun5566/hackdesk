@@ -16,7 +16,7 @@ import { createImageUploadPlaceholder } from '@/lib/markdown-image';
 import type { EditorMode } from '@/lib/settings';
 import { useLatest } from '@/lib/use-latest';
 import { ActionShortcutContext } from './ActionShortcutContext';
-import { markdownFences, NoteEditorComponent } from './built-in-plugins';
+import { usePluginContributions, NoteEditorComponent } from './plugins';
 import { useFocusEditorOnOpen } from './note-focus-preference';
 import { useSplitStatusLine } from './split-status-line-preference';
 import { useStatusLineVisible } from './status-line-preference';
@@ -104,6 +104,7 @@ export const NoteEditor = forwardRef<Editor | null, NoteEditorProps>(function No
   onOpenLink,
 }, ref) {
   const { resolvedMode } = useTheme();
+  const { fences } = usePluginContributions();
   // The editor's own mode bar goes only while the split line shows the mode instead.
   const splitStatusLine = useSplitStatusLine();
   const statusLineVisible = useStatusLineVisible();
@@ -146,7 +147,7 @@ export const NoteEditor = forwardRef<Editor | null, NoteEditorProps>(function No
           theme: resolvedMode,
           focusOnOpen,
           imageUrl,
-          fences: markdownFences,
+          fences,
           extensions,
           connect,
           register,

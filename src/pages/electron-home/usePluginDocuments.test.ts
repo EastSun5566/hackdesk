@@ -10,7 +10,7 @@ import { usePluginDocuments } from './usePluginDocuments';
 
 const provided = vi.hoisted(() => ({ documents: null as null | import('@/core/plugin-api').PluginApi['documents'] }));
 
-vi.mock('./built-in-plugins', () => ({
+vi.mock('./plugins', () => ({
   providePluginDocuments: (source: typeof provided.documents) => {
     provided.documents = source;
     return () => { provided.documents = null; };

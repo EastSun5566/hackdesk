@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 
 import {
-  ELECTRON_ACTIONS,
   getResolvedActionShortcut,
   resolveWorkbenchShortcut,
   type ElectronActionCategory,
@@ -19,6 +18,7 @@ import {
   type ShortcutOverrides,
 } from '@/lib/keyboard-shortcuts';
 
+import { usePluginContributions } from './plugins';
 import { holdHintsPreference, leaderSpacePreference } from './keyboard-feature-preferences';
 import { QuickHackShortcutsSection } from './QuickHackShortcutsSection';
 import { SettingsInput, SettingsPage, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
@@ -27,7 +27,6 @@ import { defaultSettings } from '@/lib/settings';
 const SHORTCUT_LIST_CLASS = 'm-0 flex list-none flex-col divide-y divide-border-subtle p-0';
 const SHORTCUT_ROW_CLASS = 'flex min-w-0 items-center gap-3 py-2 pl-4 pr-2';
 
-const EDITABLE_ACTIONS = ELECTRON_ACTIONS;
 const GROUPS: ElectronActionCategory[] = ['create', 'navigation', 'view', 'note', 'folder', 'app'];
 const GROUP_LABELS: Record<ElectronActionCategory, string> = {
   app: 'App',
@@ -65,6 +64,7 @@ export function ShortcutsSettingsPanel({
   quickCapturePinShortcut: string;
   onQuickCapturePinShortcutChange: (shortcut: string) => void;
 }) {
+  const { actions } = usePluginContributions();
   const leaderSpaceEnabled = leaderSpacePreference.use();
   const holdHintsEnabled = holdHintsPreference.use();
   const [filter, setFilter] = useState('');
@@ -73,19 +73,19 @@ export function ShortcutsSettingsPanel({
   const activeButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const labels = useMemo(() => Object.fromEntries(
-    EDITABLE_ACTIONS.map((action) => [action.id, action.label]),
-  ) as Partial<Record<ElectronActionId, string>>, []);
+    actions.map((action) => [action.id, action.label]),
+  ) as Partial<Record<ElectronActionId, string>>, [actions]);
 
   const resolvedShortcuts = useMemo(() => Object.fromEntries(
-    EDITABLE_ACTIONS.map((action) => [
+    actions.map((action) => [
       action.id,
       resolveWorkbenchShortcut(action.id, shortcuts),
     ]),
-  ) as Partial<Record<ElectronActionId, string>>, [shortcuts]);
+  ) as Partial<Record<ElectronActionId, string>>, [actions, shortcuts]);
 
   const normalizedFilter = filter.trim().toLowerCase();
   const filteredActions = useMemo(() => (
-    EDITABLE_ACTIONS.filter((action) => {
+    actions.filter((action) => {
       if (!normalizedFilter) {
         return true;
       }
@@ -99,7 +99,7 @@ export function ShortcutsSettingsPanel({
         displayShortcut,
       ].join(' ').toLowerCase().includes(normalizedFilter);
     })
-  ), [normalizedFilter, platform, shortcuts, characterShortcutsEnabled]);
+  ), [actions, normalizedFilter, platform, shortcuts, characterShortcutsEnabled]);
 
   const updateShortcut = (actionId: ElectronActionId, value: string | undefined) => {
     setError(null);
@@ -126,7 +126,7 @@ export function ShortcutsSettingsPanel({
 
   const revertGroup = (group: ElectronActionCategory) => {
     setError(null);
-    const ids = new Set(EDITABLE_ACTIONS.filter((action) => action.category === group).map((action) => action.id));
+    const ids = new Set(actions.filter((action) => action.category === group).map((action) => action.id));
     const next = Object.fromEntries(Object.entries(shortcuts).filter(([id]) => !ids.has(id as ElectronActionId)));
     onShortcutsChange(next);
   };

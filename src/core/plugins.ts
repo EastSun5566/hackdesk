@@ -1,178 +1,319 @@
-import { createCommandRegistry } from './commands';
-import { createComponentRegistry } from './components';
 import type { EditorComponent } from './editor-host';
-import type { FenceRenderer, PluginApi, SlotComponent, ViewComponent } from './plugin-api';
-import { parsePluginManifest, type PluginEditor, type PluginManifest, type PluginSlotEntry, type PluginView } from './plugin-manifest';
+import type { CommandHandler, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
+import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
 
 /** What the app gives plugins besides what they register. */
-type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'plugins' | 'proposed' | 'slots' | 'views'> & {
+type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'onStop' | 'plugins' | 'proposed' | 'slots' | 'views'> & {
   proposed: Omit<PluginApi['proposed'], 'editors'>;
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
 };
 
-type PluginModule = { default: (hd: PluginApi) => unknown };
+export type PluginSource = {
+  /** The folder it is in, which has the plugin's id as its name. */
+  folder: string;
+  /** Its `plugin.json`. */
+  manifest: unknown;
+  builtIn: boolean;
+  /** Loads its code, on first use. */
+  load?: () => Promise<unknown>;
+};
 
 export type PluginFailure = { plugin: string; error: string };
 
-type PluginSources = {
-  /** `plugin.json` files by path, `<root>/<plugin id>/plugin.json`. */
-  manifests: Record<string, unknown>;
-  /** Each plugin's code by path, `<root>/<plugin id>/ui.ts`; loaded on first use. */
-  entries: Record<string, () => Promise<unknown>>;
+/** What a plugin draws in one place, such as a view, as its `plugin.json` declares it. */
+type Drawn<Entry, Component> = Entry & {
+  pluginId: string;
+  /** Another one once the plugin has been reloaded, so what is on screen starts again. */
+  key: string;
+  /** Starts the plugin's code if needed, and gives what to draw. */
+  load: () => Promise<Component>;
 };
 
-function folderOf(path: string) {
-  return path.split('/').at(-2) ?? path;
-}
+type Contributes = PluginManifest['contributes'];
+export type PluginSlot = Drawn<Contributes['slots'][number], SlotComponent>;
+export type PluginViewEntry = Drawn<Contributes['views'][number], ViewComponent>;
+/** Its `id` is the language, as a note writes it. */
+export type PluginFence = Drawn<{ id: string; title: string }, FenceRenderer>;
+type PluginEditorEntry = Drawn<Contributes['editors'][number], EditorComponent>;
+
+/**
+ * A plugin from when it is added until it is removed or replaced. All it registers is in here, so all of
+ * it goes with it, and code of an old version that is still running can't touch the new one.
+ */
+type Run = {
+  source: PluginSource;
+  manifest: PluginManifest;
+  /** What it requires, in the order of its `plugin.json`. */
+  needs: Run[];
+  started: Promise<void> | null;
+  error: string | null;
+  stopped: boolean;
+  onStop: (() => void)[];
+  handlers: Map<string, CommandHandler>;
+  /** By the id of the slot entry, view or editor, or the fence's language. */
+  components: Map<string, unknown>;
+  /** What it offers the plugins that require it. */
+  offer?: (user: PluginUser) => unknown;
+  slots: PluginSlot[];
+  views: PluginViewEntry[];
+  fences: PluginFence[];
+  editors: PluginEditorEntry[];
+};
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
 /**
- * Loads plugins from their files. A plugin that fails to load or activate is turned off for this
- * run and listed in `failures`; the others keep working (RFC 0001, Loading and reloading).
+ * The plugins of a window (RFC 0001). What they declare in `plugin.json` is known from the start; a
+ * plugin's code runs when something it declares is first used. Plugins can come, go and be replaced at
+ * any time, and one that fails leaves the others alone.
  */
-export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, services: { runAppCommand, proposed, ...services } }: {
-  builtIn: boolean;
-  services: PluginServices;
-}) {
-  const failures: PluginFailure[] = [];
-  const entryByPlugin = new Map(Object.entries(entries).map(([path, load]) => [folderOf(path), load]));
+export function createPlugins({ runAppCommand, proposed, ...services }: PluginServices) {
+  /** Every plugin by folder, in order, with what is wrong with its `plugin.json`. */
+  const added = new Map<string, { source: PluginSource; manifest: PluginManifest | null; error: string | null }>();
+  /** The ones that can run, by id, in the same order. */
+  let runs = new Map<string, Run>();
+  const listeners = new Set<() => void>();
+  let runCount = 0;
 
-  /** Plugins whose code has started, so it starts once. A plugin added again starts again. */
-  const started = new Map<string, Promise<void>>();
-  /** The plugins each one uses. */
-  const requires = new Map<string, string[]>();
-  /** What each started plugin offers the others. */
-  const exports = new Map<string, unknown>();
-  const commands = createCommandRegistry(start);
-  const slots = createComponentRegistry<PluginSlotEntry, SlotComponent>(start);
-  const views = createComponentRegistry<PluginView, ViewComponent>(start);
-  /** By language, as a note writes it. */
-  const fences = createComponentRegistry<{ id: string; title: string }, FenceRenderer>(start);
-  const editors = createComponentRegistry<PluginEditor, EditorComponent>(start);
-
-  /** Throws when `pluginId` can't start: a plugin it needs is not there, or needs it in turn. */
-  function checkRequired(pluginId: string, path: string[] = []) {
-    if (path.includes(pluginId)) throw new Error(`requires: ${[...path, pluginId].join(' needs ')}.`);
-    for (const id of requires.get(pluginId) ?? []) {
-      if (!requires.has(id)) throw new Error(`requires: ${id}, which ${pluginId} needs, is not available.`);
-      checkRequired(id, [...path, pluginId]);
-    }
-  }
-
-  function add(manifest: PluginManifest) {
-    for (const { language } of manifest.contributes.fences) {
-      const owner = fences.get(language)?.pluginId ?? manifest.id;
-      if (owner !== manifest.id) throw new Error(`fences: ${owner} already shows ${language}.`);
-    }
-    commands.addPlugin(manifest);
-    requires.set(manifest.id, manifest.requires);
-    slots.addPlugin(manifest.id, manifest.contributes.slots);
-    views.addPlugin(manifest.id, manifest.contributes.views);
-    fences.addPlugin(manifest.id, manifest.contributes.fences.map(({ language, title }) => ({ id: language, title })));
-    editors.addPlugin(manifest.id, manifest.contributes.editors);
-  }
-
-  /** Removes everything a plugin registered. */
-  function remove(pluginId: string) {
-    started.delete(pluginId);
-    requires.delete(pluginId);
-    exports.delete(pluginId);
-    commands.removePlugin(pluginId);
-    slots.removePlugin(pluginId);
-    views.removePlugin(pluginId);
-    fences.removePlugin(pluginId);
-    editors.removePlugin(pluginId);
-  }
-
-  function start(pluginId: string) {
-    const running = started.get(pluginId) ?? activate(pluginId).catch((error: unknown) => {
-      remove(pluginId);
-      failures.push({ plugin: pluginId, error: `Could not start: ${message(error)}` });
-      throw error;
-    });
-    started.set(pluginId, running);
-    return running;
-  }
-
-  async function activate(pluginId: string) {
-    checkRequired(pluginId);
-    const required = requires.get(pluginId) ?? [];
-    // Without waiting when there is nothing to wait for: a plugin that starts with the app loads at once.
-    if (required.length > 0) await Promise.all(required.map(start));
-    const load = entryByPlugin.get(pluginId);
-    if (!load) throw new Error('it has no ui.ts.');
-    const module = await load() as Partial<PluginModule>;
-    if (typeof module.default !== 'function') throw new Error('ui.ts must export a default function.');
-    const offered = module.default({
-      ...services,
-      proposed: {
-        ...proposed,
-        editors: {
-          register: (editorId, component) => editors.register(pluginId, editorId, component),
-        },
-      },
-      commands: {
-        handle: (commandId, handler) => commands.handle(pluginId, commandId, handler),
-        run: (commandId, args) => (commands.has(commandId) ? commands.run : runAppCommand)(commandId, args),
-      },
-      markdown: {
-        fences: {
-          register: (language, render) => fences.register(pluginId, language, render),
-        },
-      },
-      plugins: {
-        get: <Exports>(id: string) => {
-          if (!required.includes(id)) throw new Error(`${id} is not in requires in ${pluginId}'s plugin.json.`);
-          return exports.get(id) as Exports;
-        },
-      },
-      slots: {
-        render: (entryId, component) => slots.register(pluginId, entryId, component),
-      },
-      views: {
-        register: (viewId, component) => views.register(pluginId, viewId, component),
-      },
-    });
-    exports.set(pluginId, offered);
-  }
-
-  const atStartup: string[] = [];
-  for (const [path, value] of Object.entries(manifests)) {
-    const folder = folderOf(path);
+  function parse(source: PluginSource) {
     try {
-      const manifest = parsePluginManifest(value, { builtIn });
-      if (manifest.id !== folder) throw new Error(`id: ${manifest.id} must match its folder, ${folder}.`);
-      add(manifest);
-      if (manifest.activation.includes('startup')) atStartup.push(manifest.id);
+      const manifest = parsePluginManifest(source.manifest, { builtIn: source.builtIn });
+      if (manifest.id !== source.folder) throw new Error(`id: ${manifest.id} must match its folder, ${source.folder}.`);
+      return { source, manifest, error: null };
     } catch (error) {
-      failures.push({ plugin: folder, error: message(error) });
+      return { source, manifest: null, error: message(error) };
     }
   }
 
-  // Once all are known, so a plugin can need one that comes after it. One that is turned off here may
-  // be what another needs, so look again until nothing changes.
-  for (let found = true; found;) {
-    found = false;
-    for (const pluginId of [...requires.keys()]) {
+  /** Throws when a plugin it needs is not there, or needs it in turn. */
+  function checkRequired({ id, requires }: PluginManifest, others: ReadonlyMap<string, { manifest: PluginManifest }>, path: string[] = []) {
+    if (path.includes(id)) throw new Error(`requires: ${[...path, id].join(' needs ')}.`);
+    for (const needed of requires) {
+      const other = others.get(needed);
+      if (!other) throw new Error(`requires: ${needed}, which ${id} needs, is not available.`);
+      checkRequired(other.manifest, others, [...path, id]);
+    }
+  }
+
+  /** The plugins that can run. The others get an error that says why not. */
+  function findUsable() {
+    const usable = new Map<string, { source: PluginSource; manifest: PluginManifest }>();
+    for (const plugin of added.values()) {
+      if (!plugin.manifest) continue;
+      plugin.error = null;
+      usable.set(plugin.manifest.id, { source: plugin.source, manifest: plugin.manifest });
+    }
+    // One that is turned off here may be what another needs, so look again until nothing changes.
+    for (let found = true; found;) {
+      found = false;
+      const fenceOwners = new Map<string, string>();
+      for (const [id, { manifest }] of [...usable]) {
+        try {
+          checkRequired(manifest, usable);
+          for (const { language } of manifest.contributes.fences) {
+            const owner = fenceOwners.get(language);
+            if (owner) throw new Error(`fences: ${owner} already shows ${language}.`);
+          }
+          for (const { language } of manifest.contributes.fences) fenceOwners.set(language, id);
+        } catch (error) {
+          usable.delete(id);
+          added.get(id)!.error = message(error);
+          found = true;
+        }
+      }
+    }
+    return usable;
+  }
+
+  function createRun(source: PluginSource, manifest: PluginManifest, needs: Run[]): Run {
+    const { id: pluginId, contributes } = manifest;
+    const run: Run = {
+      source, manifest, needs, started: null, error: null, stopped: false, onStop: [],
+      handlers: new Map(), components: new Map(), slots: [], views: [], fences: [], editors: [],
+    };
+    runCount += 1;
+    const drawn = <Entry extends { id: string }, Component>(entry: Entry): Drawn<Entry, Component> => ({
+      ...entry,
+      pluginId,
+      key: `${entry.id} ${runCount}`,
+      load: async () => {
+        await start(run);
+        if (!run.components.has(entry.id)) throw new Error(`${pluginId} did not provide ${entry.id}.`);
+        return run.components.get(entry.id) as Component;
+      },
+    });
+    run.slots = contributes.slots.map((entry) => drawn(entry));
+    run.views = contributes.views.map((entry) => drawn(entry));
+    run.fences = contributes.fences.map(({ language, title }) => drawn({ id: language, title }));
+    run.editors = contributes.editors.map((entry) => drawn(entry));
+    return run;
+  }
+
+  /** Brings what runs in line with what was added. A plugin whose own files and needs are the same keeps running. */
+  function update() {
+    const usable = findUsable();
+    const next = new Map<string, Run>();
+    const runOf = (id: string): Run => {
+      const made = next.get(id);
+      if (made) return made;
+      const { source, manifest } = usable.get(id)!;
+      const needs = manifest.requires.map(runOf);
+      const current = runs.get(id);
+      const run = current?.source === source && current.needs.every((needed, index) => needed === needs[index])
+        ? current
+        : createRun(source, manifest, needs);
+      next.set(id, run);
+      return run;
+    };
+    const before = runs;
+    runs = new Map([...usable.keys()].map((id) => [id, runOf(id)]));
+
+    for (const run of before.values()) {
+      if (runs.get(run.manifest.id) !== run) stop(run, before);
+    }
+    for (const listener of listeners) listener();
+    for (const run of runs.values()) {
+      if (run.started || !run.manifest.activation.includes('startup')) continue;
+      start(run).catch(() => {
+        console.error(`Plugin ${run.manifest.id} could not start: ${run.error}`);
+      });
+    }
+  }
+
+  /** Those that need a plugin stop before it, while what it offers them still works. */
+  function stop(run: Run, others: ReadonlyMap<string, Run>) {
+    if (run.stopped) return;
+    for (const other of others.values()) {
+      if (other.needs.includes(run)) stop(other, others);
+    }
+    run.stopped = true;
+    cleanUp(run);
+  }
+
+  function cleanUp(run: Run) {
+    for (const callback of run.onStop.splice(0).reverse()) {
       try {
-        checkRequired(pluginId);
+        callback();
       } catch (error) {
-        remove(pluginId);
-        failures.push({ plugin: pluginId, error: message(error) });
-        found = true;
+        console.error(`Plugin ${run.manifest.id} could not clean up.`, error);
       }
     }
   }
-  for (const pluginId of atStartup) {
-    if (!requires.has(pluginId)) continue;
-    start(pluginId).catch((error: unknown) => {
-      console.error(`Plugin ${pluginId} could not start: ${message(error)}`);
-    });
+
+  function onStopOf(run: Run): PluginUser['onStop'] {
+    return (callback) => {
+      // Something it waited for came after it was turned off, or after it failed.
+      if (run.stopped || run.error !== null) callback();
+      else run.onStop.push(callback);
+    };
   }
 
-  return { commands, slots, views, fences, editors, failures, add, remove };
+  /** Runs a plugin's code, once. When that fails, everything it declares fails with the same error. */
+  function start(run: Run) {
+    run.started ??= activate(run).catch((error: unknown) => {
+      run.error = message(error);
+      cleanUp(run);
+      throw error;
+    });
+    return run.started;
+  }
+
+  async function activate(run: Run) {
+    // Without waiting when there is nothing to wait for: a plugin that starts with the app loads at once.
+    if (run.needs.length > 0) await Promise.all(run.needs.map(start));
+    if (!run.source.load) throw new Error('it has no ui.ts.');
+    const module = await run.source.load() as { default?: unknown };
+    if (run.stopped) throw new Error(`${run.manifest.id} was turned off or reloaded.`);
+    if (typeof module.default !== 'function') throw new Error('ui.ts must export a default function.');
+    const offer: unknown = module.default(createApi(run));
+    if (typeof offer === 'function') run.offer = offer as Run['offer'];
+  }
+
+  function createApi(run: Run): PluginApi {
+    const { id: pluginId, requires } = run.manifest;
+    /** A plugin draws only what its own `plugin.json` declares. */
+    const registerIn = (declared: { id: string }[]) => (id: string, component: unknown) => {
+      if (!declared.some((entry) => entry.id === id)) throw new Error(`${id} is not declared in ${pluginId}'s plugin.json.`);
+      run.components.set(id, component);
+    };
+    return {
+      ...services,
+      get proposed() {
+        if (!run.source.builtIn) throw new Error('hd.proposed may still change, so only built-in plugins can use it.');
+        return { ...proposed, editors: { register: registerIn(run.editors) } };
+      },
+      commands: {
+        handle: (commandId, handler) => {
+          if (!run.manifest.contributes.commands.some(({ id }) => id === commandId)) {
+            throw new Error(`${commandId} is not declared in ${pluginId}'s plugin.json.`);
+          }
+          run.handlers.set(commandId, handler);
+          return () => {
+            if (run.handlers.get(commandId) === handler) run.handlers.delete(commandId);
+          };
+        },
+        run: (commandId, args) => (ownerOf(commandId) ? runCommand : runAppCommand)(commandId, args),
+      },
+      markdown: { fences: { register: registerIn(run.fences) } },
+      onStop: onStopOf(run),
+      plugins: {
+        get: <Exports>(id: string) => {
+          const needed = run.needs[requires.indexOf(id)];
+          if (!needed) throw new Error(`${id} is not in requires in ${pluginId}'s plugin.json.`);
+          if (!needed.offer) throw new Error(`${id} offers nothing to other plugins.`);
+          return needed.offer({ onStop: onStopOf(run) }) as Exports;
+        },
+      },
+      slots: { render: registerIn(run.slots) },
+      views: { register: registerIn(run.views) },
+    };
+  }
+
+  function ownerOf(commandId: string) {
+    return [...runs.values()].find(({ manifest }) => manifest.contributes.commands.some(({ id }) => id === commandId));
+  }
+
+  async function runCommand(commandId: string, args?: unknown) {
+    const run = ownerOf(commandId);
+    if (!run) throw new Error(`Unknown command: ${commandId}`);
+    await start(run);
+    const handler = run.handlers.get(commandId);
+    if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
+    return handler(args);
+  }
+
+  return {
+    /**
+     * Adds plugins, or replaces those in the same folders: a replaced plugin, and each that needs it,
+     * starts again. Those that need each other can come in any order when they come together.
+     */
+    add(sources: PluginSource[]) {
+      for (const source of sources) added.set(source.folder, parse(source));
+      update();
+    },
+    /** Removes a plugin with everything it registered. Those that need it are turned off. */
+    remove(folder: string) {
+      if (added.delete(folder)) update();
+    },
+    /** Calls `listener` after plugins came or went. */
+    onDidChange(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    /** What is wrong with each plugin that is turned off or could not start. */
+    failures: (): PluginFailure[] => [...added].flatMap(([plugin, { manifest, error }]) => {
+      const startError = manifest && runs.get(manifest.id)?.error;
+      if (error !== null) return [{ plugin, error }];
+      return startError ? [{ plugin, error: `Could not start: ${startError}` }] : [];
+    }),
+    manifests: () => [...runs.values()].map(({ manifest }) => manifest),
+    runCommand,
+    slots: () => [...runs.values()].flatMap((run) => run.slots),
+    views: () => [...runs.values()].flatMap((run) => run.views),
+    fences: () => [...runs.values()].flatMap((run) => run.fences),
+    editors: () => [...runs.values()].flatMap((run) => run.editors),
+  };
 }

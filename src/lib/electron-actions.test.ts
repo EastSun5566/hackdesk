@@ -1,12 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  ELECTRON_ACTIONS,
+  getElectronActions,
   getActionDisabledReason,
   getActionLabel,
   getElectronActionLabel,
   getElectronAction,
   getPluginActions,
+  isElectronAction,
+  isPluginCommand,
+  isPluginView,
+  setPluginsWithActions,
   getResolvedActionShortcut,
   isElectronActionEnabled,
   resolveWorkbenchShortcut,
@@ -14,6 +18,7 @@ import {
 } from './electron-actions';
 import { ELECTRON_MENU_SCHEMA } from './electron-menu-schema';
 import { shortcutConfigsOverlap } from './keyboard-shortcuts';
+import { BUILT_IN_MANIFESTS } from '@/core/built-in-manifests';
 import { parsePluginManifest } from '@/core/plugin-manifest';
 
 const baseContext: ElectronActionContext = {
@@ -81,7 +86,7 @@ describe('electron action registry', () => {
 
   it('gives each default key to one command, plugins included', () => {
     for (const platform of ['darwin', 'win32']) {
-      const bound = ELECTRON_ACTIONS.filter((action) => action.defaultKeybinding);
+      const bound = getElectronActions().filter((action) => action.defaultKeybinding);
       const clashes = bound.flatMap((action, index) => bound.slice(index + 1)
         .filter((other) => shortcutConfigsOverlap(action.defaultKeybinding!, other.defaultKeybinding!, platform))
         .map((other) => `${action.id} and ${other.id}`));
@@ -89,8 +94,57 @@ describe('electron action registry', () => {
     }
   });
 
+  describe('with another plugin', () => {
+    const board = (key: string) => parsePluginManifest({
+      id: 'acme.board',
+      version: '1.0.0',
+      api: '1',
+      title: 'Board',
+      contributes: {
+        commands: [{ id: 'acme.board.tidy', title: 'Tidy Board' }, { id: 'acme.board.sort', title: 'Sort Board' }],
+        keybindings: [{ command: 'acme.board.tidy', key }, { command: 'acme.board.sort', key: 'mod+alt+9' }],
+        views: [{ id: 'acme.board.board', title: 'Board', match: { language: 'markdown' } }],
+      },
+    }, { builtIn: false });
+    afterEach(() => setPluginsWithActions([]));
+
+    it('has its commands and views until it goes, and the built-in ones all along', () => {
+      const before = getElectronActions();
+      setPluginsWithActions([board('mod+alt+8')]);
+      expect(getElectronActions().map(({ id }) => id)).toEqual([
+        ...before.map(({ id }) => id), 'acme.board.tidy', 'acme.board.sort', 'acme.board.board',
+      ]);
+      expect(getElectronAction('acme.board.tidy')).toMatchObject({ label: 'Tidy Board' });
+      expect(isPluginView('acme.board.board')).toBe(true);
+      expect(resolveWorkbenchShortcut('acme.board.tidy', undefined)).toBe('mod+alt+8');
+
+      setPluginsWithActions([]);
+      expect(getElectronActions()).toEqual(before);
+      expect(isElectronAction('acme.board.tidy')).toBe(false);
+      expect(isPluginView('acme.board.board')).toBe(false);
+    });
+
+    it('leaves a default key with the first command that has it, and the user\'s own key with the one they chose', () => {
+      // Ctrl+Alt+9 is the other command's Mod+Alt+9 on Windows and Linux.
+      setPluginsWithActions([board('ctrl+alt+9')]);
+      expect(resolveWorkbenchShortcut('acme.board.tidy', undefined)).toBe('ctrl+alt+9');
+      expect(resolveWorkbenchShortcut('acme.board.sort', undefined)).toBeUndefined();
+      expect(resolveWorkbenchShortcut('acme.board.sort', { 'acme.board.sort': 'mod+alt+9' })).toBe('mod+alt+9');
+
+      // One of HackDesk's own two keys for the palette.
+      setPluginsWithActions([board('mod+shift+p')]);
+      expect(resolveWorkbenchShortcut('acme.board.tidy', undefined)).toBeUndefined();
+      expect(resolveWorkbenchShortcut('hackdesk.palette.show', undefined)).toBe('mod+k,mod+shift+p');
+    });
+  });
+
+  it('tells plugin commands from HackDesk\'s own', () => {
+    const plugin = BUILT_IN_MANIFESTS.flatMap(getPluginActions).map(({ id }) => id);
+    expect(getElectronActions().map(({ id }) => id).filter(isPluginCommand)).toEqual(plugin);
+  });
+
   it('keeps action IDs unique and exposes menu shortcuts', () => {
-    const ids = ELECTRON_ACTIONS.map((action) => action.id);
+    const ids = getElectronActions().map((action) => action.id);
 
     expect(new Set(ids).size).toBe(ids.length);
     expect(getElectronAction('new-note')).toMatchObject({
@@ -236,7 +290,7 @@ describe('electron action registry', () => {
   });
 
   it('keeps the native menu schema linked to registered actions', () => {
-    const actionIds = new Set(ELECTRON_ACTIONS.map((action) => action.id));
+    const actionIds = new Set(getElectronActions().map((action) => action.id));
     const menuActionIds = ELECTRON_MENU_SCHEMA.flatMap((section) => (
       section.items.flatMap((item) => item.type === 'action' ? [item.actionId] : [])
     ));
@@ -249,7 +303,7 @@ describe('electron action registry', () => {
   });
 
   it('exposes categories for grouped command palette rendering', () => {
-    expect(ELECTRON_ACTIONS.map((action) => action.category)).toEqual(expect.arrayContaining([
+    expect(getElectronActions().map((action) => action.category)).toEqual(expect.arrayContaining([
       'create',
       'navigation',
       'view',

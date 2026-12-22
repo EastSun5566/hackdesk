@@ -1,16 +1,16 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { EditorState } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { FenceRenderers } from './fence-renderers';
+import type { FenceRenderer, FenceRenderers } from './fence-renderers';
 import { getRichPreviewSourceRanges } from './rich-preview-ranges';
 import { hackmdRichPreviewWidgets } from './rich-preview-widgets';
 
 const views: EditorView[] = [];
 
-function open(doc: string, render: FenceRenderers['render'], languages = ['chart']) {
-  const renderers: FenceRenderers = { title: (language) => (languages.includes(language) ? 'Chart' : null), render };
+function open(doc: string, render: FenceRenderer['render'], languages = ['chart']) {
+  const renderers: FenceRenderers = new Map(languages.map((language) => [language, { title: 'Chart', render }]));
   const view = new EditorView({
     parent: document.body,
     state: EditorState.create({
@@ -30,7 +30,7 @@ afterEach(() => {
 describe('fences shown by a renderer', () => {
   it('gives the renderer the fence and an empty element in the page', async () => {
     const seen: { inPage: boolean; content: string }[] = [];
-    const render = vi.fn(async (_language: string, _fence: unknown, element: HTMLElement) => {
+    const render = vi.fn(async (_fence: unknown, element: HTMLElement) => {
       seen.push({ inPage: element.isConnected, content: element.innerHTML });
       element.textContent = 'a chart';
     });
@@ -39,7 +39,7 @@ describe('fences shown by a renderer', () => {
 
     await vi.waitFor(() => expect(view.dom).toHaveTextContent('a chart'));
     expect(view.dom).not.toHaveTextContent('Rendering');
-    expect(render).toHaveBeenCalledExactlyOnceWith('chart', { text: '1\n2', info: 'kind="pie"', display: true }, expect.any(HTMLElement));
+    expect(render).toHaveBeenCalledExactlyOnceWith({ text: '1\n2', info: 'kind="pie"', display: true }, expect.any(HTMLElement));
     expect(seen).toEqual([{ inPage: true, content: '' }]);
   });
 
@@ -53,10 +53,45 @@ describe('fences shown by a renderer', () => {
     expect(render).toHaveBeenCalledTimes(1);
 
     view.dispatch({ changes: { from: 11, to: 12, insert: '2' } });
-    await vi.waitFor(() => expect(render).toHaveBeenLastCalledWith('chart', { text: '2', info: 'a', display: true }, expect.any(HTMLElement)));
+    await vi.waitFor(() => expect(render).toHaveBeenLastCalledWith({ text: '2', info: 'a', display: true }, expect.any(HTMLElement)));
 
     view.dispatch({ changes: { from: 9, to: 10, insert: 'b' } });
-    await vi.waitFor(() => expect(render).toHaveBeenLastCalledWith('chart', { text: '2', info: 'b', display: true }, expect.any(HTMLElement)));
+    await vi.waitFor(() => expect(render).toHaveBeenLastCalledWith({ text: '2', info: 'b', display: true }, expect.any(HTMLElement)));
+  });
+
+  it('draws again only the fences whose renderer changed', async () => {
+    const renderer = (text: string): FenceRenderer => ({
+      title: 'Chart', render: vi.fn(async (_fence, element) => { element.textContent = text; }),
+    });
+    const [stays, before, after] = [renderer('stays'), renderer('before'), renderer('after')];
+    const compartment = new Compartment();
+    const doc = '$x$\n\n```chart\n1\n```\n\n```map\n1\n```\n\nend';
+    const view = new EditorView({
+      parent: document.body,
+      state: EditorState.create({
+        doc,
+        selection: { anchor: doc.length },
+        extensions: [
+          markdown({ base: markdownLanguage }),
+          compartment.of(hackmdRichPreviewWidgets(new Map([['chart', stays], ['math', before]]))),
+        ],
+      }),
+    });
+    views.push(view);
+    const shown = () => Array.from(view.dom.querySelectorAll('.cm-hackmd-rich-block, .cm-hackmd-rich-math-inline'), (element) => element.textContent);
+    await vi.waitFor(() => expect(shown()).toEqual(['before', 'stays']));
+
+    view.dispatch({ effects: compartment.reconfigure(hackmdRichPreviewWidgets(new Map([['chart', stays], ['math', after], ['map', after]]))) });
+    await vi.waitFor(() => expect(shown()).toEqual(['after', 'stays', 'after']));
+    expect(stays.render).toHaveBeenCalledOnce();
+
+    view.dispatch({ effects: compartment.reconfigure(hackmdRichPreviewWidgets(new Map([['chart', stays]]))) });
+    expect(shown()).toEqual(['stays']);
+    expect(view.dom).toHaveTextContent('```map');
+    expect(stays.render).toHaveBeenCalledOnce();
+
+    view.dispatch({ effects: compartment.reconfigure(hackmdRichPreviewWidgets(new Map([['chart', after]]))) });
+    await vi.waitFor(() => expect(shown()).toEqual(['after']));
   });
 
   it('leaves what no renderer shows as source, for the arrow keys too', () => {
@@ -79,7 +114,7 @@ describe('fences shown by a renderer', () => {
   });
 
   it('opens the source when clicked, unless the click was for something in it', async () => {
-    const view = open('```chart\n1\n```\n\nend', async (_language, _fence, element) => {
+    const view = open('```chart\n1\n```\n\nend', async (_fence, element) => {
       const button = element.appendChild(document.createElement('button'));
       button.addEventListener('mousedown', (event) => event.stopPropagation());
     });

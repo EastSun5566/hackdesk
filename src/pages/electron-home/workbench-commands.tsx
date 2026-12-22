@@ -63,9 +63,9 @@ import type { ReactNode } from 'react';
 
 import type { AppCommand } from '@/core/plugin-api';
 import {
-  ELECTRON_ACTIONS,
   getActionDisabledReason,
   getActionLabel,
+  getElectronActions,
   getResolvedActionShortcut,
   isPluginCommand,
   type ElectronActionContext,
@@ -177,7 +177,7 @@ export function getActionCommands(context: ElectronActionContext, { shortcuts, p
   platform: string;
   characterShortcutsEnabled: boolean;
 }): AppCommand[] {
-  return ELECTRON_ACTIONS.map((action) => {
+  return getElectronActions().map((action) => {
     const title = getActionLabel(action, context);
     return {
       id: action.id,

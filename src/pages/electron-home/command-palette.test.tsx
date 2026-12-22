@@ -8,7 +8,7 @@ import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 import { HACKDESK_THEME_PRESETS, type ThemeMode, type ThemePresetId } from '@/lib/themes';
 
-import { runPluginCommand } from './built-in-plugins';
+import { runPluginCommand } from './plugins';
 import { pickFromList } from './pick-from-list';
 import { createOverlayWrapper } from './test-overlays';
 import { usePluginWorkbench } from './usePluginWorkbench';

@@ -42,6 +42,7 @@ import { emphasisPairSpace } from './emphasis-pairs';
 import { createHackdeskSearchPanel } from './hackmd-search-panel';
 import { hackmdLinkOpenAffordance } from './preview-links';
 import { hackmdRichPreviewNavigation } from './rich-preview-navigation';
+import { fenceRenderers } from './fence-renderers';
 import { hackmdRichPreviewWidgets } from './rich-preview-widgets';
 import { getShortcutLetters } from './shortcut-letters';
 import { treeProgressPlugin } from './tree-progress';
@@ -128,6 +129,7 @@ type EditorRuntime = {
   reservedShortcutCompartment: Compartment;
   themeCompartment: Compartment;
   addedCompartment: Compartment;
+  fencesCompartment: Compartment;
   appliedEditorMode: EditorMode;
   appliedResolvedMode: EditorHost['theme'];
   editorModeRequestId: number;
@@ -148,6 +150,7 @@ function createEditorRuntime({ mode, findKeys, theme, imageUrl }: EditorHost): E
     reservedShortcutCompartment: new Compartment(),
     themeCompartment: new Compartment(),
     addedCompartment: new Compartment(),
+    fencesCompartment: new Compartment(),
     appliedEditorMode: 'standard',
     appliedResolvedMode: theme,
     editorModeRequestId: 0,
@@ -213,7 +216,7 @@ function createHackmdEditorView({ parent, runtime, doc, hostRef }: {
         hackmdLinkOpenAffordance(openLinkRef),
         ...writingExtensions,
         editorStatus((status) => hostRef.current.reportStatus(status)),
-        hackmdRichPreviewWidgets(host.fences),
+        runtime.fencesCompartment.of(hackmdRichPreviewWidgets(host.fences)),
         ...layoutAndKeyExtensions,
         hfmBlocks(runtime.imageUrl),
         hackmdTables(openLinkRef),
@@ -290,7 +293,7 @@ function createEditorContract(runtime: EditorRuntime, view: EditorView): Editor 
 }
 
 export const MarkdownEditor: EditorComponent = ({ text, host }) => {
-  const { mode: editorMode, showMode, findKeys, theme: resolvedMode, imageUrl, connect, register, setMenuShortcutsIgnored } = host;
+  const { mode: editorMode, showMode, findKeys, theme: resolvedMode, fences, imageUrl, connect, register, setMenuShortcutsIgnored } = host;
   const hideEditorModeStatus = !showMode;
   const parentRef = useRef<HTMLDivElement | null>(null);
   // Before any layout effect and without running effects again: callbacks always see the host as it is now.
@@ -358,6 +361,13 @@ export const MarkdownEditor: EditorComponent = ({ text, host }) => {
     runtime.imageUrl = imageUrl;
     runtime.view?.dispatch({ effects: setImageUrl.of(imageUrl) });
   }, [imageUrl, runtime]);
+
+  useLayoutEffect(() => {
+    const view = runtime.view!;
+    // The view was opened with these, unless plugins came or went since.
+    if (view.state.facet(fenceRenderers) === fences) return;
+    view.dispatch({ effects: runtime.fencesCompartment.reconfigure(hackmdRichPreviewWidgets(fences)) });
+  }, [fences, runtime]);
 
   useLayoutEffect(() => {
     const applyAdded = () => runtime.view?.dispatch({ effects: runtime.addedCompartment.reconfigure(getAddedExtensions()) });
