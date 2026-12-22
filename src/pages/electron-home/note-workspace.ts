@@ -128,23 +128,43 @@ export const MAX_PANES = MAX_NOTE_PANES;
 const MAX_RECENTLY_CLOSED_TABS = 10;
 const MAX_NAVIGATION_STACK = 50;
 
-let nextTabId = 0;
-let nextPaneId = 0;
+let nextId = 0;
+/** The ids the update that runs now has made, and how many of them this run has used. */
+let running: { ids: string[]; used: number } | null = null;
 
-function createTabId() {
-  nextTabId += 1;
-  return `note-tab-${Date.now()}-${nextTabId}`;
+function createId(prefix: string) {
+  const made = running?.ids[running.used];
+  if (running) running.used += 1;
+  if (made) return made;
+  nextId += 1;
+  const id = `${prefix}-${Date.now()}-${nextId}`;
+  running?.ids.push(id);
+  return id;
 }
 
-function createDraftId() {
-  nextTabId += 1;
-  return `draft-note-${Date.now()}-${nextTabId}`;
+type WorkspaceUpdate = (state: NoteWorkspaceState) => NoteWorkspaceState;
+const idsOfUpdates = new WeakMap<WorkspaceUpdate, string[]>();
+
+/**
+ * Runs an update: a function made for this one change, never one that is used again, which would get the
+ * ids of the change before. Its new tabs and panes get the same ids each time it runs for this change:
+ * React runs an update again when an earlier, less urgent one is still waiting. Other ids would draw
+ * the panes anew, and their editors taking the focus would make React run it again, without end.
+ */
+export function updateWorkspaceState(state: NoteWorkspaceState, update: WorkspaceUpdate) {
+  const ids = idsOfUpdates.get(update) ?? [];
+  idsOfUpdates.set(update, ids);
+  running = { ids, used: 0 };
+  try {
+    return update(state);
+  } finally {
+    running = null;
+  }
 }
 
-function createPaneId() {
-  nextPaneId += 1;
-  return `note-pane-${Date.now()}-${nextPaneId}`;
-}
+const createTabId = () => createId('note-tab');
+const createDraftId = () => createId('draft-note');
+const createPaneId = () => createId('note-pane');
 
 export function isDraftNoteTab(tab: OpenNoteTab | undefined | null): tab is DraftOpenNoteTab {
   return tab?.kind === 'draft';
