@@ -67,7 +67,7 @@ describe('syncActivityReducer', () => {
   });
 
   it('keeps drafts apart from saved notes and drops keys with nothing left', () => {
-    const draft = draftSyncKey('tab-1');
+    const draft = draftSyncKey('draft-1');
     const state = run([started(draft, 1), failed(draft, 1)]);
     expect(getSyncSaveFailure(state, draft)).not.toBeNull();
     expect(saveStatus(state, a)).toBe('none');
@@ -92,7 +92,7 @@ describe('closedSyncKeys', () => {
 
   it('reports a note or draft once its last tab closes', () => {
     const before = tabs(saved('t1', 'note-a'), saved('t2', 'note-b'), draft('t3'));
-    expect(closedSyncKeys(before, tabs(saved('t2', 'note-b')))).toEqual([a, draftSyncKey('t3')]);
+    expect(closedSyncKeys(before, tabs(saved('t2', 'note-b')))).toEqual([a, draftSyncKey('draft-t3')]);
   });
 
   it('keeps a note that another tab still shows', () => {

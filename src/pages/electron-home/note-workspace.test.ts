@@ -33,7 +33,7 @@ import {
   openNoteTab,
   reopenLastClosedTab,
   reorderNoteTab,
-  reconcileSavedNoteTab,
+  reconcileSavedNote,
   resizeNoteSplit,
   selectNoteTab,
   splitActivePane,
@@ -48,7 +48,9 @@ import {
   MAX_PANES,
   toPersistedNoteWorkspaceLayout,
   updateNoteTabDraft,
+  type NoteWorkspaceState,
 } from './note-workspace';
+import { draftOf } from './note-workspace.test-utils';
 import { layoutPaneIds, paneRects, type PaneLayoutNode } from './pane-layout';
 
 function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): NoteSummary {
@@ -75,21 +77,27 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
   };
 }
 
+function draftIdOf(state: NoteWorkspaceState, tabId: string) {
+  const tab = state.tabs[tabId];
+  if (!isDraftNoteTab(tab)) throw new Error('Not a draft tab.');
+  return tab.draftId;
+}
+
 describe('note workspace tabs', () => {
-  it('syncs all matching panes after a local rename and rebases only unedited draft titles', () => {
+  it.each([['Original', 'Renamed'], ['My title', 'My title']])('syncs all matching panes after a local rename, and a draft titled %s becomes %s', (title, renamedTitle) => {
     const original = { ...note({ id: 'local-note', title: 'Original', shortId: 'Original.md', teamPath: '__hackdesk_local_vault__' }), localRevision: { contentHash: 'base', mtimeMs: 1 } };
     const state = splitActiveTabRight(openNoteTab(createEmptyNoteWorkspaceState('local:A'), original));
     const [left, right] = Object.keys(state.tabs);
     const draft = { title: 'Original', content: 'My draft', baseTitle: 'Original', baseContent: 'Body', baseRevision: original.localRevision };
-    const edited = updateNoteTabDraft(updateNoteTabDraft(state, left, draft), right, { ...draft, title: 'My title' });
+    const edited = updateNoteTabDraft(state, left, { ...draft, title });
     const moved = syncNoteTabSummary(edited, { ...original, title: 'Renamed', shortId: 'Folder/Renamed.md' });
     expect(Object.values(moved.tabs)).toHaveLength(2);
     expect(Object.values(moved.tabs)).toEqual(expect.arrayContaining([
       expect.objectContaining({ tabId: left, title: 'Renamed', shortId: 'Folder/Renamed.md' }),
       expect.objectContaining({ tabId: right, title: 'Renamed', shortId: 'Folder/Renamed.md' }),
     ]));
-    expect(moved.drafts[left]).toEqual({ ...draft, title: 'Renamed', baseTitle: 'Renamed' });
-    expect(moved.drafts[right]).toEqual({ ...draft, title: 'My title', baseTitle: 'Renamed' });
+    expect(draftOf(moved, left)).toEqual({ ...draft, title: renamedTitle, baseTitle: 'Renamed' });
+    expect(draftOf(moved, right)).toBe(draftOf(moved, left));
     expect(moved.panes).toEqual(edited.panes);
     expect(moved.activePaneId).toBe(edited.activePaneId);
     expect(moved.backStack).toEqual(edited.backStack);
@@ -106,8 +114,18 @@ describe('note workspace tabs', () => {
       const tabId = Object.keys(opened.tabs)[0];
       const draft = { title: 'Unknown title', content: 'Body' };
       const edited = updateNoteTabDraft(opened, tabId, draft);
-      expect(syncNoteTabSummary(edited, { ...original, title: 'New', shortId: 'New.md' }).drafts[tabId]).toEqual(draft);
+      expect(draftOf(syncNoteTabSummary(edited, { ...original, title: 'New', shortId: 'New.md' }), tabId)).toEqual(draft);
     }
+  });
+
+  it('leaves a HackMD note\'s draft based on what it was, for the save to compare with', () => {
+    const original = note({ id: 'note', title: 'Original' });
+    const opened = openNoteTab(createEmptyNoteWorkspaceState('personal'), original);
+    const tabId = getActiveTab(opened)!.tabId;
+    const draft = { title: 'Original', content: 'Edited', baseTitle: 'Original', baseContent: 'Body' };
+    const synced = syncNoteTabSummary(updateNoteTabDraft(opened, tabId, draft), { ...original, title: 'New', shortId: 'moved' });
+    expect(synced.tabs[tabId].title).toBe('New');
+    expect(draftOf(synced, tabId)).toEqual(draft);
   });
 
   it('opens a note tab and focuses the existing tab for the same note identity', () => {
@@ -165,7 +183,7 @@ describe('note workspace tabs', () => {
 
     expect(isDraftNoteTab(draft)).toBe(true);
     expect(draft?.title).toBe('Untitled');
-    expect(withDraft.drafts[draft?.tabId ?? '']).toEqual({ title: 'Untitled', content: '' });
+    expect(draftOf(withDraft, draft!.tabId)).toEqual({ title: 'Untitled', content: '' });
     expect(Object.values(withNote.tabs)).toHaveLength(2);
   });
 
@@ -176,7 +194,7 @@ describe('note workspace tabs', () => {
     const draft = getActiveTab(withDraft);
 
     expect(isDraftNoteTab(draft)).toBe(true);
-    expect(withDraft.drafts[draft?.tabId ?? '']).toEqual({
+    expect(draftOf(withDraft, draft!.tabId)).toEqual({
       title: 'Untitled',
       content: '# Captured\nBody',
     });
@@ -186,14 +204,14 @@ describe('note workspace tabs', () => {
     const withDraft = openDraftNoteTab(createEmptyNoteWorkspaceState('personal'));
     const draftTabId = getActiveTab(withDraft)?.tabId ?? '';
     const withContent = updateNoteTabDraft(withDraft, draftTabId, { title: 'Draft title', content: 'Body' });
-    const materialized = materializeDraftNoteTab(withContent, draftTabId, note({ id: 'note-1', title: 'Saved title' }));
+    const materialized = materializeDraftNoteTab(withContent, draftIdOf(withContent, draftTabId), note({ id: 'note-1', title: 'Saved title' }));
 
     expect(materialized.tabs[draftTabId]).toMatchObject({
       noteId: 'note-1',
       title: 'Saved title',
       teamPath: null,
     });
-    expect(materialized.drafts[draftTabId]).toBeUndefined();
+    expect(draftOf(materialized, draftTabId)).toBeUndefined();
     expect(getActiveTab(materialized)?.tabId).toBe(draftTabId);
   });
 
@@ -201,7 +219,7 @@ describe('note workspace tabs', () => {
     const withDraft = openDraftNoteTab(createEmptyNoteWorkspaceState('personal'));
     const tabId = getActiveTab(withDraft)!.tabId;
     const draftKey = getNoteTabEditorKey(withDraft.tabs[tabId]);
-    const saved = materializeDraftNoteTab(withDraft, tabId, note({ id: 'note-1', title: 'Saved' }));
+    const saved = materializeDraftNoteTab(withDraft, draftIdOf(withDraft, tabId), note({ id: 'note-1', title: 'Saved' }));
 
     // Same text in the same editor: focus, selection and undo history survive the save.
     expect(getNoteTabEditorKey(saved.tabs[tabId])).toBe(draftKey);
@@ -213,19 +231,19 @@ describe('note workspace tabs', () => {
     // Another saved draft gets an editor of its own.
     const second = openDraftNoteTab(saved);
     const secondId = getActiveTab(second)!.tabId;
-    const secondSaved = materializeDraftNoteTab(second, secondId, note({ id: 'note-3', title: 'Third' }));
+    const secondSaved = materializeDraftNoteTab(second, draftIdOf(second, secondId), note({ id: 'note-3', title: 'Third' }));
     expect(getNoteTabEditorKey(secondSaved.tabs[secondId])).not.toBe(getNoteTabEditorKey(secondSaved.tabs[tabId]));
   });
 
   it('rebases later draft input on the created note without keeping the provisional title', () => {
     const initial = openDraftNoteTab(createEmptyNoteWorkspaceState('personal'), { content: '# Derived title' });
     const tabId = getActiveTab(initial)!.tabId;
-    const submitted = initial.drafts[tabId];
+    const submitted = draftOf(initial, tabId);
     const later = updateNoteTabDraft(initial, tabId, { ...submitted, content: '# Derived title\nMore input' });
     const created = note({ id: 'created', title: 'Derived title', content: '# Derived title' });
-    const next = materializeDraftNoteTab(later, tabId, created, submitted);
-    expect(next.drafts[tabId]).toMatchObject({ title: 'Derived title', content: '# Derived title\nMore input', baseTitle: 'Derived title', baseContent: '# Derived title' });
-    expect(materializeDraftNoteTab(initial, tabId, created, submitted).drafts[tabId]).toBeUndefined();
+    const next = materializeDraftNoteTab(later, draftIdOf(later, tabId), created, submitted);
+    expect(draftOf(next, tabId)).toMatchObject({ title: 'Derived title', content: '# Derived title\nMore input', baseTitle: 'Derived title', baseContent: '# Derived title' });
+    expect(draftOf(materializeDraftNoteTab(initial, draftIdOf(initial, tabId), created, submitted), tabId)).toBeUndefined();
     expect(next.panes).toEqual(initial.panes);
   });
 
@@ -258,27 +276,25 @@ describe('note workspace tabs', () => {
 
     expect(persisted.version).toBe(3);
     expect(isDraftNoteTab(tab)).toBe(true);
-    expect(hydrated.drafts[tab?.tabId ?? '']?.content).toBe('Recover me');
+    expect(draftOf(hydrated, tab!.tabId).content).toBe('Recover me');
   });
 
-  it('clears only the submitted tab when its draft is unchanged', () => {
+  it('clears the saved draft in every tab of the note, even once the tab that saved it closed', () => {
     const saved = note({ id: 'note-1', title: 'Alpha', content: 'Base' });
-    const first = openNoteTab(createEmptyNoteWorkspaceState('personal'), saved);
-    const duplicated = duplicateActiveNoteTab(first);
+    const duplicated = duplicateActiveNoteTab(openNoteTab(createEmptyNoteWorkspaceState('personal'), saved));
     const [firstTabId, secondTabId] = duplicated.panes[0].tabIds;
-    const withDrafts = updateNoteTabDraft(
-      updateNoteTabDraft(duplicated, firstTabId, { title: 'Alpha', content: 'Saved edit' }),
-      secondTabId,
-      { title: 'Alpha', content: 'Other tab edit' },
-    );
-    const reconciled = reconcileSavedNoteTab(withDrafts, {
-      tabId: firstTabId,
-      submittedDraft: { title: 'Alpha', content: 'Saved edit' },
-      note: { ...saved, content: 'Saved edit' },
+    const submittedDraft = { title: 'Alpha', content: 'Saved edit' };
+    const saving = closeNoteTab(updateNoteTabDraft(duplicated, firstTabId, submittedDraft), firstTabId);
+    expect(draftOf(saving, secondTabId)).toEqual(submittedDraft);
+
+    const reconciled = reconcileSavedNote(saving, {
+      identity: saved,
+      submittedDraft,
+      note: { ...saved, title: 'Alpha saved', content: 'Saved edit' },
     });
 
-    expect(reconciled.drafts[firstTabId]).toBeUndefined();
-    expect(reconciled.drafts[secondTabId]?.content).toBe('Other tab edit');
+    expect(draftOf(reconciled, secondTabId)).toBeUndefined();
+    expect(reconciled.tabs[secondTabId].title).toBe('Alpha saved');
   });
 
   it('keeps newer typing and rebases it after an in-flight save succeeds', () => {
@@ -286,20 +302,32 @@ describe('note workspace tabs', () => {
     const opened = openNoteTab(createEmptyNoteWorkspaceState('local'), saved);
     const tabId = getActiveTab(opened)?.tabId ?? '';
     const typingContinued = updateNoteTabDraft(opened, tabId, { title: 'Alpha', content: 'Newer text' });
-    const reconciled = reconcileSavedNoteTab(typingContinued, {
-      tabId,
+    const reconciled = reconcileSavedNote(typingContinued, {
+      identity: saved,
       submittedDraft: { title: 'Alpha', content: 'Submitted text' },
       note: { ...saved, content: 'Submitted text', localRevision: { contentHash: 'saved-hash', mtimeMs: 10 } } as NoteSummary,
     });
 
-    expect(reconciled.drafts[tabId]).toMatchObject({
+    expect(draftOf(reconciled, tabId)).toMatchObject({
       content: 'Newer text',
       baseContent: 'Submitted text',
       baseRevision: { contentHash: 'saved-hash', mtimeMs: 10 },
     });
   });
 
-  it('duplicates the active tab to the right and copies its draft', () => {
+  it('keeps a title typed while a save was in flight', () => {
+    const saved = note({ id: 'note-1', title: 'Alpha', content: 'Base' });
+    const opened = openNoteTab(createEmptyNoteWorkspaceState('personal'), saved);
+    const tabId = getActiveTab(opened)!.tabId;
+    const reconciled = reconcileSavedNote(updateNoteTabDraft(opened, tabId, { title: 'Newer title', content: 'Edited' }), {
+      identity: saved,
+      submittedDraft: { title: 'Alpha', content: 'Edited' },
+      note: { ...saved, content: 'Edited' },
+    });
+    expect(draftOf(reconciled, tabId)).toMatchObject({ title: 'Newer title', baseTitle: 'Alpha', baseContent: 'Edited' });
+  });
+
+  it('duplicates the active tab to the right, both tabs showing one draft', () => {
     const withTab = openNoteTab(createEmptyNoteWorkspaceState('personal'), note({ id: 'note-1', title: 'Alpha' }));
     const activeTabId = getActiveTab(withTab)?.tabId ?? '';
     const withDraft = updateNoteTabDraft(withTab, activeTabId, { title: 'Draft Alpha', content: '# Draft' });
@@ -310,7 +338,74 @@ describe('note workspace tabs', () => {
     expect(pane.tabIds).toHaveLength(2);
     expect(pane.activeTabId).toBe(duplicateTabId);
     expect(duplicated.tabs[duplicateTabId]).toMatchObject({ noteId: 'note-1', title: 'Alpha' });
-    expect(duplicated.drafts[duplicateTabId]).toEqual({ title: 'Draft Alpha', content: '# Draft' });
+    expect(draftOf(duplicated, duplicateTabId)).toEqual({ title: 'Draft Alpha', content: '# Draft' });
+
+    const typed = updateNoteTabDraft(duplicated, duplicateTabId, { title: 'Draft Alpha', content: '# Draft, more' });
+    expect(draftOf(typed, activeTabId).content).toBe('# Draft, more');
+  });
+
+  it.each([
+    ['split', (state: NoteWorkspaceState) => splitActivePane(state, 'right')],
+    ['copied by dragging', (state: NoteWorkspaceState) => moveNoteTabToPane(state, getActiveTab(state)!.tabId, state.activePaneId, { copy: true })],
+    ['dropped on an edge', (state: NoteWorkspaceState) => splitPaneWithTab(state, getActiveTab(state)!.tabId, { edge: true, direction: 'right' })],
+    ['opened again from the sidebar', (state: NoteWorkspaceState) => openNoteAtDropTarget(state, note({ id: 'note-1', title: 'Alpha' }), { kind: 'split', edge: true, direction: 'right' })],
+  ])('shows one draft in a tab %s, until its last tab closes', (_, copy) => {
+    const opened = openNoteTab(createEmptyNoteWorkspaceState('personal'), note({ id: 'note-1', title: 'Alpha' }));
+    const first = getActiveTab(opened)!.tabId;
+    const copied = copy(updateNoteTabDraft(opened, first, { title: 'Alpha', content: 'Edited' }));
+    const second = getActiveTab(copied)!.tabId;
+    expect(second).not.toBe(first);
+    expect(draftOf(copied, second).content).toBe('Edited');
+
+    const oneLeft = closeNoteTab(copied, first);
+    expect(draftOf(oneLeft, second).content).toBe('Edited');
+    expect(closeNoteTab(oneLeft, second).drafts).toEqual({});
+  });
+
+  it('turns every tab of a new draft into the note it is saved as', () => {
+    const split = splitActiveTabRight(openDraftNoteTab(createEmptyNoteWorkspaceState('personal'), { content: '# Plan' }));
+    const [first, second] = split.panes.map((pane) => pane.tabIds[0]);
+    const typed = updateNoteTabDraft(split, second, { title: 'Untitled', content: '# Plan\nMore' });
+    const saved = materializeDraftNoteTab(typed, draftIdOf(typed, first), note({ id: 'plan', title: 'Plan' }), { title: 'Untitled', content: '# Plan' });
+
+    expect(saved.tabs[first]).toMatchObject({ noteId: 'plan', title: 'Plan' });
+    expect(saved.tabs[second]).toMatchObject({ noteId: 'plan', title: 'Plan' });
+    expect(draftOf(saved, first)).toMatchObject({ title: 'Plan', content: '# Plan\nMore', baseContent: '# Plan' });
+    expect(Object.keys(saved.drafts)).toHaveLength(1);
+    for (const tabId of [first, second]) expect(getNoteTabEditorKey(saved.tabs[tabId])).toBe(getNoteTabEditorKey(split.tabs[tabId]));
+  });
+
+  it('stores the draft under every tab showing it, and reads it back as one', () => {
+    const split = splitActiveTabRight(openNoteTab(createEmptyNoteWorkspaceState('personal'), note({ id: 'note-1', title: 'Alpha' })));
+    const tabIds = split.panes.map((pane) => pane.tabIds[0]);
+    const draft = { title: 'Alpha', content: 'Edited' };
+    const edited = updateNoteTabDraft(split, tabIds[0], draft);
+    const stored = toPersistedNoteWorkspaceLayout(edited);
+    // Earlier versions of HackDesk read drafts by tab.
+    expect(stored.drafts).toEqual({ [tabIds[0]]: draft, [tabIds[1]]: draft });
+    expect(hydrateNoteWorkspaceLayout('personal', stored).drafts).toEqual(edited.drafts);
+  });
+
+  it.each([
+    ['a note', openNoteTab(createEmptyNoteWorkspaceState('personal'), note({ id: 'note-1', title: 'Alpha' }))],
+    ['a new draft', openDraftNoteTab(createEmptyNoteWorkspaceState('personal'), { title: 'Alpha', content: 'Text' })],
+  ])('keeps both texts when an earlier version stored different ones for two tabs of %s', (_, opened) => {
+    const split = splitActiveTabRight(updateNoteTabDraft(opened, getActiveTab(opened)!.tabId, { title: 'Alpha', content: 'Left text' }));
+    const [left, right] = split.panes.map((pane) => pane.tabIds[0]);
+    const stored = toPersistedNoteWorkspaceLayout(split);
+    const restored = hydrateNoteWorkspaceLayout('personal', {
+      ...stored,
+      drafts: { [left]: stored.drafts[left], [right]: { title: 'Alpha', content: 'Right text', baseTitle: 'Alpha', baseContent: 'Base' } },
+    });
+
+    expect(restored.tabs[left]).toEqual(split.tabs[left]);
+    expect(draftOf(restored, left).content).toBe('Left text');
+    // The second text no longer belongs to the note: it opens as a new draft in the same place.
+    expect(isDraftNoteTab(restored.tabs[right])).toBe(true);
+    expect(draftOf(restored, right)).toEqual({ title: 'Alpha', content: 'Right text' });
+    expect(restored.panes).toEqual(split.panes);
+    // And stays so from then on.
+    expect(hydrateNoteWorkspaceLayout('personal', toPersistedNoteWorkspaceLayout(restored)).drafts).toEqual(restored.drafts);
   });
 
   it('splits a single active tab into a second pane without emptying the first pane', () => {
@@ -426,7 +521,7 @@ describe('note workspace tabs', () => {
     const persisted = toPersistedNoteWorkspaceLayout(withDraft);
     const hydrated = hydrateNoteWorkspaceLayout('personal', persisted);
 
-    expect(hydrated.drafts[tabId]).toEqual({ title: 'Draft', content: 'Body' });
+    expect(draftOf(hydrated, tabId)).toEqual({ title: 'Draft', content: 'Body' });
     expect('backStack' in persisted).toBe(false);
     expect('forwardStack' in persisted).toBe(false);
     expect(hydrated.backStack).toEqual([]);
@@ -439,7 +534,7 @@ describe('note workspace tabs', () => {
     const tabId = getActiveTab(state)!.tabId;
     const draft = { title: 'Renamed', content: '', baseTitle: 'Original', baseContent: 'Original body', baseRevision: { contentHash: 'hash', mtimeMs: 1 } };
     const restored = hydrateNoteWorkspaceLayout(scopeKey, JSON.parse(JSON.stringify(toPersistedNoteWorkspaceLayout(updateNoteTabDraft(state, tabId, draft)))));
-    expect(restored.drafts[tabId]).toEqual(draft);
+    expect(draftOf(restored, tabId)).toEqual(draft);
     expect(restored.tabs).toEqual(state.tabs);
     expect(restored.panes).toEqual(state.panes);
   });
@@ -449,7 +544,7 @@ describe('note workspace tabs', () => {
     const tabId = getActiveTab(state)!.tabId;
     const draft = { title: 'Original', content: 'Changed', baseTitle: 'Original', baseContent: 'Base' };
     const edited = updateNoteTabDraft(state, tabId, draft);
-    const saved = reconcileSavedNoteTab(edited, { tabId, submittedDraft: draft, note: note({ id: 'note-1', title: 'Original', content: 'Changed' }) });
+    const saved = reconcileSavedNote(edited, { identity: { id: 'note-1', teamPath: null }, submittedDraft: draft, note: note({ id: 'note-1', title: 'Original', content: 'Changed' }) });
     expect(toPersistedNoteWorkspaceLayout(saved).drafts).toEqual({});
     expect(toPersistedNoteWorkspaceLayout(updateNoteTabDraft(state, tabId, { ...draft, content: 'Base' })).drafts).toEqual({});
   });
@@ -462,7 +557,8 @@ describe('note workspace tabs', () => {
       [tabId]: { title: 'Edit', content: 'Keep this', baseContent: 5, baseRevision: { contentHash: 'hash', mtimeMs: 'bad' } },
       orphan: { title: 'Orphan', content: 'Orphan' },
     } });
-    expect(restored.drafts).toEqual({ [tabId]: { title: 'Edit', content: 'Keep this' } });
+    expect(Object.values(restored.drafts)).toEqual([{ title: 'Edit', content: 'Keep this' }]);
+    expect(draftOf(restored, tabId).content).toBe('Keep this');
     expect(hydrateNoteWorkspaceLayout('personal', { ...layout, version: 1 }).drafts).toEqual({});
   });
 
@@ -833,11 +929,21 @@ describe('openNoteInPlace (a book\'s tab turning chapters)', () => {
     state = openNoteInPlace(state, alpha);
     expect(getActiveTab(state)!.tabId).toBe(tabId);
     expect(tabNote(state)).toBe('alpha');
-    expect(state.drafts[tabId]).toBeUndefined();
+    expect(draftOf(state, tabId)).toBeUndefined();
     const kept = Object.values(state.tabs).find(tab => tab.tabId !== tabId)!;
     expect(kept).toEqual(expect.objectContaining({ noteId: 'book' }));
-    expect(state.drafts[kept.tabId]).toEqual(expect.objectContaining({ content: 'edited' }));
+    expect(draftOf(state, kept.tabId)).toEqual(expect.objectContaining({ content: 'edited' }));
     expect(state.panes[0].tabIds).toEqual([tabId, kept.tabId]);
+  });
+
+  it('turns the tab without a second copy of its note when another tab shows it', () => {
+    let state = splitActiveTabRight(openNoteTab(createEmptyNoteWorkspaceState('scope'), book));
+    const [left, right] = state.panes.map((pane) => pane.tabIds[0]);
+    state = updateNoteTabDraft(state, right, { title: 'Guide', content: 'edited' });
+    state = openNoteInPlace(state, alpha);
+    expect(Object.keys(state.tabs).sort()).toEqual([left, right].sort());
+    expect(tabNote(state)).toBe('alpha');
+    expect(draftOf(state, left).content).toBe('edited');
   });
 
   it('takes a note over from another tab, edits included', () => {
@@ -850,7 +956,7 @@ describe('openNoteInPlace (a book\'s tab turning chapters)', () => {
     expect(getActiveTab(state)!.tabId).toBe(bookTab);
     expect(tabNote(state)).toBe('alpha');
     expect(Object.keys(state.tabs)).toEqual([bookTab]);
-    expect(state.drafts[bookTab]).toEqual(expect.objectContaining({ content: 'alpha edits' }));
+    expect(draftOf(state, bookTab)).toEqual(expect.objectContaining({ content: 'alpha edits' }));
   });
 
   it('keeps Back available when the tab stays put to keep its edits', () => {
@@ -933,6 +1039,19 @@ describe('preview tabs', () => {
 
     state = openNotePreview(state, note({ id: 'c', title: 'C' }));
     expect(titles(state)).toEqual(['A', 'B', 'C (preview)']);
+  });
+
+  it('does not replace a preview tab left with the only copy of a note\'s unsaved text', () => {
+    const [first, second] = [note({ id: 'first', title: 'First' }), note({ id: 'second', title: 'Second' })];
+    const opened = openNotePreview(createEmptyNoteWorkspaceState('scope'), first);
+    const split = splitActiveTabRight(opened);
+    const [left, right] = split.panes.map((pane) => pane.tabIds[0]);
+    // Edited in the left tab, which is then closed: the right one is still a preview.
+    const oneLeft = closeNoteTab(updateNoteTabDraft(split, left, { title: 'First', content: 'Edited' }), left);
+    expect(isPreviewNoteTab(oneLeft.tabs[right])).toBe(true);
+    const next = openNotePreview(oneLeft, second);
+    expect(next.tabs[right]).toMatchObject({ noteId: 'first' });
+    expect(draftOf(next, right).content).toBe('Edited');
   });
 
   it('keeps the preview flag through a save and restore of the layout', () => {

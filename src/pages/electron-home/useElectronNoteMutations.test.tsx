@@ -155,7 +155,7 @@ describe('useElectronNoteMutations draft save', () => {
 
     await act(async () => {
       await result.current.createDraftNoteMutation.mutateAsync({
-        tabId: 'draft-tab-1',
+        draftId: 'draft-1',
         input: { title: 'Untitled', content: '# Capture title\nBody' },
       });
     });
@@ -164,7 +164,7 @@ describe('useElectronNoteMutations draft save', () => {
       title: 'Capture title',
       content: '# Capture title\nBody',
     });
-    expect(onDraftNoteCreated).toHaveBeenCalledWith('draft-tab-1', created, { title: 'Untitled', content: '# Capture title\nBody' });
+    expect(onDraftNoteCreated).toHaveBeenCalledWith('draft-1', created, { title: 'Untitled', content: '# Capture title\nBody' });
     // The tab that turns into this note has its document at once, so its editor stays in place.
     expect(queryClient.getQueryData(['electron', 'hackmd', 'note', null, 'personal-note'])).toMatchObject({ data: { id: 'personal-note' } });
     // The saved note shows in its tab; no toast.
@@ -186,7 +186,7 @@ describe('useElectronNoteMutations draft save', () => {
 
     await act(async () => {
       await result.current.createDraftNoteMutation.mutateAsync({
-        tabId: 'draft-tab-1',
+        draftId: 'draft-1',
         input: { title: 'Team draft', content: 'Body' },
       });
     });
@@ -220,7 +220,7 @@ describe('useElectronNoteMutations draft save', () => {
 
     await act(async () => {
       await result.current.createDraftNoteMutation.mutateAsync({
-        tabId: 'draft-tab-1',
+        draftId: 'draft-1',
         input: { title: 'Local draft', content: '# Local draft' },
       });
     });
@@ -231,7 +231,7 @@ describe('useElectronNoteMutations draft save', () => {
       parentPath: null,
     });
     await waitFor(() => {
-      expect(onDraftNoteCreated).toHaveBeenCalledWith('draft-tab-1', expect.objectContaining({
+      expect(onDraftNoteCreated).toHaveBeenCalledWith('draft-1', expect.objectContaining({
         id: 'local-note',
         teamPath: LOCAL_VAULT_TEAM_PATH,
       }), { title: 'Local draft', content: '# Local draft' });
@@ -258,7 +258,7 @@ describe('useElectronNoteMutations draft save', () => {
     })), { wrapper: Wrapper });
 
     await expect(result.current.createDraftNoteMutation.mutateAsync({
-      tabId: 'draft-tab-1',
+      draftId: 'draft-1',
       input: { title: 'Draft', content: 'Body' },
     })).rejects.toThrow('Network failed');
 
@@ -277,7 +277,7 @@ describe('useElectronNoteMutations local note save', () => {
     const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });
     const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: Wrapper });
     await expect(result.current.updateNoteMutation.mutateAsync({
-      note, input: { content: 'Recovered edit' }, intent: 'content', tabId: 'restored-tab',
+      note, input: { content: 'Recovered edit' }, intent: 'content',
       submittedDraft: { title: note.title, content: 'Recovered edit', baseRevision: originalRevision },
     })).rejects.toThrow('File changed on disk');
     expect(api.localVault.writeNote).toHaveBeenCalledWith({ noteId: note.id, content: 'Recovered edit', expectedRevision: originalRevision });
@@ -362,7 +362,7 @@ describe('useElectronNoteMutations remote save conflicts', () => {
     const { result } = renderHook(useElectronNoteMutations, { initialProps: createOptions({ api, scope }), wrapper: Wrapper });
     const save = (input: { content?: string; tags?: string[] }, intent: 'content' | 'metadata' = 'content') => act(() => {
       result.current.updateNoteMutation.mutate({
-        note, input, intent, tabId: 'tab-1',
+        note, input, intent,
         submittedDraft: { title: note.title, content: input.content ?? note.content, baseTitle: note.title, baseContent: 'Base' },
       });
     });
@@ -421,7 +421,7 @@ describe('useElectronNoteMutations remote save with an ETag', () => {
     const { result } = renderHook(useElectronNoteMutations, { initialProps: createOptions({ api, scope }), wrapper: Wrapper });
     const save = (baseContent: string) => act(() => {
       result.current.updateNoteMutation.mutate({
-        note, input: { content: 'Edited' }, intent: 'content', tabId: 'tab-1',
+        note, input: { content: 'Edited' }, intent: 'content',
         submittedDraft: { title: note.title, content: 'Edited', baseTitle: note.title, baseContent },
       });
     });

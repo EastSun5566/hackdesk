@@ -149,7 +149,6 @@ export type UpdateNoteMutationVariables = {
   note: NoteSummary;
   input: UpdateNoteInput;
   intent: SaveIntent;
-  tabId?: string;
   submittedDraft?: NoteDocumentDraft;
   successMessage?: string;
 };
@@ -276,7 +275,7 @@ export function useElectronNoteMutations({
   selectedParentFolderId?: string;
   onSettingsSaved: () => void;
   onNoteCreated: (note: NoteSummary) => void;
-  onDraftNoteCreated: (tabId: string, note: NoteSummary, submittedDraft: NoteDocumentDraft) => void;
+  onDraftNoteCreated: (draftId: string, note: NoteSummary, submittedDraft: NoteDocumentDraft) => void;
   onNoteSaved: (note: NoteSummary, variables: UpdateNoteMutationVariables) => void;
   onFolderCreated: (folder: FolderSummary) => void;
   onFolderRenamed: (folder: FolderSummary) => void;
@@ -421,8 +420,8 @@ export function useElectronNoteMutations({
   });
 
   const createDraftNoteMutation = useWorkspaceMutation(scope, 'create-draft', {
-    sync: { kind: 'save', key: (variables) => draftSyncKey(variables.tabId), report: onSyncActivity },
-    mutationFn: (variables: { tabId: string; input: Pick<UpdateNoteInput, 'title' | 'content'> }) => workspaceOperations().createNoteFromDraft({
+    sync: { kind: 'save', key: (variables) => draftSyncKey(variables.draftId), report: onSyncActivity },
+    mutationFn: (variables: { draftId: string; input: Pick<UpdateNoteInput, 'title' | 'content'> }) => workspaceOperations().createNoteFromDraft({
       title: deriveDraftNoteTitle(variables.input),
       content: variables.input.content ?? '',
       parentFolderId: selectedParentFolderId,
@@ -446,7 +445,7 @@ export function useElectronNoteMutations({
           (current) => repositoryDocumentValue(current, savedNote),
         );
       }
-      onDraftNoteCreated(variables.tabId, createdNote, {
+      onDraftNoteCreated(variables.draftId, createdNote, {
         title: variables.input.title ?? DEFAULT_DRAFT_NOTE_TITLE,
         content: variables.input.content ?? '',
       });

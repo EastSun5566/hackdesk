@@ -5,7 +5,8 @@ import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { useWorkbenchWorkspaceState } from './useWorkbenchWorkspaceState';
 import { useWorkbenchFinder } from './useWorkbenchFinder';
 import { useElectronHomeShellEffects } from './useElectronHomeShellEffects';
-import { readNoteWorkspaceLayoutStorage } from './note-workspace';
+import { readNoteWorkspaceLayoutStorage, type DraftOpenNoteTab } from './note-workspace';
+import { draftOf } from './note-workspace.test-utils';
 import type { NoteSummary } from '@/lib/electron-api';
 
 function useFixture(vaultId: string | null) {
@@ -23,6 +24,7 @@ describe('vault workspace isolation', () => {
     const { result, rerender, unmount } = renderHook(useNoteWorkspaceTabs, { initialProps: scopeKey });
     act(() => { result.current.openDraftNote({ title: 'Submitted', content: 'Submitted body' }); });
     const tabId = result.current.activeTab!.tabId;
+    const { draftId } = result.current.activeTab as DraftOpenNoteTab;
     const origin = result.current;
     const submittedDraft = { title: 'Submitted', content: 'Submitted body' };
     act(() => { result.current.updateDraft(tabId, { title: 'Later title', content: 'Later input' }); });
@@ -31,11 +33,11 @@ describe('vault workspace isolation', () => {
     act(() => { result.current.openRecoverableDraftNote({ title: 'B', content: 'B body' }); });
     const destination = result.current.state;
     act(() => {
-      origin.materializeDraftNote(tabId, note, submittedDraft);
+      origin.materializeDraftNote(draftId, note, submittedDraft);
       origin.syncNoteSummary(note);
     });
     expect(result.current.state).toEqual(destination);
-    expect(readNoteWorkspaceLayoutStorage(localStorage, scopeKey).drafts[tabId]).toMatchObject({
+    expect(draftOf(readNoteWorkspaceLayoutStorage(localStorage, scopeKey), tabId)).toMatchObject({
       title: 'Later title', content: 'Later input', baseTitle: 'Submitted', baseContent: 'Submitted body',
     });
     rerender(scopeKey);
@@ -44,14 +46,14 @@ describe('vault workspace isolation', () => {
     const source = result.current;
     const stateBeforeSave = source.state;
     rerender('team:other');
-    act(() => { source.reconcileSavedNote({ tabId, note, submittedDraft: { title: 'Later title', content: 'Later input' } }); });
+    act(() => { source.reconcileSavedNote({ identity: note, note, submittedDraft: { title: 'Later title', content: 'Later input' } }); });
     expect(result.current.state).toEqual(destination);
     rerender(scopeKey);
     expect(result.current.state.backStack).toEqual(stateBeforeSave.backStack);
     expect(result.current.state.activePaneId).toBe(stateBeforeSave.activePaneId);
     unmount();
     const restarted = renderHook(useNoteWorkspaceTabs, { initialProps: scopeKey });
-    expect(restarted.result.current.state.drafts[tabId]).toBeUndefined();
+    expect(draftOf(restarted.result.current.state, tabId)).toBeUndefined();
     expect(restarted.result.current.state.panes).toEqual(stateBeforeSave.panes);
   });
 
@@ -76,7 +78,7 @@ describe('vault workspace isolation', () => {
     expect(result.current.finder.activeFinderState.query).toBe('');
     expect(result.current.workspace.selectedFolderId).toBeNull();
     expect(result.current.workspace.expandedFolderIds.size).toBe(0);
-    expect(readNoteWorkspaceLayoutStorage(localStorage, 'local:A').drafts[tabId].content).toBe('Last input, before debounce');
+    expect(draftOf(readNoteWorkspaceLayoutStorage(localStorage, 'local:A'), tabId).content).toBe('Last input, before debounce');
     act(() => { result.current.tabs.openRecoverableDraftNote({ content: 'Draft B' }); });
     rerender('A');
     expect(result.current.tabs.state).toEqual(stateA);

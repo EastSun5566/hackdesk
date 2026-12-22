@@ -43,7 +43,8 @@ import {
   toggleNotePaneZoom,
   splitActivePane,
   splitPaneWithTab,
-  reconcileSavedNoteTab,
+  getTabDraft,
+  reconcileSavedNote as reconcileSavedNoteState,
   replaceNoteTabPlaceholder,
   selectNoteTab,
   splitActiveTabRight,
@@ -216,8 +217,8 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     setState(next);
   }, [persist]);
 
-  const materializeDraftNote = useCallback((tabId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) => {
-    updateWorkspace(scopeKey, (current) => materializeDraftNoteTab(current, tabId, note, submittedDraft));
+  const materializeDraftNote = useCallback((draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) => {
+    updateWorkspace(scopeKey, (current) => materializeDraftNoteTab(current, draftId, note, submittedDraft));
   }, [scopeKey, updateWorkspace]);
 
   const selectTab = useCallback((paneId: string, tabId: string) => {
@@ -339,7 +340,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
    * handler's own render can be behind it, for example right after a save replaced the draft.
    */
   const updateDraft = useCallback((tabId: string, draft: NoteDocumentDraft | ((current: NoteDocumentDraft | undefined) => NoteDocumentDraft)) => {
-    setState((current) => updateNoteTabDraft(current, tabId, typeof draft === 'function' ? draft(current.drafts[tabId]) : draft));
+    setState((current) => updateNoteTabDraft(current, tabId, typeof draft === 'function' ? draft(getTabDraft(current, current.tabs[tabId])) : draft));
   }, []);
 
   const clearDraft = useCallback((tabId: string) => {
@@ -358,8 +359,8 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     setState((current) => notes.reduce((nextState, note) => syncNoteTabSummary(nextState, note), current));
   }, []);
 
-  const reconcileSavedNote = useCallback((input: Parameters<typeof reconcileSavedNoteTab>[1]) => {
-    updateWorkspace(scopeKey, (current) => reconcileSavedNoteTab(current, input));
+  const reconcileSavedNote = useCallback((input: Parameters<typeof reconcileSavedNoteState>[1]) => {
+    updateWorkspace(scopeKey, (current) => reconcileSavedNoteState(current, input));
   }, [scopeKey, updateWorkspace]);
 
   const replaceTabPlaceholder = useCallback((

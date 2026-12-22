@@ -203,7 +203,7 @@ describe('workspace operations by workspace kind', () => {
 
   it('create-draft: saves a draft as a new note', async () => {
     const create = (m: Mutations) => m.createDraftNoteMutation;
-    const draft = { tabId: 'tab-1', input: { title: 'Untitled', content: '# Captured\nBody' } };
+    const draft = { draftId: 'draft-1', input: { title: 'Untitled', content: '# Captured\nBody' } };
     const input = { title: 'Captured', content: '# Captured\nBody' };
     expect(await record('local', create, draft, { selectedParentFolderId: PARENT.local })).toEqual({
       calls: [['localVault.createNote', { ...input, parentPath: 'Projects' }]],

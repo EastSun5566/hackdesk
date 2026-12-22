@@ -94,7 +94,7 @@ import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
-import { getSavedTabNoteIdentity, isBlankNoteTab, isDraftNoteTab, readNoteWorkspaceLayoutStorage, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
+import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, readNoteWorkspaceLayoutStorage, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
 import { closedSyncKeys, draftSyncKey, EMPTY_SYNC_ACTIVITY, isSyncSaving, noteSyncKey, syncActivityReducer } from './electron-home/note-sync-activity';
 import { EMPTY_FOLDERS, EMPTY_NOTES, getScopeStorageKey } from './electron-home/repository';
 import {
@@ -485,7 +485,7 @@ export function Home() {
   // Save commands wait only for the active tab's own save, not for another tab's.
   const activeTabIdentity = activeTab && !isDraftNoteTab(activeTab) ? getSavedTabNoteIdentity(activeTab) : null;
   const isSavingActiveTab = activeTab
-    ? isSyncSaving(syncActivity, isDraftNoteTab(activeTab) ? draftSyncKey(activeTab.tabId) : activeTabIdentity ? noteSyncKey(activeTabIdentity) : '')
+    ? isSyncSaving(syncActivity, isDraftNoteTab(activeTab) ? draftSyncKey(activeTab.draftId) : activeTabIdentity ? noteSyncKey(activeTabIdentity) : '')
     : false;
   const mutations = useElectronNoteMutations({
     api,
@@ -503,16 +503,16 @@ export function Home() {
       overlayControls.set('createNote', { open: false, title: '' });
       void requestSelectNote(note, { trackRecent: true });
     },
-    onDraftNoteCreated: (tabId, note, submittedDraft) => {
-      noteWorkspace.materializeDraftNote(tabId, note, submittedDraft);
+    onDraftNoteCreated: (draftId, note, submittedDraft) => {
+      noteWorkspace.materializeDraftNote(draftId, note, submittedDraft);
       noteWorkspace.syncNoteSummary(note);
       trackRecentNote(note);
     },
     onNoteSaved: (note, variables) => {
-      if (variables.intent === 'content' && variables.tabId && variables.submittedDraft) {
+      if (variables.intent === 'content' && variables.submittedDraft) {
         noteWorkspace.reconcileSavedNote({
           note,
-          tabId: variables.tabId,
+          identity: variables.note,
           submittedDraft: variables.submittedDraft,
         });
       } else {
@@ -552,7 +552,7 @@ export function Home() {
       void requestSelectNote(note, { trackRecent: true });
     },
   });
-  const saveDraftNote = useCallback((tab: OpenNoteTab, input: { title?: string; content?: string }) => {
+  const saveDraftNote = useCallback((tab: DraftOpenNoteTab, input: { title?: string; content?: string }) => {
     if (usingInitialDrafts) {
       if (!flushWorkspace()) {
         toast.error('HackDesk could not back up this draft. Your text is still here.');
@@ -561,7 +561,7 @@ export function Home() {
       startupStore.dispatch({ type: 'save_requested', tabId: tab.tabId });
       overlayControls.set('destination', true);
     } else {
-      mutations.createDraftNoteMutation.mutate({ tabId: tab.tabId, input });
+      mutations.createDraftNoteMutation.mutate({ draftId: tab.draftId, input });
     }
   }, [flushWorkspace, mutations.createDraftNoteMutation, overlayControls, startupStore, usingInitialDrafts]);
   // Runs the startup plan whenever what it reads changes; the store records each step as it is taken,
@@ -619,8 +619,8 @@ export function Home() {
           const workspace = scopeStorageKey ? getWorkspaceSnapshot(scopeStorageKey) : null;
           const tab = workspace?.tabs[command.tabId];
           if (!isDraftNoteTab(tab)) break;
-          const draft = workspace?.drafts[command.tabId];
-          mutations.createDraftNoteMutation.mutate({ tabId: command.tabId, input: { title: draft?.title ?? tab.title, content: draft?.content ?? '' } });
+          const draft = workspace ? getTabDraft(workspace, tab) : undefined;
+          mutations.createDraftNoteMutation.mutate({ draftId: tab.draftId, input: { title: draft?.title ?? tab.title, content: draft?.content ?? '' } });
           requestEditorFocus();
           break;
         }
@@ -935,8 +935,7 @@ export function Home() {
         note,
         input,
         intent: 'content',
-        tabId: activeTab.tabId,
-        submittedDraft: { ...noteWorkspace.state.drafts[activeTab.tabId], ...input },
+        submittedDraft: { ...getTabDraft(noteWorkspace.state, activeTab), ...input },
       });
     },
     saveDraftNote,
