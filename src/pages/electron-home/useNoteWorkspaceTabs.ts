@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import type { NoteSummary } from '@/lib/electron-api';
 
@@ -52,6 +52,7 @@ import {
   splitActiveTabRight,
   syncNoteTabSummary,
   updateNoteTabDraft,
+  updateWorkspaceState,
   writeNoteWorkspaceLayoutStorage,
   hasNoteWorkspaceLayoutStorage,
   type NoteDocumentDraft,
@@ -71,7 +72,7 @@ function readInitialState(scopeKey: string | null, initializeDraft = false) {
 }
 
 export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = false) {
-  const [state, setState] = useState<NoteWorkspaceState>(() => readInitialState(scopeKey, initializeDraft));
+  const [state, updateState] = useReducer(updateWorkspaceState, null, () => readInitialState(scopeKey, initializeDraft));
   const stateRef = useRef(state);
   const [statesByScope, setStatesByScope] = useState<Record<string, NoteWorkspaceState>>({});
   // Scopes whose latest in-memory state could not be written. Their drafts stay
@@ -95,7 +96,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   // Update this hook's state before children commit, without mutating refs during render.
   if (state.scopeKey !== (scopeKey ?? '')) {
     if (state.scopeKey) setStatesByScope({ ...statesByScope, [state.scopeKey]: state });
-    setState((scopeKey && statesByScope[scopeKey]) || readInitialState(scopeKey, initializeDraft));
+    updateState(() => (scopeKey && statesByScope[scopeKey]) || readInitialState(scopeKey, initializeDraft));
   }
   // Draft tabs transferInitialDrafts moved out. A commit can still show them: React renders an update
   // queued before the move, such as focusing the editor, on its own and ahead of the move.
@@ -147,7 +148,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     }
     movedDraftTabIdsRef.current = new Set([...movedDraftTabIdsRef.current, ...Object.keys(source.tabs)]);
     stateRef.current = empty;
-    setState(empty);
+    updateState(() => empty);
     statesByScopeRef.current = { ...statesByScopeRef.current, [targetKey]: next };
     setStatesByScope(statesByScopeRef.current);
   }, [getWorkspaceSnapshot, persist]);
@@ -155,7 +156,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   const updateWorkspace = useCallback((key: string | null, update: (current: NoteWorkspaceState) => NoteWorkspaceState) => {
     if (!key) return;
     if (stateRef.current.scopeKey === key) {
-      setState(update);
+      updateState(update);
       return;
     }
     // An operation finished while another workspace is visible: keep its result and back it up now,
@@ -206,7 +207,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
 
   const openDraftNote = useCallback((options?: string | OpenDraftNoteOptions) => {
     if (!stateRef.current.scopeKey) return;
-    setState((current) => openDraftNoteTab(current, options));
+    updateState((current) => openDraftNoteTab(current, options));
   }, []);
 
   const openRecoverableDraftNote = useCallback((options: OpenDraftNoteOptions) => {
@@ -216,7 +217,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     // popup keeps it and the workspace, including its existing backup, is unchanged.
     if (!persist(next, { reportFailure: false })) throw new Error('HackDesk could not back up this capture. Your text is still here.');
     stateRef.current = next;
-    setState(next);
+    updateState(() => next);
   }, [persist]);
 
   const materializeDraftNote = useCallback((draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) => {
@@ -224,35 +225,35 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   }, [scopeKey, updateWorkspace]);
 
   const showTabView = useCallback((tabId: string, viewId: string | null) => {
-    setState((current) => showNoteTabView(current, tabId, viewId));
+    updateState((current) => showNoteTabView(current, tabId, viewId));
   }, []);
 
   const setTabViewState = useCallback((tabId: string, viewId: string, viewState: unknown) => {
-    setState((current) => setNoteTabViewState(current, tabId, viewId, viewState));
+    updateState((current) => setNoteTabViewState(current, tabId, viewId, viewState));
   }, []);
 
   const selectTab = useCallback((paneId: string, tabId: string) => {
-    setState((current) => selectNoteTab(current, paneId, tabId));
+    updateState((current) => selectNoteTab(current, paneId, tabId));
   }, []);
 
   const reorderTab = useCallback((paneId: string, tabId: string, overTabId: string) => {
-    setState((current) => reorderNoteTab(current, paneId, tabId, overTabId));
+    updateState((current) => reorderNoteTab(current, paneId, tabId, overTabId));
   }, []);
 
   const focusPane = useCallback((paneId: string) => {
-    setState((current) => focusNotePane(current, paneId));
+    updateState((current) => focusNotePane(current, paneId));
   }, []);
 
   const closeTab = useCallback((tabId: string) => {
-    setState((current) => closeNoteTab(current, tabId));
+    updateState((current) => closeNoteTab(current, tabId));
   }, []);
 
   const closeOtherTabs = useCallback((paneId: string, keepTabId: string) => {
-    setState((current) => closeOtherNoteTabs(current, paneId, keepTabId));
+    updateState((current) => closeOtherNoteTabs(current, paneId, keepTabId));
   }, []);
 
   const closeTabsRight = useCallback((paneId: string, tabId: string) => {
-    setState((current) => closeTabsToRight(current, paneId, tabId));
+    updateState((current) => closeTabsToRight(current, paneId, tabId));
   }, []);
 
   const closeByNoteIdentity = useCallback((note: NoteIdentity) => {
@@ -260,49 +261,49 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   }, [scopeKey, updateWorkspace]);
 
   const reopenLastClosed = useCallback(() => {
-    setState(reopenLastClosedTab);
+    updateState((current) => reopenLastClosedTab(current));
   }, []);
 
   const duplicateActiveTab = useCallback((paneId?: string) => {
     const targetPaneId = typeof paneId === 'string' ? paneId : undefined;
-    setState((current) => duplicateActiveNoteTab(current, targetPaneId));
+    updateState((current) => duplicateActiveNoteTab(current, targetPaneId));
   }, []);
 
   const openBlankTab = useCallback((paneId?: string) => {
     const targetPaneId = typeof paneId === 'string' ? paneId : undefined;
-    setState((current) => openBlankNoteTab(current, targetPaneId));
+    updateState((current) => openBlankNoteTab(current, targetPaneId));
   }, []);
 
   const splitActivePaneDown = useCallback((paneId?: string) => {
     const targetPaneId = typeof paneId === 'string' ? paneId : undefined;
-    setState((current) => splitActivePane(current, 'down', targetPaneId));
+    updateState((current) => splitActivePane(current, 'down', targetPaneId));
   }, []);
 
   const focusPaneToward = useCallback((direction: PaneDirection) => {
-    setState((current) => focusPaneInDirection(current, direction));
+    updateState((current) => focusPaneInDirection(current, direction));
   }, []);
 
   const togglePaneZoom = useCallback((paneId?: string) => {
     const targetPaneId = typeof paneId === 'string' ? paneId : undefined;
-    setState((current) => toggleNotePaneZoom(current, targetPaneId));
+    updateState((current) => toggleNotePaneZoom(current, targetPaneId));
   }, []);
 
   const equalizePanes = useCallback(() => {
-    setState(equalizeNotePanes);
+    updateState((current) => equalizeNotePanes(current));
   }, []);
 
   const equalizeSplit = useCallback((splitId: string) => {
-    setState((current) => equalizeNoteSplit(current, splitId));
+    updateState((current) => equalizeNoteSplit(current, splitId));
   }, []);
 
   const splitActiveTab = useCallback((paneId?: string) => {
     const targetPaneId = typeof paneId === 'string' ? paneId : undefined;
-    setState((current) => splitActiveTabRight(current, targetPaneId));
+    updateState((current) => splitActiveTabRight(current, targetPaneId));
   }, []);
 
   const moveActiveTabToOtherPaneAction = useCallback((paneId?: string) => {
     const targetPaneId = typeof paneId === 'string' ? paneId : undefined;
-    setState((current) => moveActiveTabToOtherPane(current, targetPaneId));
+    updateState((current) => moveActiveTabToOtherPane(current, targetPaneId));
   }, []);
 
   const moveTabToPane = useCallback((
@@ -310,7 +311,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     targetPaneId: string,
     options?: { overTabId?: string; copy?: boolean },
   ) => {
-    setState((current) => moveNoteTabToPane(current, tabId, targetPaneId, options));
+    updateState((current) => moveNoteTabToPane(current, tabId, targetPaneId, options));
   }, []);
 
   const splitTabToNewPane = useCallback((
@@ -318,31 +319,31 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     target: { paneId?: string; edge?: boolean; direction: PaneDirection },
     options?: { copy?: boolean },
   ) => {
-    setState((current) => splitPaneWithTab(current, tabId, target, options));
+    updateState((current) => splitPaneWithTab(current, tabId, target, options));
   }, []);
 
   const navigateBack = useCallback(() => {
-    setState((current) => navigateNoteWorkspace(current, 'back'));
+    updateState((current) => navigateNoteWorkspace(current, 'back'));
   }, []);
 
   const navigateForward = useCallback(() => {
-    setState((current) => navigateNoteWorkspace(current, 'forward'));
+    updateState((current) => navigateNoteWorkspace(current, 'forward'));
   }, []);
 
   const focusNextPane = useCallback(() => {
-    setState((current) => focusAdjacentPane(current, 'next'));
+    updateState((current) => focusAdjacentPane(current, 'next'));
   }, []);
 
   const focusPreviousPane = useCallback(() => {
-    setState((current) => focusAdjacentPane(current, 'previous'));
+    updateState((current) => focusAdjacentPane(current, 'previous'));
   }, []);
 
   const focusNextTab = useCallback(() => {
-    setState((current) => focusAdjacentTab(current, 'next'));
+    updateState((current) => focusAdjacentTab(current, 'next'));
   }, []);
 
   const focusPreviousTab = useCallback(() => {
-    setState((current) => focusAdjacentTab(current, 'previous'));
+    updateState((current) => focusAdjacentTab(current, 'previous'));
   }, []);
 
   /**
@@ -350,15 +351,15 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
    * handler's own render can be behind it, for example right after a save replaced the draft.
    */
   const updateDraft = useCallback((tabId: string, draft: NoteDocumentDraft | ((current: NoteDocumentDraft | undefined) => NoteDocumentDraft)) => {
-    setState((current) => updateNoteTabDraft(current, tabId, typeof draft === 'function' ? draft(getTabDraft(current, current.tabs[tabId])) : draft));
+    updateState((current) => updateNoteTabDraft(current, tabId, typeof draft === 'function' ? draft(getTabDraft(current, current.tabs[tabId])) : draft));
   }, []);
 
   const clearDraft = useCallback((tabId: string) => {
-    setState((current) => clearNoteTabDraft(current, tabId));
+    updateState((current) => clearNoteTabDraft(current, tabId));
   }, []);
 
   const resizeSplit = useCallback((splitId: string, sizes: Record<string, number>) => {
-    setState((current) => resizeNoteSplit(current, splitId, sizes));
+    updateState((current) => resizeNoteSplit(current, splitId, sizes));
   }, []);
 
   const syncNoteSummary = useCallback((note: NoteSummary) => {
@@ -366,7 +367,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   }, [scopeKey, updateWorkspace]);
 
   const syncNoteSummaries = useCallback((notes: NoteSummary[]) => {
-    setState((current) => notes.reduce((nextState, note) => syncNoteTabSummary(nextState, note), current));
+    updateState((current) => notes.reduce((nextState, note) => syncNoteTabSummary(nextState, note), current));
   }, []);
 
   const reconcileSavedNote = useCallback((input: Parameters<typeof reconcileSavedNoteState>[1]) => {
