@@ -235,6 +235,20 @@ describe('replicas', () => {
       .toThrow('Replica view is at version 0 and got version 2.');
   });
 
+  it('refuses every change after one the view could not apply', () => {
+    const document = createDocument('One');
+    const apply = vi.fn(() => { throw new Error('The view is gone.'); });
+    const replica = createReplica({ id: 'a', version: 0, origin: 'editor', send: vi.fn(), apply });
+    const changes: DocumentChange[] = [];
+    document.onDidChange((change) => changes.push(change));
+    document.edit({ from: 3, insert: ' two' }, 'agent');
+    document.edit({ from: 0, insert: '# ' }, 'agent');
+
+    expect(() => replica.receive(changes[0])).toThrow('The view is gone.');
+    expect(() => replica.receive(changes[1])).toThrow('Replica a is at version 0 and got version 2.');
+    expect(apply).toHaveBeenCalledOnce();
+  });
+
   it('ends with the same text everywhere, whatever the order of edits and messages', () => {
     for (let seed = 1; seed <= 500; seed += 1) {
       const pick = random(seed);

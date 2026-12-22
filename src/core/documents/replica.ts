@@ -45,11 +45,15 @@ export function createReplica({ id, version: initialVersion, origin, send, apply
       sendWaiting();
     },
 
-    /** Call with every change the document reports, in order, the view's own included. */
+    /**
+     * Call with every change the document reports, in order, the view's own included. When the view
+     * can't apply one, every later change is refused as well: the texts are no longer the same.
+     */
     receive(change: DocumentChange) {
       if (change.version !== version + 1) {
         throw new Error(`Replica ${id} is at version ${version} and got version ${change.version}.`);
       }
+      const before = { version, sent, waiting };
       version = change.version;
 
       if (change.replicaId === id) {
@@ -71,7 +75,13 @@ export function createReplica({ id, version: initialVersion, origin, send, apply
         incoming = incoming.map(waiting, true);
         waiting = moved;
       }
-      if (!incoming.empty) apply(incoming, change.origin);
+      if (incoming.empty) return;
+      try {
+        apply(incoming, change.origin);
+      } catch (error) {
+        ({ version, sent, waiting } = before);
+        throw error;
+      }
     },
   };
 }
