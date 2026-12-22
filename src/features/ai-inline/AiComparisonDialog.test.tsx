@@ -3,7 +3,7 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { aiInlineField, finishAiInlineRun, getAiInlineState, openAiComparison, openAiInline, startAiInlineRun } from '@/components/hackmd-live-preview/ai-inline/state';
+import { aiInlineField, finishAiInlineRun, getAiInlineState, openAiComparison, openAiInline, startAiInlineRun } from './state';
 import { AiComparisonDialog } from './AiComparisonDialog';
 
 vi.mock('@/components/NoteComparisonView', () => ({

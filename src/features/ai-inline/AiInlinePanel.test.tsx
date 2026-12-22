@@ -3,9 +3,9 @@ import { EditorSelection, EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { aiInline, openAiInlineMenu, type AiInlineHost } from '@/components/hackmd-live-preview/ai-inline/extension';
-import { finishAiInlineRun, getAiInlineState, startAiInlineRun } from '@/components/hackmd-live-preview/ai-inline/state';
-import { dictation, toggleDictation, type DictationHost } from '@/components/hackmd-live-preview/dictation/extension';
+import { aiInline, openAiInlineMenu, type AiInlineHost } from './extension';
+import { finishAiInlineRun, getAiInlineState, startAiInlineRun } from './state';
+import { dictation, toggleDictation, type DictationHost } from '../dictation/extension';
 
 import { defaultSettings } from '@/lib/settings';
 

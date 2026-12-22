@@ -72,8 +72,6 @@ vi.mock('@/components/MarkdownEditor', async () => {
         getContentDOM: vi.fn(() => contentRef.current),
         getMarkdown: vi.fn(() => props.value),
         insertText: markdownEditorInsertText,
-        openAiMenu: vi.fn(() => false),
-        toggleDictation: vi.fn(() => false),
         openSearch: markdownEditorOpenSearch,
         revealText: markdownEditorRevealText,
       }) : null);

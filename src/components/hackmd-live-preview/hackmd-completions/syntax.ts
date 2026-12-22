@@ -12,7 +12,8 @@ import { gemoji } from 'gemoji';
 
 import { getHfmDocumentIndex } from '../hfm-document-index';
 import { hfmFenceLanguages } from '../hfm-patterns';
-import { isInCodeOrFrontMatter, isInFrontMatter, type NoteLinksHost } from './note-links';
+import { isInCodeOrFrontMatter, isInFrontMatter } from '../text-context';
+import { noteLinksHost } from './host';
 
 // Languages HackMD highlights that people reach for most; any other name still works when typed.
 const CODE_LANGUAGES = [
@@ -239,45 +240,43 @@ export function formatMetadataTime(date: Date) {
  * `[` and a letter offers `[TOC]` at the start of a line, and `[name=]`, `[time=]` and `[color=]` in a
  * blockquote or list item. Elsewhere a `[` starts a link, so nothing is offered.
  */
-function metadataSource(host: NoteLinksHost) {
-  return (context: CompletionContext): CompletionResult | null => {
-    const { before } = textBefore(context);
-    const match = /(^|\s)\[([a-z]*)$/i.exec(before);
-    if (!match || (!match[2] && !context.explicit) || isInCodeOrFrontMatter(context.state, context.pos)) return null;
-    const lead = before.slice(0, match.index + match[1]!.length);
-    const atLineStart = !lead.trim();
-    const inQuoteOrList = /^\s*(?:>|(?:[-+*]|\d+\.)\s)/.test(lead);
-    const name = host.userName();
-    const typed = match[2]!.toLowerCase();
-    const tags = ([
-      ...(atLineStart ? [['TOC', 'Table of contents', () => 'TOC']] : []),
-      ...(inQuoteOrList ? [
-        ['name=', name ?? 'Your name', () => `name=${name ?? ''}`],
-        ['time=', 'Now', () => `time=${formatMetadataTime(new Date())}`],
-        ['color=', 'Random color', () => `color=${COLORS[Math.floor(Math.random() * COLORS.length)]}`],
-      ] : []),
-    ] as [label: string, detail: string, value: () => string][]).filter(([label]) => label.toLowerCase().startsWith(typed));
-    // Link text such as [Plan matches nothing here.
-    if (!tags.length) return null;
-    return {
-      from: context.pos - match[2]!.length,
-      validFor: /^[a-z]*$/i,
-      options: tags.map(([label, detail, value]): Completion => ({
-        label,
-        detail,
-        type: 'keyword',
-        apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
-          const { after } = textAround(view.state, to);
-          const text = value();
-          // Without a name to fill in, the cursor waits after `name=`.
-          const waits = text.endsWith('=');
-          view.dispatch({
-            changes: { from, to: to + (after.startsWith(']') ? 1 : 0), insert: `${text}]` },
-            selection: { anchor: from + text.length + (waits ? 0 : 1) },
-          });
-        },
-      })),
-    };
+function metadataSource(context: CompletionContext): CompletionResult | null {
+  const { before } = textBefore(context);
+  const match = /(^|\s)\[([a-z]*)$/i.exec(before);
+  if (!match || (!match[2] && !context.explicit) || isInCodeOrFrontMatter(context.state, context.pos)) return null;
+  const lead = before.slice(0, match.index + match[1]!.length);
+  const atLineStart = !lead.trim();
+  const inQuoteOrList = /^\s*(?:>|(?:[-+*]|\d+\.)\s)/.test(lead);
+  const name = context.state.facet(noteLinksHost).userName();
+  const typed = match[2]!.toLowerCase();
+  const tags = ([
+    ...(atLineStart ? [['TOC', 'Table of contents', () => 'TOC']] : []),
+    ...(inQuoteOrList ? [
+      ['name=', name ?? 'Your name', () => `name=${name ?? ''}`],
+      ['time=', 'Now', () => `time=${formatMetadataTime(new Date())}`],
+      ['color=', 'Random color', () => `color=${COLORS[Math.floor(Math.random() * COLORS.length)]}`],
+    ] : []),
+  ] as [label: string, detail: string, value: () => string][]).filter(([label]) => label.toLowerCase().startsWith(typed));
+  // Link text such as [Plan matches nothing here.
+  if (!tags.length) return null;
+  return {
+    from: context.pos - match[2]!.length,
+    validFor: /^[a-z]*$/i,
+    options: tags.map(([label, detail, value]): Completion => ({
+      label,
+      detail,
+      type: 'keyword',
+      apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
+        const { after } = textAround(view.state, to);
+        const text = value();
+        // Without a name to fill in, the cursor waits after `name=`.
+        const waits = text.endsWith('=');
+        view.dispatch({
+          changes: { from, to: to + (after.startsWith(']') ? 1 : 0), insert: `${text}]` },
+          selection: { anchor: from + text.length + (waits ? 0 : 1) },
+        });
+      },
+    })),
   };
 }
 
@@ -338,7 +337,7 @@ function slideCommentSource(context: CompletionContext): CompletionResult | null
   };
 }
 
-/** Suggestions for HackMD syntax; `[name=]` and tags read the workspace through `host`. */
-export function syntaxSources(host: NoteLinksHost): CompletionSource[] {
-  return [emojiSource, fenceSource, containerSource, embedNameSource, alertSource, metadataSource(host), slideCommentSource];
-}
+/** Suggestions for HackMD syntax; `[name=]` and tags read the workspace through `noteLinksHost`. */
+export const syntaxSources: CompletionSource[] = [
+  emojiSource, fenceSource, containerSource, embedNameSource, alertSource, metadataSource, slideCommentSource,
+];

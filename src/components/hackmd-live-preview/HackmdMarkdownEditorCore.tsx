@@ -1,5 +1,4 @@
 import { forwardRef, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import type { DragEvent } from 'react';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
@@ -20,10 +19,7 @@ import {
 import { inlineAttachmentExtension } from 'inline-attacher';
 
 import type {
-  MarkdownEditorAi,
-  MarkdownEditorDictation,
   MarkdownEditorHandle,
-  MarkdownEditorNoteLinks,
   MarkdownEditorProps,
 } from '@/components/markdown-editor-types';
 import { useTheme } from '@/components/theme-provider';
@@ -43,11 +39,7 @@ import { markdownFences } from '@/pages/electron-home/built-in-plugins';
 import { readFocusEditorOnOpen } from '@/pages/electron-home/note-focus-preference';
 import { getInitialCursor, hideInitialSelection } from './hfm-decoration-ranges';
 
-import { aiInline, formatAiShortcut, openAiInlineMenu, type AiInlineHost } from './ai-inline/extension';
-import { getAiInlineTarget, IDLE_AI_INLINE, type AiInlineState } from './ai-inline/state';
-import { dictation as dictationExtension, toggleDictation, type DictationHost } from './dictation/extension';
-import { noteEmbeds, type NoteEmbedHost } from './note-embeds/extension';
-import { hackmdCompletions, type NoteLinksHost } from './hackmd-completions';
+import { hackmdCompletions } from './hackmd-completions';
 import { resolveCodeLanguage } from './hackmd-code-languages';
 import { hackmdPanelSpacing } from './block-spacing';
 import { hfmBlocks, setLocalImageContext } from './hfm-blocks';
@@ -198,10 +190,7 @@ type EditorRuntime = {
 type CreateEditorViewOptions = {
   parent: HTMLDivElement;
   runtime: EditorRuntime;
-  aiHost: AiInlineHost;
-  dictationHost: DictationHost;
-  noteEmbedHost: NoteEmbedHost;
-  noteLinksHost: NoteLinksHost;
+  extensions: Extension;
   onAttachImageRef: LatestRef<MarkdownEditorProps['onAttachImage']>;
   onOpenLinkRef: LatestRef<MarkdownEditorProps['onOpenLink']>;
 };
@@ -279,10 +268,7 @@ const fromDocument = Annotation.define<boolean>();
 function createHackmdEditorView({
   parent,
   runtime,
-  aiHost,
-  dictationHost,
-  noteEmbedHost,
-  noteLinksHost,
+  extensions,
   onAttachImageRef,
   onOpenLinkRef,
 }: CreateEditorViewOptions) {
@@ -300,10 +286,8 @@ function createHackmdEditorView({
         ...editorExtensions,
         hfmBlocks(runtime.localImageContext),
         hackmdTables(onOpenLinkRef),
-        aiInline(aiHost),
-        dictationExtension(dictationHost),
-        noteEmbeds(noteEmbedHost),
-        hackmdCompletions(noteLinksHost),
+        extensions,
+        hackmdCompletions(),
         runtime.themeCompartment.of(createHackmdPreviewTheme(runtime.resolvedMode)),
         inlineAttachmentExtension({
           allowedTypes: ['image/jpeg', 'image/png', 'image/jpg', 'image/gif', 'image/webp'],
@@ -346,11 +330,11 @@ function createHackmdEditorView({
   });
 }
 
+const NO_EXTENSIONS: Extension = [];
+
 export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, MarkdownEditorProps>(
   function HackmdMarkdownEditorCore({
-    ai = null,
-    dictation = null,
-    noteLinks = null,
+    extensions = NO_EXTENSIONS,
     editorMode = 'standard',
     initialRevealText = null,
     localImageContext = null,
@@ -370,41 +354,11 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
     const onAttachImageRef = useLatestRef(onAttachImage);
     const onChangeRef = useLatestRef(onChange);
     const onOpenLinkRef = useLatestRef(onOpenLink);
-    const aiRef = useLatestRef<MarkdownEditorAi | null>(ai);
-    const dictationRef = useLatestRef<MarkdownEditorDictation | null>(dictation);
-    const noteLinksRef = useLatestRef<MarkdownEditorNoteLinks | null>(noteLinks);
-    const [noteEmbedHost] = useState<NoteEmbedHost>(() => ({
-      describe: embed => noteLinksRef.current?.describe(embed) ?? Promise.resolve(null),
-      open: embed => noteLinksRef.current?.openEmbed(embed),
-    }));
-    const [noteLinksHost] = useState<NoteLinksHost>(() => ({
-      candidates: () => noteLinksRef.current?.candidates() ?? [],
-      titleForUrl: url => noteLinksRef.current?.titleForUrl(url) ?? Promise.resolve(null),
-      tags: () => noteLinksRef.current?.tags() ?? [],
-      userName: () => noteLinksRef.current?.userName() ?? null,
-    }));
+    const extensionsRef = useLatestRef(extensions);
     // `runtime` is the CodeMirror view's own mutable state, made once. Only the effects and the
     // imperative handle below change or read it; render never does, so nothing memoizes it.
     /* oxlint-disable react/immutability */
     const [runtime] = useState(() => createEditorRuntime(value, editorMode, findKeys, resolvedMode, localImageContext));
-    const [aiPanel, setAiPanel] = useState<{ dom: HTMLElement; view: EditorView } | null>(null);
-    const [aiSession, setAiSession] = useState<AiInlineState>(IDLE_AI_INLINE);
-    const [aiHost] = useState<AiInlineHost>(() => ({
-      isAvailable: () => aiRef.current?.available ?? false,
-      showSelectionChip: () => aiRef.current?.selectionChip ?? false,
-      shortcutLabel: formatAiShortcut,
-      mountPanel: (dom, view) => setAiPanel({ dom, view }),
-      releasePanel: dom => setAiPanel(current => (current?.dom === dom ? null : current)),
-      onStateChange: (session, view) => {
-        setAiSession(session);
-        aiRef.current?.onSessionChange?.(session, view);
-      },
-    }));
-    const [dictationHost] = useState<DictationHost>(() => ({
-      start: callbacks => dictationRef.current?.start(callbacks) ?? null,
-      shortcutLabel: () => dictationRef.current?.shortcutLabel ?? '',
-      isShortcut: event => dictationRef.current?.isShortcut(event) ?? false,
-    }));
     const dragDepthRef = useRef(0);
     const [isImageDragging, setIsImageDragging] = useState(false);
 
@@ -417,10 +371,7 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
       const view = createHackmdEditorView({
         parent,
         runtime,
-        aiHost,
-        dictationHost,
-        noteEmbedHost,
-        noteLinksHost,
+        extensions: extensionsRef.current,
         onAttachImageRef,
         onOpenLinkRef,
       });
@@ -460,7 +411,7 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
           runtime.appliedResolvedMode = runtime.resolvedMode;
         }
       };
-    }, [aiHost, dictationHost, noteEmbedHost, noteLinksHost, onAttachImageRef, onOpenLinkRef, runtime]);
+    }, [extensionsRef, onAttachImageRef, onOpenLinkRef, runtime]);
 
     useLayoutEffect(() => {
       runtime.value = value;
@@ -527,18 +478,6 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
         });
         view.focus();
       },
-      openAiMenu() {
-        const view = runtime.view;
-        if (!view) return false;
-        view.focus();
-        return openAiInlineMenu(view, aiHost, getAiInlineTarget(view.state));
-      },
-      toggleDictation() {
-        const view = runtime.view;
-        if (!view || !dictationRef.current) return false;
-        view.focus();
-        return toggleDictation(view, dictationHost);
-      },
       openSearch() {
         const view = runtime.view;
         if (!view) {
@@ -553,7 +492,7 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
       revealRange(from: number, to: number, expectedText: string) {
         return revealWithRuntime(runtime, (view) => revealExpectedRangeInEditor(view, from, to, expectedText));
       },
-    }), [aiHost, dictationHost, dictationRef, onChangeRef, runtime]);
+    }), [onChangeRef, runtime]);
 
     useLayoutEffect(() => {
       const previous = runtime.localImageContext;
@@ -746,9 +685,6 @@ export const HackmdMarkdownEditorCore = forwardRef<MarkdownEditorHandle, Markdow
             Drop image to attach
           </div>
         ) : null}
-        {ai && aiPanel && aiSession.phase !== 'idle'
-          ? createPortal(ai.renderPanel({ view: aiPanel.view, session: aiSession }), aiPanel.dom)
-          : null}
       </div>
     );
   },

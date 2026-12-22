@@ -9,7 +9,7 @@ import { getCodeFences } from './code-fences';
 import { testFenceRenderers } from './fence-renderers.test-utils';
 import { hackmdTables } from './hackmd-tables';
 import { getOrderedListMarkerPreviews } from './list-markers';
-import { noteEmbeds } from './note-embeds/extension';
+import { noteEmbeds } from '@/features/note-links/embed-cards';
 import { hackmdRichPreviewWidgets } from './rich-preview-widgets';
 
 // The preview fields reuse earlier work when a transaction allows it (selection-only changes).

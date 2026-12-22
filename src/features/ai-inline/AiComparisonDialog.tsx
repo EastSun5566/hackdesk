@@ -5,7 +5,8 @@ import type { EditorView } from '@codemirror/view';
 import { NoteComparisonView } from '@/components/NoteComparisonView';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { acceptAiInline, closeAiComparison, getAiInlineEdit, getAiInlineState } from '@/components/hackmd-live-preview/ai-inline/state';
+
+import { acceptAiInline, closeAiComparison, getAiInlineEdit, getAiInlineState } from './state';
 
 export function AiComparisonDialog({ view, snapshot }: { view: EditorView; snapshot: EditorState }) {
   const input = useMemo(() => {

@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
 import type { DictationEvent } from '@/lib/dictation';
-import type { ElectronActionId } from '@/lib/electron-actions';
-import type { HackDeskCommandPaletteCommand } from '@/lib/electron-api';
+import type { ElectronActionId, HackDeskCommandPaletteCommand } from '@/lib/electron-api';
 import { defaultSettings } from '@/lib/settings';
 
 import {

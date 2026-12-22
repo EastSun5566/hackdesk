@@ -3,7 +3,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { noteEmbeds, type NoteEmbedHost } from './extension';
+import { noteEmbeds, type NoteEmbedHost } from './embed-cards';
 
 function setup(doc: string, describe: NoteEmbedHost['describe']) {
   const host = { describe: vi.fn(describe), open: vi.fn() };

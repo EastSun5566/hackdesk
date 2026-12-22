@@ -4,10 +4,8 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { NoteLinkCandidate } from '@/components/markdown-editor-types';
-
 import { hackmdCompletions } from '.';
-import type { NoteLinksHost } from './note-links';
+import { noteLinksHost, type NoteLinkCandidate, type NoteLinksHost } from './host';
 
 const candidates: NoteLinkCandidate[] = [
   { title: 'Beta plan', detail: '@me/beta', link: 'https://hackmd.io/@me/beta', embedRef: '@me/beta' },
@@ -20,7 +18,7 @@ function setup(doc: string, host: Partial<NoteLinksHost> = {}) {
     state: EditorState.create({
       doc,
       selection: { anchor: doc.length },
-      extensions: [markdown(), hackmdCompletions({ candidates: () => candidates, titleForUrl: async () => null, tags: () => [], userName: () => null, ...host })],
+      extensions: [markdown(), hackmdCompletions(), noteLinksHost.of({ candidates: () => candidates, titleForUrl: async () => null, tags: () => [], userName: () => null, ...host })],
     }),
   });
   return view;
