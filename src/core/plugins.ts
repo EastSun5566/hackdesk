@@ -1,10 +1,10 @@
 import { createCommandRegistry } from './commands';
 import { createComponentRegistry } from './components';
-import type { PluginApi, SlotComponent, ViewComponent } from './plugin-api';
+import type { FenceRenderer, PluginApi, SlotComponent, ViewComponent } from './plugin-api';
 import { parsePluginManifest, type PluginManifest, type PluginSlotEntry, type PluginView } from './plugin-manifest';
 
 /** What the app gives plugins besides what they register. */
-type PluginServices = Omit<PluginApi, 'commands' | 'slots' | 'views'> & {
+type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'slots' | 'views'> & {
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
 };
@@ -44,11 +44,18 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
   const commands = createCommandRegistry(start);
   const slots = createComponentRegistry<PluginSlotEntry, SlotComponent>(start);
   const views = createComponentRegistry<PluginView, ViewComponent>(start);
+  /** By language, as a note writes it. */
+  const fences = createComponentRegistry<{ id: string; title: string }, FenceRenderer>(start);
 
   function add(manifest: PluginManifest) {
+    for (const { language } of manifest.contributes.fences) {
+      const owner = fences.get(language)?.pluginId ?? manifest.id;
+      if (owner !== manifest.id) throw new Error(`fences: ${owner} already shows ${language}.`);
+    }
     commands.addPlugin(manifest);
     slots.addPlugin(manifest.id, manifest.contributes.slots);
     views.addPlugin(manifest.id, manifest.contributes.views);
+    fences.addPlugin(manifest.id, manifest.contributes.fences.map(({ language, title }) => ({ id: language, title })));
   }
 
   /** Removes everything a plugin registered. */
@@ -57,6 +64,7 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
     commands.removePlugin(pluginId);
     slots.removePlugin(pluginId);
     views.removePlugin(pluginId);
+    fences.removePlugin(pluginId);
   }
 
   function start(pluginId: string) {
@@ -79,6 +87,11 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
       commands: {
         handle: (commandId, handler) => commands.handle(pluginId, commandId, handler),
         run: (commandId, args) => (commands.has(commandId) ? commands.run : runAppCommand)(commandId, args),
+      },
+      markdown: {
+        fences: {
+          register: (language, render) => fences.register(pluginId, language, render),
+        },
       },
       slots: {
         render: (entryId, component) => slots.register(pluginId, entryId, component),
@@ -105,5 +118,5 @@ export function loadPlugins({ manifests, entries }: PluginSources, { builtIn, se
     }
   }
 
-  return { commands, slots, views, failures, add, remove };
+  return { commands, slots, views, fences, failures, add, remove };
 }

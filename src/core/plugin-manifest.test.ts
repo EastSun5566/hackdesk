@@ -29,6 +29,7 @@ const wordCount = {
       match: { language: 'markdown' },
       noteType: 'slide',
     }],
+    fences: [{ language: 'words', title: 'Word cloud' }],
   },
   permissions: [],
 };
@@ -47,7 +48,7 @@ describe('plugin manifests', () => {
         api: '1',
         title: 'Empty',
         activation: [],
-        contributes: { commands: [], keybindings: [], slots: [], views: [] },
+        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [] },
         permissions: [],
       });
   });
@@ -92,6 +93,17 @@ describe('plugin manifests', () => {
     const view = { id: 'acme.word-count.section', title: 'Words', match: { language: 'markdown' } };
     expect(parse({ contributes: { ...wordCount.contributes, views: [view] } }))
       .toThrow('contributes.views.0.id: acme.word-count.section is declared twice.');
+  });
+
+  it('names fences by the lowercase word after the backticks, once', () => {
+    const fence = { language: 'word-cloud_2', title: 'Word cloud' };
+    expect(parse({ contributes: { fences: [fence] } })).not.toThrow();
+    for (const language of ['', 'Words', 'word cloud', 'c++']) {
+      expect(parse({ contributes: { fences: [{ ...fence, language }] } }), language)
+        .toThrow('contributes.fences.0.language: Use lowercase letters, digits, - and _.');
+    }
+    expect(parse({ contributes: { fences: [fence, { ...fence, title: 'Again' }] } }))
+      .toThrow('contributes.fences.1.language: word-cloud_2 is declared twice.');
   });
 
   it('binds keys only to the plugin\'s own commands, with keys HackDesk allows', () => {

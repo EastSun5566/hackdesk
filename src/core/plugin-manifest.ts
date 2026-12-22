@@ -4,7 +4,7 @@ import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 
 /**
  * `plugin.json`, as RFC 0001 describes it. Only the parts HackDesk can act on are accepted: a field
- * from the RFC that isn't supported yet (settings, fences, `when`, …) is an error, not silently
+ * from the RFC that isn't supported yet (settings, themes, `requires`, …) is an error, not silently
  * ignored, so a plugin never seems to declare something that does nothing.
  */
 
@@ -63,6 +63,14 @@ const viewSchema = z.strictObject({
   noteType: z.literal('slide').optional(),
 });
 
+/** A code fence the plugin shows as something else, such as a diagram. */
+const fenceSchema = z.strictObject({
+  /** The word after the fence's backticks. HackDesk ignores its case. */
+  language: z.string().max(40).regex(/^[a-z0-9_-]+$/, 'Use lowercase letters, digits, - and _.'),
+  /** What it shows, as in "Rendering Mermaid…". */
+  title: z.string().trim().min(1).max(80),
+});
+
 const manifestSchema = z.strictObject({
   id: pluginIdSchema,
   version: z.string().regex(SEMVER, 'Use a semantic version, like 0.1.0.'),
@@ -76,7 +84,8 @@ const manifestSchema = z.strictObject({
     keybindings: z.array(keybindingSchema).max(200).default([]),
     slots: z.array(slotEntrySchema).max(50).default([]),
     views: z.array(viewSchema).max(50).default([]),
-  }).default({ commands: [], keybindings: [], slots: [], views: [] }),
+    fences: z.array(fenceSchema).max(50).default([]),
+  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [] }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.string()).default([]),
 });
@@ -120,6 +129,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
       ids.add(id);
     });
   }
+
+  const languages = manifest.contributes.fences.map(({ language }) => language);
+  languages.forEach((language, index) => {
+    if (languages.indexOf(language) < index) throw issue(['contributes', 'fences', index, 'language'], `${language} is declared twice.`);
+  });
 
   manifest.contributes.keybindings.forEach((keybinding, index) => {
     if (!manifest.contributes.commands.some((command) => command.id === keybinding.command)) {
