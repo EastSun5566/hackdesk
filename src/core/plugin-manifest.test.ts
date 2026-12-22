@@ -27,7 +27,7 @@ const wordCount = {
       keywords: [],
       icon: 'slides',
       match: { language: 'markdown' },
-      noteType: 'slide',
+      noteType: 'any',
     }],
     fences: [{ language: 'words', title: 'Word cloud' }],
     editors: [],

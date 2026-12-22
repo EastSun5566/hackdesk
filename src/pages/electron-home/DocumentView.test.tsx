@@ -1,5 +1,6 @@
 import { createRef, useLayoutEffect } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { undo } from '@codemirror/commands';
 import { EditorView } from '@codemirror/view';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -30,6 +31,7 @@ function createView() {
 function openNote(text: string, { withEditor = false, key = `draft:${crypto.randomUUID()}` } = {}) {
   const view = createView();
   const onContentChange = vi.fn();
+  const onReveal = vi.fn();
   const panes = (content: string, documentKey: string) => (
     <>
       <DocumentView
@@ -39,6 +41,7 @@ function openNote(text: string, { withEditor = false, key = `draft:${crypto.rand
         documentKey={documentKey}
         state={undefined}
         onContentChange={onContentChange}
+        onReveal={onReveal}
         onStateChange={vi.fn()}
       />
       {withEditor ? <NoteEditor documentKey={documentKey} value={content} onChange={onContentChange} /> : null}
@@ -48,6 +51,7 @@ function openNote(text: string, { withEditor = false, key = `draft:${crypto.rand
   return {
     ...view,
     onContentChange,
+    onReveal,
     editor: () => EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!,
     /** The workspace passes the note's text back, or a new one. */
     pass: (content: string, documentKey = key) => rendered.rerender(panes(content, documentKey)),
@@ -99,6 +103,7 @@ describe('a note in a view', () => {
         documentKey={null}
         state={undefined}
         onContentChange={onContentChange}
+        onReveal={vi.fn()}
         onStateChange={vi.fn()}
       />,
     );
@@ -149,7 +154,57 @@ describe('a note in a view', () => {
     expect(() => edit({ from: 9, insert: '!' })).toThrow(RangeError);
     const last = current();
     unmount();
-    expect(() => last.edit({ from: 0, insert: '!' })).toThrow('The view is closed, so it can no longer edit its note.');
+    expect(() => last.edit({ from: 0, insert: '!' })).toThrow('The view is closed, so it can no longer use its note.');
     expect(onContentChange).not.toHaveBeenCalled();
+  });
+
+  it('takes back what the view did with the editor\'s undo keys, and makes it again', () => {
+    const { current, edit, editor } = openNote('one two', { withEditor: true });
+    const press = (key: string, modifiers: object = { ctrlKey: true }) => (
+      fireEvent.keyDown(screen.getByRole('region', { name: 'Board' }), { key, ...modifiers })
+    );
+    edit({ from: 0, insert: '# ' });
+    act(() => editor().dispatch({ changes: { from: 9, insert: '!' } }));
+    expect(press('z')).toBe(false);
+    expect(current().text).toBe('one two!');
+    expect(editor().state.doc.toString()).toBe('one two!');
+    press('Z', { ctrlKey: true, shiftKey: true });
+    expect(current().text).toBe('# one two!');
+    press('z', { metaKey: true });
+    press('y');
+    expect(current().text).toBe('# one two!');
+    press('z', { ctrlKey: true, altKey: true });
+    expect(current().text).toBe('# one two!');
+  });
+
+  it('leaves the undo keys to a text field in the view, and to a view that took them', () => {
+    const { current, edit } = openNote('text');
+    edit({ from: 0, insert: '# ' });
+    const region = screen.getByRole('region', { name: 'Board' });
+    const field = globalThis.document.createElement('input');
+    region.querySelector('pre')!.after(field);
+    expect(fireEvent.keyDown(field, { key: 'z', ctrlKey: true })).toBe(true);
+    const own = region.querySelector('pre')!;
+    own.addEventListener('keydown', (event) => event.preventDefault());
+    fireEvent.keyDown(own, { key: 'z', ctrlKey: true });
+    expect(current().text).toBe('# text');
+    field.remove();
+  });
+
+  it('lets an editor beside it take back what the view did', () => {
+    const { current, edit, editor } = openNote('one two', { withEditor: true });
+    edit({ from: 0, insert: '# ' });
+    act(() => void undo(editor()));
+    expect(current().text).toBe('one two');
+  });
+
+  it('shows the line of a position in the editor, until it closes', () => {
+    const { current, onReveal, unmount } = openNote('one\n## two\nthree');
+    current().reveal(6);
+    expect(onReveal.mock.calls).toEqual([[{ from: 4, to: 10, text: '## two' }]]);
+    expect(() => current().reveal(99)).toThrow(RangeError);
+    const last = current();
+    unmount();
+    expect(() => last.reveal(0)).toThrow('The view is closed');
   });
 });

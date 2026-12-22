@@ -68,7 +68,7 @@ A view shows a whole note in its tab, in place of the editor. Declare it in `plu
 ```
 
 and register its component in `ui.tsx`. HackDesk adds the command "Show Outline", which also goes back to the editor.
-With `"noteType": "slide"`, notes with `type: slide` get a button for it, too:
+With `"noteType": "slide"`, notes with `type: slide` get a button for it, too; with `"noteType": "any"`, every note does:
 
 ```tsx
 export default definePlugin((hd) => {
@@ -90,7 +90,11 @@ const task = document.text.indexOf('- [ ]');
 ```
 
 Positions are in `document.text`, also in a list of edits. When the note has changed since the view was drawn, HackDesk
-moves the edit to where that text is now.
+moves the edit to where that text is now. Undo and redo keys work in every view without code for it: each call of
+`document.edit` is one step.
+
+`document.reveal(position)` goes to that place in the note's editor: the one in another pane, or else the editor comes
+back in this tab.
 
 A plugin can show a code fence as something else, such as a chart. Declare its language in `plugin.json`:
 
@@ -141,7 +145,7 @@ place. This is proposed API (`hd.proposed.editors`), only for built-in plugins.
 
 `@hackdesk/plugin` is the only part of HackDesk a plugin may import; a lint rule refuses the rest. It is
 `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a command) and
-`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view, `hackdesk.palette` a list,
+`hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view, `hackdesk.outline` a view that edits, `hackdesk.palette` a list,
 `hackdesk.markdown` has fences and `hackdesk.editor` is the editor.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off

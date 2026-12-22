@@ -122,13 +122,13 @@ export const NoteEditor = forwardRef<Editor | null, NoteEditorProps>(function No
   const connect = useNoteDocument({ documentKey, value, onChange });
   const [editor, setEditor] = useState<Editor | null>(null);
   const register = useCallback<EditorHost['register']>((element, next) => {
-    const unregister = registerEditor(element, next);
+    const unregister = registerEditor(element, next, documentKey);
     setEditor(next);
     return () => {
       unregister();
       setEditor(null);
     };
-  }, []);
+  }, [documentKey]);
   useImperativeHandle<Editor | null, Editor | null>(ref, () => editor, [editor]);
 
   return (

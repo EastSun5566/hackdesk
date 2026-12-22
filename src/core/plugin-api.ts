@@ -41,8 +41,16 @@ export type ViewDocument = PluginDocument & {
    * Positions are in this object's `text`. That stays so with several edits, and when the note has
    * changed since: HackDesk moves each edit over what it didn't know about. Throws when a position is
    * outside `text`, or once the view is closed.
+   *
+   * Undo and redo keys in the view take each call back and make it again. HackDesk does that itself;
+   * a text field in the view keeps its own undo.
    */
   edit: (edits: TextEdit | TextEdit[]) => void;
+  /**
+   * Shows the line at `position`, which is in `text`, in the note's editor: the one in another pane,
+   * or else the editor comes back in this tab. Throws as `edit` does.
+   */
+  reveal: (position: number) => void;
 };
 
 /** What a section in Note Details gets. It is mounted again for each note. */

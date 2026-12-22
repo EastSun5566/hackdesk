@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_SIDE_PADDING } from '@/lib/editor-content-layout';
 import { toast } from '@/components/ui/toast';
 import { openDocument } from '@/core/documents/open-documents';
+import { registerEditor } from '@/core/editors';
 import type { ViewComponent } from '@/core/plugin-api';
 import type { DocumentSummary, NoteComment } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
@@ -14,6 +15,7 @@ import {
   expectMenuReturnsFocus,
   expectToolbarRovingFocus,
 } from '@/test/accessibility-contracts';
+import { createFakeEditor } from '@/test/fake-editor';
 
 import { TeamNameLookupContext } from './NoteSummaryCard';
 import { DocumentDetail, type DocumentDetailActions, type DocumentDetailProps } from './DocumentDetail';
@@ -29,6 +31,8 @@ const markdownEditorReady = vi.hoisted(() => ({ current: true }));
 const markdownEditorInsertText = vi.hoisted(() => vi.fn());
 const markdownEditorOpenSearch = vi.hoisted(() => vi.fn());
 const markdownEditorRevealText = vi.hoisted(() => vi.fn(() => true));
+const markdownEditorRevealRange = vi.hoisted(() => vi.fn(() => true));
+const markdownEditorSetCursor = vi.hoisted(() => vi.fn());
 const markdownEditorMounts = vi.hoisted(() => ({ nextId: 0 }));
 
 vi.mock('./built-in-plugins', async (importOriginal) => {
@@ -37,12 +41,14 @@ vi.mock('./built-in-plugins', async (importOriginal) => {
     <>
       <button type="button" onClick={() => setState({ row: 2 })}>{`Board of ${document.text} at ${JSON.stringify(state)}`}</button>
       <button type="button" onClick={() => document.edit({ from: 0, insert: '# ' })}>Make it a heading</button>
+      <button type="button" onClick={() => document.reveal(document.text.length)}>Go to the end</button>
     </>
   );
   return {
     ...await importOriginal<typeof import('./built-in-plugins')>(),
     documentViews: [
       { id: 'acme.a.board', title: 'Board', noteType: 'slide', Component: Board },
+      { id: 'acme.a.any', title: 'Map', noteType: 'any', Component: Board },
       { id: 'acme.a.lazy', title: 'Late board', Component: lazy(async () => ({ default: Board })) },
       { id: 'acme.b.broken', title: 'Broken', Component: () => { throw new Error('boom'); } },
     ],
@@ -76,6 +82,8 @@ vi.mock('./NoteEditor', async () => {
         insertText: markdownEditorInsertText,
         openSearch: markdownEditorOpenSearch,
         revealText: markdownEditorRevealText,
+        revealRange: markdownEditorRevealRange,
+        setCursor: markdownEditorSetCursor,
       }) : null);
 
       return (
@@ -284,6 +292,54 @@ describe('DocumentDetail', () => {
       expect(screen.getByRole('button', { name: 'Show Board' })).toHaveAttribute('aria-pressed', 'true');
       fireEvent.click(screen.getByRole('button', { name: 'Show Board' }));
       expect(props.actions.onShowView).toHaveBeenLastCalledWith(null);
+    });
+
+    it('offers a view for any note on every note', () => {
+      const { props } = renderDocumentDetail({ documentState: { uri, content: '# Note' } });
+      const button = screen.getByRole('button', { name: 'Show Map' });
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      fireEvent.click(button);
+      expect(props.actions.onShowView).toHaveBeenLastCalledWith('acme.a.any');
+    });
+
+    it('goes back to the editor to show a line, which then has the keyboard', () => {
+      const documentState = { uri, documentKey: 'note:alone', content: 'one\ntwo', view: 'acme.a.board' };
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({ documentState });
+      fireEvent.click(screen.getByRole('button', { name: 'Go to the end' }));
+      expect(props.actions.onShowView).toHaveBeenLastCalledWith(null);
+      expect(markdownEditorSetCursor).not.toHaveBeenCalled();
+      rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, view: undefined } });
+      expect(markdownEditorSetCursor.mock.calls).toEqual([[4]]);
+      expect(markdownEditorRevealRange.mock.calls).toEqual([[4, 7, 'two']]);
+      expect(markdownEditorFocus).toHaveBeenCalled();
+    });
+
+    it('shows a line in the note\'s editor in another pane, and stays', () => {
+      const { props } = renderDocumentDetail({ documentState: { uri, documentKey: 'note:beside', content: '# One', view: 'acme.a.board' } });
+      const editorOfNote = (key: string) => {
+        const editor = createFakeEditor({ setCursor: vi.fn(), revealRange: vi.fn(() => true), focus: vi.fn() });
+        onTestFinished(registerEditor(document.createElement('div'), editor, key));
+        return editor;
+      };
+      const other = editorOfNote('note:other');
+      const beside = editorOfNote('note:beside');
+      fireEvent.click(screen.getByRole('button', { name: 'Go to the end' }));
+      expect(beside.setCursor.mock.calls).toEqual([[0]]);
+      expect(beside.revealRange.mock.calls).toEqual([[0, 5, '# One']]);
+      expect(beside.focus).not.toHaveBeenCalled();
+      expect(other.setCursor).not.toHaveBeenCalled();
+      expect(props.actions.onShowView).not.toHaveBeenCalled();
+    });
+
+    it('can still undo what a view did after going to the editor and back', () => {
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({ documentState: { uri, documentKey: 'note:back', content: 'Text', view: 'acme.a.board' } });
+      const show = (content: string, view?: string) => rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, content, view } });
+      fireEvent.click(screen.getByRole('button', { name: 'Make it a heading' }));
+      show('# Text');
+      expect(screen.getByLabelText('Markdown editor')).toBeVisible();
+      show('# Text, longer', 'acme.a.board');
+      fireEvent.keyDown(screen.getByRole('region', { name: 'Board' }), { key: 'z', ctrlKey: true });
+      expect(props.actions.onContentChange).toHaveBeenLastCalledWith('Text, longer');
     });
 
     it('shows the note in its view with what the view kept, and the editor when the view is gone', () => {
