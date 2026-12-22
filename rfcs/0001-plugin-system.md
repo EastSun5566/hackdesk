@@ -333,9 +333,9 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 | --- | --- | --- |
 | `hd.proposed.hackmd` | main | `accounts()` lists the signed-in accounts, without their tokens. `signIn()` opens the core's own sign-in dialog, and `signOut(accountId)` deletes the token. `request(accountId, { method, path, body })` sends a request to the HackMD API: the core adds the token, accepts only a path on the HackMD API, and returns the status, body and the headers the plugin needs, such as `ETag`. |
 
-Unlike other proposed API, this is for `hackdesk.hackmd` alone, in development builds too, and it won't become v1 API.
-Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`: operations on notes, folders and teams, not
-`request`.
+`hackdesk.hackmd` gets this API in every build, releases included. No other plugin gets it, not even in a development
+build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:
+operations on notes, folders and teams, not `request`.
 
 ## Loading and reloading
 
@@ -424,8 +424,8 @@ The same notes open on hackmd.io, so plugins may change how a note looks in Hack
 - `@hackdesk/plugin` holds the types and `definePlugin`. `plugin.json` names the major API version (`"api": "1"`).
 - Within `v1`, nothing is removed or changed incompatibly. A breaking change is `v2`, and HackDesk keeps loading `v1`
   plugins for at least two minor releases after `v2` ships.
-- Proposed API lives under `hd.proposed` and works only in built-in plugins and development builds.
-  `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
+- Proposed API lives under `hd.proposed`. Built-in plugins can use it in every build; other plugins can use it only in
+  development builds. `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
 
 ## Plan
 
