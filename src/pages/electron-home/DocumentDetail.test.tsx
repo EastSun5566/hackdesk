@@ -227,6 +227,19 @@ describe('DocumentDetail', () => {
     expect(onRevealFolder).toHaveBeenLastCalledWith([]);
   });
 
+  it('shows Present in the header of a slide note only, and presents its unsaved text', () => {
+    const onPresent = vi.fn();
+    const content = '---\ntype: slide\n---\n\n# Deck, edited';
+    const { props, rerenderDocumentDetail } = renderDocumentDetail({ actions: { onPresent }, documentState: { content } });
+    fireEvent.click(screen.getByRole('button', { name: 'Present' }));
+    expect(onPresent).toHaveBeenCalledWith({ title: 'Hello', content });
+
+    rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, content: '# Not a deck' } });
+    expect(screen.queryByRole('button', { name: 'Present' })).toBeNull();
+    rerenderDocumentDetail({ ...props, documentState: { ...props.documentState, content: '# Deck', document: documentSummary({ publishType: 'slide' }) } });
+    expect(screen.getByRole('button', { name: 'Present' })).toBeVisible();
+  });
+
   it('gives a Local Vault note\'s folders their vault paths as IDs', () => {
     const onRevealFolder = vi.fn();
     renderDocumentDetail({
