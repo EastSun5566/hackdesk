@@ -31,6 +31,7 @@ import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getLocalVaults, getLocalWorkspaces } from '@/lib/settings';
 
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
+import { usePluginCommands } from './electron-home/usePluginCommands';
 import { ElectronHomeWorkspace, NOTE_NAVIGATOR_PANEL_ID } from './electron-home/ElectronHomeWorkspace';
 import { readNewTabOpens } from './electron-home/new-tab-preference';
 import { useSplitStatusLine } from './electron-home/split-status-line-preference';
@@ -1183,6 +1184,12 @@ export function Home() {
     return true;
   }, [switchWorkspaceScope, workspaceNavigation.pinnedTeams]);
 
+  const pluginCommands = usePluginCommands({
+    shortcuts: settings?.shortcuts,
+    characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
+    platform: api?.platform ?? navigator.platform,
+  });
+
   useWorkbenchShortcuts({
     activeFinderState,
     closeTransientLayer: closeTopOverlay,
@@ -1192,8 +1199,10 @@ export function Home() {
     openPalette,
     openLeaderMenu,
     platform: api?.platform ?? navigator.platform,
+    pluginShortcuts: pluginCommands.shortcuts,
     refreshWorkspace,
     runAction: runShortcutAction,
+    runPluginCommand: pluginCommands.run,
     selectedFolderId,
     setFinderState,
     setSelectedFolderId,
@@ -1385,6 +1394,9 @@ export function Home() {
       onConnectHackmd: openHackmdTokenSetup,
       onMoveNoteToFolder: moveSelectedNoteToFolder,
       onOpenSettingsTab: openSettingsTab,
+      pluginCommands: pluginCommands.commands,
+      pluginShortcuts: pluginCommands.shortcuts,
+      onRunPluginCommand: pluginCommands.run,
     },
     overlayControls,
     displayScope,

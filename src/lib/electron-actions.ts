@@ -1085,12 +1085,19 @@ export const DEFAULT_ACTION_KEYBINDINGS = ELECTRON_ACTIONS.reduce((acc, action) 
   return acc;
 }, {} as Partial<Record<ElectronActionId, string>>);
 
+const ACTION_IDS = new Set<string>(ELECTRON_ACTIONS.map((action) => action.id));
+
+/** Saved shortcuts of actions that exist; others (a plugin's, or a removed action's) are ignored here. */
+function liveActionShortcuts(shortcuts: ShortcutOverrides) {
+  return Object.fromEntries(Object.entries(shortcuts).filter(([id]) => ACTION_IDS.has(id)));
+}
+
 export function resolveWorkbenchShortcut(actionId: ElectronActionId, shortcuts: ShortcutOverrides | undefined, characterShortcutsEnabled = true) {
   if (!characterShortcutsEnabled && getElectronAction(actionId).keyboardContext === 'character' && shortcuts?.[actionId] === undefined) return 'none';
   const resolved = resolveActionShortcut(actionId, DEFAULT_ACTION_KEYBINDINGS, shortcuts);
   // A default added after someone saved the same keys for another action yields to their choice.
   if (resolved && shortcuts && shortcuts[actionId] === undefined
-    && ['darwin', 'win32'].some(platform => getShortcutConflicts(actionId, resolved, shortcuts, {}, platform).length > 0)) return 'none';
+    && ['darwin', 'win32'].some(platform => getShortcutConflicts(actionId, resolved, liveActionShortcuts(shortcuts), {}, platform).length > 0)) return 'none';
   return resolved;
 }
 

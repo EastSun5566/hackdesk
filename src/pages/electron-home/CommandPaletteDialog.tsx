@@ -1,6 +1,7 @@
 import { useContext, useMemo, useRef } from 'react';
 import { ActionShortcutContext } from './ActionShortcutContext';
 import {
+  Puzzle,
   BookOpen,
   Copy,
   FolderInput,
@@ -90,6 +91,7 @@ import {
   getCommandPaletteActions,
   type ElectronActionContext,
 } from '@/lib/electron-actions';
+import type { PluginCommand } from '@/core/commands';
 import type { ElectronActionId } from '@/lib/electron-api';
 import {
   getQuickOpenActionResults,
@@ -102,7 +104,7 @@ import {
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { fuzzySearch } from '@/lib/fuzzy-search';
 import type { FolderTree as HackmdFolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
-import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
+import { displayShortcutConfig, type ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 import type { ThemeMode, ThemePreset, ThemePresetId } from '@/lib/themes';
 
 import type { CommandPaletteState, WorkspaceScope } from './types';
@@ -345,6 +347,15 @@ function listAllCommands() {
   ];
 }
 
+function searchPluginCommands(commands: readonly PluginCommand[], query: string) {
+  return query.trim()
+    ? fuzzySearch([...commands], query, {
+        primary: (command) => command.title,
+        secondary: (command) => [command.pluginTitle, command.id],
+      })
+    : commands;
+}
+
 export function CommandPaletteDialog({
   state,
   context,
@@ -358,9 +369,12 @@ export function CommandPaletteDialog({
   themePresetId,
   themePresets,
   shortcuts,
+  pluginCommands = [],
+  pluginShortcuts,
   platform = navigator.platform,
   onStateChange,
   onRunAction,
+  onRunPluginCommand,
   onConnectHackmd,
   onMoveNoteToFolder,
   onOpenSettingsTab,
@@ -384,9 +398,13 @@ export function CommandPaletteDialog({
   themePresetId: ThemePresetId;
   themePresets: ThemePreset[];
   shortcuts?: ShortcutOverrides;
+  /** Commands that plugins declare, and the key each one answers to. */
+  pluginCommands?: readonly PluginCommand[];
+  pluginShortcuts?: ReadonlyMap<string, string>;
   platform?: string;
   onStateChange: (state: CommandPaletteState) => void;
   onRunAction: (actionId: ElectronActionId) => void;
+  onRunPluginCommand?: (commandId: string) => void;
   onConnectHackmd: () => void;
   onMoveNoteToFolder: (folder: QuickOpenFolderResult) => void;
   onOpenSettingsTab: (tab: SettingsTab) => void;
@@ -430,6 +448,7 @@ export function CommandPaletteDialog({
       ? getQuickOpenActionResults(getCommandPaletteActions(), search, undefined, (action) => getActionLabel(action, context))
       // Nothing typed yet: every command, everyday ones first.
       : listAllCommands();
+  const pluginResults = state.open && isCommands && onRunPluginCommand ? searchPluginCommands(pluginCommands, search) : [];
   const accountResults = state.open && hasQuery && isCommands ? getAccountCommands(search, hasHackmdApiToken) : [];
   const settingsResults = state.open && hasQuery && isCommands ? getSettingsCommands(search) : [];
   const themeModeResults = state.open && hasQuery && isCommands ? getThemeModeCommands(search, themeMode) : [];
@@ -605,6 +624,25 @@ export function CommandPaletteDialog({
                     />
                   );
                 })}
+              </CommandGroup>
+            ) : null}
+
+            {pluginResults.length > 0 ? (
+              <CommandGroup heading="Plugins" variant="palette">
+                {pluginResults.map((command) => (
+                  <PaletteItem
+                    key={`plugin:${command.id}`}
+                    value={`${command.title} ${command.pluginTitle} ${command.id}`}
+                    onSelect={() => {
+                      onRunPluginCommand?.(command.id);
+                      closePalette();
+                    }}
+                    icon={<Puzzle className="h-4 w-4" />}
+                    title={<HighlightedText text={command.title} query={trimmedSearch} />}
+                    meta={command.pluginTitle}
+                    shortcut={displayShortcutConfig(pluginShortcuts?.get(command.id), platform) || undefined}
+                  />
+                ))}
               </CommandGroup>
             ) : null}
 

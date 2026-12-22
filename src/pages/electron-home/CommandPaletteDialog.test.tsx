@@ -317,6 +317,28 @@ describe('CommandPaletteDialog', () => {
     expect(onRunAction).not.toHaveBeenCalled();
   });
 
+  it('lists plugin commands with their plugin and key, finds them by plugin, and runs them', () => {
+    const onRunPluginCommand = vi.fn();
+    const onStateChange = vi.fn();
+    const pluginCommands = [
+      { id: 'acme.word-count.show', title: 'Show word count', pluginId: 'acme.word-count', pluginTitle: 'Word count' },
+      { id: 'acme.board.add-card', title: 'Add card', pluginId: 'acme.board', pluginTitle: 'Board' },
+    ];
+    const pluginShortcuts = new Map([['acme.word-count.show', 'mod+shift+w']]);
+    const { rerender } = renderPalette({ pluginCommands, pluginShortcuts, onRunPluginCommand, onStateChange });
+
+    const plugins = screen.getByRole('group', { name: 'Plugins' });
+    expect(within(plugins).getAllByRole('option').map((option) => option.textContent))
+      .toEqual(['Show word countWord count⇧⌘W', 'Add cardBoard']);
+
+    rerender({ state: { mode: 'commands', open: true, search: 'board' } });
+    expect(within(screen.getByRole('group', { name: 'Plugins' })).getAllByRole('option')).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('option', { name: /^Add card/ }));
+    expect(onRunPluginCommand).toHaveBeenCalledWith('acme.board.add-card');
+    expect(onStateChange).toHaveBeenLastCalledWith({ mode: 'commands', open: false, search: '' });
+  });
+
   it('runs Emacs and experimental Kakoune editor mode commands', () => {
     const onRunAction = vi.fn();
     renderPalette({

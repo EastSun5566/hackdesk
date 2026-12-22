@@ -56,6 +56,18 @@ describe('settings helpers', () => {
       appIcon: defaultSettings.appIcon,
     });
   });
+  it('keeps saved shortcuts of commands it does not know and drops only a damaged one', () => {
+    expect(parseStoredSettings(JSON.stringify({
+      title: 'Workspace',
+      shortcuts: {
+        'acme.word-count.show': 'mod+shift+w',
+        'removed-action': 'mod+j',
+        'open-command-palette': 'j',
+        'Not A Command': 'mod+k',
+      },
+    })).shortcuts).toEqual({ 'acme.word-count.show': 'mod+shift+w', 'removed-action': 'mod+j' });
+  });
+
   it('opens at login with a window unless background start is chosen, and drops a damaged startup section', () => {
     expect(defaultSettings.startup).toEqual({ startInBackground: false });
     expect(parseStoredSettings(JSON.stringify({ startup: { startInBackground: true } })).startup)
@@ -323,12 +335,24 @@ describe('settings helpers', () => {
       'open-quick-open': 'none',
     });
 
+    // A command that no longer exists, or a plugin's, keeps its shortcut (RFC 0001, Keys).
+    expect(parseSettings(JSON.stringify({
+      title: 'Workspace',
+      shortcuts: {
+        'removed-action': 'mod+j',
+        'acme.word-count.show': 'mod+shift+w',
+      },
+    })).shortcuts).toEqual({
+      'removed-action': 'mod+j',
+      'acme.word-count.show': 'mod+shift+w',
+    });
+
     expect(() => parseSettings(JSON.stringify({
       title: 'Workspace',
       shortcuts: {
-        'not-real': 'mod+j',
+        'Not A Command': 'mod+j',
       },
-    }))).toThrow('Unknown shortcut action');
+    }))).toThrow();
 
     expect(() => parseSettings(JSON.stringify({
       title: 'Workspace',

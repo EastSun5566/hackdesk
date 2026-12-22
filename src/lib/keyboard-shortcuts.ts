@@ -1,6 +1,7 @@
 import type { ElectronActionId } from './electron-api';
 
-export type ShortcutOverrides = Partial<Record<ElectronActionId, string>>;
+/** Keyed by a HackDesk action id or a plugin command id. */
+export type ShortcutOverrides = Partial<Record<string, string>>;
 
 export type ParsedShortcut = {
   key: string;
