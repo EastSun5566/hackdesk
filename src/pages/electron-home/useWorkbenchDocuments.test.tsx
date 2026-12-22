@@ -423,6 +423,24 @@ describe('useWorkbenchDocuments', () => {
       .toMatchObject({ content: 'Next body', baseContent: 'Saved body' });
   });
 
+  it('leaves nothing unsaved when an edit to a note with Windows line endings is undone', () => {
+    const tab = createTab();
+    const updateDraft = vi.fn();
+    const windows = createDocument({ content: 'One\r\nTwo' });
+    const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
+      tabs: { [tab.tabId]: tab },
+      readLatestDocument: () => ({ source: 'remote', data: windows }),
+      updateDraft,
+    })));
+
+    result.current.handleDocumentContentChange(tab, 'One\nTwo!');
+    const edited = updateDraft.mock.calls[0][1](undefined);
+    expect(edited).toMatchObject({ content: 'One\nTwo!', baseContent: 'One\r\nTwo' });
+
+    result.current.handleDocumentContentChange(tab, 'One\nTwo');
+    expect(updateDraft.mock.calls[1][1](edited)).toMatchObject({ content: 'One\r\nTwo', baseContent: 'One\r\nTwo' });
+  });
+
   describe('unavailable original notes', () => {
     const tab = createTab({ teamPath: LOCAL_VAULT_TEAM_PATH });
     const key = getNoteIdentityKey({ id: tab.noteId, teamPath: tab.teamPath });

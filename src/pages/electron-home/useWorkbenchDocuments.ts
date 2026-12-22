@@ -113,11 +113,14 @@ export function useWorkbenchDocuments({
     (current: NoteDocumentDraft | undefined): NoteDocumentDraft => {
       const document = (current ? undefined : documentFromResult(tab, readLatestDocument?.(getTabIdentity(tab)))) ?? fallback;
       const baseRevision = current?.baseRevision ?? getLocalRevision(document) ?? undefined;
+      const baseContent = current?.baseContent ?? document.content;
+      const content = change.content ?? current?.content ?? document.content;
       return {
         title: change.title ?? current?.title ?? document.title,
-        content: change.content ?? current?.content ?? document.content,
+        // The editor writes every line ending as \n, so an edit undone in a Windows file is the file's text again.
+        content: content === baseContent.replace(/\r\n?/g, '\n') ? baseContent : content,
         baseTitle: current?.baseTitle ?? document.title,
-        baseContent: current?.baseContent ?? document.content,
+        baseContent,
         ...(baseRevision ? { baseRevision } : {}),
       };
     }
