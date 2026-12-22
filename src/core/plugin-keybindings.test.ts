@@ -29,6 +29,13 @@ describe('plugin shortcuts', () => {
     expect(resolvePluginShortcuts({ ...base, takenShortcuts: ['cmd+shift+y'] }).has('acme.a.run')).toBe(false);
   });
 
+  it('gives a key the user assigned twice to one command, and never one a HackDesk action has', () => {
+    expect(resolvePluginShortcuts({ ...base, overrides: { 'acme.a.run': 'mod+shift+o', 'acme.b.run': 'mod+shift+o' } }))
+      .toEqual(new Map([['acme.a.run', 'mod+shift+o']]));
+    expect(resolvePluginShortcuts({ ...base, overrides: { 'acme.a.run': 'mod+k' } }))
+      .toEqual(new Map([['acme.b.run', 'mod+shift+u']]));
+  });
+
   it('lets the user turn a plugin key off, and ignores keys saved for commands that are gone', () => {
     expect(resolvePluginShortcuts({ ...base, overrides: { 'acme.a.run': 'none', 'acme.gone.run': 'mod+shift+u' } }))
       .toEqual(new Map([['acme.b.run', 'mod+shift+u']]));

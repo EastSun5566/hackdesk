@@ -135,6 +135,28 @@ describe('loading plugins', () => {
     expect(commands.has('acme.a.run')).toBe(false);
   });
 
+  it('runs the code of a plugin that is removed and added again', async () => {
+    let version = 1;
+    const { commands } = loadPlugins({
+      manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
+      entries: {
+        '/plugins/acme.a/ui.ts': async () => ({
+          default: (hd: PluginApi) => {
+            const loaded = version;
+            hd.commands.handle('acme.a.run', () => `version ${loaded}`);
+          },
+        }),
+      },
+    }, { builtIn: false });
+    await expect(commands.run('acme.a.run')).resolves.toBe('version 1');
+
+    version = 2;
+    commands.removePlugin('acme.a');
+    commands.addPlugin(parsePluginManifest(manifest('acme.a', ['run']), { builtIn: false }));
+
+    await expect(commands.run('acme.a.run')).resolves.toBe('version 2');
+  });
+
   it('refuses a plugin that is already loaded', () => {
     const { commands } = loadPlugins({
       manifests: { '/plugins/acme.a/plugin.json': manifest('acme.a', ['run']) },
