@@ -37,20 +37,12 @@ function message(error: unknown) {
 export function loadPlugins({ manifests, entries }: PluginSources, { builtIn }: { builtIn: boolean }) {
   const failures: PluginFailure[] = [];
   const entryByPlugin = new Map(Object.entries(entries).map(([path, load]) => [folderOf(path), load]));
-  const activations = new Map<string, Promise<void>>();
 
-  const commands = createCommandRegistry((pluginId) => {
-    let activation = activations.get(pluginId);
-    if (!activation) {
-      activation = activate(pluginId).catch((error: unknown) => {
-        commands.removePlugin(pluginId);
-        failures.push({ plugin: pluginId, error: `Could not start: ${message(error)}` });
-        throw error;
-      });
-      activations.set(pluginId, activation);
-    }
-    return activation;
-  });
+  const commands = createCommandRegistry((pluginId) => activate(pluginId).catch((error: unknown) => {
+    commands.removePlugin(pluginId);
+    failures.push({ plugin: pluginId, error: `Could not start: ${message(error)}` });
+    throw error;
+  }));
 
   async function activate(pluginId: string) {
     const load = entryByPlugin.get(pluginId);
