@@ -79,6 +79,7 @@ vi.mock('./DocumentDetail', async () => {
           data-focus-zone={layout.focusZone ?? undefined}
           data-inspector-collapsed={String(layout.inspectorCollapsed)}
           data-editor-key={editorKey}
+          data-document-key={documentState.documentKey}
           data-mount-id={mountId}
           data-search-request={layout.searchRequestId}
           data-share-open={String(layout.shareOpen)}
@@ -412,6 +413,21 @@ describe('DocumentWorkspace', () => {
 
     expect(props.onFocusPane).toHaveBeenCalledWith('pane-a');
     expect(props.onFocusPane).toHaveBeenCalledWith('pane-b');
+  });
+
+  it('gives panes of one note the same document, and panes of two notes their own', () => {
+    const documentKeys = () => ['Left note', 'Right note'].map((title) => (
+      screen.getByTestId(`document-detail-${title}`).getAttribute('data-document-key')
+    ));
+    const props = createWorkspaceProps();
+    const { rerender } = render(<DocumentWorkspace {...props} />);
+    expect(documentKeys()).toEqual(['note:personal:tab-a-note', 'note:personal:tab-b-note']);
+
+    rerender(<DocumentWorkspace {...props} getPaneView={(candidate) => {
+      const view = createView(candidate);
+      return { ...view, activeTab: view.activeTab && { ...view.activeTab, noteId: 'same-note' } };
+    }} />);
+    expect(documentKeys()).toEqual(['note:personal:same-note', 'note:personal:same-note']);
   });
 
   it('labels the split pane resize separator', () => {

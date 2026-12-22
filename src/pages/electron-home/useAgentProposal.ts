@@ -7,16 +7,6 @@ import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { PendingAgentProposal } from './AgentProposalDialog';
 import type { OpenNoteTab } from './note-workspace';
 
-/** The one span that differs between two texts, as a single change: text before and after it stays. */
-export function minimalChange(before: string, after: string) {
-  let start = 0;
-  const shorter = Math.min(before.length, after.length);
-  while (start < shorter && before[start] === after[start]) start += 1;
-  let end = 0;
-  while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
-  return { from: start, to: before.length - end, insert: after.slice(start, after.length - end) };
-}
-
 /**
  * A coding agent's proposal for an open tab: shown for review only while the tab still has the text
  * the agent read, one at a time, and applied only while the tab still has that text.

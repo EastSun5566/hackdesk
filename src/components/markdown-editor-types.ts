@@ -74,6 +74,10 @@ export type MarkdownEditorProps = {
   localImageContext?: LocalImageContext | null;
   editorMode?: EditorMode;
   initialRevealText?: string | null;
+  /**
+   * Names the note, so all its editors work on one document. Without it the text is this editor's own.
+   */
+  documentKey?: string | null;
   value: string;
   onChange: (value: string) => void;
   /**

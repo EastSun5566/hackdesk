@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 
 import type { OpenNoteTab } from './note-workspace';
-import { minimalChange, useAgentProposal } from './useAgentProposal';
+import { useAgentProposal } from './useAgentProposal';
 
 const tab: OpenNoteTab = { tabId: 'tab-1', noteId: 'n1', teamPath: null, title: 'Plan', shortId: null, updatedAtMillis: null };
 const blank: OpenNoteTab = { kind: 'blank', tabId: 'blank-1', title: 'New Tab' };
@@ -25,22 +25,6 @@ function setup(initialContent = '# Plan\n\nold') {
   }));
   return { ...hook, api, contents, revealTab, applyContent };
 }
-
-describe('minimal change', () => {
-  it('replaces only the span that differs', () => {
-    expect(minimalChange('# Plan\n\nold text', '# Plan\n\nnew text')).toEqual({ from: 8, to: 11, insert: 'new' });
-    expect(minimalChange('abc', 'abXc')).toEqual({ from: 2, to: 2, insert: 'X' });
-    expect(minimalChange('aaa', 'aa')).toEqual({ from: 2, to: 3, insert: '' });
-    expect(minimalChange('', 'new')).toEqual({ from: 0, to: 0, insert: 'new' });
-  });
-
-  it('turns the old text into the new text', () => {
-    for (const [before, after] of [['aaaa', 'aa'], ['abcabc', 'abc'], ['x', 'xyx'], ['same', 'same']]) {
-      const { from, to, insert } = minimalChange(before, after);
-      expect(before.slice(0, from) + insert + before.slice(to), `${before} → ${after}`).toBe(after);
-    }
-  });
-});
 
 describe('agent proposal', () => {
   it('shows a proposal for a tab with the text the agent read, and brings the tab forward', () => {

@@ -3,6 +3,8 @@ import { readEditorNavigationKeymap } from '@/lib/editor-navigation-keymap';
 import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
 
+import { openDocument } from '@/core/documents/open-documents';
+
 import { HackmdMarkdownEditorCore } from './HackmdMarkdownEditorCore';
 
 const deferredVimModule = vi.hoisted(() => {
@@ -65,5 +67,80 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
     const view = EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!;
     expect(view.state.doc.toString()).toBe('One\nTwo');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  /** Two editors of one note, whose owner never passes the text back, so only the document connects them. */
+  function renderTwoEditors(value: string) {
+    const onChange = vi.fn();
+    const editors = (keys: string[], text = value) => (
+      <>{keys.map((key, index) => <HackmdMarkdownEditorCore key={index} documentKey={key} value={text} onChange={onChange} />)}</>
+    );
+    const rendered = render(editors(['note:a', 'note:a']));
+    const views = () => screen.getAllByTestId('hackmd-markdown-editor')
+      .map((element) => EditorView.findFromDOM(element.querySelector<HTMLElement>('.cm-editor')!)!);
+    return { onChange, views, rerender: (keys: string[], text?: string) => rendered.rerender(editors(keys, text)), unmount: rendered.unmount };
+  }
+
+  it('sends each edit to the note\'s other editor as a change, leaving its cursor in place', () => {
+    const { onChange, views } = renderTwoEditors('one two three');
+    const [left, right] = views();
+    right.dispatch({ selection: { anchor: 4, head: 7 } });
+
+    // Two places at once: a whole new text would replace all between them, the selection included.
+    act(() => { left.dispatch({ changes: [{ from: 0, insert: '# ' }, { from: 13, insert: '!' }] }); });
+
+    expect(right.state.doc.toString()).toBe('# one two three!');
+    const { from, to } = right.state.selection.main;
+    expect(right.state.sliceDoc(from, to)).toBe('two');
+    expect(onChange.mock.calls).toEqual([['# one two three!']]);
+
+    act(() => { right.dispatch({ changes: { from: 0, to: 2 } }); });
+    expect(left.state.doc.toString()).toBe('one two three!');
+  });
+
+  it('keeps what was typed when the owner passes back an older text', () => {
+    const { views, rerender } = renderTwoEditors('');
+    const [left, right] = views();
+    act(() => { left.dispatch({ changes: { from: 0, insert: 'a' } }); });
+    act(() => { left.dispatch({ changes: { from: 1, insert: 'b' } }); });
+
+    rerender(['note:a', 'note:a'], 'a');
+    expect([left, right].map((view) => view.state.doc.toString())).toEqual(['ab', 'ab']);
+
+    rerender(['note:a', 'note:a'], 'reloaded');
+    expect([left, right].map((view) => view.state.doc.toString())).toEqual(['reloaded', 'reloaded']);
+  });
+
+  it('follows its note to another document, as when a new note is saved', () => {
+    const { views, rerender } = renderTwoEditors('text');
+    const [left, right] = views();
+    rerender(['note:b', 'note:a']);
+    act(() => { right.dispatch({ changes: { from: 0, insert: '# ' } }); });
+    expect(left.state.doc.toString()).toBe('text');
+    act(() => { left.dispatch({ changes: { from: 4, insert: '!' } }); });
+    expect(right.state.doc.toString()).toBe('# text');
+
+    rerender(['note:b', 'note:b'], 'text!');
+    expect(views()).toEqual([left, right]);
+    act(() => { right.dispatch({ changes: { from: 5, insert: '?' } }); });
+    expect(left.state.doc.toString()).toBe('text!?');
+  });
+
+  it('forgets the document once no editor shows the note', () => {
+    const { views, unmount } = renderTwoEditors('old');
+    act(() => { views()[0].dispatch({ changes: { from: 0, to: 3, insert: 'typed' } }); });
+    unmount();
+    const reopened = openDocument('note:a', 'new', vi.fn());
+    expect(reopened.document.text.toString()).toBe('new');
+    reopened.close();
+  });
+
+  it('keeps the cursor when a new note is saved', () => {
+    const { views, rerender } = renderTwoEditors('');
+    const [view] = views();
+    act(() => { view.dispatch({ changes: { from: 0, insert: 'typed' }, selection: { anchor: 5 } }); });
+    rerender(['note:saved', 'note:saved'], 'typed');
+    expect(view.state.doc.toString()).toBe('typed');
+    expect(view.state.selection.main.head).toBe(5);
   });
 });

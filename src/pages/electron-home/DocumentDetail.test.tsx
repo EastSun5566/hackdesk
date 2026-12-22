@@ -34,6 +34,7 @@ vi.mock('@/components/MarkdownEditor', async () => {
 
   return {
     MarkdownEditor: React.forwardRef((props: {
+      documentKey?: string | null;
       editorMode?: string;
       onAttachImage?: (file: File, placeholder: string) => Promise<unknown>;
       onChange: (value: string) => void;
@@ -58,6 +59,7 @@ vi.mock('@/components/MarkdownEditor', async () => {
         <>
           <textarea
             ref={contentRef}
+            data-document-key={props.documentKey}
             aria-label="Markdown editor"
             data-editor-mode={props.editorMode}
             data-mount-id={mountId}
@@ -140,6 +142,7 @@ function renderDocumentDetail(overrides: DocumentDetailPropsOverrides = {}) {
       onAttachImage: vi.fn(async () => undefined),
     },
     documentState: {
+      documentKey: null,
       content: document.content,
       document,
       isDraft: false,
@@ -286,6 +289,11 @@ describe('DocumentDetail', () => {
     renderDocumentDetail({ editorMode: 'vim' });
 
     expect(screen.getByLabelText('Markdown editor')).toHaveAttribute('data-editor-mode', 'vim');
+  });
+
+  it('names the note to its editor, so its editors in other panes share its text', () => {
+    renderDocumentDetail({ documentState: { documentKey: 'note:personal:one' } });
+    expect(screen.getByLabelText('Markdown editor')).toHaveAttribute('data-document-key', 'note:personal:one');
   });
 
   it('resets only the editor when its identity changes without replaying consumed commands', () => {

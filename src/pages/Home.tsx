@@ -22,6 +22,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/components/theme-provider';
+import { minimalChange } from '@/core/documents/minimal-change';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { ElectronSafeSettings, FolderSummary, NoteSummary } from '@/lib/electron-api';
@@ -83,7 +84,7 @@ import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
 import { buildAgentEditorSnapshot, findActiveEditorView, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
 import { AgentProposalDialog } from './electron-home/AgentProposalDialog';
-import { minimalChange, useAgentProposal } from './electron-home/useAgentProposal';
+import { useAgentProposal } from './electron-home/useAgentProposal';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
 import { useWorkbenchPanelState } from './electron-home/useWorkbenchPanelState';
 import { useWorkbenchShortcuts } from './electron-home/useWorkbenchShortcuts';
