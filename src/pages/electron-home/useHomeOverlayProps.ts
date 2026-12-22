@@ -56,9 +56,6 @@ export function useHomeOverlayProps({
     | 'onConnectHackmd'
     | 'onMoveNoteToFolder'
     | 'onOpenSettingsTab'
-    | 'pluginCommands'
-    | 'pluginShortcuts'
-    | 'onRunPluginCommand'
   >;
   overlayControls: OverlayControls;
   displayScope: WorkspaceScope;

@@ -274,8 +274,13 @@ v1 slots:
 }
 ```
 
-`when` is a small expression over context keys: `view`, `scheme` (the active resource's URI scheme), `focus` (`editor`,
-`sidebar`, `palette`) and `platform`. Plugins can't define new context keys in v1.
+`when` is a small expression over context keys: `note` (a saved note is selected), `view`, `scheme` (the active
+resource's URI scheme), `focus` (`editor`, `sidebar`, `palette`) and `platform`. Plugins can't define new context keys in v1. A command whose `when` doesn't hold
+stays listed, dimmed, with the reason. Until something needs more, `"note"` is the only expression HackDesk accepts.
+
+A command can also have a `description` and `keywords`, which the palette and Settings search, and an `icon` from a
+short list HackDesk keeps. Built-in plugins' commands are in the same list as HackDesk's own: the menus, the leader menu,
+the palette and the shortcuts in Settings show both alike. HackDesk decides which of them its menus hold.
 
 Commands run without a window too: the agent bridge, the `hackdesk` command and, later, schedules call them. A handler in
 `main.ts` must not assume a window is open; with none, `hd.ui.confirm`, `pick` and `input` fail at once with an error

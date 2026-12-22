@@ -5,6 +5,15 @@
   "title": "Export",
   "description": "Saves a note as a Markdown file.",
   "contributes": {
-    "commands": [{ "id": "hackdesk.export.markdown", "title": "Export Note as Markdown" }]
+    "commands": [
+      {
+        "id": "hackdesk.export.markdown",
+        "title": "Export Note as Markdown",
+        "description": "Export the selected note draft to a local Markdown file.",
+        "keywords": ["download", "markdown", "file"],
+        "icon": "download",
+        "when": "note"
+      }
+    ]
   }
 }

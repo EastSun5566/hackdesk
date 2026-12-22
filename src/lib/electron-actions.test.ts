@@ -7,12 +7,15 @@ import {
   getCommandPaletteActions,
   getElectronActionLabel,
   getElectronAction,
+  getPluginActions,
   getResolvedActionShortcut,
   isElectronActionEnabled,
   resolveWorkbenchShortcut,
   type ElectronActionContext,
 } from './electron-actions';
 import { ELECTRON_MENU_SCHEMA } from './electron-menu-schema';
+import { shortcutConfigsOverlap } from './keyboard-shortcuts';
+import { parsePluginManifest } from '@/core/plugin-manifest';
 
 const baseContext: ElectronActionContext = {
   editorMode: 'standard',
@@ -44,6 +47,47 @@ const baseContext: ElectronActionContext = {
 describe('electron action registry', () => {
   it('keeps Local Vault Finder available without a HackMD token', () => {
     expect(getActionDisabledReason(getElectronAction('search-notes'), { ...baseContext, hasToken: false, scopeType: 'local' })).toBeNull();
+  });
+
+  it('lists a plugin command with what its plugin.json says', () => {
+    const [count, about] = getPluginActions(parsePluginManifest({
+      id: 'hackdesk.word-count',
+      version: '1.0.0',
+      api: '1',
+      title: 'Word count',
+      contributes: {
+        commands: [
+          { id: 'hackdesk.word-count.show', title: 'Show Word Count', description: 'Counts words.', keywords: ['length'], when: 'note' },
+          { id: 'hackdesk.word-count.about', title: 'About Word Count' },
+        ],
+        keybindings: [{ command: 'hackdesk.word-count.show', key: 'mod+shift+y' }],
+      },
+    }, { builtIn: true }));
+
+    expect(count).toMatchObject({
+      id: 'hackdesk.word-count.show',
+      label: 'Show Word Count',
+      description: 'Counts words.',
+      keywords: ['length'],
+      category: 'note',
+      scope: 'editor',
+      defaultKeybinding: 'mod+shift+y',
+    });
+    expect(getActionDisabledReason(count, baseContext)).toBeNull();
+    expect(getActionDisabledReason(count, { ...baseContext, selectedNoteId: null })).toBe('Select a note first.');
+
+    expect(about).toMatchObject({ category: 'app', scope: 'global', defaultKeybinding: undefined });
+    expect(getActionDisabledReason(about, { ...baseContext, selectedNoteId: null })).toBeNull();
+  });
+
+  it('gives each default key to one command, plugins included', () => {
+    for (const platform of ['darwin', 'win32']) {
+      const bound = ELECTRON_ACTIONS.filter((action) => action.defaultKeybinding);
+      const clashes = bound.flatMap((action, index) => bound.slice(index + 1)
+        .filter((other) => shortcutConfigsOverlap(action.defaultKeybinding!, other.defaultKeybinding!, platform))
+        .map((other) => `${action.id} and ${other.id}`));
+      expect(clashes, platform).toEqual([]);
+    }
   });
 
   it('keeps action IDs unique and exposes menu shortcuts', () => {
@@ -126,10 +170,10 @@ describe('electron action registry', () => {
       shortcut: '⌘]',
       menuAccelerator: 'CmdOrCtrl+]',
     });
-    expect(getElectronAction('export-note-markdown')).toMatchObject({
+    expect(getElectronAction('hackdesk.export.markdown')).toMatchObject({
       label: 'Export Note as Markdown',
     });
-    expect(getElectronAction('export-note-markdown').menuAccelerator).toBeUndefined();
+    expect(getElectronAction('hackdesk.export.markdown').menuAccelerator).toBeUndefined();
     expect(getElectronAction('attach-image')).toMatchObject({
       label: 'Attach Image...',
     });
@@ -286,7 +330,7 @@ describe('electron action registry', () => {
       scopeType: 'history',
       canCreate: false,
     })).toBe('Choose My Workspace or a team first.');
-    expect(getActionDisabledReason(getElectronAction('export-note-markdown'), {
+    expect(getActionDisabledReason(getElectronAction('hackdesk.export.markdown'), {
       ...baseContext,
       selectedNoteId: null,
     })).toBe('Select a note first.');

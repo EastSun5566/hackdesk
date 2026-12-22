@@ -1,4 +1,7 @@
-import type { ElectronActionId } from './electron-api';
+import { BUILT_IN_MANIFESTS } from '@/core/built-in-manifests';
+import type { CommandIcon, PluginManifest } from '@/core/plugin-manifest';
+
+import type { ElectronActionId, PluginCommandId } from './electron-api';
 import {
   displayShortcutConfig,
   getShortcutConflicts,
@@ -50,6 +53,8 @@ export type ElectronActionDefinition = {
   description: string;
   keywords: string[];
   category: ElectronActionCategory;
+  /** Set for a plugin's command; the icons of HackDesk's own actions are the palette's. */
+  icon?: CommandIcon;
   scope?: ElectronActionScope;
   keyboardContext?: 'character' | 'region' | 'scroll';
   /**
@@ -189,7 +194,7 @@ function requireOtherPane(context: ElectronActionContext) {
   return context.paneCount > 1 ? null : 'Split the editor before moving tabs between panes.';
 }
 
-export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [
+const APP_ACTIONS: ElectronActionDefinition[] = [
   {
     id: 'show-keyboard-shortcuts',
     label: 'Keyboard Shortcuts',
@@ -374,15 +379,6 @@ export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [
     label: 'Attach Image...',
     description: 'Insert an image attachment at the current cursor.',
     keywords: ['image', 'attachment', 'upload', 'insert', 'paste'],
-    category: 'note',
-    scope: 'editor',
-    getDisabledReason: requireSelectedNote,
-  },
-  {
-    id: 'export-note-markdown',
-    label: 'Export Note as Markdown',
-    description: 'Export the selected note draft to a local Markdown file.',
-    keywords: ['download', 'markdown', 'file'],
     category: 'note',
     scope: 'editor',
     getDisabledReason: requireSelectedNote,
@@ -1063,6 +1059,29 @@ export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [
     },
   },
 ];
+
+/** A plugin's commands as actions, so menus, keys, Settings and the palette treat them all alike. */
+export function getPluginActions({ contributes }: PluginManifest): ElectronActionDefinition[] {
+  return contributes.commands.map(({ id, title, description, keywords, icon, when }) => ({
+    id: id as PluginCommandId,
+    label: title,
+    description,
+    keywords,
+    icon,
+    // A command that needs a note sits with the note's other commands.
+    category: when === 'note' ? 'note' : 'app',
+    scope: when === 'note' ? 'editor' : 'global',
+    defaultKeybinding: contributes.keybindings.find((keybinding) => keybinding.command === id)?.key,
+    getDisabledReason: when === 'note' ? requireSelectedNote : undefined,
+  }));
+}
+
+/** Every command: HackDesk's own and the built-in plugins'. */
+export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [...APP_ACTIONS, ...BUILT_IN_MANIFESTS.flatMap(getPluginActions)];
+
+export function isPluginCommand(actionId: ElectronActionId): actionId is PluginCommandId {
+  return actionId.startsWith('hackdesk.');
+}
 
 export function getElectronAction(actionId: ElectronActionId) {
   const action = ELECTRON_ACTIONS.find((candidate) => candidate.id === actionId);

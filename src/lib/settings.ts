@@ -896,11 +896,19 @@ export const defaultSettings: AppSettings = {
   appIcon: DEFAULT_APP_ICON,
 };
 
+/** Actions that became plugin commands: a shortcut saved for the old id moves to the new one. */
+const RENAMED_COMMANDS: Record<string, string> = {
+  'export-note-markdown': 'hackdesk.export.markdown',
+};
+
 const storedShortcutSettingsSchema = z.record(z.string(), z.unknown())
   .catch({})
   .transform((value): ShortcutSettings => {
     const shortcuts: ShortcutSettings = {};
-    for (const [commandId, shortcut] of Object.entries(value).slice(0, MAX_SHORTCUTS)) {
+    for (const [savedId, shortcut] of Object.entries(value).slice(0, MAX_SHORTCUTS)) {
+      const commandId = RENAMED_COMMANDS[savedId] ?? savedId;
+      // One already saved for the new id is the newer choice.
+      if (commandId !== savedId && commandId in value) continue;
       const result = shortcutConfigSchema.safeParse(shortcut);
       if (shortcutCommandIdSchema.safeParse(commandId).success && result.success) {
         shortcuts[commandId] = result.data;

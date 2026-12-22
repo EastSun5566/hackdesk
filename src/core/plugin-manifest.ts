@@ -15,9 +15,19 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
 
+/** The icons HackDesk has for commands. A new one is added when a plugin needs it. */
+const COMMAND_ICONS = ['download'] as const;
+export type CommandIcon = (typeof COMMAND_ICONS)[number];
+
 const commandSchema = z.strictObject({
   id: z.string(),
   title: z.string().trim().min(1).max(80),
+  /** What it does, in a sentence. The palette and Settings search it, and `keywords`, too. */
+  description: z.string().trim().max(200).default(''),
+  keywords: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  icon: z.enum(COMMAND_ICONS).optional(),
+  /** What the command needs. Without it, the command is dimmed and says why. */
+  when: z.literal('note').optional(),
 });
 
 const keybindingSchema = z.strictObject({

@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createCipheriv, createDecipheriv } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -554,6 +554,18 @@ describe('Electron settings', () => {
     });
     expect(content).toContain('"open-command-palette": "mod+j"');
     expect(content).not.toContain('hackmdApiToken": "secret-token');
+  });
+
+  it('keeps a shortcut saved for an action that is now a plugin command, unless the command has its own', async () => {
+    const path = getSettingsPath();
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, JSON.stringify({ shortcuts: { 'export-note-markdown': 'mod+alt+e' } }));
+    expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.export.markdown': 'mod+alt+e' });
+
+    await writeFile(path, JSON.stringify({
+      shortcuts: { 'hackdesk.export.markdown': 'mod+alt+m', 'export-note-markdown': 'mod+alt+e' },
+    }));
+    expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.export.markdown': 'mod+alt+m' });
   });
 
   it('persists and returns the pinned workspace order', async () => {

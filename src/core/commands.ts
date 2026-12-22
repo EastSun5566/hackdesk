@@ -8,14 +8,12 @@ import type { PluginManifest } from './plugin-manifest';
 
 export type CommandHandler = (args?: unknown) => unknown;
 
-export type PluginCommand = {
+type PluginCommand = {
   id: string;
   title: string;
   pluginId: string;
   pluginTitle: string;
 };
-
-export type PluginKeybinding = { command: string; key: string };
 
 /** Loads a plugin's code, which calls `handle` for its commands. */
 type Activate = (pluginId: string) => Promise<void>;
@@ -26,13 +24,6 @@ export function createCommandRegistry(activate: Activate) {
   const handlers = new Map<string, CommandHandler>();
   /** Plugins whose code has started, so it starts once. A plugin added again starts again. */
   const activations = new Map<string, Promise<void>>();
-  const listeners = new Set<() => void>();
-  let snapshot: readonly PluginCommand[] = [];
-
-  function changed() {
-    snapshot = [...commands.values()];
-    listeners.forEach((listener) => listener());
-  }
 
   return {
     addPlugin(manifest: PluginManifest) {
@@ -43,7 +34,6 @@ export function createCommandRegistry(activate: Activate) {
       for (const command of manifest.contributes.commands) {
         commands.set(command.id, { id: command.id, title: command.title, pluginId: manifest.id, pluginTitle: manifest.title });
       }
-      changed();
     },
 
     removePlugin(pluginId: string) {
@@ -54,7 +44,6 @@ export function createCommandRegistry(activate: Activate) {
         commands.delete(command.id);
         handlers.delete(command.id);
       }
-      changed();
     },
 
     /** A plugin handles only commands its own `plugin.json` declares. */
@@ -85,22 +74,8 @@ export function createCommandRegistry(activate: Activate) {
       return handler(args);
     },
 
-    /** The same array until a plugin is added or removed, for `useSyncExternalStore`. */
     list() {
-      return snapshot;
-    },
-
-    keybindings(): PluginKeybinding[] {
-      return [...plugins.values()].flatMap((manifest) => manifest.contributes.keybindings);
-    },
-
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
+      return [...commands.values()];
     },
   };
 }
-
-export type CommandRegistry = ReturnType<typeof createCommandRegistry>;

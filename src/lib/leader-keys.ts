@@ -21,7 +21,7 @@ export const LEADER_KEYS: Record<string, LeaderEntry> = {
     keys: {
       n: 'new-note', t: 'new-note-from-template', r: 'rename-note', d: 'duplicate-note', m: 'move-note-to-folder',
       s: 'save-note', l: 'copy-note-link', k: 'copy-markdown-link', c: 'copy-note-content', i: 'note-settings', h: 'share-note', v: 'show-note-versions',
-      e: 'export-note-markdown', b: 'open-as-book', p: 'present-note', x: 'delete-note',
+      e: 'hackdesk.export.markdown', b: 'open-as-book', p: 'present-note', x: 'delete-note',
     },
   },
   t: {

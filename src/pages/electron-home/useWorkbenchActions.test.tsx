@@ -55,7 +55,7 @@ function createHandlers(overrides: Partial<WorkbenchActionHandlers> = {}): Workb
     duplicateActiveTab: vi.fn(),
     openBlankTab: vi.fn(),
     exportDebugLogs: vi.fn(),
-    exportSelectedMarkdown: vi.fn(),
+    runPluginCommand: vi.fn(),
     attachImage: vi.fn(),
     aiAssist: vi.fn(),
     dictate: vi.fn(),

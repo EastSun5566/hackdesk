@@ -32,7 +32,7 @@ import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getLocalVaults, getLocalWorkspaces } from '@/lib/settings';
 
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
-import { usePluginCommands } from './electron-home/usePluginCommands';
+import { runPluginCommand } from './electron-home/built-in-plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { ElectronHomeWorkspace, NOTE_NAVIGATOR_PANEL_ID } from './electron-home/ElectronHomeWorkspace';
 import { readNewTabOpens } from './electron-home/new-tab-preference';
@@ -773,13 +773,6 @@ export function Home() {
     overlayControls,
   });
 
-  const pluginCommands = usePluginCommands({
-    shortcuts: settings?.shortcuts,
-    characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
-    platform: api?.platform ?? navigator.platform,
-  });
-
-  const runPluginCommand = pluginCommands.run;
   const findLocalNote = useCallback((noteId: string) => {
     const owner = snapshotForLocalNote({ id: noteId, teamPath: LOCAL_VAULT_TEAM_PATH });
     const found = owner?.notes.find((candidate) => candidate.id === noteId);
@@ -800,7 +793,7 @@ export function Home() {
     const uri = getNoteUri(target);
     if (uri) runPluginCommand('hackdesk.export.markdown', { uri });
     else toast.error(`${target.title} is no longer in its folder.`);
-  }, [getNoteUri, runPluginCommand]);
+  }, [getNoteUri]);
 
   const {
     handleCopyNoteContent,
@@ -926,7 +919,7 @@ export function Home() {
     documentTitle,
     duplicateActiveTab: noteWorkspace.duplicateActiveTab,
     openBlankTab: noteWorkspace.openBlankTab,
-    exportMarkdown: () => runPluginCommand('hackdesk.export.markdown'),
+    runPluginCommand,
     focusNextPane: noteWorkspace.focusNextPane,
     focusPaneToward: noteWorkspace.focusPaneToward,
     togglePaneZoom,
@@ -1216,10 +1209,8 @@ export function Home() {
     openPalette,
     openLeaderMenu,
     platform: api?.platform ?? navigator.platform,
-    pluginShortcuts: pluginCommands.shortcuts,
     refreshWorkspace,
     runAction: runShortcutAction,
-    runPluginCommand: pluginCommands.run,
     selectedFolderId,
     setFinderState,
     setSelectedFolderId,
@@ -1410,9 +1401,6 @@ export function Home() {
       onConnectHackmd: openHackmdTokenSetup,
       onMoveNoteToFolder: moveSelectedNoteToFolder,
       onOpenSettingsTab: openSettingsTab,
-      pluginCommands: pluginCommands.commands,
-      pluginShortcuts: pluginCommands.shortcuts,
-      onRunPluginCommand: pluginCommands.run,
     },
     overlayControls,
     displayScope,
