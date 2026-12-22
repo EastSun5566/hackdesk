@@ -1,41 +1,11 @@
 import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import type { ComponentProps } from 'react';
 
-import type { ElectronActionContext } from '@/lib/electron-actions';
 import type { FolderSummary, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
-import { HACKDESK_THEME_PRESETS } from '@/lib/themes';
 
-import { CommandPaletteDialog } from '@/pages/electron-home/CommandPaletteDialog';
-
-const context: ElectronActionContext = {
-  activePaneTabCount: 1,
-  activePaneTabsToLeftCount: 0,
-  activePaneTabsToRightCount: 0,
-  activeTabIsDraft: false,
-  bookContentsHidden: false,
-  bookOpen: false,
-  canCreate: true,
-  canModifySelectedFolder: true,
-  editorMode: 'standard',
-  hasLocalVault: true,
-  hasToken: true,
-  inspectorCollapsed: true,
-  isSavingNote: false,
-  keyHintsVisible: false,
-  navigationBackCount: 0,
-  navigationForwardCount: 0,
-  navigatorCollapsed: false,
-  noteDirty: false,
-  openTabCount: 1,
-  paneCount: 1,
-  recentlyClosedTabCount: 0,
-  scopeType: 'personal',
-  selectedFolderId: 'folder-alpha',
-  selectedNoteId: 'exact',
-};
+import { WorkbenchPicker, type WorkbenchPickerProps } from '@/pages/electron-home/WorkbenchPicker';
 
 const folder: FolderSummary = {
   clientId: null,
@@ -73,22 +43,16 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
   };
 }
 
-type CommandPaletteDialogProps = ComponentProps<typeof CommandPaletteDialog>;
-
-function paletteProps(folderTree: CommandPaletteDialogProps['folderTree']) {
-  const props: CommandPaletteDialogProps = {
-    context,
+function paletteProps(folderTree: WorkbenchPickerProps['folderTree']) {
+  const props: WorkbenchPickerProps = {
     folderTree,
     onMoveNoteToFolder: () => {},
-    onOpenSettingsTab: () => {},
-    onRunAction: () => {},
-    onConnectHackmd: () => {},
-    onRequestDisconnectHackmd: () => {},
     onSelectFolder: () => {},
     onSelectNote: () => {},
     onSelectRecentNote: () => {},
-    onShowFinderResults: () => {},
     onStateChange: () => {},
+    onShowCommands: () => {},
+    onClosed: () => {},
     recentNotes: [
       {
         lastOpenedAtMillis: 500,
@@ -108,14 +72,7 @@ function paletteProps(folderTree: CommandPaletteDialogProps['folderTree']) {
     scope: { label: 'My Workspace', type: 'personal' },
     selectedFolderId: 'folder-alpha',
     selectedNoteId: 'exact',
-    hasHackmdApiToken: true,
-    platform: 'darwin',
-    state: { mode: 'quick-open', open: true, search: '' },
-    themeMode: 'system',
-    themePresetId: 'hackmd-neo',
-    themePresets: HACKDESK_THEME_PRESETS,
-    onSelectThemeMode: () => {},
-    onSelectThemePreset: () => {},
+    state: null,
   };
 
   return props;
@@ -141,7 +98,7 @@ async function measure(count: number) {
       lastRender = 0;
       flushSync(() => root.render(
         <Profiler id="palette" onRender={(_id, _phase, duration) => { lastRender += duration; }}>
-          <CommandPaletteDialog {...props} state={{ mode: 'quick-open', open, search }} />
+          <WorkbenchPicker {...props} state={open ? { mode: 'quick-open', search } : null} />
         </Profiler>,
       ));
       return lastRender;
