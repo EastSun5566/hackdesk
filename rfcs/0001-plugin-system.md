@@ -256,6 +256,9 @@ const editor = hd.plugins.get<EditorApi>("hackdesk.editor");
 editor.addExtension(myCodeMirrorExtension);
 ```
 
+What a plugin offers is what the function it gives `definePlugin` returns. HackDesk starts a required plugin before the
+plugins that need it.
+
 This keeps the core small, and makes dependencies visible: if the editor is replaced, HackDesk says which plugins needed
 the old one instead of letting them break.
 
@@ -369,10 +372,11 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:
 operations on notes, folders and teams, not `request`.
 
-`hackdesk.palette`, `hackdesk.export` and `hackdesk.backlinks` need these:
+`hackdesk.editor`, `hackdesk.palette`, `hackdesk.export` and `hackdesk.backlinks` need these:
 
 | Proposed API | Where | What |
 | --- | --- | --- |
+| `hd.proposed.editors` | ui | `register(editorId, Component)` for an editor in `plugin.json`. An editor is a view that HackDesk also drives, for find, comments and image uploads, and that has more to ask of it: the mode, the theme, the note's document as changes. It gets that as one object, `host`. |
 | `hd.proposed.commands` | ui | `list()` returns everything the window can do now: HackDesk's commands and the plugins', each with its title, keys and, when it can't run, why. |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
 | `hd.proposed.notes` | ui | `backlinks(uri)` lists the notes that link to an open note, each with a title, the workspace it is in and `open()`. Until `hackdesk.search` owns the note index and exports this. |

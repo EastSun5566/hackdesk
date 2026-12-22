@@ -66,13 +66,13 @@ async function main() {
     if (ref) {
       sourceRoot = join(work, 'source');
       await mkdir(sourceRoot);
-      const archive = execFileSync('git', ['archive', ref, 'src'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
+      const archive = execFileSync('git', ['archive', ref, 'src', 'plugins'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
       execFileSync('tar', ['-x', '-C', sourceRoot], { input: archive });
     }
     await build({
       entryPoints: [join(repoRoot, 'benchmarks/inline-preview/editor.tsx')],
       outdir: join(work, 'renderer'), bundle: true, splitting: true, format: 'esm', platform: 'browser', jsx: 'automatic',
-      alias: { '@': join(sourceRoot, 'src') }, nodePaths: [join(repoRoot, 'node_modules')],
+      alias: { '@': join(sourceRoot, 'src'), '@editor': join(sourceRoot, 'plugins/hackdesk.editor'), '@hackdesk/plugin': join(sourceRoot, 'src/core/plugin-api.ts') }, nodePaths: [join(repoRoot, 'node_modules')],
       define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' }, plugins: [viteAssetSuffixes],
     });
     await writeFile(join(work, 'renderer/index.html'), '<!doctype html><style>body{margin:0;background:#202126;color:#ddd}#editor{width:1080px;height:650px;margin:20px}[data-testid=hackmd-markdown-editor]{height:650px}.cm-editor{height:100%;font-size:14px}.cm-content,.cm-line{font-family:monospace!important;font-size:14px!important}.cm-scroller{overflow:auto}</style><div id="editor"></div><script type="module" src="./editor.js"></script>');
@@ -128,7 +128,7 @@ async function main() {
       assert.equal(errors.length, 0, errors.join('\n'));
       const sourceHash = createHash('sha256');
       for (const file of ['inline-preview.ts', 'rich-preview-widgets.ts', 'hfm-decoration-ranges.ts', 'hfm-document-index.ts']) {
-        sourceHash.update(await readFile(join(sourceRoot, 'src/components/hackmd-live-preview', file)));
+        sourceHash.update(await readFile(join(sourceRoot, 'plugins/hackdesk.editor', file)));
       }
       const output = { ref: ref ?? 'working-tree', head: execFileSync('git', ['rev-parse', ref ?? 'HEAD'], { cwd: repoRoot, encoding: 'utf8' }).trim(),
         sourceSha256: sourceHash.digest('hex'),

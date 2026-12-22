@@ -12,7 +12,7 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 
-import type { Fence } from '@/core/plugin-api';
+import type { Fence } from '@hackdesk/plugin';
 
 import { activeLinesChanged, getActiveLines, getFrontmatterRange, revealInitialSelection } from './hfm-decoration-ranges';
 import { ensureFontAwesomeCss, resolveEmojiShortcode } from './emoji-and-icons';

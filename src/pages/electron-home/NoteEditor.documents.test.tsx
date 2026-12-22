@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { editorAt } from '@/core/editors';
 import { openDocument } from '@/core/documents/open-documents';
 
-import { MarkdownEditor } from '@/components/MarkdownEditor';
+import { NoteEditor } from './NoteEditor';
 import { loadEditor } from '@/test/load-editor';
 
 beforeAll(loadEditor);
@@ -25,11 +25,11 @@ const deferredVimModule = vi.hoisted(() => {
 
 vi.mock('@replit/codemirror-vim', () => deferredVimModule.promise);
 
-describe('HackmdMarkdownEditorCore lifecycle', () => {
+describe('the note an editor shows', () => {
   it('does not dispatch a modal extension after the editor is destroyed', async () => {
     const dispatchSpy = vi.spyOn(EditorView.prototype, 'dispatch');
     const { unmount } = render(
-      <MarkdownEditor editorMode="vim" value="# Hello" onChange={vi.fn()} />,
+      <NoteEditor editorMode="vim" value="# Hello" onChange={vi.fn()} />,
     );
     const editor = screen.getByTestId('hackmd-markdown-editor');
 
@@ -54,10 +54,10 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
 
   it('reports what is typed, but not text its owner put in', () => {
     const onChange = vi.fn();
-    const { rerender } = render(<MarkdownEditor value="One" onChange={onChange} />);
+    const { rerender } = render(<NoteEditor value="One" onChange={onChange} />);
     const view = EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!;
 
-    rerender(<MarkdownEditor value="One more" onChange={onChange} />);
+    rerender(<NoteEditor value="One more" onChange={onChange} />);
     expect(view.state.doc.toString()).toBe('One more');
     expect(onChange).not.toHaveBeenCalled();
 
@@ -67,7 +67,7 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
 
   it('takes a whole new text as one edit that can be undone, but only over the text it was made from', () => {
     const onChange = vi.fn();
-    render(<MarkdownEditor value="one two three" onChange={onChange} />);
+    render(<NoteEditor value="one two three" onChange={onChange} />);
     const root = screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!;
     const view = EditorView.findFromDOM(root)!;
     const editor = editorAt(view.contentDOM)!;
@@ -86,7 +86,7 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
 
   it('opens a note with Windows line endings without reporting a change', () => {
     const onChange = vi.fn();
-    render(<MarkdownEditor value={'One\r\nTwo'} onChange={onChange} />);
+    render(<NoteEditor value={'One\r\nTwo'} onChange={onChange} />);
     const view = EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!;
     expect(view.state.doc.toString()).toBe('One\nTwo');
     expect(onChange).not.toHaveBeenCalled();
@@ -96,7 +96,7 @@ describe('HackmdMarkdownEditorCore lifecycle', () => {
   function renderTwoEditors(value: string) {
     const onChange = vi.fn();
     const editors = (keys: string[], text = value) => (
-      <>{keys.map((key, index) => <MarkdownEditor key={index} documentKey={key} value={text} onChange={onChange} />)}</>
+      <>{keys.map((key, index) => <NoteEditor key={index} documentKey={key} value={text} onChange={onChange} />)}</>
     );
     const rendered = render(editors(['note:a', 'note:a']));
     const views = () => screen.getAllByTestId('hackmd-markdown-editor')

@@ -1,11 +1,20 @@
 import type { ComponentType, ReactNode } from 'react';
 
 import type { CommandHandler } from './commands';
+import type { EditorComponent } from './editor-host';
 
 /** Splits a note into its front matter and the text after it, as HackDesk reads it. */
 export { splitFrontMatter } from '@/lib/front-matter';
 /** Finds and ranks what matches a query, as HackDesk's own searches do: typos, initials and words in any order count. */
 export { fuzzySearch } from '@/lib/fuzzy-search';
+/** Counts words as HackDesk shows them: each Chinese, Japanese or Korean character is one. */
+export { countWordsInText } from '@/lib/editor-status-store';
+/** The one edit that turns a text into another and leaves the rest alone, so cursors stay in place. */
+export { minimalChange } from './documents/minimal-change';
+/** For an editor, which is proposed API (`hd.proposed.editors`). The widths are where HackDesk shows a note that is loading. */
+export { EDITOR_CONTENT_MAX_WIDTH, EDITOR_CONTENT_WIDTH, EDITOR_LINE_WIDTH, EDITOR_SIDE_PADDING } from '@/lib/editor-content-layout';
+export type { DocumentConnection, EditorComponent, EditorHost } from './editor-host';
+export type { Editor } from './editors';
 
 /**
  * `@hackdesk/plugin`: all a plugin may import from HackDesk (RFC 0001, API v1). It grows with the
@@ -169,6 +178,13 @@ export type PluginApi = {
       register: (language: string, render: FenceRenderer) => void;
     };
   };
+  plugins: {
+    /**
+     * What another plugin offers to plugins: what the function it gives `definePlugin` returned. That
+     * plugin must be in `requires` in this one's `plugin.json`; HackDesk then starts it first.
+     */
+    get: <Exports>(pluginId: string) => Exports;
+  };
   slots: {
     /** Shows `component` as a slot entry this plugin's `plugin.json` declares. */
     render: (entryId: string, component: SlotComponent) => void;
@@ -192,6 +208,10 @@ export type PluginApi = {
       /** Everything the window can do now, as the command palette lists it. */
       list: () => AppCommand[];
     };
+    editors: {
+      /** Shows notes in `component`, an editor this plugin's `plugin.json` declares. */
+      register: (editorId: string, component: EditorComponent) => void;
+    };
     files: {
       /**
        * Asks where to save a text file and writes it. `name` is what to suggest, without an
@@ -207,6 +227,7 @@ export type PluginApi = {
   };
 };
 
-export function definePlugin(activate: (hd: PluginApi) => void) {
+/** What `activate` returns is what plugins that require this one get from `hd.plugins.get`. */
+export function definePlugin<Exports = void>(activate: (hd: PluginApi) => Exports) {
   return activate;
 }

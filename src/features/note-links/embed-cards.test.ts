@@ -3,6 +3,8 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { runRandomEdits } from '../../../plugins/hackdesk.editor/random-edits.test-utils';
+
 import { noteEmbeds, type NoteEmbedHost } from './embed-cards';
 
 function setup(doc: string, describe: NoteEmbedHost['describe']) {
@@ -46,5 +48,13 @@ describe('note embed cards', () => {
     expect(view.dom.querySelector('.cm-note-embed')).toBeNull();
     view.dispatch({ changes: { from: 5, insert: '\n{%hackmd abc %}' } });
     expect(view.dom.querySelectorAll('.cm-note-embed')).toHaveLength(1);
+  });
+
+  it.each([1, 2, 3])('match a fresh build after random edits and cursor moves (seed %i)', (seed) => {
+    runRandomEdits({
+      seed,
+      doc: 'Intro\n{%hackmd abc %}\n\n```\n{%hackmd in-code %}\n```\n> {%preview https://example.com %}\nend',
+      extensions: [markdown(), noteEmbeds({ describe: async () => null, open: () => undefined })],
+    });
   });
 });

@@ -6,6 +6,7 @@
   },
   "include": [
     "src",
+    "plugins",
     "electron/src/**/*.test.ts",
     "scripts/**/*.test.ts",
     "docs/.vitepress/**/*.test.ts",

@@ -5,6 +5,8 @@
     "src/**/*.test.ts",
     "src/**/*.test.tsx",
     "src/**/*.test-utils.tsx",
-    "src/test/**"
+    "src/test/**",
+    "plugins/**/*.test.ts",
+    "plugins/**/*.test.tsx"
   ]
 }

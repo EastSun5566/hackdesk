@@ -1,32 +1,29 @@
 import {
-  forwardRef, lazy, Suspense, useCallback, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
+  forwardRef, Suspense, useCallback, useContext, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
-import type { Extension } from '@codemirror/state';
 
 import { useTheme } from '@/components/theme-provider';
 import { openDocument } from '@/core/documents/open-documents';
 import { createReplica } from '@/core/documents/replica';
 import type { EditorHost } from '@/core/editor-host';
 import { registerEditor, type Editor } from '@/core/editors';
+import { getDesktopAPI } from '@/lib/desktop-api';
+import { clearEditorStatus, publishEditorStatus } from '@/lib/editor-status-store';
 import { resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import { toCodeMirrorKeys } from '@/lib/keyboard-shortcuts';
-import type { LocalImageContext } from '@/lib/local-image';
+import { resolvePreviewImageSource, type LocalImageContext } from '@/lib/local-image';
+import { createImageUploadPlaceholder } from '@/lib/markdown-image';
 import type { EditorMode } from '@/lib/settings';
 import { useLatest } from '@/lib/use-latest';
-import { ActionShortcutContext } from '@/pages/electron-home/ActionShortcutContext';
-import { markdownFences } from '@/pages/electron-home/built-in-plugins';
-import { useFocusEditorOnOpen } from '@/pages/electron-home/note-focus-preference';
-import { useSplitStatusLine } from '@/pages/electron-home/split-status-line-preference';
-import { useStatusLineVisible } from '@/pages/electron-home/status-line-preference';
+import { ActionShortcutContext } from './ActionShortcutContext';
+import { markdownFences, NoteEditorComponent } from './built-in-plugins';
+import { useFocusEditorOnOpen } from './note-focus-preference';
+import { useSplitStatusLine } from './split-status-line-preference';
+import { useStatusLineVisible } from './status-line-preference';
 
-const LazyEditor = lazy(async () => {
-  const module = await import('./hackmd-live-preview/HackmdMarkdownEditorCore');
-  return { default: module.HackmdMarkdownEditorCore };
-});
-
-export type MarkdownEditorProps = {
+export type NoteEditorProps = {
   /** What features outside the editor attach to it, as it opens: later changes to this list do nothing. */
-  extensions?: Extension;
+  extensions?: EditorHost['extensions'];
   localImageContext?: LocalImageContext | null;
   editorMode?: EditorMode;
   /** Names the note, so all its editors work on one document. Without it the text is this editor's own. */
@@ -34,11 +31,21 @@ export type MarkdownEditorProps = {
   /** The note's text, as the workspace holds it. */
   value: string;
   onChange: (value: string) => void;
-  onAttachImage?: EditorHost['attachImage'];
+  /** Uploads an image and puts it where `placeholder` is in the note. */
+  onAttachImage?: (file: File, placeholder: string) => Promise<unknown>;
   onOpenLink?: EditorHost['openLink'];
 };
 
-const NO_EXTENSIONS: Extension = [];
+const NO_EXTENSIONS: EditorHost['extensions'] = [];
+
+function reportStatus(status: Parameters<EditorHost['reportStatus']>[0]) {
+  if (status) publishEditorStatus(status);
+  else clearEditorStatus();
+}
+
+function setMenuShortcutsIgnored(ignored: boolean) {
+  void getDesktopAPI()?.app.setMenuShortcutsIgnored?.(ignored);
+}
 
 function useFindInNoteKeys() {
   const { shortcuts, characterShortcutsEnabled } = useContext(ActionShortcutContext);
@@ -49,7 +56,7 @@ function useFindInNoteKeys() {
 }
 
 /** The note's one document, for an editor to connect to; it takes in what the workspace holds. */
-function useNoteDocument({ documentKey, value, onChange }: Pick<MarkdownEditorProps, 'documentKey' | 'value' | 'onChange'>) {
+function useNoteDocument({ documentKey, value, onChange }: Pick<NoteEditorProps, 'documentKey' | 'value' | 'onChange'>) {
   const ownKey = useId();
   const key = documentKey ?? ownKey;
   const latest = useLatest({ value, onChange });
@@ -86,7 +93,7 @@ function useNoteDocument({ documentKey, value, onChange }: Pick<MarkdownEditorPr
 /**
  * The editor of a note, with all it needs of the app. The ref is null until the editor is ready.
  */
-export const MarkdownEditor = forwardRef<Editor | null, MarkdownEditorProps>(function MarkdownEditor({
+export const NoteEditor = forwardRef<Editor | null, NoteEditorProps>(function NoteEditor({
   extensions = NO_EXTENSIONS,
   localImageContext = null,
   editorMode = 'standard',
@@ -102,6 +109,16 @@ export const MarkdownEditor = forwardRef<Editor | null, MarkdownEditorProps>(fun
   const statusLineVisible = useStatusLineVisible();
   const findKeys = useFindInNoteKeys();
   const focusOnOpen = useFocusEditorOnOpen();
+  const { vaultId, noteId, relativePath } = localImageContext ?? {};
+  const imageUrl = useCallback((source: string) => resolvePreviewImageSource(
+    source,
+    vaultId && noteId && relativePath ? { vaultId, noteId, relativePath } : null,
+  ), [vaultId, noteId, relativePath]);
+  const attachImage = useMemo<EditorHost['attachImage']>(() => onAttachImage && ((file, insert) => {
+    const placeholder = createImageUploadPlaceholder();
+    insert(placeholder);
+    return onAttachImage(file, placeholder);
+  }), [onAttachImage]);
   const connect = useNoteDocument({ documentKey, value, onChange });
   const [editor, setEditor] = useState<Editor | null>(null);
   const register = useCallback<EditorHost['register']>((element, next) => {
@@ -120,7 +137,7 @@ export const MarkdownEditor = forwardRef<Editor | null, MarkdownEditorProps>(fun
         <div role="status" aria-busy="true" aria-label="Loading editor" className="markdown-editor min-h-0 flex-1 overflow-hidden bg-background-default" />
       )}
     >
-      <LazyEditor
+      <NoteEditorComponent
         text={value}
         host={{
           mode: editorMode,
@@ -128,13 +145,15 @@ export const MarkdownEditor = forwardRef<Editor | null, MarkdownEditorProps>(fun
           findKeys,
           theme: resolvedMode,
           focusOnOpen,
-          images: localImageContext,
+          imageUrl,
           fences: markdownFences,
           extensions,
           connect,
           register,
-          attachImage: onAttachImage,
+          reportStatus,
+          attachImage,
           openLink: onOpenLink,
+          setMenuShortcutsIgnored: getDesktopAPI()?.platform === 'darwin' ? undefined : setMenuShortcutsIgnored,
         }}
       />
     </Suspense>

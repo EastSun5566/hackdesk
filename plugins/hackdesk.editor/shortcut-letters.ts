@@ -1,9 +1,10 @@
 import { keymap, type EditorView, type KeyBinding } from '@codemirror/view';
 
-import { isMacPlatform } from '@/lib/keyboard-shortcuts';
+
+const isMac = (platform: string) => platform === 'darwin' || platform.toLowerCase().includes('mac');
 
 function keyOn(platform: string, binding: KeyBinding) {
-  if (isMacPlatform(platform)) return binding.mac ?? binding.key;
+  if (isMac(platform)) return binding.mac ?? binding.key;
   return (platform === 'win32' ? binding.win : binding.linux) ?? binding.key;
 }
 
@@ -11,7 +12,7 @@ function keyOn(platform: string, binding: KeyBinding) {
 export function getShortcutLetters(view: EditorView, platform: string): ReadonlySet<string> | null {
   const { editorMode, editorModeLoading } = view.dom.dataset;
   if (editorModeLoading === 'true') return null;
-  const mac = isMacPlatform(platform);
+  const mac = isMac(platform);
   // Modal modes handle some Ctrl keys themselves, outside the keymap.
   if (!mac && editorMode !== 'standard') return null;
   const letters = new Set<string>();

@@ -8,7 +8,6 @@ import {
 import type { EditorState, Line } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
-import { SLIDE_THEMES } from '@/lib/slides';
 
 import { isInCodeBlock, isInFrontMatter } from '../text-context';
 import { noteLinksHost } from './host';
@@ -33,6 +32,12 @@ const SLIDE_OPTION_KEYS: [key: string, detail: string][] = [
   ['theme', 'Slide theme'],
   ['transition', 'Slide transition'],
 ];
+
+/** The themes a HackMD slide deck can name in `slideOptions`; the slides plugin has a style for each. */
+export const SLIDE_THEMES = [
+  'black', 'white', 'league', 'beige', 'sky', 'night', 'serif', 'simple',
+  'solarized', 'blood', 'moon', 'dracula', 'black-contrast', 'white-contrast',
+] as const;
 
 const VALUES: Record<string, string[]> = {
   type: ['slide'],

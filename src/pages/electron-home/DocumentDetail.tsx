@@ -32,7 +32,6 @@ import {
   Trash2,
 } from 'lucide-react';
 
-import { MarkdownEditor, type MarkdownEditorProps } from '@/components/MarkdownEditor';
 import type { Editor } from '@/core/editors';
 import { useAiInline } from '@/features/ai-inline/useAiInline';
 import { useDictation } from '@/features/dictation/useDictation';
@@ -67,6 +66,7 @@ import { documentViews, type DocumentViewEntry } from './built-in-plugins';
 import { DocumentView } from './DocumentView';
 import { PluginIcon } from './PluginIcon';
 import { NoteDetails } from './NoteDetails';
+import { NoteEditor, type NoteEditorProps } from './NoteEditor';
 import { useNoteLinkOpener, type OpenNoteTarget } from './useNoteLinkOpener';
 import { useDocumentActions } from './DocumentActionsContext';
 import { BookPane, ChapterNav } from './BookContents';
@@ -1182,7 +1182,7 @@ function DocumentBody({
   onOpenExternal,
   setEditorRef,
 }: {
-  extensions: MarkdownEditorProps['extensions'];
+  extensions: NoteEditorProps['extensions'];
   localImageContext: LocalImageContext | null;
   documentKey: string | null;
   content: string;
@@ -1193,7 +1193,7 @@ function DocumentBody({
   setEditorRef: (handle: Editor | null) => void;
 }) {
   return (
-    <MarkdownEditor
+    <NoteEditor
       ref={setEditorRef}
       extensions={extensions}
       localImageContext={localImageContext}

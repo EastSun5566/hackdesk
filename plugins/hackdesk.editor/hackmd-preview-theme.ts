@@ -2,7 +2,7 @@ import { syntaxHighlighting } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
-import type { ResolvedThemeMode } from '@/lib/themes';
+import type { EditorHost } from '@hackdesk/plugin';
 
 import {
   BLOCK_SURFACES,
@@ -18,9 +18,9 @@ import {
 } from './hackmd-preview-theme-sections';
 import { hackmdMarkdownHighlightStyle } from './hackmd-syntax';
 
-const previewThemeCache = new Map<ResolvedThemeMode, Extension[]>();
+const previewThemeCache = new Map<EditorHost['theme'], Extension[]>();
 
-export function createHackmdPreviewTheme(mode: ResolvedThemeMode): Extension[] {
+export function createHackmdPreviewTheme(mode: EditorHost['theme']): Extension[] {
   const cachedTheme = previewThemeCache.get(mode);
   if (cachedTheme) {
     return cachedTheme;

@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { EditorView } from '@codemirror/view';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MarkdownEditor } from '@/components/MarkdownEditor';
+import { NoteEditor } from './NoteEditor';
 import { loadEditor } from '@/test/load-editor';
 import type { EditorMode } from '@/lib/settings';
 
@@ -16,7 +16,7 @@ function renderPane({ value = '# Plan\n\nShip it', editorMode = 'standard', acti
   render(
     <section data-document-pane-id="left" data-active-pane={active} data-navigation-editor-id="tab-a">
       <section data-hackdesk-focus="editor">
-        <MarkdownEditor editorMode={editorMode} value={value} onChange={vi.fn()} />
+        <NoteEditor editorMode={editorMode} value={value} onChange={vi.fn()} />
       </section>
     </section>,
   );

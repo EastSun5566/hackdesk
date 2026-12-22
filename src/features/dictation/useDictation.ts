@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Extension } from '@codemirror/state';
 
-import { trackView } from '@/components/hackmd-live-preview/attach';
+import { trackView } from '../../../plugins/hackdesk.editor/attach';
 import { toast } from '@/components/ui/toast';
 import { getAiErrorMessage } from '@/lib/ai';
 import { onDictationSettingsChanged } from '@/lib/dictation';

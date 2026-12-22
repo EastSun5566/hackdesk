@@ -2,7 +2,7 @@ import { useCallback, useContext, useMemo } from 'react';
 import type { Extension } from '@codemirror/state';
 import { QueryClientContext } from '@tanstack/react-query';
 
-import { noteLinksHost, type NoteLinkCandidate } from '@/components/hackmd-live-preview/attach';
+import { noteLinksHost, type NoteLinkCandidate } from '../../../plugins/hackdesk.editor/attach';
 import { getHackDeskAPI, type DocumentSummary, type NoteSummary, type RepositoryValue, type UserSummary } from '@/lib/electron-api';
 import { getHackmdNoteUrl } from '@/lib/electron-note-links';
 import type { NoteLinkSource, NoteLinkTarget } from '@/lib/note-index';

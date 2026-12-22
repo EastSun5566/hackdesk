@@ -10,7 +10,7 @@ runs the full unit and E2E suites on pull requests and pushes to `main`, with th
 Linux, Windows and macOS.
 
 - Run unit tests by file or directory, for example
-  `pnpm exec vitest run src/components/hackmd-live-preview`. Keep the full test output so failures are visible.
+  `pnpm exec vitest run plugins/hackdesk.editor`. Keep the full test output so failures are visible.
 - For an E2E spec, run `pnpm run build`, then
   `pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/<spec>.spec.ts`.
 
@@ -101,7 +101,7 @@ your environment cannot provide that, use the `e2e macos` jobs in CI.
 
 The note editor is a CodeMirror 6 live preview, not an HTML renderer: the markdown source stays in
 the document and is decorated in place. markdown-it is only used for slides (`src/pages/presentation`).
-Everything is in `src/components/hackmd-live-preview/`:
+Everything is in the plugin `plugins/hackdesk.editor/`, which imports only `@hackdesk/plugin`:
 
 - `inline-preview.ts`: the viewport-only ViewPlugin. It adds line classes (headings, quotes, code),
   inline marks, and hides syntax on lines without the cursor ("active lines" show source).
@@ -116,9 +116,10 @@ Everything is in `src/components/hackmd-live-preview/`:
   (`--text-*`, `--background-*`, `--code-*`); never hard-code a colour that must work in both modes.
 
 The workbench knows nothing of CodeMirror: it asks the editor for its text, selection and keys through
-`src/core/editors.ts`. The editor knows nothing of AI, dictation and note links either: each lives in `src/features/`
-and attaches to it as a CodeMirror extension (`<MarkdownEditor extensions>`), with what it needs of the editor from
-`attach.ts`. `src/test/route-boundaries.test.ts` checks both.
+`src/core/editors.ts`, and `src/pages/electron-home/NoteEditor.tsx` gives it what it needs of the app
+(`src/core/editor-host.ts`). The editor knows nothing of AI, dictation and note links either: each lives in
+`src/features/` and attaches to it as a CodeMirror extension (`<NoteEditor extensions>`), with what it needs of the
+editor from `attach.ts`. `src/test/route-boundaries.test.ts` checks both.
 
 Widgets build DOM with `createElement`/`textContent`. Never assign note content to `innerHTML`
 except output from a renderer that sanitizes it (KaTeX, Mermaid with its strict config).

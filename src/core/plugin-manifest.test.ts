@@ -30,7 +30,9 @@ const wordCount = {
       noteType: 'slide',
     }],
     fences: [{ language: 'words', title: 'Word cloud' }],
+    editors: [],
   },
+  requires: ['acme.dictionary'],
   permissions: [],
 };
 
@@ -48,7 +50,8 @@ describe('plugin manifests', () => {
         api: '1',
         title: 'Empty',
         activation: [],
-        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [] },
+        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [] },
+        requires: [],
         permissions: [],
       });
   });
@@ -104,6 +107,12 @@ describe('plugin manifests', () => {
     }
     expect(parse({ contributes: { fences: [fence, { ...fence, title: 'Again' }] } }))
       .toThrow('contributes.fences.1.language: word-cloud_2 is declared twice.');
+  });
+
+  it('takes an editor only from a built-in plugin, while its API may still change', () => {
+    const editor = (id: string) => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { editors: [{ id: `${id}.plain`, title: 'Plain' }] } });
+    expect(() => parsePluginManifest(editor('hackdesk.pad'), { builtIn: true })).not.toThrow();
+    expect(() => parsePluginManifest(editor('acme.pad'), { builtIn: false })).toThrow('contributes.editors: Only built-in plugins can have an editor for now.');
   });
 
   it('binds keys only to the plugin\'s own commands, with keys HackDesk allows', () => {

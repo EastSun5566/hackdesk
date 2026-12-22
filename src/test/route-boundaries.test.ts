@@ -66,9 +66,7 @@ describe('renderer route boundaries', () => {
     const workbench = eager.filter((file) => (
       file === 'src/pages/Home.tsx'
       || file.startsWith('src/pages/electron-home/')
-      || file.startsWith('src/components/hackmd-live-preview/')
       || file.startsWith('src/features/')
-      || file === 'src/components/MarkdownEditor.tsx'
       || file === 'src/pages/Presentation.tsx'
     ));
     expect(workbench).toEqual([]);
@@ -80,25 +78,18 @@ describe('editor boundary', () => {
   it('keeps CodeMirror out of the workbench', () => {
     const files = readdirSync(path.join(ROOT, 'src/pages'), { recursive: true, encoding: 'utf8' })
       .filter((file) => /\.tsx?$/.test(file) && !/\.test(-utils)?\.tsx?$/.test(file) && !file.startsWith('quick-capture'))
-      .filter((file) => /@codemirror|hackmd-live-preview|\bcm-[a-zA-Z]/.test(readFileSync(path.join(ROOT, 'src/pages', file), 'utf8')))
+      .filter((file) => /@codemirror|hackdesk\.editor|\bcm-[a-zA-Z]/.test(readFileSync(path.join(ROOT, 'src/pages', file), 'utf8')))
       .map((file) => path.basename(file));
     expect(files).toEqual([]);
   });
 
-  // What attaches to the editor (src/features) may use it; the editor must not know what attaches.
-  it('keeps features that attach out of the editor', () => {
-    const editor = path.join(ROOT, 'src/components/hackmd-live-preview');
-    const files = readdirSync(editor, { recursive: true, encoding: 'utf8' })
-      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
-      .filter((file) => /@\/features\//.test(readFileSync(path.join(editor, file), 'utf8')));
-    expect(files).toEqual([]);
-  });
-
+  // What HackDesk attaches to the editor (src/features) may use it. The editor can't know of it: a lint rule
+  // keeps every plugin to `@hackdesk/plugin`.
   it('lets features reach the editor only through its attach point', () => {
     const features = path.join(ROOT, 'src/features');
     const imports = readdirSync(features, { recursive: true, encoding: 'utf8' })
       .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
-      .flatMap((file) => readFileSync(path.join(features, file), 'utf8').match(/hackmd-live-preview[^'"]*/g) ?? []);
-    expect([...new Set(imports)]).toEqual(['hackmd-live-preview/attach']);
+      .flatMap((file) => readFileSync(path.join(features, file), 'utf8').match(/hackdesk\.editor[^'"]*/g) ?? []);
+    expect([...new Set(imports)]).toEqual(['hackdesk.editor/attach']);
   });
 });

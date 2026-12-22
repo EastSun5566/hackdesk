@@ -10,7 +10,7 @@ function figureLines(doc: string) {
   const state = EditorState.create({
     doc,
     selection: { anchor: doc.length },
-    extensions: [markdown({ base: markdownLanguage }), hfmBlocks()],
+    extensions: [markdown({ base: markdownLanguage }), hfmBlocks((source) => (/^https?:/.test(source) ? source : null))],
   });
   const lines: number[] = [];
   for (const source of state.facet(EditorView.decorations)) {
