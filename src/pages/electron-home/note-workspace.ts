@@ -146,7 +146,8 @@ type WorkspaceUpdate = (state: NoteWorkspaceState) => NoteWorkspaceState;
 const idsOfUpdates = new WeakMap<WorkspaceUpdate, string[]>();
 
 /**
- * Runs an update, a function made for one change. Its new tabs and panes get the same ids each time:
+ * Runs an update: a function made for this one change, never one that is used again, which would get the
+ * ids of the change before. Its new tabs and panes get the same ids each time it runs for this change:
  * React runs an update again when an earlier, less urgent one is still waiting. Other ids would draw
  * the panes anew, and their editors taking the focus would make React run it again, without end.
  */

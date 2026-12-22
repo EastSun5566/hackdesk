@@ -30,3 +30,17 @@ it('gives a new pane and its tab the same ids each time React works the update o
   expect(Object.values(result.current.state.drafts)).toEqual([]);
   expect(new Set(seen).size).toBe(1);
 });
+
+it('gives each tab that is reopened an id of its own', () => {
+  const { result } = renderHook(() => useNoteWorkspaceTabs('test-reopen'));
+  act(() => result.current.openNote(note));
+  act(() => result.current.openNote({ ...note, id: 'n2' }));
+  act(() => result.current.openNote({ ...note, id: 'n3' }));
+  const open = () => Object.values(result.current.state.tabs).map((tab) => 'noteId' in tab && tab.noteId).sort();
+  act(() => result.current.closeTab(result.current.activeTab!.tabId));
+  act(() => result.current.closeTab(result.current.activeTab!.tabId));
+  expect(open()).toEqual(['n1']);
+  act(() => result.current.reopenLastClosed());
+  act(() => result.current.reopenLastClosed());
+  expect(open()).toEqual(['n1', 'n2', 'n3']);
+});

@@ -261,7 +261,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   }, [scopeKey, updateWorkspace]);
 
   const reopenLastClosed = useCallback(() => {
-    updateState(reopenLastClosedTab);
+    updateState((current) => reopenLastClosedTab(current));
   }, []);
 
   const duplicateActiveTab = useCallback((paneId?: string) => {
@@ -289,7 +289,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   }, []);
 
   const equalizePanes = useCallback(() => {
-    updateState(equalizeNotePanes);
+    updateState((current) => equalizeNotePanes(current));
   }, []);
 
   const equalizeSplit = useCallback((splitId: string) => {
