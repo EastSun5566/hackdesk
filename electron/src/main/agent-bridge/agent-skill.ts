@@ -4,7 +4,7 @@ export const AGENT_SKILL_MARKER = '<!-- Installed by HackDesk; Settings â†’ AI â
 /** The SKILL.md HackDesk installs for coding agents. It documents the agent bridge API in router.ts. */
 export const AGENT_SKILL = `---
 name: hackdesk
-description: Search and read the user's HackDesk notes (Local Vault folders and the HackMD notes they opened), see the note they are editing, open new drafts, and propose edits they review in HackDesk. Use when the user mentions their HackDesk notes, the note they have open, or asks you to write or revise a note in HackDesk.
+description: Search and read the user's HackDesk notes (Local Vault folders and the HackMD notes they opened), see the note they are editing, open new drafts, propose edits they review in HackDesk, and write plugins that add features to HackDesk. Use when the user mentions their HackDesk notes, the note they have open, asks you to write or revise a note in HackDesk, or wants HackDesk itself to do something new or different.
 ---
 
 ${AGENT_SKILL_MARKER}
@@ -70,6 +70,24 @@ Never change a note directly, and never edit files in a Local Vault folder yours
 - For a tab that is not active, the text from \`GET /v1/notes\` works as \`baseContent\` only while that tab has no unsaved edits.
 
 Send JSON bodies with \`Content-Type: application/json\`.
+
+## Extend HackDesk with a plugin
+
+When the user wants HackDesk to do something new (a command, a shortcut, a view of a note, a section beside it, a fence that draws something, a change to the editor), write a plugin. Its files are in \`~/.hackdesk/plugins/<id>/\`; you may edit them directly.
+
+\`\`\`sh
+hackdesk plugin docs                     # the guide, with an example of each thing a plugin can add; read it first
+hackdesk plugin list                     # the plugins there are, as JSON
+hackdesk plugin new me.daily             # a small plugin that works, to start from
+hackdesk plugin check me.daily           # errors with file and line, without running it
+hackdesk plugin apply me.daily           # checks it, then runs it as its files are now
+\`\`\`
+
+- The first \`apply\` waits until the user allows the plugin in HackDesk: tell them before you run it. If your shell times out, the question stays; run \`apply\` again. If they say no, ask them what they want instead of trying again.
+- List in \`permissions\` everything the plugin uses. Listing more later asks the user again.
+- Repeat edit and \`apply\` until it prints that the plugin works. Then tell the user how to use it.
+- To undo, \`hackdesk plugin off <id>\`. Only remove a plugin when the user asks.
+- Without the command: \`GET /v1/plugin-guide\`, \`GET /v1/plugins\`, \`POST /v1/plugins\` with JSON \`{"id": "me.daily"}\`, and \`POST /v1/plugins/<id>/check\`, \`/apply\`, \`/on\` or \`/off\`. Answers have a \`message\`; \`422\` says what to fix.
 
 ## Errors
 

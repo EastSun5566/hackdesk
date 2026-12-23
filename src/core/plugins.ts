@@ -311,6 +311,11 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     remove(folder: string) {
       if (added.delete(folder)) update();
     },
+    /** Runs a plugin's code now, instead of when something it declares is first used. Fails when that does. */
+    async start(id: string) {
+      const run = runs.get(id);
+      if (run) await start(run);
+    },
     /** Calls `listener` after plugins came or went, or after one could not start. */
     onDidChange(listener: () => void) {
       listeners.add(listener);

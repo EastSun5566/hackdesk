@@ -14,6 +14,7 @@ import {
 } from '../../../../src/lib/agent-bridge';
 import type { AgentBridgeNotes } from './notes';
 import type { AgentProposals } from './proposals';
+import type { PluginCommands } from '../plugins/plugin-commands';
 
 export const AGENT_BRIDGE_API_VERSION = 1;
 
@@ -59,6 +60,7 @@ export type AgentBridgeDependencies = {
   notes: AgentBridgeNotes;
   editor: AgentBridgeEditor;
   proposals: AgentProposals;
+  plugins?: PluginCommands;
   createId?: () => string;
 };
 
@@ -78,6 +80,9 @@ const proposalBodySchema = z.strictObject({
   baseContent: z.string().max(MAX_AGENT_NOTE_LENGTH),
   content: z.string().max(MAX_AGENT_NOTE_LENGTH),
 }).refine(body => body.content !== body.baseContent, { message: 'The proposed text is the same as the current text.', path: ['content'] });
+const newPluginBodySchema = z.strictObject({ id: z.string().min(1).max(200) });
+const PLUGIN_PATH = /^\/v1\/plugins\/([^/]+)\/(check|apply|on|off|remove)$/;
+const PLUGIN_COMMANDS = { check: 'check', apply: 'apply', on: 'turnOn', off: 'turnOff', remove: 'remove' } as const;
 const PROPOSAL_PATH = /^\/v1\/proposals\/([^/]+)$/;
 const PROPOSAL_REFUSALS: Record<AgentProposalRefusal, { status: number; code: string }> = {
   missing: { status: 404, code: 'tab_not_found' },
@@ -155,13 +160,36 @@ function windowUnavailable(result: { status: 'no-window' | 'timed-out' }) {
     : errorResponse(504, 'timeout', 'The HackDesk window did not answer in time.');
 }
 
-const METHODS: Record<string, string> = { '/v1/drafts': 'POST', '/v1/proposals': 'POST' };
+const METHODS: Record<string, string> = { '/v1/drafts': 'POST', '/v1/proposals': 'POST', '/v1/plugins': 'GET or POST' };
+const methodFor = (pathname: string) => METHODS[pathname] ?? (PLUGIN_PATH.test(pathname) ? 'POST' : 'GET');
+
+/** Runs a command about plugins. What it fails with is for the agent: what to fix, or what the user said. */
+async function runPluginCommand(work: () => Promise<string>, status = 200): Promise<AgentBridgeResponse> {
+  try {
+    return { status, body: { message: await work() } };
+  } catch (error) {
+    return errorResponse(422, 'plugin_failed', error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function routePlugins(request: AgentBridgeRequest, pathname: string, plugins: PluginCommands) {
+  if (pathname === '/v1/plugin-guide') return { status: 200, body: { content: await plugins.readGuide() } };
+  if (pathname === '/v1/plugins') {
+    if (request.method === 'GET') return { status: 200, body: await plugins.list() };
+    const body = parseJsonBody(newPluginBodySchema, request);
+    return isResponse(body) ? body : runPluginCommand(() => plugins.create(body.id), 201);
+  }
+  const [, id, command] = PLUGIN_PATH.exec(pathname) ?? [];
+  if (!id) return null;
+  return runPluginCommand(() => plugins[PLUGIN_COMMANDS[command as keyof typeof PLUGIN_COMMANDS]](decodeURIComponent(id)));
+}
 
 async function route(request: AgentBridgeRequest, pathname: string, params: URLSearchParams, {
   getStatus,
   notes,
   editor,
   proposals,
+  plugins,
   createId = randomUUID,
 }: AgentBridgeDependencies): Promise<AgentBridgeResponse> {
   if (pathname === '/v1/status') return { status: 200, body: getStatus() };
@@ -229,6 +257,9 @@ async function route(request: AgentBridgeRequest, pathname: string, params: URLS
       : errorResponse(404, 'note_not_found', 'This workspace has no note with that id that HackDesk can read.');
   }
 
+  const answer = plugins && await routePlugins(request, pathname, plugins);
+  if (answer) return answer;
+
   return errorResponse(404, 'not_found', `HackDesk has no ${pathname} endpoint.`);
 }
 
@@ -246,8 +277,8 @@ export async function handleAgentBridgeRequest(
   } catch {
     return errorResponse(400, 'invalid_request', 'The request URL is not valid.');
   }
-  const method = METHODS[url.pathname] ?? 'GET';
-  if (request.method !== method) return errorResponse(405, 'method_not_allowed', `Use ${method} for ${url.pathname}.`);
+  const method = methodFor(url.pathname);
+  if (!method.split(' or ').includes(request.method)) return errorResponse(405, 'method_not_allowed', `Use ${method} for ${url.pathname}.`);
   try {
     return await route(request, url.pathname, url.searchParams, dependencies);
   } catch (error) {

@@ -51,6 +51,17 @@ Agent commands (HackDesk open, with Settings > AI > Agent access on):
                                         then prints accepted, discarded or expired.
   hackdesk proposal <id>                What became of a proposal made with --no-wait:
                                         pending, accepted, discarded or expired
+
+Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as above):
+  hackdesk plugin list                  The plugins and what is wrong with them (JSON)
+  hackdesk plugin new <id>              Make a small plugin to start from; <id> is like me.daily
+  hackdesk plugin check <id>            Find errors, without running the plugin
+  hackdesk plugin apply <id>            Check the plugin, then run it as its files are now. The
+                                        first time, and when it says it uses more than before,
+                                        this waits until the user allows it in HackDesk.
+  hackdesk plugin on|off <id>           Turn a plugin on or off
+  hackdesk plugin remove <id>           Move a plugin to the Trash
+  hackdesk plugin docs                  Print the guide to writing plugins (Markdown)
 '@
 
 function Fail([string]$Message) {
@@ -104,6 +115,9 @@ function Invoke-Bridge([string]$Path, [string]$Method = 'GET', $Body = $null) {
   $request = [System.Net.HttpWebRequest]::Create("$script:Base$Path")
   $request.Method = $Method
   $request.Proxy = $null
+  # An answer can wait for the user, as in hackdesk plugin apply.
+  $request.Timeout = [System.Threading.Timeout]::Infinite
+  $request.ReadWriteTimeout = [System.Threading.Timeout]::Infinite
   $request.Headers['Authorization'] = "Bearer $script:Token"
   try {
     if ($null -ne $Body) {
@@ -250,6 +264,23 @@ function Get-ProposalStatus([string]$Id) {
   (Invoke-Bridge "/v1/proposals/$([System.Uri]::EscapeDataString($Id))" | ConvertFrom-Json).status
 }
 
+function Invoke-Plugin([object[]]$Rest) {
+  $action = if ($Rest.Count -gt 0) { [string]$Rest[0] } else { '' }
+  if ($action -eq '') { Fail 'plugin: list, new, check, apply, on, off, remove or docs? Run hackdesk --help.' }
+  if ($action -cin 'list', 'docs') {
+    if ($Rest.Count -ne 1) { Fail "plugin ${action}: nothing goes after it." }
+  } elseif ($action -cin 'new', 'check', 'apply', 'on', 'off', 'remove') {
+    if ($Rest.Count -ne 2 -or -not $Rest[1]) { Fail "plugin ${action}: give the plugin's id, like me.daily." }
+  } else { Fail "plugin: unknown command $action. Run hackdesk --help." }
+  Initialize-Bridge
+  if ($action -eq 'list') { Write-Line((Invoke-Bridge '/v1/plugins')); return }
+  if ($action -eq 'docs') { Write-Out((Invoke-Bridge '/v1/plugin-guide' | ConvertFrom-Json).content); return }
+  $id = [string]$Rest[1]
+  $answer = if ($action -eq 'new') { Invoke-Bridge '/v1/plugins' 'POST' (@{ id = $id } | ConvertTo-Json -Compress) }
+  else { Invoke-Bridge "/v1/plugins/$([System.Uri]::EscapeDataString($id))/$action" 'POST' '' }
+  Write-Line(($answer | ConvertFrom-Json).message)
+}
+
 # --- Opening paths ----------------------------------------------------------------------------
 
 function Open-Path([object[]]$Rest) {
@@ -288,6 +319,7 @@ switch -exact ($command) {
   'read' { Invoke-Read $rest; exit 0 }
   'editor' { Invoke-Editor $rest; exit 0 }
   'draft' { Invoke-Draft $rest; exit 0 }
+  'plugin' { Invoke-Plugin $rest; exit 0 }
   'propose' { Invoke-Propose $rest; exit 0 }
   'proposal' {
     if ($rest.Count -ne 1) { Fail 'proposal: give the id hackdesk propose --no-wait printed.' }

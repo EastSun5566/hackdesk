@@ -8,7 +8,7 @@ import { parsePluginManifest } from '@/core/plugin-manifest';
 import { PROVIDED_PACKAGES_KEY, type ProvidedPackage, type RunningPlugin, type RunningPlugins } from '@/lib/user-plugins';
 
 import { plugins } from './plugins';
-import { runUserPlugins, useUserPlugins } from './user-plugins';
+import { runUserPlugins, startUserPlugin, useUserPlugins } from './user-plugins';
 
 function running(id: string, build: string, more: Partial<RunningPlugin> = {}): RunningPlugin {
   return {
@@ -65,6 +65,24 @@ describe('running the user\'s plugins in a window', () => {
     });
     await vi.waitFor(() => expect(plugins.failures()).toEqual([{ plugin: 'acme.a', error: expect.stringContaining('hd.proposed') as string }]));
     expect(seen).toEqual([true, true, true, true, true]);
+  });
+
+  it('starts one now when asked, and says what is wrong with it', async () => {
+    const lazy = (id: string) => {
+      const plugin = running(id, '1');
+      return { ...plugin, manifest: { ...plugin.manifest, activation: [] } };
+    };
+    const { log, importCode } = createCode();
+    runUserPlugins([lazy('acme.a')], importCode);
+    expect(log).toEqual([]);
+    await expect(startUserPlugin('acme.a')).resolves.toBeNull();
+    await expect(startUserPlugin('acme.a')).resolves.toBeNull();
+    expect(log).toEqual(['start test:acme.a/1']);
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    runUserPlugins([lazy('acme.b')], async () => { throw new Error('No luck'); });
+    await expect(startUserPlugin('acme.b')).resolves.toBe('Could not start: No luck');
+    await expect(startUserPlugin('acme.a')).resolves.toBe('It is not in the HackDesk window.');
   });
 
   it('has the styles of a plugin only while it runs', async () => {

@@ -59,7 +59,7 @@ import type {
   LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
-import type { RunningPlugins } from '../../../src/lib/user-plugins';
+import type { PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
@@ -323,6 +323,17 @@ const api: HackDeskElectronAPI = {
         ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsChanged, listener);
       };
     },
+    getQuestion: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsGetQuestion),
+    onDidAsk: (callback: (question: PluginQuestion | null) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, question: PluginQuestion | null) => {
+        callback(question);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.pluginsAsked, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsAsked, listener);
+      };
+    },
+    answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
   },
   app: {
     confirm: (options: ConfirmDialogOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.appConfirm, options),

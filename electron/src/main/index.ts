@@ -223,6 +223,7 @@ app.whenReady().then(async () => {
   registerRendererProtocol({ getPluginFile: plugins.getBuildFile });
   const ipcHandlers = registerIpcHandlers(windowManager, {
     plugins,
+    pluginTools,
     onSettingsUpdated: (settings) => {
       refreshMenus(settings);
       if (settings.quickCapture) applyQuickCaptureSettings(settings.quickCapture);

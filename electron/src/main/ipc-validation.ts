@@ -503,6 +503,11 @@ export const agentRequestAckSchema = z.union([
     reason: z.enum(['missing', 'stale', 'busy']),
     error: nonEmptyStringSchema,
   }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:start-plugin'),
+    problem: z.string().nullable(),
+  }),
 ]);
 
 export const agentProposalDecisionSchema = z.strictObject({

@@ -88,6 +88,7 @@ import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
 import { buildAgentEditorSnapshot, getActiveEditor, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
 import { AgentProposalDialog } from './electron-home/AgentProposalDialog';
+import { AgentPluginQuestion } from './electron-home/PluginQuestionDialog';
 import { useAgentProposal } from './electron-home/useAgentProposal';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
 import { useWorkbenchPanelState } from './electron-home/useWorkbenchPanelState';
@@ -1552,6 +1553,7 @@ export function Home() {
           {agentProposal.proposal ? (
             <AgentProposalDialog proposal={agentProposal.proposal} onAccept={agentProposal.accept} onDiscard={agentProposal.discard} />
           ) : null}
+          <AgentPluginQuestion />
           {folderPicker.dialog}
           <ConfirmDialogHost />
           {shortcutHelp ? <KeyboardShortcutsDialog

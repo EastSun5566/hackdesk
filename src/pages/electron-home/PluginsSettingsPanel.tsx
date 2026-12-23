@@ -1,44 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { AlertCircle, Blocks, Copy, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
-import type { PluginPermission } from '@/core/plugin-manifest';
 import { getHackDeskAPI } from '@/lib/electron-api';
-import { newPermissions, type UserPlugin, type UserPlugins } from '@/lib/user-plugins';
+import { mustAsk, type UserPlugin, type UserPlugins } from '@/lib/user-plugins';
 import { cn } from '@/lib/utils';
 
+import { PluginQuestionDialog, type AskedAboutPlugin } from './PluginQuestionDialog';
 import { plugins as windowPlugins, usePluginContributions } from './plugins';
 import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 import { SAFE_MODE_TEXT } from './user-plugins';
-
-const PERMISSION_LABELS: Record<PluginPermission, string> = {
-  'notes.read': 'Your notes (read)',
-  'notes.write': 'Your notes (change)',
-  network: 'The network',
-  files: 'Files on this computer',
-  secrets: 'Passwords and keys you give it',
-  shell: 'Other programs on this computer',
-};
-
-function describePermissions(permissions: PluginPermission[]) {
-  const both = permissions.includes('notes.read') && permissions.includes('notes.write');
-  const labels = permissions.map((permission) => PERMISSION_LABELS[permission]);
-  if (!both) return labels.length > 0 ? labels : ['Nothing in particular'];
-  return ['Your notes (read and change)', ...labels.filter((label) => !label.startsWith('Your notes'))];
-}
 
 /** What is wrong with a plugin: a sentence, and the lines someone fixing it needs. */
 function findProblem({ on, version, allowed, error }: UserPlugin, failure: string | undefined) {
@@ -56,7 +30,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
   const [list, setList] = useState<UserPlugins | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   /** The plugin the user is asked about, before it runs or before it goes. */
-  const [asked, setAsked] = useState<{ plugin: UserPlugin; about: 'turn-on' | 'reload' | 'remove' } | null>(null);
+  const [asked, setAsked] = useState<AskedAboutPlugin | null>(null);
 
   // Its files are looked at when the page opens, not watched.
   useEffect(() => {
@@ -95,8 +69,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
     // Someone may have changed the files since the page opened.
     const fresh = await api.list();
     const plugin = fresh.plugins.find((candidate) => candidate.id === id);
-    const mustAsk = plugin?.files && (!plugin.allowed || newPermissions(plugin).length > 0);
-    if (mustAsk) {
+    if (plugin && mustAsk(plugin)) {
       setAsked({ plugin, about });
       return fresh;
     }
@@ -172,7 +145,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
         </p>
       </SettingsSection>
 
-      <AskDialog asked={asked} onCancel={() => setAsked(null)} onConfirm={confirm} />
+      <PluginQuestionDialog asked={asked} onCancel={() => setAsked(null)} onConfirm={confirm} />
     </SettingsPage>
   );
 }
@@ -269,49 +242,4 @@ function IconAction({ label, disabled, onClick, children }: { label: string; dis
       </Button>
     </Tooltip>
   );
-}
-
-function AskDialog({ asked, onCancel, onConfirm }: {
-  asked: { plugin: UserPlugin; about: 'turn-on' | 'reload' | 'remove' } | null;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  return (
-    <AlertDialog open={asked !== null} onOpenChange={(open) => { if (!open) onCancel(); }}>
-      {asked ? (
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {{ 'turn-on': 'Turn on', reload: 'Reload', remove: 'Remove' }[asked.about]} “{asked.plugin.title}”?
-            </AlertDialogTitle>
-            <AlertDialogDescription>{describeQuestion(asked)}</AlertDialogDescription>
-          </AlertDialogHeader>
-          {asked.about === 'remove' ? null : (
-            <dl className="grid grid-cols-4 gap-x-4 gap-y-1 text-xs leading-5">
-              <dt className="text-text-subtle">{asked.about === 'reload' ? 'Now also uses' : 'Says it uses'}</dt>
-              <dd className="col-span-3 text-text-default">
-                {describePermissions(asked.about === 'reload' ? newPermissions(asked.plugin) : asked.plugin.files?.permissions ?? []).join(', ')}
-              </dd>
-              <dt className="text-text-subtle">Folder</dt>
-              <dd className="col-span-3 break-all font-mono text-text-default">{asked.plugin.path}</dd>
-            </dl>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant={asked.about === 'remove' ? 'destructive-solid' : 'primary'} onClick={onConfirm}>
-              {{ 'turn-on': 'Turn On', reload: 'Reload', remove: 'Remove' }[asked.about]}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      ) : null}
-    </AlertDialog>
-  );
-}
-
-function describeQuestion({ plugin: { on, version, files }, about }: { plugin: UserPlugin; about: 'turn-on' | 'reload' | 'remove' }) {
-  if (about === 'remove') return 'Its folder moves to the Trash.';
-  if (about === 'reload') {
-    return `Version ${files?.version} says it uses more than ${version} did.${on ? ` Until you reload it, ${version} keeps running.` : ''}`;
-  }
-  return 'A plugin can do anything HackDesk can, such as read and change your notes. Turn it on only if you trust where it came from, as with an app you install.';
 }

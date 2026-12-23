@@ -47,7 +47,7 @@ import type {
   ResolveNoteLinkInput,
 } from './note-index';
 import type { AppSettings } from './settings';
-import type { RunningPlugins, UserPlugins } from './user-plugins';
+import type { PluginQuestion, RunningPlugins, UserPlugins } from './user-plugins';
 import type { WindowTranslucency } from './window-translucency';
 
 export type RuntimeEnvironment = 'electron' | 'web';
@@ -511,6 +511,8 @@ export type HackDeskCommandPaletteCommand =
   | { type: 'agent:create-draft'; content: string; requestId: string; expiresAt: number }
   /** A coding agent proposes new text for an open tab, for the user to accept or discard. */
   | ({ type: 'agent:propose-edit'; requestId: string; expiresAt: number } & AgentProposalInput)
+  /** A coding agent has turned on a plugin and wants to know whether it starts. */
+  | { type: 'agent:start-plugin'; pluginId: string; requestId: string; expiresAt: number }
   /** The hackdesk command, Finder or another launch asks this window to open a folder or a note. */
   | { type: 'app:open-path'; target: HackDeskOpenTarget };
 
@@ -760,6 +762,10 @@ export type HackDeskElectronAPI = {
     start: () => Promise<UserPlugins>;
     openFolder: () => Promise<void>;
     onDidChange: (callback: (running: RunningPlugins) => void) => () => void;
+    /** What the user should answer for a coding agent, or null. */
+    getQuestion?: () => Promise<PluginQuestion | null>;
+    onDidAsk?: (callback: (question: PluginQuestion | null) => void) => () => void;
+    answer?: (key: string, allowed: boolean) => Promise<void>;
   };
   app: {
     confirm: (options: ConfirmDialogOptions) => Promise<ConfirmDialogResult>;
