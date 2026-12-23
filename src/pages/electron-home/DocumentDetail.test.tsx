@@ -47,10 +47,10 @@ vi.mock('./plugins', async (importOriginal) => {
   );
   const original = await importOriginal<typeof import('./plugins')>();
   const documentViews = [
-    { id: 'acme.a.board', title: 'Board', noteType: 'slide', Component: Board },
-    { id: 'acme.a.any', title: 'Map', noteType: 'any', Component: Board },
-    { id: 'acme.a.lazy', title: 'Late board', Component: lazy(async () => ({ default: Board })) },
-    { id: 'acme.b.broken', title: 'Broken', Component: () => { throw new Error('boom'); } },
+    { id: 'acme.a.board', pluginId: 'acme.a', title: 'Board', noteType: 'slide', Component: Board },
+    { id: 'acme.a.any', pluginId: 'acme.a', title: 'Map', noteType: 'any', Component: Board },
+    { id: 'acme.a.lazy', pluginId: 'acme.a', title: 'Late board', Component: lazy(async () => ({ default: Board })) },
+    { id: 'acme.b.broken', pluginId: 'acme.b', title: 'Broken', Component: () => { throw new Error('boom'); } },
   ].map((view) => ({ ...view, key: view.id }));
   return {
     ...original,

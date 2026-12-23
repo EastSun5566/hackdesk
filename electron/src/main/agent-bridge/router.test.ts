@@ -26,6 +26,8 @@ const plugins = {
   turnOn: vi.fn<PluginCommands['turnOn']>(),
   turnOff: vi.fn<PluginCommands['turnOff']>(),
   remove: vi.fn<PluginCommands['remove']>(),
+  logs: vi.fn<PluginCommands['logs']>(),
+  rollback: vi.fn<PluginCommands['rollback']>(),
   readGuide: vi.fn<PluginCommands['readGuide']>(),
 };
 let proposals = createAgentProposals();
@@ -301,6 +303,14 @@ describe('agent bridge router: plugins', () => {
     await expect(get('/v1/plugin-guide')).resolves.toEqual({ status: 200, body: { content: '# Guide' } });
   });
 
+  it('gives what a plugin logged', async () => {
+    plugins.logs.mockResolvedValueOnce('10:00:00 log   hi').mockRejectedValueOnce(new Error('There is none.'));
+    await expect(get('/v1/plugins/me.daily/logs')).resolves.toEqual({ status: 200, body: { message: '10:00:00 log   hi' } });
+    expect(plugins.logs).toHaveBeenCalledWith('me.daily');
+    expect((await get('/v1/plugins/me.daily/logs')).status).toBe(422);
+    expect((await post('/v1/plugins/me.daily/logs')).status).toBe(405);
+  });
+
   it('makes a plugin', async () => {
     plugins.create.mockResolvedValue('Made it.');
     await expect(post('/v1/plugins', { id: 'me.daily' })).resolves.toEqual({ status: 201, body: { message: 'Made it.' } });
@@ -308,7 +318,7 @@ describe('agent bridge router: plugins', () => {
     expect((await post('/v1/plugins', { id: 'me.daily', more: true })).status).toBe(400);
   });
 
-  it.each([['check', 'check'], ['apply', 'apply'], ['on', 'turnOn'], ['off', 'turnOff'], ['remove', 'remove']] as const)('runs %s, and says what is wrong', async (path, name) => {
+  it.each([['check', 'check'], ['apply', 'apply'], ['on', 'turnOn'], ['off', 'turnOff'], ['remove', 'remove'], ['rollback', 'rollback']] as const)('runs %s, and says what is wrong', async (path, name) => {
     plugins[name].mockResolvedValueOnce('Done.').mockRejectedValueOnce(new Error('ui.tsx:1:1 No.\nui.tsx:2:1 No.'));
     await expect(post(`/v1/plugins/me%2Edaily/${path}`)).resolves.toEqual({ status: 200, body: { message: 'Done.' } });
     expect(plugins[name]).toHaveBeenCalledWith('me.daily');

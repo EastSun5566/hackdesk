@@ -59,7 +59,7 @@ import type {
   LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
-import type { PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
+import type { PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
@@ -310,6 +310,7 @@ const api: HackDeskElectronAPI = {
     turnOn: (id: string, accepted?: PluginPermission[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsTurnOn, id, accepted),
     turnOff: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsTurnOff, id),
     reload: (id: string, accepted?: PluginPermission[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsReload, id, accepted),
+    goBack: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsGoBack, id),
     remove: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRemove, id),
     start: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsStart),
     openFolder: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsOpenFolder),
@@ -334,6 +335,7 @@ const api: HackDeskElectronAPI = {
       };
     },
     answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
+    log: (entry: PluginLogEntry) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsLog, entry),
   },
   app: {
     confirm: (options: ConfirmDialogOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.appConfirm, options),

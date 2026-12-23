@@ -9,7 +9,7 @@ import { PluginsSettingsPanel } from './PluginsSettingsPanel';
 
 const plugin = (more: Partial<UserPlugin> = {}): UserPlugin => ({
   id: 'acme.daily', title: 'Daily Note', description: 'Opens a note for today.', version: '0.1.0', path: '~/.hackdesk/plugins/acme.daily',
-  on: true, allowed: ['notes.read'], files: { version: '0.1.0', permissions: ['notes.read'] }, changed: false, error: null, ...more,
+  on: true, allowed: ['notes.read'], files: { version: '0.1.0', permissions: ['notes.read'] }, canGoBack: false, changed: false, error: null, ...more,
 });
 
 let list: UserPlugins;
@@ -26,7 +26,7 @@ beforeEach(() => {
     getRuntimeEnvironment: () => 'electron',
     app: { writeClipboardText },
     plugins: {
-      list: async () => list, turnOn: act1('turnOn'), turnOff: act1('turnOff'), reload: act1('reload'), remove: act1('remove'), start: act1('start'),
+      list: async () => list, turnOn: act1('turnOn'), turnOff: act1('turnOff'), reload: act1('reload'), goBack: act1('goBack'), remove: act1('remove'), start: act1('start'),
       openFolder, onDidChange: (callback: typeof tell) => { tell = callback; return () => undefined; },
     },
   } as unknown as typeof window.hackdeskAPI;
@@ -114,6 +114,20 @@ describe('the Plugins page', () => {
     expect(dialog).toHaveTextContent('Your notes (change), Other programs on this computer');
     await click(within(dialog).getByRole('button', { name: 'Reload' }));
     expect(calls).toEqual([['reload', 'acme.daily', ['notes.read', 'notes.write', 'shell']]]);
+  });
+
+  it('goes back to the version before, when there is one', async () => {
+    await open([plugin()]);
+    const name = 'Go back to the last version of Daily Note';
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    list = { plugins: [plugin({ canGoBack: true, changed: true })], safeMode: null };
+    await act(async () => tell());
+    list = { plugins: [plugin({ version: '0.0.9', changed: true })], safeMode: null };
+    await click(button(name));
+    expect(calls).toEqual([['goBack', 'acme.daily']]);
+    expect(screen.getByText('0.0.9')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(button('Reload Daily Note')).toBeInTheDocument();
   });
 
   it('tries files that can\'t be read without asking, to say what is wrong with them', async () => {

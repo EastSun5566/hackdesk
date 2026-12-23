@@ -436,8 +436,8 @@ hackdesk plugin apply <id>                  check, build, reload and start; prin
 hackdesk plugin list | on <id> | off <id>   list plugins, turn one on or off
 hackdesk plugin remove <id>                 move a plugin to the Trash; its data stays until Settings deletes it
 hackdesk plugin docs                        the guide to writing plugins
-hackdesk plugin logs <id>                   the plugin's recent log and errors
-hackdesk plugin rollback <id>               go back to the version before the last apply
+hackdesk plugin logs <id>                   what the plugin wrote to its console, and its errors
+hackdesk plugin rollback <id>               go back to the version before the last change; also a button
 ```
 
 The command only passes these on to the open HackDesk, through the agent bridge, so they need Agent access.
@@ -461,9 +461,11 @@ Rules for this loop:
 - The first `apply` of a plugin waits until the user allows it in HackDesk, and so does one that lists more permissions
   than they allowed. After that, the agent changes the plugin without asking. HackDesk says so when it asks.
 - `apply` starts the plugin at once, so an error at its start reaches the agent, not just the next person to use it.
-- Every apply of a user plugin first keeps a copy of the version that was running, so `rollback` always works and people
-  can see what an agent changed. These are plain folders: not everyone has Git, and a plugin's folder may be a
+- HackDesk keeps the last five versions of a user plugin that worked, each with the plugin's files as they were, so
+  `rollback` can go back more than once and people can see what an agent changed. These are plain folders: not everyone has Git, and a plugin's folder may be a
   repository of its own.
+- A plugin logs with `console`, as code does anywhere. HackDesk adds the errors nobody caught, with their place in the
+  plugin's files. It keeps the last lines in memory only: a plugin may log what is in a note.
 - HackDesk ships the TypeScript compiler (about 27 MB), so an agent gets type errors on a machine without Node. Type
   errors stop `apply`, not the Reload button: a plugin's author may know better. The types, which are the API's
   reference, are in `~/.hackdesk/plugin-types`, for the author's editor as well.

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { AlertCircle, Blocks, Copy, FolderOpen, Loader2, RefreshCw, Trash2 } from 'lucide-react';
+import { AlertCircle, Blocks, Copy, FolderOpen, Loader2, RefreshCw, Trash2, Undo2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -122,6 +122,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
                 onTurnOn={() => { void (plugin.allowed ? run(plugin.id, () => api.turnOn(plugin.id)) : build(plugin.id, 'turn-on')); }}
                 onTurnOff={() => { void run(plugin.id, () => api.turnOff(plugin.id)); }}
                 onReload={() => { void build(plugin.id, 'reload'); }}
+                onGoBack={() => { void run(plugin.id, async () => api.goBack?.(plugin.id)); }}
                 onRemove={() => setAsked({ plugin, about: 'remove' })}
               />
             ))}
@@ -149,7 +150,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
   );
 }
 
-function PluginRow({ plugin, running, problem, busy, disabled, onTurnOn, onTurnOff, onReload, onRemove }: {
+function PluginRow({ plugin, running, problem, busy, disabled, onTurnOn, onTurnOff, onReload, onGoBack, onRemove }: {
   plugin: UserPlugin;
   running: boolean;
   problem: ReturnType<typeof findProblem>;
@@ -158,9 +159,10 @@ function PluginRow({ plugin, running, problem, busy, disabled, onTurnOn, onTurnO
   onTurnOn: () => void;
   onTurnOff: () => void;
   onReload: () => void;
+  onGoBack: () => void;
   onRemove: () => void;
 }) {
-  const { id, title, version, description, on, allowed, changed } = plugin;
+  const { id, title, version, description, on, allowed, canGoBack, changed } = plugin;
   const reloadIcon = busy
     ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
     : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />;
@@ -190,6 +192,11 @@ function PluginRow({ plugin, running, problem, busy, disabled, onTurnOn, onTurnO
           ) : null}
           {running && !changed ? (
             <IconAction label={`Reload ${title}`} disabled={disabled} onClick={onReload}>{reloadIcon}</IconAction>
+          ) : null}
+          {canGoBack ? (
+            <IconAction label={`Go back to the last version of ${title}`} tooltip="Go Back" disabled={disabled} onClick={onGoBack}>
+              <Undo2 aria-hidden="true" className="h-3.5 w-3.5" />
+            </IconAction>
           ) : null}
           <IconAction label={`Remove ${title}`} disabled={disabled} onClick={onRemove}>
             <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
@@ -233,9 +240,9 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-function IconAction({ label, disabled, onClick, children }: { label: string; disabled: boolean; onClick: () => void; children: ReactNode }) {
+function IconAction({ label, tooltip = label, disabled, onClick, children }: { label: string; tooltip?: string; disabled: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <Tooltip content={label}>
+    <Tooltip content={tooltip}>
       <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled} onClick={onClick}>
         {children}
       </Button>

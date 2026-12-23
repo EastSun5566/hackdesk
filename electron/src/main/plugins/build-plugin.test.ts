@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROVIDED_PACKAGES_KEY } from '../../../../src/lib/user-plugins';
+import { PLUGIN_CONSOLES_KEY, PROVIDED_PACKAGES_KEY } from '../../../../src/lib/user-plugins';
 import { buildPlugin, hasChanged, readPluginManifest } from './build-plugin';
 
 const ID = 'acme.hello';
@@ -64,6 +64,23 @@ describe('building a plugin', () => {
       '@hackdesk/plugin': { definePlugin: (setup: unknown) => setup },
     });
     expect(module.default('you')).toEqual(['Hello you', { type: 'p', props: { children: 'hi' } }, false, 42]);
+  });
+
+  it('gives its code a console of its own, unless a file has one already', async () => {
+    await write({
+      'plugin.json': manifest(),
+      'ui.ts': "import './own'; import 'package'; export default () => { console.log('ui'); (() => console.warn('ui'))(); };",
+      'own.ts': "const console = { log() {} }; console.log('own'); export {};",
+      'node_modules/package/index.js': "console.log('package');",
+    });
+    const lines: unknown[] = [];
+    Object.assign(globalThis, { [PLUGIN_CONSOLES_KEY]: (id: string) => ({
+      log: (text: string) => lines.push([id, 'log', text]), warn: (text: string) => lines.push([id, 'warn', text]),
+    }) });
+    const built = await buildPlugin(folder, ID);
+    (await load(built.code)).default(null);
+    expect(lines).toEqual([[ID, 'log', 'package'], [ID, 'log', 'ui'], [ID, 'warn', 'ui']]);
+    expect(Object.keys(built.inputs).sort()).toEqual(['node_modules/package/index.js', 'own.ts', 'plugin.json', 'ui.ts']);
   });
 
   it('keeps styles apart, and images inside them', async () => {

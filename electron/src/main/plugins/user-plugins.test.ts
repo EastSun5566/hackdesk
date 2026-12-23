@@ -58,7 +58,7 @@ describe('the user\'s plugins', () => {
     expect(await service.list()).toEqual({
       plugins: [{
         id: ID, title: 'Hello', description: 'Says hello.', version: '0.1.0', path: join('~', '.hackdesk/plugins', ID),
-        on: false, allowed: null, files: { version: '0.1.0', permissions: ['network'] }, changed: false, error: null,
+        on: false, allowed: null, files: { version: '0.1.0', permissions: ['network'] }, canGoBack: false, changed: false, error: null,
       }],
       safeMode: null,
     });
@@ -89,7 +89,7 @@ describe('the user\'s plugins', () => {
     expect(told.at(-1)).toEqual(running);
   });
 
-  it('runs the new files after a reload, and keeps no other build', async () => {
+  it('runs the new files after a reload, each time as another build', async () => {
     await write();
     const service = start();
     await service.turnOn(ID, []);
@@ -97,12 +97,55 @@ describe('the user\'s plugins', () => {
     expect(only(await service.reload(ID))).toMatchObject({ on: true, version: '0.2.0', changed: false });
     expect(await codeOf(service, told[1])).toContain('two');
     expect(told[1].plugins[0].build).not.toBe(told[0].plugins[0].build);
-    expect(await readdir(join(root, 'plugin-builds', ID))).toEqual([told[1].plugins[0].build]);
     // Also with the same files, so a plugin that got stuck starts again.
     await service.reload(ID);
     expect(told[2].plugins[0].build).not.toBe(told[1].plugins[0].build);
     await service.turnOff(ID);
     expect(only(await service.reload(ID)).on).toBe(false);
+  });
+
+  it('goes back to the versions that worked, one at a time, and leaves the plugin\'s files alone', async () => {
+    const service = start();
+    const make = (name: string) => write({ manifest: { version: `${name}.0.0`, permissions: name === '1' ? ['network'] : [] }, ui: `export default () => "v${name}";` });
+    const builds = () => readdir(join(root, 'plugin-builds', ID));
+    await make('1');
+    await mkdir(join(root, 'plugins', ID, 'node_modules/big'), { recursive: true });
+    await writeFile(join(root, 'plugins', ID, 'types.ts'), 'export type Note = string;');
+    expect(only(await service.turnOn(ID, ['network']))).toMatchObject({ canGoBack: false });
+    await expect(service.goBack(ID)).rejects.toThrow('There is no earlier version to go back to.');
+    await make('2');
+    expect(only(await service.reload(ID))).toMatchObject({ version: '2.0.0', canGoBack: true });
+    // The same files again are not another version.
+    await service.reload(ID);
+    await make('3');
+    await service.reload(ID);
+    service.log({ id: ID, level: 'error', text: 'No start', failedBuild: told.at(-1)!.plugins[0].build });
+    await make('4');
+    await service.apply(ID);
+    expect(await builds()).toHaveLength(3);
+
+    const before = told.at(-1)!.plugins[0].build;
+    expect(only(await service.goBack(ID))).toMatchObject({ version: '2.0.0', on: true, canGoBack: true, changed: true, files: { version: '4.0.0' } });
+    expect(await codeOf(service, told.at(-1)!)).toContain('v2');
+    expect(told.at(-1)!.plugins[0].build).not.toBe(before);
+    await service.turnOff(ID);
+    expect(only(await service.goBack(ID))).toMatchObject({ version: '1.0.0', on: false, allowed: ['network'], canGoBack: false });
+    const source = (await service.getSourceFolder(ID))!;
+    expect((await readdir(source)).sort()).toEqual(['plugin.json', 'types.ts', 'ui.ts']);
+    expect(await readFile(join(source, 'ui.ts'), 'utf8')).toContain('v1');
+    expect(await readFile(join(root, 'plugins', ID, 'ui.ts'), 'utf8')).toContain('v4');
+    expect(await builds()).toHaveLength(1);
+
+    // It also works after a restart, and keeps five.
+    for (const name of ['5', '6', '7', '8', '9', '10', '11']) {
+      await make(name);
+      await service.reload(ID);
+    }
+    expect(await builds()).toHaveLength(6);
+    const later = start();
+    const [last] = (JSON.parse(await readFile(join(root, 'plugins.json'), 'utf8')) as Record<string, { earlier: string[] }>)[ID].earlier;
+    await rm(join(root, 'plugin-builds', ID, last), { recursive: true });
+    expect(only(await later.goBack(ID))).toMatchObject({ version: '9.0.0' });
   });
 
   it('keeps what runs when the new files have an error, and says what it is', async () => {

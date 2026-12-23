@@ -27,6 +27,8 @@ hackdesk plugin apply me.daily
 | --- | --- |
 | `hackdesk plugin check <id>` | Finds errors without running anything. |
 | `hackdesk plugin list` | JSON of every plugin: whether it is `on`, whether its files `changed`, and its `error`. |
+| `hackdesk plugin logs <id>` | Prints what the plugin wrote to its console, and its errors. |
+| `hackdesk plugin rollback <id>` | Goes back to the version from before the last change, and prints where its files are. Yours stay as they are. |
 | `hackdesk plugin on <id>`, `off <id>` | Turns it on or off. |
 | `hackdesk plugin remove <id>` | Moves it to the Trash. |
 
@@ -235,6 +237,22 @@ export default definePlugin((hd) => {
   hd.onStop(() => clearInterval(timer));
 });
 ```
+
+## Find out what went wrong
+
+An error can come after a plugin has started, for example when someone uses a view. Write what you want to know with `console.log`, `console.warn` or `console.error`, then read it:
+
+```bash
+hackdesk plugin logs me.daily
+```
+
+```text
+10:32:05 log   HackDesk built 0.1.0.
+10:32:09 log   opening 2026-12-23
+10:32:09 error helper.ts:3:8 Cannot read properties of null (reading 'title')
+```
+
+Errors nobody caught are there too, with their place in your files. HackDesk keeps the last 200 lines of each plugin until it quits, and writes them to no file.
 
 ## What a plugin can't do yet
 

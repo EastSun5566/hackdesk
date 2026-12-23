@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { BuildFailure, BuildOptions, Message, Plugin, SameShape } from 'esbuild';
 
 import { parsePluginManifest, type PluginManifest } from '../../../../src/core/plugin-manifest';
-import { PROVIDED_PACKAGES, PROVIDED_PACKAGES_KEY, type ProvidedPackage } from '../../../../src/lib/user-plugins';
+import { PLUGIN_CONSOLES_KEY, PROVIDED_PACKAGES, PROVIDED_PACKAGES_KEY, type ProvidedPackage } from '../../../../src/lib/user-plugins';
 
 export type BuiltPlugin = {
   manifest: PluginManifest;
@@ -19,6 +19,7 @@ export type BuiltPlugin = {
 const MANIFEST = 'plugin.json';
 const ENTRIES = ['ui.tsx', 'ui.ts'];
 const MAX_MESSAGES = 5;
+const CONSOLE = 'hackdesk:console';
 
 const providedPackages: ReadonlySet<string> = new Set(PROVIDED_PACKAGES);
 
@@ -102,6 +103,21 @@ function providePackages(used: Set<ProvidedPackage>): Plugin {
   };
 }
 
+/** Makes `console` in the plugin's code its own, which keeps a log. */
+function provideConsole(id: string): Plugin {
+  return {
+    name: CONSOLE,
+    setup(api) {
+      api.onResolve({ filter: /^hackdesk:console$/ }, ({ path }) => ({ path, namespace: CONSOLE }));
+      api.onLoad({ filter: /.*/, namespace: CONSOLE }, () => ({
+        // Pure, so that it is left out when nothing uses it.
+        contents: `export const console = /* @__PURE__ */ globalThis[${JSON.stringify(PLUGIN_CONSOLES_KEY)}](${JSON.stringify(id)});`,
+        loader: 'js',
+      }));
+    },
+  };
+}
+
 /**
  * Bundles the plugin in `folder` into one script, and one stylesheet when it has styles. Nothing of the
  * plugin runs here. Throws an error with a line such as `ui.tsx:14:9 Expected ";"` for each mistake.
@@ -131,7 +147,8 @@ export async function buildPlugin(folder: string, id: string, { esbuildPath }: {
     define: { 'process.env.NODE_ENV': '"production"' },
     loader: { '.gif': 'dataurl', '.jpg': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl', '.webp': 'dataurl', '.woff2': 'dataurl' },
     logLevel: 'silent',
-    plugins: [providePackages(packages)],
+    inject: [CONSOLE],
+    plugins: [providePackages(packages), provideConsole(id)],
   }).catch((error: BuildFailure) => {
     if (!error.errors?.length) throw error;
     const lines = error.errors.slice(0, MAX_MESSAGES).map(describe);

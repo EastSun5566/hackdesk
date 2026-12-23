@@ -81,13 +81,16 @@ hackdesk plugin list                     # the plugins there are, as JSON
 hackdesk plugin new me.daily             # a small plugin that works, to start from
 hackdesk plugin check me.daily           # errors with file and line, without running it
 hackdesk plugin apply me.daily           # checks it, then runs it as its files are now
+hackdesk plugin logs me.daily            # what it wrote to its console, and its errors
 \`\`\`
 
 - The first \`apply\` waits until the user allows the plugin in HackDesk: tell them before you run it. If your shell times out, the question stays; run \`apply\` again. If they say no, ask them what they want instead of trying again.
 - List in \`permissions\` everything the plugin uses. Listing more later asks the user again.
 - Repeat edit and \`apply\` until it prints that the plugin works. Then tell the user how to use it.
-- To undo, \`hackdesk plugin off <id>\`. Only remove a plugin when the user asks.
-- Without the command: \`GET /v1/plugin-guide\`, \`GET /v1/plugins\`, \`POST /v1/plugins\` with JSON \`{"id": "me.daily"}\`, and \`POST /v1/plugins/<id>/check\`, \`/apply\`, \`/on\` or \`/off\`. Answers have a \`message\`; \`422\` says what to fix.
+- When the user says a plugin doesn't work, read its \`logs\` first. If they don't say enough, add \`console.log\` calls, \`apply\`, and ask the user to try again.
+- To undo your last change, \`hackdesk plugin rollback <id>\`. The plugin's files stay as they are: copy back the ones from the folder it prints before you \`apply\` again.
+- To stop a plugin, \`hackdesk plugin off <id>\`. Only remove a plugin when the user asks.
+- Without the command: \`GET /v1/plugin-guide\`, \`GET /v1/plugins\`, \`POST /v1/plugins\` with JSON \`{"id": "me.daily"}\`, and \`POST /v1/plugins/<id>/check\`, \`/apply\`, \`/rollback\`, \`/on\` or \`/off\`, and \`GET /v1/plugins/<id>/logs\`. Answers have a \`message\`; \`422\` says what to fix.
 
 ## Errors
 

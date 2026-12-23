@@ -49,6 +49,11 @@ export default definePlugin((hd) => {
   };
 }
 
+/** A plugin's files may have an error now, which doesn't matter to a version that was built before. */
+function ignoreFileErrors(list: UserPlugins): UserPlugins {
+  return { ...list, plugins: list.plugins.map((plugin) => ({ ...plugin, error: null })) };
+}
+
 /**
  * What `hackdesk plugin` does. Each gives a sentence for the agent that ran it, or fails with an error that
  * says what to fix.
@@ -79,7 +84,7 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
     const result = await startInWindow(id);
     if (result.status === 'no-window') return `${name} is on. It starts with the next HackDesk window.`;
     const problem = result.status === 'timed-out' ? 'It did not start in time.' : result.value;
-    if (problem) throw new Error(`${name} is on, but it doesn’t work. ${problem}`);
+    if (problem) throw new Error(`${name} is on, but it doesn’t work. ${problem}\nMore: hackdesk plugin logs ${id}`);
     return `${name} is on and works.`;
   }
 
@@ -113,12 +118,18 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
     async turnOn(id: string) {
       const plugin = await find(id);
       if (plugin.allowed) {
-        const list = await plugins.turnOn(id);
-        // Its files may have an error now, which doesn't matter to the version that runs.
-        return start({ ...list, plugins: list.plugins.map((next) => ({ ...next, error: null })) }, id);
+        return start(ignoreFileErrors(await plugins.turnOn(id)), id);
       }
       if (plugin.error) throw new Error(plugin.error);
       return start(await plugins.turnOn(id, await getConsent(plugin)), id);
+    },
+    async rollback(id: string) {
+      await find(id);
+      const list = await plugins.goBack(id);
+      const { title, version, on } = list.plugins.find((plugin) => plugin.id === id)!;
+      const source = await plugins.getSourceFolder(id);
+      const status = on ? await start(ignoreFileErrors(list), id) : `${title} ${version} is off.`;
+      return `Went back. ${status} Your files did not change.${source ? ` This version’s are in ${source}` : ''}`;
     },
     async turnOff(id: string) {
       const { title } = await find(id);
@@ -129,6 +140,10 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
       const { title } = await find(id);
       await plugins.remove(id);
       return `${title} is in the Trash.`;
+    },
+    async logs(id: string) {
+      const { title } = await find(id);
+      return plugins.readLog(id).join('\n') || `${title} has logged nothing since HackDesk started.`;
     },
     readGuide: () => readFile(join(tools.types, 'README.md'), 'utf8'),
   };

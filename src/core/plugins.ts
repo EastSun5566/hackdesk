@@ -8,6 +8,8 @@ type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'onStop' | 'plug
   proposed: Omit<ProposedApi, 'editors'>;
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
+  /** A plugin could not start, run a command or clean up. */
+  onError?: (source: PluginSource, error: unknown, whileStarting: boolean) => void;
 };
 
 export type PluginSource = {
@@ -16,6 +18,8 @@ export type PluginSource = {
   /** Its `plugin.json`. */
   manifest: unknown;
   builtIn: boolean;
+  /** Which build of one of the user's plugins it is. */
+  build?: string;
   /** Loads its code, on first use. */
   load?: () => Promise<unknown>;
 };
@@ -71,7 +75,7 @@ function message(error: unknown) {
  * plugin's code runs when something it declares is first used. Plugins can come, go and be replaced at
  * any time, and one that fails leaves the others alone.
  */
-export function createPlugins({ runAppCommand, proposed, ...services }: PluginServices) {
+export function createPlugins({ runAppCommand, proposed, onError, ...services }: PluginServices) {
   /** Every plugin by folder, in order, with what is wrong with its `plugin.json`. */
   const added = new Map<string, { source: PluginSource; manifest: PluginManifest | null; error: string | null }>();
   /** The ones that can run, by id, in the same order. */
@@ -205,6 +209,7 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
         callback();
       } catch (error) {
         console.error(`Plugin ${run.manifest.id} could not clean up.`, error);
+        onError?.(run.source, error, false);
       }
     }
   }
@@ -221,6 +226,7 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
   function start(run: Run) {
     run.started ??= activate(run).catch((error: unknown) => {
       run.error = message(error);
+      if (!run.stopped) onError?.(run.source, error, true);
       cleanUp(run);
       if (!run.stopped) tellListeners();
       throw error;
@@ -294,8 +300,13 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     await start(run);
     checkRunning(run);
     const handler = run.handlers.get(commandId);
-    if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
-    return handler(args);
+    try {
+      if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
+      return await handler(args);
+    } catch (error) {
+      onError?.(run.source, error, false);
+      throw error;
+    }
   }
 
   return {

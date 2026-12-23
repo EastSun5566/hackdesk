@@ -178,6 +178,7 @@ import {
   openHackmdEditorInputSchema,
   openTextFileInputSchema,
   popupMenuInputSchema,
+  pluginLogEntrySchema,
   pluginPermissionsSchema,
   presentationDeckSchema,
   quickCaptureContentSchema,
@@ -1051,6 +1052,9 @@ export function registerIpcHandlers(
       validateNonEmptyString(ELECTRON_CHANNELS.pluginsReload, id),
       readPermissions(ELECTRON_CHANNELS.pluginsReload, accepted),
     ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsGoBack, (_event, id: unknown) => (
+      plugins.goBack(validateNonEmptyString(ELECTRON_CHANNELS.pluginsGoBack, id))
+    ));
     ipcMain.handle(ELECTRON_CHANNELS.pluginsRemove, (_event, id: unknown) => (
       plugins.remove(validateNonEmptyString(ELECTRON_CHANNELS.pluginsRemove, id))
     ));
@@ -1059,6 +1063,9 @@ export function registerIpcHandlers(
       const problem = await shell.openPath(await plugins.ensureFolder());
       if (problem) throw new Error(problem);
     });
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsLog, (_event, entry: unknown) => (
+      plugins.log(validateIpcInput(ELECTRON_CHANNELS.pluginsLog, pluginLogEntrySchema, entry))
+    ));
     ipcMain.handle(ELECTRON_CHANNELS.pluginsGetQuestion, () => pluginQuestions.current());
     ipcMain.handle(ELECTRON_CHANNELS.pluginsAnswer, (_event, key: unknown, allowed: unknown) => {
       pluginQuestions.answer(validateNonEmptyString(ELECTRON_CHANNELS.pluginsAnswer, key), allowed === true);

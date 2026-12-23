@@ -20,7 +20,7 @@ function createView() {
     return <pre>{document.text}</pre>;
   };
   return {
-    entry: { id: 'acme.a.board', title: 'Board', Component },
+    entry: { id: 'acme.a.board', pluginId: 'acme.a', title: 'Board', Component },
     seen,
     current: () => seen.at(-1)!,
     edit: (edits: TextEdit | TextEdit[], document = seen.at(-1)!) => act(() => document.edit(edits)),
@@ -98,7 +98,7 @@ describe('a note in a view', () => {
     render(
       <DocumentView
         frameRef={createRef<HTMLDivElement>()}
-        view={{ id: 'acme.a.normalizer', title: 'Normalizer', Component: Normalizer }}
+        view={{ id: 'acme.a.normalizer', pluginId: 'acme.a', title: 'Normalizer', Component: Normalizer }}
         note={{ uri: 'draft://d1', title: 'Note', text: 'Plan' }}
         documentKey={null}
         state={undefined}
