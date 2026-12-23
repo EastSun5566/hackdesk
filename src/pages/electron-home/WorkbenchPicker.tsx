@@ -13,6 +13,7 @@ import type { FolderTree as HackmdFolderTree, FolderTreeNote } from '@/lib/hackm
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { NoteIcon } from './note-kind';
 import { PickerDialog, type PickerItem } from './PickerDialog';
+import { usePluginContributions } from './plugins';
 import type { PickerState, WorkspaceScope } from './types';
 
 type ItemWithAction = PickerItem & { onPick: () => void };
@@ -60,6 +61,8 @@ export function WorkbenchPicker({
   onShowCommands,
   onClosed,
 }: WorkbenchPickerProps) {
+  // Draws an open command palette again when a plugin starts or goes.
+  usePluginContributions();
   const mode = state?.mode;
   const search = state?.search ?? '';
   const hasQuery = search.trim().length > 0;
