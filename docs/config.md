@@ -15,6 +15,8 @@ Use **Search settings** to jump to a setting. For example, search `font` and cho
 
 In **Settings → Appearance**, choose a theme, fonts, and text sizes. Use **Syntax colors** for code. Search the font picker for a font installed on your computer.
 
+On macOS, choose a **Translucency** level under **Settings → Appearance → Sidebar**. Turn on **Translucent notes** there to let the desktop show through the note editor too.
+
 ![Appearance settings with the HackMD Neo dark preset](/custom-settings.png)
 
 *HackDesk beta.13 with demonstration data.*

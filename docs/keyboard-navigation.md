@@ -31,7 +31,9 @@ Press **Backspace** to go back or **Esc** to close the menu. **K** opens the Com
 
 Press **Cmd+Shift+P** / **Ctrl+Shift+P** to search commands, Settings pages, and themes. For example, type `nn` to find **New Note**. **Cmd+K** / **Ctrl+K** also opens the Command Palette, or opens AI actions when text is selected and AI is enabled.
 
-Press **Cmd+P** / **Ctrl+P** for notes and folders. **Esc** moves from Quick Open to the Command Palette. Press it again to close.
+Press **Cmd+P** / **Ctrl+P** to open Quick Open for notes and folders. Press **Esc** to close it. If you opened Quick Open from the Command Palette, **Esc** returns to the palette first.
+
+Press **Cmd+Shift+O** / **Ctrl+Shift+O** to switch workspaces. When the list has more than six entries, type to filter local workspaces, folders, and teams by name. Press **Enter** to open the first match.
 
 Open **Help → Keyboard Shortcuts**, or press `?` outside text editing, to search bindings by region or across all actions.
 
