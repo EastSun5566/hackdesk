@@ -58,18 +58,33 @@ test('a coding agent writes a plugin, which runs once the user allows it', async
   await expect(page.getByText('Good morning.')).toBeVisible();
 
   // An error after the start is in the log, at its place in the plugin's files.
-  await edit('    hd.ui.notify(', "    console.log('greeting', { count: 1 });\n    JSON.parse('null').title;\n    hd.ui.notify(");
+  await edit('    hd.ui.notify(', "    console.log('greeting', { count: 1 });\n    setTimeout(() => { throw new Error('Too late'); });\n    JSON.parse('null').title;\n    hd.ui.notify(");
   expect((await run('apply', 'me.daily')).out).toBe('Daily 0.1.0 is on and works.');
   await runCommand(page, 'Say Hello from Daily');
   await expect(page.getByText('Cannot read properties of null')).toBeVisible();
-  expect((await run('logs', 'me.daily')).out.split('\n').slice(-3)).toEqual([
+  expect((await run('logs', 'me.daily')).out.split('\n').slice(-4)).toEqual([
     expect.stringMatching(/^\d\d:\d\d:\d\d log {3}HackDesk built 0\.1\.0\.$/),
     expect.stringMatching(/ log {3}greeting \{"count":1\}$/),
-    expect.stringMatching(/ error ui\.tsx:6:\d+ Cannot read properties of null \(reading 'title'\)$/),
+    expect.stringMatching(/ error ui\.tsx:7:\d+ Cannot read properties of null \(reading 'title'\)$/),
+    expect.stringMatching(/ error ui\.tsx:6:\d+ Too late$/),
   ]);
 
   await edit('  hd.commands', '  throw new Error("No luck");\n  hd.commands');
   expect((await run('apply', 'me.daily')).error).toContain('is on, but it doesn’t work. Could not start: No luck');
+
+
+  // The agent goes back to the version that started, and the user to the one before it.
+  expect((await run('rollback', 'me.daily')).out).toMatch(/^Went back\. Daily 0\.1\.0 is on and works\./);
+  await page.keyboard.press(`${primary}+,`);
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  await settings.getByRole('button', { name: 'Go back to the last version of Daily' }).click();
+  await expect(settings.getByText('Files changed')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await expect(page.getByText('Good morning.')).toHaveCount(0, { timeout: 15_000 });
+  await runCommand(page, 'Say Hello from Daily');
+  await expect(page.getByText('Good morning.')).toBeVisible();
 
   expect((await run('off', 'me.daily')).out).toBe('Daily is off.');
   expect(JSON.parse((await run('list')).out)).toMatchObject({ plugins: [{ id: 'me.daily', on: false, allowed: [] }] });

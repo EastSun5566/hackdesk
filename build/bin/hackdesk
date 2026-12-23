@@ -46,6 +46,7 @@ Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as
                                         first time, and when it says it uses more than before,
                                         this waits until the user allows it in HackDesk.
   hackdesk plugin logs <id>             What the plugin wrote to its console, and its errors
+  hackdesk plugin rollback <id>         Go back to the version from before the last change
   hackdesk plugin on|off <id>           Turn a plugin on or off
   hackdesk plugin remove <id>           Move a plugin to the Trash
   hackdesk plugin docs                  Print the guide to writing plugins (Markdown)
@@ -393,8 +394,8 @@ cmd_plugin() {
   action=${1:-}
   case $action in
     list|docs) [ $# -eq 1 ] || fail "plugin $action: nothing goes after it." ;;
-    new|check|apply|logs|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
-    '') fail "plugin: list, new, check, apply, logs, on, off, remove or docs? Run hackdesk --help." ;;
+    new|check|apply|logs|rollback|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
+    '') fail "plugin: list, new, check, apply, logs, rollback, on, off, remove or docs? Run hackdesk --help." ;;
     *) fail "plugin: unknown command $action. Run hackdesk --help." ;;
   esac
   load_bridge

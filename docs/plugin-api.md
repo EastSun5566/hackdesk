@@ -28,6 +28,7 @@ hackdesk plugin apply me.daily
 | `hackdesk plugin check <id>` | Finds errors without running anything. |
 | `hackdesk plugin list` | JSON of every plugin: whether it is `on`, whether its files `changed`, and its `error`. |
 | `hackdesk plugin logs <id>` | Prints what the plugin wrote to its console, and its errors. |
+| `hackdesk plugin rollback <id>` | Goes back to the version from before the last change, and prints where its files are. Yours stay as they are. |
 | `hackdesk plugin on <id>`, `off <id>` | Turns it on or off. |
 | `hackdesk plugin remove <id>` | Moves it to the Trash. |
 

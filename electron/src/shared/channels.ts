@@ -101,6 +101,7 @@ export const ELECTRON_CHANNELS = {
   pluginsTurnOn: 'plugins:turn-on',
   pluginsTurnOff: 'plugins:turn-off',
   pluginsReload: 'plugins:reload',
+  pluginsGoBack: 'plugins:go-back',
   pluginsRemove: 'plugins:remove',
   pluginsStart: 'plugins:start',
   pluginsOpenFolder: 'plugins:open-folder',

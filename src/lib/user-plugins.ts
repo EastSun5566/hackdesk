@@ -76,6 +76,8 @@ export type UserPlugin = {
   allowed: PluginPermission[] | null;
   /** What its files say it uses, and their version. They count once the plugin is built from them. */
   files: { version: string; permissions: PluginPermission[] } | null;
+  /** Whether there is an earlier version to go back to. */
+  canGoBack: boolean;
   /** Whether its files are no longer what the version that runs was built from. */
   changed: boolean;
   /** What is wrong with its files. A version built earlier keeps running. */

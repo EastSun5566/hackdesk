@@ -81,8 +81,8 @@ const proposalBodySchema = z.strictObject({
   content: z.string().max(MAX_AGENT_NOTE_LENGTH),
 }).refine(body => body.content !== body.baseContent, { message: 'The proposed text is the same as the current text.', path: ['content'] });
 const newPluginBodySchema = z.strictObject({ id: z.string().min(1).max(200) });
-const PLUGIN_PATH = /^\/v1\/plugins\/([^/]+)\/(check|apply|on|off|remove|logs)$/;
-const PLUGIN_COMMANDS = { check: 'check', apply: 'apply', on: 'turnOn', off: 'turnOff', remove: 'remove', logs: 'logs' } as const;
+const PLUGIN_PATH = /^\/v1\/plugins\/([^/]+)\/(check|apply|on|off|remove|rollback|logs)$/;
+const PLUGIN_COMMANDS = { check: 'check', apply: 'apply', on: 'turnOn', off: 'turnOff', remove: 'remove', rollback: 'rollback', logs: 'logs' } as const;
 const PROPOSAL_PATH = /^\/v1\/proposals\/([^/]+)$/;
 const PROPOSAL_REFUSALS: Record<AgentProposalRefusal, { status: number; code: string }> = {
   missing: { status: 404, code: 'tab_not_found' },

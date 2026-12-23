@@ -78,6 +78,8 @@ The agent writes the plugin and runs `hackdesk plugin apply`. HackDesk shows you
 
 HackDesk runs the version it built when you turned the plugin on, also after a restart. When you change the files, **Settings → Plugins** says **Files changed**. Choose **Reload** to run the new version.
 
+To return to the version you had before, choose **Go Back**. HackDesk keeps the last five that worked. The plugin's files stay as they are, so **Reload** runs the new version again.
+
 If the new version has an error, the page says where, and the version from before keeps running. **Copy** puts the error on the clipboard, for the agent that wrote the plugin. If the new version says it uses more than you allowed, HackDesk asks first.
 
 ## Start without plugins

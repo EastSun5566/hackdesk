@@ -10,7 +10,7 @@ const question = (key: string, title = 'Daily'): PluginQuestion => ({
   about: 'turn-on',
   plugin: {
     id: 'me.daily', title, description: '', version: '0.1.0', path: '~/.hackdesk/plugins/me.daily',
-    on: false, allowed: null, files: { version: '0.1.0', permissions: ['network'] }, changed: false, error: null,
+    on: false, allowed: null, files: { version: '0.1.0', permissions: ['network'] }, canGoBack: false, changed: false, error: null,
   },
 });
 

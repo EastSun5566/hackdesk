@@ -1052,6 +1052,9 @@ export function registerIpcHandlers(
       validateNonEmptyString(ELECTRON_CHANNELS.pluginsReload, id),
       readPermissions(ELECTRON_CHANNELS.pluginsReload, accepted),
     ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsGoBack, (_event, id: unknown) => (
+      plugins.goBack(validateNonEmptyString(ELECTRON_CHANNELS.pluginsGoBack, id))
+    ));
     ipcMain.handle(ELECTRON_CHANNELS.pluginsRemove, (_event, id: unknown) => (
       plugins.remove(validateNonEmptyString(ELECTRON_CHANNELS.pluginsRemove, id))
     ));

@@ -55,9 +55,11 @@ it('keeps what a plugin writes to its console, as text, and still writes it to t
 
 it('finds the plugin an error nobody caught came from, once, and leaves out HackDesk\'s own', () => {
   const error = pluginError('No luck');
-  window.dispatchEvent(new ErrorEvent('error', { error, message: error.message }));
+  // jsdom does not call it for an error event, as a browser does.
+  const throwUncaught = (thrown: Error) => window.onerror!(thrown.message, '', 1, 1, thrown);
+  expect(throwUncaught(error)).toBe(false);
   reportPluginError('acme.a', error);
-  window.dispatchEvent(new ErrorEvent('error', { error: new Error('HackDesk\'s') }));
+  throwUncaught(new Error('HackDesk\'s'));
   const rejection = (reason: unknown) => Object.assign(new Event('unhandledrejection'), { reason });
   window.dispatchEvent(rejection(pluginError('No answer')));
   window.dispatchEvent(rejection('nothing'));

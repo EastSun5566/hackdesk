@@ -27,6 +27,7 @@ const plugins = {
   turnOff: vi.fn<PluginCommands['turnOff']>(),
   remove: vi.fn<PluginCommands['remove']>(),
   logs: vi.fn<PluginCommands['logs']>(),
+  rollback: vi.fn<PluginCommands['rollback']>(),
   readGuide: vi.fn<PluginCommands['readGuide']>(),
 };
 let proposals = createAgentProposals();
@@ -317,7 +318,7 @@ describe('agent bridge router: plugins', () => {
     expect((await post('/v1/plugins', { id: 'me.daily', more: true })).status).toBe(400);
   });
 
-  it.each([['check', 'check'], ['apply', 'apply'], ['on', 'turnOn'], ['off', 'turnOff'], ['remove', 'remove']] as const)('runs %s, and says what is wrong', async (path, name) => {
+  it.each([['check', 'check'], ['apply', 'apply'], ['on', 'turnOn'], ['off', 'turnOff'], ['remove', 'remove'], ['rollback', 'rollback']] as const)('runs %s, and says what is wrong', async (path, name) => {
     plugins[name].mockResolvedValueOnce('Done.').mockRejectedValueOnce(new Error('ui.tsx:1:1 No.\nui.tsx:2:1 No.'));
     await expect(post(`/v1/plugins/me%2Edaily/${path}`)).resolves.toEqual({ status: 200, body: { message: 'Done.' } });
     expect(plugins[name]).toHaveBeenCalledWith('me.daily');

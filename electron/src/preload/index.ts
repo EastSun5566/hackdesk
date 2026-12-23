@@ -310,6 +310,7 @@ const api: HackDeskElectronAPI = {
     turnOn: (id: string, accepted?: PluginPermission[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsTurnOn, id, accepted),
     turnOff: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsTurnOff, id),
     reload: (id: string, accepted?: PluginPermission[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsReload, id, accepted),
+    goBack: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsGoBack, id),
     remove: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRemove, id),
     start: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsStart),
     openFolder: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsOpenFolder),

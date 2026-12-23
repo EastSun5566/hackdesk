@@ -60,6 +60,7 @@ Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as
                                         first time, and when it says it uses more than before,
                                         this waits until the user allows it in HackDesk.
   hackdesk plugin logs <id>             What the plugin wrote to its console, and its errors
+  hackdesk plugin rollback <id>         Go back to the version from before the last change
   hackdesk plugin on|off <id>           Turn a plugin on or off
   hackdesk plugin remove <id>           Move a plugin to the Trash
   hackdesk plugin docs                  Print the guide to writing plugins (Markdown)
@@ -267,10 +268,10 @@ function Get-ProposalStatus([string]$Id) {
 
 function Invoke-Plugin([object[]]$Rest) {
   $action = if ($Rest.Count -gt 0) { [string]$Rest[0] } else { '' }
-  if ($action -eq '') { Fail 'plugin: list, new, check, apply, logs, on, off, remove or docs? Run hackdesk --help.' }
+  if ($action -eq '') { Fail 'plugin: list, new, check, apply, logs, rollback, on, off, remove or docs? Run hackdesk --help.' }
   if ($action -cin 'list', 'docs') {
     if ($Rest.Count -ne 1) { Fail "plugin ${action}: nothing goes after it." }
-  } elseif ($action -cin 'new', 'check', 'apply', 'logs', 'on', 'off', 'remove') {
+  } elseif ($action -cin 'new', 'check', 'apply', 'logs', 'rollback', 'on', 'off', 'remove') {
     if ($Rest.Count -ne 2 -or -not $Rest[1]) { Fail "plugin ${action}: give the plugin's id, like me.daily." }
   } else { Fail "plugin: unknown command $action. Run hackdesk --help." }
   Initialize-Bridge

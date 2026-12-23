@@ -756,6 +756,8 @@ export type HackDeskElectronAPI = {
     turnOn: (id: string, accepted?: PluginPermission[]) => Promise<UserPlugins>;
     turnOff: (id: string) => Promise<UserPlugins>;
     reload: (id: string, accepted?: PluginPermission[]) => Promise<UserPlugins>;
+    /** Runs the version from before the last change. The plugin's files stay as they are. */
+    goBack?: (id: string) => Promise<UserPlugins>;
     /** Moves the plugin's folder to the Trash. */
     remove: (id: string) => Promise<UserPlugins>;
     /** Ends safe mode. */

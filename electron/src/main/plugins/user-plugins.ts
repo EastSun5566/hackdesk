@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, lstat, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
+import { basename, join, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import type { PluginManifest, PluginPermission } from '../../../../src/core/plugin-manifest';
@@ -18,11 +19,18 @@ const stateSchema = z.record(z.string(), z.object({
   allowed: z.array(z.string()),
   /** The folder of its build. */
   build: z.string(),
+  /** The builds that ran before it, the last one first. */
+  earlier: z.array(z.string()).default([]),
 }));
 type State = z.infer<typeof stateSchema>;
 
 /** What HackDesk keeps with a build, in `build.json`. */
 type Build = Omit<BuiltPlugin, 'code' | 'styles'> & { hasStyles: boolean };
+
+/** How many builds HackDesk keeps to go back to. */
+const MAX_EARLIER = 5;
+/** Larger files in a plugin's folder are not its source. */
+const MAX_SOURCE_BYTES = 1024 * 1024;
 
 type UserPluginsOptions = {
   /** `~/.hackdesk`. */
@@ -47,7 +55,7 @@ function message(error: unknown) {
  *
  * - `plugins/<id>/`: the plugin's files, which belong to the user.
  * - `plugins.json`: which plugins are on, and what the user allowed them.
- * - `plugin-builds/<id>/<build>/`: what runs.
+ * - `plugin-builds/<id>/<build>/`: what runs, and a few that ran before. `source/` has the plugin's files as they were.
  * - `plugins-starting`: is there while plugins start, so also after HackDesk crashed doing that.
  */
 export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, log, home = homedir() }: UserPluginsOptions) {
@@ -61,6 +69,8 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   let start: 'before' | 'starting' | 'failed' | 'done' = 'before';
   /** Why a plugin's files could not be built when the user last tried, by folder. */
   const buildErrors = new Map<string, string>();
+  /** The builds that could not start. Nobody wants to go back to one. */
+  const failedBuilds = new Set<string>();
   const logs = createPluginLogs({ getCodePath: (id, build) => join(buildsFolder, id, build, 'ui.js') });
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -131,9 +141,24 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     return build;
   }
 
-  async function removeOldBuilds(id: string, keep: string) {
+  /** Keeps the plugin's files with its build, for someone who wants them back. Not what it installed. */
+  async function copySource(id: string, build: string) {
+    const root = await realpath(join(pluginsFolder, id));
+    await cp(root, join(buildsFolder, id, build, 'source'), {
+      recursive: true,
+      filter: async (path) => {
+        if (path === root) return true;
+        const name = basename(path);
+        if (name.startsWith('.') || name === 'node_modules') return false;
+        const entry = await lstat(path);
+        return entry.isDirectory() || (entry.isFile() && entry.size <= MAX_SOURCE_BYTES);
+      },
+    });
+  }
+
+  async function removeOldBuilds(id: string, { build: current, earlier }: State[string]) {
     for (const build of await readdir(join(buildsFolder, id)).catch(() => [])) {
-      if (build !== keep) await rm(join(buildsFolder, id, build), { recursive: true, force: true }).catch(() => undefined);
+      if (build !== current && !earlier.includes(build)) await rm(join(buildsFolder, id, build), { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
@@ -179,6 +204,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       on: built !== null && saved!.on,
       allowed: built && saved!.allowed as PluginPermission[],
       files: manifest && { version: manifest.version, permissions: manifest.permissions },
+      canGoBack: built !== null && saved!.earlier.length > 0,
       changed: built !== null && await hasChanged(folder, built.inputs),
       error,
     };
@@ -203,7 +229,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       if (starts && running.plugins.length > 0) markStarting();
       onDidChange(running);
       const saved = state[id];
-      if (saved) await removeOldBuilds(id, saved.build);
+      if (saved) await removeOldBuilds(id, saved);
       return list();
     });
   }
@@ -229,9 +255,38 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       return;
     }
     buildErrors.delete(id);
-    state[id] = { on, allowed: built.manifest.permissions, build: await writeBuild(id, built) };
+    const before = saved && await readBuild(id, saved.build);
+    // Going back to one that never worked, or to the same files, would be no use.
+    const isWorthKeeping = before && !failedBuilds.has(saved.build) && !isDeepStrictEqual(before.inputs, built.inputs);
+    const build = await writeBuild(id, built);
+    await copySource(id, build).catch((error: unknown) => log(`the files of plugin ${id} could not be copied`, error));
+    state[id] = {
+      on,
+      allowed: built.manifest.permissions,
+      build,
+      earlier: [...isWorthKeeping ? [saved.build] : [], ...saved?.earlier ?? []].slice(0, MAX_EARLIER),
+    };
     log(`built plugin ${id} ${built.manifest.version}`);
     logs.add({ id, level: 'log', text: `HackDesk built ${built.manifest.version}.` });
+  }
+
+  /** Runs the build from before the one that runs now. The plugin's files stay as they are. */
+  async function goBack(id: string, state: State) {
+    const saved = state[id];
+    const earlier = [...saved?.earlier ?? []];
+    let last: string | undefined;
+    let built: Build | null = null;
+    // Someone may have deleted a build.
+    while (!built && (last = earlier.shift())) built = await readBuild(id, last);
+    if (!built || !last) throw new Error('There is no earlier version to go back to.');
+    const { manifest } = built;
+    // Under another name, so that a window loads it again.
+    const build = randomUUID();
+    await cp(join(buildsFolder, id, last), join(buildsFolder, id, build), { recursive: true });
+    // The user allowed it all this when it ran.
+    state[id] = { on: saved.on, allowed: manifest.permissions, build, earlier };
+    log(`went back to plugin ${id} ${manifest.version}`);
+    logs.add({ id, level: 'log', text: `HackDesk went back to ${manifest.version}.` });
   }
 
   function markStarting() {
@@ -279,6 +334,14 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     reload: (id: string, accepted?: PluginPermission[]) => change(id, (state) => rebuild(id, state, state[id]?.on ?? false, accepted), { starts: true }),
     /** Builds it from its files and turns it on, for a coding agent that has just written them. */
     apply: (id: string, accepted?: PluginPermission[]) => change(id, (state) => rebuild(id, state, true, accepted), { starts: true }),
+    /** Runs the version from before the last change. */
+    goBack: (id: string) => change(id, (state) => goBack(id, state), { starts: true }),
+    /** Where the plugin's files are as they were when the version that runs was built. */
+    getSourceFolder: async (id: string) => {
+      const saved = (await readState())[id];
+      const folder = saved && join(buildsFolder, id, saved.build, 'source');
+      return folder && existsSync(folder) ? folder : null;
+    },
     /** Moves its folder to the Trash. */
     remove: (id: string) => change(id, async (state) => {
       await trashItem(join(pluginsFolder, id));
@@ -288,7 +351,10 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       await rm(join(buildsFolder, id), { recursive: true, force: true });
     }),
     /** Adds a line a window has for a plugin's log. */
-    log: (entry: PluginLogEntry) => logs.add(entry),
+    log: (entry: PluginLogEntry) => {
+      if (entry.failedBuild) failedBuilds.add(entry.failedBuild);
+      logs.add(entry);
+    },
     /** The last lines of a plugin's log, the newest at the end. */
     readLog: logs.read,
     /** Makes the folder if needed, so there is something to open. */
