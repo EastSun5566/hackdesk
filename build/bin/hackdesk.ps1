@@ -32,6 +32,7 @@ $Usage = @'
 Usage:
   hackdesk [<path>]       Open a folder as a vault, or a Markdown file, in HackDesk
   hackdesk open <path>    The same, for a path named like a command below
+  hackdesk --safe-mode    Start HackDesk without your plugins, if it is not open yet
 
 Agent commands (HackDesk open, with Settings > AI > Agent access on):
   hackdesk status                       HackDesk's version and agent API version (JSON)
@@ -261,15 +262,17 @@ function Open-Path([object[]]$Rest) {
       Fail 'HackDesk opens folders and Markdown (.md) files.'
     }
   }
+  if ($null -eq $full) { Start-App; return }
+  # Quoted for the Windows command line: backslashes before the closing quote are doubled.
+  Start-App ('"' + ($full -replace '(\\+)$', '$1$1') + '"')
+}
+
+function Start-App([string]$Argument) {
   # This file is <install folder>\resources\bin\hackdesk.ps1. HACKDESK_APP overrides the app, for tests.
   $app = if ($env:HACKDESK_APP) { $env:HACKDESK_APP } else { [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\HackDesk.exe')) }
   if (-not [System.IO.File]::Exists($app)) { Fail "can't find HackDesk at $app. Reinstall HackDesk." }
-  if ($null -eq $full) {
-    Start-Process -FilePath $app
-    return
-  }
-  # Quoted for the Windows command line: backslashes before the closing quote are doubled.
-  Start-Process -FilePath $app -ArgumentList ('"' + ($full -replace '(\\+)$', '$1$1') + '"')
+  if ($Argument) { Start-Process -FilePath $app -ArgumentList $Argument }
+  else { Start-Process -FilePath $app }
 }
 
 $command = if ($args.Count -gt 0) { [string]$args[0] } else { '' }
@@ -277,6 +280,7 @@ $command = if ($args.Count -gt 0) { [string]$args[0] } else { '' }
 $rest = @($args | Select-Object -Skip 1)
 switch -exact ($command) {
   { $_ -in '-h', '--help', 'help' } { Write-Line $Usage; exit 0 }
+  '--safe-mode' { if ($rest.Count -gt 0) { Fail '--safe-mode goes alone.' }; Start-App '--safe-mode'; exit 0 }
   'open' { if ($rest.Count -ne 1) { Fail 'open: give one folder or Markdown file.' }; Open-Path $rest; exit 0 }
   'status' { Initialize-Bridge; Write-Line((Invoke-Bridge '/v1/status')); exit 0 }
   'workspaces' { Initialize-Bridge; Write-Line((Invoke-Bridge '/v1/workspaces')); exit 0 }
