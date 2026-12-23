@@ -353,11 +353,42 @@ export default definePlugin((hd) => {
 
 ## Work without a window
 
-`ui.tsx` runs in every window and ends with it. `main.ts` runs once, apart from the windows, and goes on while HackDesk does. It can use Node and npm packages, except those with native code. It needs a permission, or the plugin isn't built:
+`ui.tsx` runs in every window and ends with it. `main.ts` runs once, apart from the windows, and goes on while HackDesk does. Use it for what has to happen on time or on its own. To start with one:
+
+```bash
+hackdesk plugin new me.daily --with main
+```
+
+A plugin with a `main.ts` needs a permission, or it isn't built. `startup` starts it with HackDesk; without that, it starts when a command needs it:
 
 ```json
 { "permissions": ["background"], "activation": ["startup"] }
 ```
+
+With this `main.ts`, the timer [in the status line](#an-item-in-the-status-line) says when it ends, also after you closed every window:
+
+```ts
+import { definePlugin } from '@hackdesk/plugin/main';
+
+export default definePlugin((hd) => {
+  let timer: NodeJS.Timeout | undefined;
+
+  function wait() {
+    clearTimeout(timer);
+    const end = hd.storage.get<number>('end');
+    if (!end) return;
+    timer = setTimeout(() => {
+      hd.ui.notify('Time for a break.');
+      void hd.storage.set('end', undefined);
+    }, end - Date.now());
+  }
+
+  hd.storage.onDidChange(wait);
+  wait();
+});
+```
+
+The two files share settings and storage: `ui.tsx` stores when the timer ends, and `main.ts` hears of it at once. They can also run each other's commands. A command that `ui.tsx` doesn't handle goes to `main.ts`:
 
 ```ts
 import { readdir } from 'node:fs/promises';
@@ -367,18 +398,16 @@ import { definePlugin } from '@hackdesk/plugin/main';
 export default definePlugin((hd) => {
   hd.commands.handle('me.daily.files', async () => {
     const files = await readdir(homedir());
-    await hd.storage.set('files', files.length);
     hd.ui.notify(`${files.length} files in your home folder`);
   });
 });
 ```
 
-`main.ts` has `hd.commands`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`. It can't read notes yet. The types are in `plugin-main-api.d.ts`.
+`main.ts` can use Node and npm packages, except those with native code. It can't draw, and can't read notes yet. It has `hd.commands`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
 
-- **Commands**: one that `ui.tsx` doesn't handle goes to `main.ts`. `hd.commands.run` runs any command. One that needs a window runs in the window used last, and fails when none is open.
-- **With `ui.tsx`**: both see the same settings and storage at once, and each can run the other's commands.
-- **With every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**.
-- **When it fails**: an error nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended. It starts again when a command needs it.
+- **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
+- **Clean up**: timers and servers end with the plugin. Use `hd.onStop` for what would stay, such as a file; it has 2 seconds.
+- **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
 
 ## Colors
 
@@ -424,7 +453,7 @@ When a plugin it requires is missing, a plugin is turned off.
 
 ## Clean up
 
-A plugin can be turned off or replaced while HackDesk runs. HackDesk takes away what it registered on `hd`. What it started itself, it stops itself:
+A plugin can be turned off or replaced while HackDesk runs. HackDesk takes away what it registered on `hd`. What `ui.tsx` started itself, it stops itself:
 
 ```tsx
 import { definePlugin } from '@hackdesk/plugin';

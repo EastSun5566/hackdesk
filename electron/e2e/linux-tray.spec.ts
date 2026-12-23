@@ -1,10 +1,10 @@
 import type { ElectronApplication } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { defaultSettings } from '../../src/lib/settings';
-import { expect, test } from './fixtures/hackdesk';
+import { expect, openPluginsPage, test } from './fixtures/hackdesk';
 
 // scripts/e2e-linux-tray.sh runs this in its own D-Bus session, with a Python that has dbus and gi.
 const python = process.env.HACKDESK_E2E_TRAY_PYTHON;
@@ -160,6 +160,45 @@ test('with Keep running in the tray on, closing the window leaves HackDesk in th
 
     await panel.send('activate');
     await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
+  } finally { await panel.stop(); }
+});
+
+test('the timer in the plugin guide goes on after the window closed, and says when it ends', async ({ hackdesk }) => {
+  const guide = await readFile(join(import.meta.dirname, '../../docs/plugin-api.md'), 'utf8');
+  const part = (heading: string, language: string) => guide.split(`\n## ${heading}\n`)[1].split(`\`\`\`${language}\n`)[1].split('```')[0];
+  const json = (heading: string) => JSON.parse(part(heading, 'json')) as object;
+  const panel = await startPanelTray();
+  try {
+    const { app, page, home } = await hackdesk({
+      vault: { 'Note.md': '# Note\n' },
+      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true } },
+    });
+    const folder = join(home, '.hackdesk/plugins/me.daily');
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'plugin.json'), JSON.stringify({
+      id: 'me.daily', version: '0.1.0', api: '1', title: 'Daily',
+      ...json('An item in the status line'), ...json('Work without a window'),
+    }));
+    await writeFile(join(folder, 'ui.tsx'), part('An item in the status line', 'tsx').replace('25 * 60_000', '8_000'));
+    await writeFile(join(folder, 'main.ts'), part('Work without a window', 'ts'));
+    await panel.item();
+    await openPluginsPage({ page });
+    await page.getByRole('switch', { name: 'Daily' }).click();
+    await page.getByRole('button', { name: 'Turn On' }).click();
+    await expect(page.getByRole('switch', { name: 'Daily' })).toBeChecked();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^0:0\d$/ })).toBeVisible();
+
+    await closeMainWindows(app);
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(false);
+    expect(panel.notifications()).toEqual([]);
+    await expect.poll(() => panel.notifications(), { timeout: 15_000 }).toMatchObject([{ summary: 'Time for a break.' }]);
+    // Clicking it brings HackDesk back, where the timer has stopped.
+    await panel.send('open-notification');
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
+    const reopened = app.windows().find(window => window.url().includes('#/electron') && window !== page)!;
+    await expect(reopened.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   } finally { await panel.stop(); }
 });
 

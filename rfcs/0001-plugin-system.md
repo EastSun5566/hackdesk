@@ -434,7 +434,7 @@ operations on notes, folders and teams, not `request`.
 The `hackdesk` command gets a `plugin` group, and the skill HackDesk installs for coding agents documents it:
 
 ```text
-hackdesk plugin new <id>                    make a small plugin to start from (with main.ts, once there is one: --with main)
+hackdesk plugin new <id>                    make a small plugin to start from (--with main: one that works without a window)
 hackdesk plugin check <id>                  check plugin.json and types without running anything
 hackdesk plugin apply <id>                  check, build, reload and start; print each error as file:line:column
 hackdesk plugin list | on <id> | off <id>   list plugins, turn one on or off
