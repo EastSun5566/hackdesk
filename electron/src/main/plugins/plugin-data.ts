@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -19,6 +19,8 @@ type OpenFile = Record<PluginDataKind, Map<string, unknown>> & {
   /** Whether something changed since the last write began. */
   changed: boolean;
   saving: Promise<void> | null;
+  /** The file being written, before it takes the place of the last one. */
+  temporary: string | null;
 };
 
 type PluginDataOptions = {
@@ -61,7 +63,7 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
     if (!file) {
       file = read(id).then(({ settings, storage }) => {
         const made: OpenFile = {
-          settings: new Map(Object.entries(settings)), storage: new Map(Object.entries(storage)), changed: false, saving: null,
+          settings: new Map(Object.entries(settings)), storage: new Map(Object.entries(storage)), changed: false, saving: null, temporary: null,
         };
         opened.set(id, made);
         return made;
@@ -83,6 +85,7 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
         while (file.changed) {
           file.changed = false;
           const path = temporaryPath(id);
+          file.temporary = path;
           await writeFile(path, textOf(file), { mode: 0o600 });
           if (disposed) {
             // By then the file has what came later, too.
@@ -91,6 +94,9 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
           }
           await renameOver(path, pathOf(id));
         }
+      } catch (error) {
+        // dispose() took the file away, and wrote everything itself.
+        if (!disposed) throw error;
       } finally {
         file.saving = null;
       }
@@ -132,11 +138,17 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
     },
     /** Moves a removed plugin's data to the Trash, beside its folder. */
     async remove(id: string) {
-      await opened.get(id)?.saving?.catch(() => undefined);
-      files.delete(id);
-      opened.delete(id);
-      onDidChange({ id });
-      if (existsSync(pathOf(id))) await trashItem(pathOf(id));
+      // One that is still being read would come back.
+      const file = await files.get(id);
+      await file?.saving?.catch(() => undefined);
+      try {
+        if (existsSync(pathOf(id))) await trashItem(pathOf(id));
+      } finally {
+        // Only now, so that a window that opens meanwhile hears of it, too.
+        files.delete(id);
+        opened.delete(id);
+        onDidChange({ id });
+      }
     },
     /** Writes what is not on disk yet, as HackDesk quits. */
     dispose() {
@@ -144,6 +156,12 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
       for (const [id, file] of opened) {
         if (!file.saving) continue;
         const path = temporaryPath(id);
+        try {
+          // An older one that is about to take its place would undo this.
+          if (file.temporary) rmSync(file.temporary, { force: true });
+        } catch (error) {
+          log(`an unfinished file of plugin ${id} could not be removed`, error);
+        }
         try {
           writeFileSync(path, textOf(file), { mode: 0o600 });
           renameSync(path, pathOf(id));
