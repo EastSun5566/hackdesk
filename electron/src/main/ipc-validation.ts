@@ -396,6 +396,11 @@ export const appFileFilterSchema = z.strictObject({
   extensions: z.array(nonEmptyStringSchema).min(1),
 });
 
+export const notifyInputSchema = z.strictObject({
+  title: nonEmptyStringSchema,
+  body: z.string().optional(),
+});
+
 export const saveTextFileInputSchema = z.strictObject({
   defaultFileName: nonEmptyStringSchema,
   content: z.string(),

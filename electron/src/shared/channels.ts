@@ -124,6 +124,7 @@ export const ELECTRON_CHANNELS = {
   appRecordFatalRendererError: 'app:record-fatal-renderer-error',
   appWriteClipboardText: 'app:write-clipboard-text',
   appSaveTextFile: 'app:save-text-file',
+  appNotify: 'app:notify',
   appOpenTextFile: 'app:open-text-file',
   appCheckForUpdates: 'app:check-for-updates',
   appSetThemeSurface: 'app:set-theme-surface',

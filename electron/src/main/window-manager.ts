@@ -506,9 +506,15 @@ export class WindowManager {
       && !PRESENTATION_CHANNELS.has(channel);
   }
 
-  showAndFocusMainWindow() {
+  isMainWindowFocused() {
+    return this.getMainWindows().some((window) => window.isFocused());
+  }
+
+  /** `webContentsId` names a window; without it, or once that window is closed, it is the last one used. */
+  showAndFocusMainWindow(webContentsId?: number) {
     this.setActivationMode('regular');
-    const existingWindow = this.getMainWindow();
+    const existingWindow = this.getMainWindows().find((window) => window.webContents.id === webContentsId)
+      ?? this.getMainWindow();
     if (!existingWindow) {
       const window = this.createMainWindow({ showOnReady: false });
       onceReadyToShow(window, () => {

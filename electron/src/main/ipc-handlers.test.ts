@@ -298,6 +298,8 @@ const windowManager = {
   getQuickCaptureState: vi.fn(() => ({ pinned: false, pinShortcut: 'mod+shift+p' })),
   setQuickCapturePinned: vi.fn((pinned: boolean) => ({ pinned, pinShortcut: 'mod+shift+p' })),
   showPresentationWindow: vi.fn(),
+  isMainWindowFocused: vi.fn(() => false),
+  showAndFocusMainWindow: vi.fn(),
   getPresentationDeck: vi.fn(() => ({ title: 'Deck', content: '# One', fullScreen: false })),
   closePresentationWindow: vi.fn(),
   togglePresentationFullScreen: vi.fn(() => true),

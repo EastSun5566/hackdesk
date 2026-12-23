@@ -1183,6 +1183,21 @@ describe('WindowManager close intent', () => {
     expect(hiddenMain.focus).toHaveBeenCalledOnce();
   });
 
+  it('brings back the window it is given, or the last one used once that is closed', () => {
+    const { manager, window } = createManagerWithWindow();
+    const second = getMockWindow(manager.newMainWindow());
+    second.focus();
+    expect(manager.isMainWindowFocused()).toBe(true);
+    window.focus.mockClear();
+    second.focus.mockClear();
+
+    manager.showAndFocusMainWindow(window.webContents.id);
+    expect(window.focus).toHaveBeenCalledOnce();
+    expect(second.focus).not.toHaveBeenCalled();
+    manager.showAndFocusMainWindow(-1);
+    expect(window.focus.mock.calls.length + second.focus.mock.calls.length).toBe(2);
+  });
+
   it('shows the draft on Linux when Quick Hack captured it with every window closed', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
     const { manager } = createManagerWithWindow();
