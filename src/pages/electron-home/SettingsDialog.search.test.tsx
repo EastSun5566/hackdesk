@@ -158,7 +158,7 @@ describe('SettingsDialog: search, tabs, resets', () => {
     });
   });
 
-  it('shows a header Reset action on every tab and no save footer', () => {
+  it('shows a header Reset action on every tab of settings and no save footer', () => {
     renderSettingsDialog();
 
     expect(screen.queryByText('Window title and local app defaults.')).not.toBeInTheDocument();
@@ -176,6 +176,10 @@ describe('SettingsDialog: search, tabs, resets', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Vault/ }));
     expect(screen.queryByText('Manage the local Markdown folder.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset Local Vault settings to defaults' })).toBeVisible();
+
+    // Plugins are files of the user, with nothing to reset.
+    fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }));
+    expect(screen.queryByRole('button', { name: /^Reset .* settings to defaults$/ })).toBeNull();
     const closeButtons = screen.getAllByRole('button', { name: 'Close' });
     expect(closeButtons.length).toBeGreaterThan(0);
   });

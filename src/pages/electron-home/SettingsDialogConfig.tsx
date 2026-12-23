@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { Command, FolderOpen, Keyboard, Mic, Monitor, Settings as SettingsIcon, Shield, Sparkles, Zap } from 'lucide-react';
+import { Blocks, Command, FolderOpen, Keyboard, Mic, Monitor, Settings as SettingsIcon, Shield, Sparkles, Zap } from 'lucide-react';
 
 export const SETTINGS_TITLE_ID = 'settings-title';
-export type SettingsTab = 'general' | 'editor' | 'shortcuts' | 'appearance' | 'vault' | 'hackmd' | 'ai' | 'dictation' | 'advanced';
+export type SettingsTab = 'general' | 'editor' | 'shortcuts' | 'appearance' | 'vault' | 'hackmd' | 'ai' | 'dictation' | 'plugins' | 'advanced';
 
 export const SETTINGS_TABS: {
   id: SettingsTab;
@@ -19,5 +19,6 @@ export const SETTINGS_TABS: {
   { id: 'hackmd', label: 'HackMD', icon: <Shield className="h-4 w-4" /> },
   { id: 'ai', label: 'AI (Experimental)', icon: <Sparkles className="h-4 w-4" /> },
   { id: 'dictation', label: 'Dictation (Experimental)', icon: <Mic className="h-4 w-4" /> },
+  { id: 'plugins', label: 'Plugins', icon: <Blocks className="h-4 w-4" /> },
   { id: 'advanced', label: 'Advanced', icon: <Zap className="h-4 w-4" /> },
 ];
