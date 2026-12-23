@@ -407,6 +407,7 @@ export default definePlugin((hd) => {
 
 - **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
 - **Clean up**: timers and servers end with the plugin. Use `hd.onStop` for what would stay, such as a file; it has 2 seconds.
+- **Start**: the function you export has 30 seconds. Don't wait in it for what takes longer.
 - **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
 
 ## Colors

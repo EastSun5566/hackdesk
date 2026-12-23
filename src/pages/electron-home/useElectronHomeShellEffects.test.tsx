@@ -364,6 +364,9 @@ describe('useElectronHomeShellEffects', () => {
     await vi.waitFor(() => expect(api.app.resolveAgentRequest).toHaveBeenLastCalledWith({
       requestId: 'agent-request', type: 'agent:run-command', error: 'No note is open.',
     }));
+    run.mockClear();
+    emitAgentCommand({ type: 'agent:run-command', commandId: 'acme.timer.run', args: 1 }, Date.now() - 1);
+    expect(run).not.toHaveBeenCalled();
 
     const show = vi.spyOn(toast, 'success').mockReturnValue('');
     emitCommand({ type: 'app:notify', message: 'Time is up', description: 'Take a break' });
