@@ -140,6 +140,9 @@ describe('plugin manifests', () => {
     expect(tray({ when: 'note' })).toThrow("contributes.slots.0.command: acme.word-count.show needs an open note, which the tray doesn't have.");
     expect(tray({ args: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }))
       .toThrow('contributes.slots.0.command: acme.word-count.show has a required argument');
+    const slot = { slot: 'menu.tray', command: 'acme.word-count.show' };
+    expect(parse({ contributes: { commands: [{ id: 'acme.word-count.show', title: 'Show' }], slots: [slot, slot] } }))
+      .toThrow('contributes.slots.1.command: acme.word-count.show is in the tray twice.');
   });
 
   it('names slot entries and views like commands, with ids nothing else has', () => {

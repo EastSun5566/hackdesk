@@ -229,12 +229,14 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     return command;
   };
   manifest.contributes.keybindings.forEach(({ command }, index) => checkCommand(command, ['contributes', 'keybindings', index]));
+  const inTray = new Set<string>();
   manifest.contributes.slots.forEach((entry, index) => {
     if (!('command' in entry) || !entry.command) return;
     const command = checkCommand(entry.command, ['contributes', 'slots', index]);
-    if (entry.slot === 'menu.tray' && command.when) {
-      throw issue(['contributes', 'slots', index, 'command'], `${command.id} needs an open note, which the tray doesn't have.`);
-    }
+    if (entry.slot !== 'menu.tray') return;
+    if (command.when) throw issue(['contributes', 'slots', index, 'command'], `${command.id} needs an open note, which the tray doesn't have.`);
+    if (inTray.has(command.id)) throw issue(['contributes', 'slots', index, 'command'], `${command.id} is in the tray twice.`);
+    inTray.add(command.id);
   });
 
   return manifest;
