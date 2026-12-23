@@ -5,7 +5,7 @@ import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { bracketMatching, foldKeymap, indentOnInput } from '@codemirror/language';
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, search } from '@codemirror/search';
-import { Annotation, Compartment, EditorState, Prec, type ChangeSpec, Text, type Extension } from '@codemirror/state';
+import { Annotation, Compartment, EditorState, Prec, type ChangeSpec, Text, Transaction, type Extension } from '@codemirror/state';
 import {
   crosshairCursor,
   drawSelection,
@@ -340,7 +340,10 @@ export const MarkdownEditor: EditorComponent = ({ text, host }) => {
   // Apart from creating the view: a new note gets another document when it is saved, and its editor stays.
   useLayoutEffect(() => {
     const view = runtime.view!;
-    const applyToView = (changes: ChangeSpec) => view.dispatch({ changes, annotations: fromDocument.of(true) });
+    const applyToView = (changes: ChangeSpec, undoable = true) => view.dispatch({
+      changes,
+      annotations: [fromDocument.of(true), ...(undoable ? [] : [Transaction.addToHistory.of(false)])],
+    });
     const connection = connect(applyToView);
     const shown = view.state.doc.toString();
     if (shown !== connection.text) applyToView(minimalChange(shown, connection.text));

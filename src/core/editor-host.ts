@@ -43,8 +43,11 @@ export type EditorHost = {
   imageUrl: (source: string) => string | null;
   /** What HackDesk itself attaches, as the editor opens: later changes to this list do nothing. */
   extensions: Extension;
-  /** Connects to the note's document; `apply` gets everyone else's changes. Another function means another document. */
-  connect: (apply: (changes: ChangeSet) => void) => DocumentConnection;
+  /**
+   * Connects to the note's document; `apply` gets everyone else's changes. Undo takes those back too, unless
+   * `undoable` is false: what was typed in another window is undone there. Another function means another document.
+   */
+  connect: (apply: (changes: ChangeSet, undoable: boolean) => void) => DocumentConnection;
   /** Tells the app the editor is ready, until the function this returns is called. */
   register: (element: HTMLElement, editor: Editor) => () => void;
   /** Tells the app what to show in the status line; null when no editor is left. */
