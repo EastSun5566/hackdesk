@@ -145,6 +145,9 @@
       "target": [
         "nsis"
       ],
+      "signExts": [
+        "!esbuild.exe"
+      ],
       "extraResources": [
         {
           "from": "build/bin/hackdesk.cmd",
