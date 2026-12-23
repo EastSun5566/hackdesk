@@ -11,14 +11,21 @@ import { createViewUndo } from './view-undo';
  * also how a reload, a restored version or a finished image upload reaches the document.
  */
 
+/** The origin of every edit made in another window. */
+export const OTHER_WINDOW = 'other-window';
+
 type SharedDocument = {
   document: ReturnType<typeof createDocument>;
   owners: Set<(content: string) => void>;
   /** The text the owner holds, as far as the document knows. */
   held: string;
+  /** What the owner last passed, word for word, so passing it again costs nothing. */
+  passed: string;
   /** Texts the owner was told about and hasn't passed back yet, oldest first. */
   told: string[];
   viewUndo: Map<string, ReturnType<typeof createViewUndo>>;
+  /** Hears each new text while nothing here shows the note. Set while the note is shared with other windows. */
+  whenHidden: ((content: string) => void) | null;
 };
 
 const shared = new Map<string, SharedDocument>();
@@ -26,18 +33,19 @@ const shared = new Map<string, SharedDocument>();
 const kept = new Map<string, number>();
 
 function closeUnused(key: string) {
-  if (!kept.has(key) && shared.get(key)?.owners.size === 0) shared.delete(key);
+  const entry = shared.get(key);
+  if (entry && entry.owners.size === 0 && !entry.whenHidden && !kept.has(key)) shared.delete(key);
 }
 
 function share(content: string): SharedDocument {
   const document = createDocument(content);
-  const entry: SharedDocument = { document, owners: new Set(), held: document.text.toString(), told: [], viewUndo: new Map() };
+  const entry: SharedDocument = { document, owners: new Set(), held: document.text.toString(), passed: content, told: [], viewUndo: new Map(), whenHidden: null };
   document.onDidChange(() => {
     const text = document.text.toString();
     if (text === (entry.told.at(-1) ?? entry.held)) return;
     entry.told.push(text);
     // The editors of a note have the same owner, so telling it once is enough.
-    const [onChange] = entry.owners;
+    const [onChange = entry.whenHidden] = entry.owners;
     onChange?.(text);
   });
   return entry;
@@ -45,6 +53,8 @@ function share(content: string): SharedDocument {
 
 /** Takes in the text the owner holds, unless it is one the document told it about. */
 function takeContent(entry: SharedDocument, next: string) {
+  if (next === entry.passed) return;
+  entry.passed = next;
   const text = toDocumentText(next).toString();
   if (text === entry.held) return;
   entry.held = text;
@@ -52,6 +62,59 @@ function takeContent(entry: SharedDocument, next: string) {
   const known = entry.told.lastIndexOf(text);
   entry.told = known < 0 ? [] : entry.told.slice(known + 1);
   if (known < 0) entry.document.edit(minimalChange(entry.document.text.toString(), text), 'workspace');
+}
+
+/** The owner holds `content` now and is about to be told the text here, so `content` is not a change it made. */
+function catchUp(entry: SharedDocument, content: string) {
+  const text = toDocumentText(content).toString();
+  if (text === entry.held || entry.told.includes(text)) return;
+  entry.held = text;
+  entry.passed = content;
+  entry.told.push(entry.document.text.toString());
+}
+
+/**
+ * Opens the document of `key` for the other windows, which share the note's unsaved text. It stays open
+ * until `stop`, whether or not something here shows it.
+ */
+export function shareDocument(key: string, content: string, whenHidden: (content: string) => void) {
+  const entry = shared.get(key) ?? share(content);
+  shared.set(key, entry);
+  entry.whenHidden = whenHidden;
+  let sharedKey = key;
+
+  return {
+    document: entry.document,
+
+    /** The text the owner holds, as far as the document knows. */
+    get held() {
+      return entry.held;
+    },
+
+    takeContent: (next: string) => takeContent(entry, next),
+    catchUp: (next: string) => catchUp(entry, next),
+
+    /**
+     * Goes back to what the owner holds, for text that was discarded before the owner took it in. Whatever
+     * the owner passes next is a change.
+     */
+    reset() {
+      entry.told = [];
+      entry.document.edit(minimalChange(entry.document.text.toString(), entry.held), 'workspace');
+    },
+
+    /** A new note gets another key once it is saved. Its editors open that one next and keep what they can undo. */
+    rename(nextKey: string) {
+      shared.delete(sharedKey);
+      sharedKey = nextKey;
+      shared.set(nextKey, entry);
+    },
+
+    stop() {
+      entry.whenHidden = null;
+      if (shared.get(sharedKey) === entry) closeUnused(sharedKey);
+    },
+  };
 }
 
 /**
@@ -74,8 +137,10 @@ export function openDocument(key: string, content: string, onChange: (content: s
   shared.set(key, entry);
   // A function of its own, so two editors passing the same callback still count as two.
   const owner = (text: string) => onChange(text);
-  // One that was only kept missed what the owner did meanwhile.
-  if (entry.owners.size === 0) takeContent(entry, content);
+  // One that was only kept missed what the owner did meanwhile. With a shared one it is the owner that
+  // can be behind: another window may have changed the text.
+  if (entry.whenHidden) catchUp(entry, content);
+  else if (entry.owners.size === 0) takeContent(entry, content);
   entry.owners.add(owner);
 
   return {

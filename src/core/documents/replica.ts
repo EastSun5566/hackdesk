@@ -33,6 +33,11 @@ export function createReplica({ id, version: initialVersion, origin, send, apply
   }
 
   return {
+    /** The last version the replica has heard of. */
+    get version() {
+      return version;
+    },
+
     /** Edits the view has made that the document hasn't confirmed. */
     get pending() {
       return sent !== null || waiting !== null;
