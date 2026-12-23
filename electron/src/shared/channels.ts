@@ -114,6 +114,7 @@ export const ELECTRON_CHANNELS = {
   pluginsSetData: 'plugins:set-data',
   pluginsDataChanged: 'plugins:data-changed',
   unsavedNotesSend: 'unsaved-notes:send',
+  unsavedNotesFlush: 'unsaved-notes:flush',
   unsavedNotesChanged: 'unsaved-notes:changed',
   shellOpenExternal: 'shell:open-external',
   shellOpenHackmdEditor: 'shell:open-hackmd-editor',

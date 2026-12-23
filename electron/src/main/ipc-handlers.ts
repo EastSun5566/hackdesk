@@ -1051,10 +1051,14 @@ export function registerIpcHandlers(
     return { confirmed: result.response === 0 };
   });
 
-  const unsavedNotes = createUnsavedNotesWindows();
+  const unsavedNotes = createUnsavedNotesWindows({
+    folder: join(app.getPath('userData'), 'unsaved-notes'),
+    log: (message, error) => writeLog('main', message, error, 'error'),
+  });
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSend, (event, request: unknown) => {
     unsavedNotes.receive(event.sender, validateIpcInput(ELECTRON_CHANNELS.unsavedNotesSend, unsavedNotesRequestSchema, request));
   });
+  ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesFlush, () => unsavedNotes.flush());
 
   if (plugins) {
     const readPermissions = (channel: string, accepted: unknown) => validateIpcInput(channel, pluginPermissionsSchema, accepted);
@@ -1117,6 +1121,7 @@ export function registerIpcHandlers(
       updateInstalledFiles().catch(error => writeLog('main', 'could not update the installed skills and plugin types', error, 'warn'));
     },
     dispose: () => {
+      unsavedNotes.dispose();
       agentBridge.dispose();
       requests.dispose();
       aiTurns.dispose();

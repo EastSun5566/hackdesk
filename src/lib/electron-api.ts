@@ -784,6 +784,8 @@ export type HackDeskElectronAPI = {
   /** The notes with unsaved text, which the windows share. Optional for renderer hot reloads against an older preload. */
   unsavedNotes?: {
     send: (request: UnsavedNotesRequest) => Promise<void>;
+    /** Writes them all to disk now. Gives false when one could not be written. */
+    flush: () => Promise<boolean>;
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => () => void;
   };
   app: {

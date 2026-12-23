@@ -2,9 +2,13 @@ import type { Event, WebContents, WebContentsDidStartNavigationEventParams } fro
 
 import { createUnsavedNotes, type UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import { ELECTRON_CHANNELS } from '../shared/channels';
+import { createUnsavedNotesFiles } from './unsaved-notes-files';
 
-/** Connects the windows to the notes with unsaved text. A window that closes, reloads or crashes has none open. */
-export function createUnsavedNotesWindows() {
+/**
+ * Connects the windows to the notes with unsaved text, which are kept in `folder`. A window that closes,
+ * reloads or crashes has none open.
+ */
+export function createUnsavedNotesWindows({ folder, log }: { folder: string; log: (message: string, error?: unknown) => void }) {
   const windows = new Map<string, WebContents>();
   const idOf = new WeakMap<WebContents, string>();
   const watched = new WeakSet<WebContents>();
@@ -12,7 +16,9 @@ export function createUnsavedNotesWindows() {
     for (const [id, contents] of windows) {
       if ((windowId === null || windowId === id) && !contents.isDestroyed()) contents.send(ELECTRON_CHANNELS.unsavedNotesChanged, message);
     }
-  });
+  }, (id) => files.change(id));
+  const files = createUnsavedNotesFiles({ folder, read: notes.read, onFailed: notes.setNotKept, log });
+  notes.restore(files.load());
 
   function close(contents: WebContents) {
     const windowId = idOf.get(contents);
@@ -43,5 +49,8 @@ export function createUnsavedNotesWindows() {
       const windowId = idOf.get(contents);
       if (windowId !== undefined) notes.receive(windowId, request);
     },
+    /** Writes everything to disk now. Gives false when a note could not be written. */
+    flush: files.flush,
+    dispose: files.dispose,
   };
 }
