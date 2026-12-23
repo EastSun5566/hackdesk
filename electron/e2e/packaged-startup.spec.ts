@@ -106,6 +106,10 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
   }));
+  const plugin = join(home, '.hackdesk', 'plugins', 'acme.hello');
+  await mkdir(plugin, { recursive: true });
+  await writeFile(join(plugin, 'plugin.json'), JSON.stringify({ id: 'acme.hello', version: '0.1.0', api: '1', title: 'Hello', activation: ['startup'] }));
+  await writeFile(join(plugin, 'ui.ts'), "export default (hd: any) => hd.ui.notify('Hello from a plugin');");
 
   // Only the unpacked Linux CI build bypasses Chromium's OS sandbox: its chrome-sandbox helper
   // is not setuid root. An AppImage starts the way a user starts it: its AppRun turns the sandbox
@@ -231,6 +235,13 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await expect(comparison).toHaveCount(0);
     await expect(page.locator('.cm-content')).toContainText('My packaged draft');
 
+    // The esbuild the app ships builds the user's plugins, and the packaged CSP lets them run.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,');
+    await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
+    await page.getByRole('switch', { name: 'Hello' }).click();
+    await page.getByRole('button', { name: 'Turn On' }).click();
+    await expect(page.getByText('Hello from a plugin')).toBeVisible();
+    await page.keyboard.press('Escape');
 
     // The first window must use the packaged renderer, not a dev-server URL.
     // `getProductionRendererUrl()` returns `hackdesk://renderer/index.html#/electron`
