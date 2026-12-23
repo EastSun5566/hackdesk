@@ -1,7 +1,8 @@
 # Built-in plugins
 
 Each folder here is a plugin that ships with HackDesk, as [RFC 0001](../rfcs/0001-plugin-system.md) describes. The
-folder is named after the plugin's id:
+folder is named after the plugin's id. A user's own plugins work the same way:
+[Extend HackDesk with plugins](../docs/plugins.md) shows how to add one.
 
 ```text
 plugins/
