@@ -18,7 +18,8 @@ import {
 } from '@codemirror/view';
 import { inlineAttachmentExtension } from 'inline-attacher';
 
-import { minimalChange, type DocumentConnection, type Editor, type EditorComponent, type EditorHost } from '@hackdesk/plugin';
+import { minimalChange } from '@hackdesk/plugin';
+import type { DocumentConnection, Editor, EditorComponent, EditorHost } from '@hackdesk/plugin/proposed';
 
 import { getAddedExtensions, onAddedExtensionsChange } from './added-extensions';
 import { getInitialCursor, hideInitialSelection } from './hfm-decoration-ranges';

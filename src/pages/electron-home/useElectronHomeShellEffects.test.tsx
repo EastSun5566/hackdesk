@@ -37,6 +37,7 @@ function createApiMock() {
     emitCommand: (command: Parameters<NonNullable<HackDeskElectronAPI['app']['onCommand']>>[0] extends (command: infer C) => void ? C : never) => commandListener?.(command),
     emitAgentCommand: (command:
       | { type: 'agent:editor-snapshot' }
+      | { type: 'agent:start-plugin'; pluginId: string }
       | { type: 'agent:create-draft'; content: string }
       | { type: 'agent:propose-edit'; proposalId: string; tabId: string; baseContent: string; content: string }, expiresAt = Date.now() + 1000) => (
       commandListener?.({ ...command, requestId: 'agent-request', expiresAt })
@@ -318,6 +319,24 @@ describe('useElectronHomeShellEffects', () => {
       reason: 'stale',
       error: 'The tab text changed.',
     });
+  });
+
+  it('tells an agent whether the plugin it turned on starts', async () => {
+    const { api, emitAgentCommand } = createApiMock();
+    renderHook(() => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft: vi.fn(() => ({ accepted: true as const })),
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: vi.fn(() => ({ shown: true as const })),
+      openPath: vi.fn(),
+      runAction: vi.fn(),
+      folderStateKey: 'personal',
+    }));
+    emitAgentCommand({ type: 'agent:start-plugin', pluginId: 'acme.gone' });
+    await vi.waitFor(() => expect(api.app.resolveAgentRequest).toHaveBeenCalledWith({
+      requestId: 'agent-request', type: 'agent:start-plugin', problem: 'It is not in the HackDesk window.',
+    }));
   });
 
   it('hands a path opened from outside to the window instead of running it as an action', () => {

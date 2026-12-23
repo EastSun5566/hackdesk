@@ -430,15 +430,17 @@ operations on notes, folders and teams, not `request`.
 The `hackdesk` command gets a `plugin` group, and the skill HackDesk installs for coding agents documents it:
 
 ```text
-hackdesk plugin new <id> [--with main,ui]   make a plugin folder from the template
-hackdesk plugin check [<id>]                check plugin.json and types without running anything
-hackdesk plugin apply [<id>]                check, build and reload; print each error as file:line:column
+hackdesk plugin new <id>                    make a small plugin to start from (with main.ts, once there is one: --with main)
+hackdesk plugin check <id>                  check plugin.json and types without running anything
+hackdesk plugin apply <id>                  check, build, reload and start; print each error as file:line:column
 hackdesk plugin list | on <id> | off <id>   list plugins, turn one on or off
-hackdesk plugin remove <id>                 remove a plugin; asks whether to delete its data
+hackdesk plugin remove <id>                 move a plugin to the Trash; its data stays until Settings deletes it
+hackdesk plugin docs                        the guide to writing plugins
 hackdesk plugin logs <id>                   the plugin's recent log and errors
 hackdesk plugin rollback <id>               go back to the version before the last apply
-hackdesk docs [plugin-api | <plugin id>]    the API guide, or a plugin's README
 ```
+
+The command only passes these on to the open HackDesk, through the agent bridge, so they need Agent access.
 
 An example:
 
@@ -456,10 +458,15 @@ HackDesk: "Auto-update front matter" wants to change note text. Allow / Don't al
 
 Rules for this loop:
 
+- The first `apply` of a plugin waits until the user allows it in HackDesk, and so does one that lists more permissions
+  than they allowed. After that, the agent changes the plugin without asking. HackDesk says so when it asks.
+- `apply` starts the plugin at once, so an error at its start reaches the agent, not just the next person to use it.
 - Every apply of a user plugin first keeps a copy of the version that was running, so `rollback` always works and people
   can see what an agent changed. These are plain folders: not everyone has Git, and a plugin's folder may be a
   repository of its own.
-- HackDesk ships the TypeScript compiler (about 27 MB), so an agent gets type errors on a machine without Node.
+- HackDesk ships the TypeScript compiler (about 27 MB), so an agent gets type errors on a machine without Node. Type
+  errors stop `apply`, not the Reload button: a plugin's author may know better. The types, which are the API's
+  reference, are in `~/.hackdesk/plugin-types`, for the author's editor as well.
 - With Agent access on, the agent bridge lists commands (`GET /v1/commands`) and runs them (`POST /v1/commands/<id>`)
   with arguments checked against their schema. Every command, built-in or not, is then an agent tool.
 

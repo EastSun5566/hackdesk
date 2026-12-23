@@ -19,7 +19,7 @@ import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { createPathOpener } from './open-paths';
 import { getHackDeskRootPath } from './paths';
-import { locateEsbuild } from './plugins/build-plugin';
+import { locatePluginTools } from './plugins/plugin-tools';
 import { createUserPlugins } from './plugins/user-plugins';
 import { registerRendererProtocol } from './renderer-protocol';
 import { readStoredSettings, updateStoredSettings } from './settings';
@@ -51,11 +51,12 @@ app.setAppUserModelId(APP_ID);
 initLogging();
 initCrashReporter();
 
+const pluginTools = locatePluginTools(app);
 const plugins = createUserPlugins({
   root: getHackDeskRootPath(),
   home: app.getPath('home'),
   askedForSafeMode: app.commandLine.hasSwitch('safe-mode'),
-  esbuildPath: locateEsbuild(app),
+  esbuildPath: pluginTools.esbuild,
   trashItem: path => shell.trashItem(path),
   onDidChange: running => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsChanged, running),
   log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
@@ -222,6 +223,7 @@ app.whenReady().then(async () => {
   registerRendererProtocol({ getPluginFile: plugins.getBuildFile });
   const ipcHandlers = registerIpcHandlers(windowManager, {
     plugins,
+    pluginTools,
     onSettingsUpdated: (settings) => {
       refreshMenus(settings);
       if (settings.quickCapture) applyQuickCaptureSettings(settings.quickCapture);

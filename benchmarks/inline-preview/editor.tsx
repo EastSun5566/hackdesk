@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { undo, redo } from '@codemirror/commands';
 import { openSearchPanel } from '@codemirror/search';
 
-import type { EditorHost } from '@hackdesk/plugin';
+import type { EditorHost } from '@hackdesk/plugin/proposed';
 // The editor of the `--ref` being measured (scripts/benchmark-inline-preview.ts).
 import { hfmFixtures } from '@editor/hfm-fixtures';
 import { MarkdownEditor } from '@editor/MarkdownEditor';

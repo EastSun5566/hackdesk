@@ -66,9 +66,13 @@ Turn it on, then find **Show Reading Time** in the command palette.
 
 HackDesk builds the plugin for you, so you need no Node.js. If the plugin uses npm packages, install them in its folder. Don't install React, CodeMirror or `@hackdesk/plugin`: they come from HackDesk.
 
-[The plugin guide](https://github.com/EastSun5566/hackdesk/blob/main/plugins/README.md) shows everything else a plugin can add, with examples.
+[Write a HackDesk plugin](./plugin-api.md) shows everything else a plugin can add, with examples.
 
-`permissions` can list `notes.read`, `notes.write`, `network`, `files`, `secrets` and `shell`.
+## Have a coding agent write one
+
+Turn on [Agent access](./agents.md) and install the `hackdesk` command and skill there. Then ask your agent, for example: *Add a HackDesk command that opens a note for today.*
+
+The agent writes the plugin and runs `hackdesk plugin apply`. HackDesk shows you what the plugin says it uses, and runs it once you choose **Turn On**. After that, the agent can change the plugin without asking you again, unless the plugin says it uses more. Turn it off in **Settings → Plugins** at any time.
 
 ## Reload after a change
 

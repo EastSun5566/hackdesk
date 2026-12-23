@@ -1,5 +1,6 @@
 import { app, clipboard, dialog, ipcMain as electronIpcMain, shell } from 'electron';
 import type { IpcMainInvokeEvent, MessageBoxOptions, WebContents } from 'electron';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import type {
@@ -91,7 +92,7 @@ import { createAgentBridgeNotes } from './agent-bridge/notes';
 import { createAgentProposals } from './agent-bridge/proposals';
 import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
 import { createAgentBridge } from './agent-bridge/server';
-import { getAgentSkillTargets, installAgentSkills, removeAgentSkills } from './agent-bridge/skill-install';
+import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
 import { createAiService } from './ai/ai-service';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
@@ -128,6 +129,9 @@ import {
 import { openExternalUrl, openHackmdEditor } from './url-policy';
 import { createHackmdRequests } from './hackmd-requests';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
+import { createPluginCommands } from './plugins/plugin-commands';
+import { createPluginQuestions } from './plugins/plugin-questions';
+import { copyPluginTypes, type PluginTools } from './plugins/plugin-tools';
 import type { UserPluginsService } from './plugins/user-plugins';
 import type { WindowManager } from './window-manager';
 import { openTextFile, saveTextFile } from './app-file-dialog';
@@ -218,6 +222,7 @@ export function registerIpcHandlers(
   options: {
     onSettingsUpdated?: (settings: Awaited<ReturnType<typeof updateStoredSettings>>) => void;
     plugins?: UserPluginsService;
+    pluginTools?: PluginTools;
   } = {},
 ) {
   const ipcMain = {
@@ -316,6 +321,9 @@ export function registerIpcHandlers(
   });
   setHackmdDurableFallback(noteIndex.hackmdFallback);
   const agentProposals = createAgentProposals();
+  const { plugins, pluginTools } = options;
+  const pluginTypesFolder = join(getHackDeskRootPath(), 'plugin-types');
+  const pluginQuestions = createPluginQuestions(question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsAsked, question));
   const agentBridge = createAgentBridge({
     credentialsPath: join(getHackDeskRootPath(), AGENT_BRIDGE_CREDENTIALS_NAME),
     getStatus: () => ({ app: 'HackDesk', version: app.getVersion(), apiVersion: AGENT_BRIDGE_API_VERSION }),
@@ -338,6 +346,17 @@ export function registerIpcHandlers(
       },
     },
     proposals: agentProposals,
+    plugins: plugins && pluginTools && createPluginCommands({
+      plugins,
+      questions: pluginQuestions,
+      tools: pluginTools,
+      typesFolder: pluginTypesFolder,
+      hasWindow: () => windowManager.getMainWindows().length > 0,
+      startInWindow: async (pluginId) => {
+        const outcome = await windowManager.requestForAgent('agent:start-plugin', { pluginId });
+        return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problem } : outcome;
+      },
+    }),
     notes: createAgentBridgeNotes({
       noteIndex,
       readSettings: readStoredSettings,
@@ -1016,7 +1035,6 @@ export function registerIpcHandlers(
     return { confirmed: result.response === 0 };
   });
 
-  const { plugins } = options;
   if (plugins) {
     const readPermissions = (channel: string, accepted: unknown) => validateIpcInput(channel, pluginPermissionsSchema, accepted);
     ipcMain.handle(ELECTRON_CHANNELS.pluginsOpen, () => plugins.open());
@@ -1041,6 +1059,16 @@ export function registerIpcHandlers(
       const problem = await shell.openPath(await plugins.ensureFolder());
       if (problem) throw new Error(problem);
     });
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsGetQuestion, () => pluginQuestions.current());
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsAnswer, (_event, key: unknown, allowed: unknown) => {
+      pluginQuestions.answer(validateNonEmptyString(ELECTRON_CHANNELS.pluginsAnswer, key), allowed === true);
+    });
+  }
+
+  /** What an older HackDesk put in the home folder is brought up to date, where it is. */
+  async function updateInstalledFiles() {
+    await updateAgentSkills(app.getPath('home'));
+    if (pluginTools && existsSync(pluginTypesFolder)) await copyPluginTypes(pluginTools.types, pluginTypesFolder);
   }
 
   return {
@@ -1052,6 +1080,7 @@ export function registerIpcHandlers(
       noteIndex.setKeepHackmdNotes(settings.offline.keepHackmdNotes);
       // Off still runs through the bridge, which clears credentials left by an earlier crash.
       void agentBridge.setEnabled(settings.agentBridge.enabled);
+      updateInstalledFiles().catch(error => writeLog('main', 'could not update the installed skills and plugin types', error, 'warn'));
     },
     dispose: () => {
       agentBridge.dispose();

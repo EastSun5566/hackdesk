@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PluginApi, PluginUser } from './plugin-api';
+import type { BuiltInPluginApi } from './plugin-api-proposed';
 import { createPlugins, type PluginSource } from './plugins';
 import { pluginServices as services } from './plugins.test-utils';
 
@@ -14,7 +15,7 @@ function manifest(id: string, commands: string[], keybindings: { command: string
   };
 }
 
-type Setup = (hd: PluginApi) => unknown;
+type Setup = (hd: BuiltInPluginApi) => unknown;
 
 function entry(setup: Setup) {
   return vi.fn(async () => ({ default: setup }));

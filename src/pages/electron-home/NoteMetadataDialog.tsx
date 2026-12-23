@@ -18,7 +18,7 @@ import {
   SelectLabelValue,
   SelectTrigger,
 } from '@/components/ui/select';
-import { countWordsInText } from '@/lib/editor-status-store';
+import { countWordsInText } from '@/lib/count-words';
 import type { DocumentSummary, UpdateNoteInput } from '@/lib/electron-api';
 import type { FolderTree } from '@/lib/hackmd-folders';
 import { cn } from '@/lib/utils';

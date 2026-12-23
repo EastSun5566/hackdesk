@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
-import type { AppCommand, PickItem, PickOptions } from '@/core/plugin-api';
+import type { PickItem, PickOptions } from '@/core/plugin-api';
+import type { AppCommand } from '@/core/plugin-api-proposed';
 import type { ElectronActionContext } from '@/lib/electron-actions';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';

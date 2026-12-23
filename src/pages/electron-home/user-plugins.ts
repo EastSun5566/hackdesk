@@ -52,9 +52,17 @@ export function runUserPlugins(running: RunningPlugin[], importCode = (url: stri
   builds = next;
 }
 
+/** Starts the code of one of the user's plugins now. Gives what is wrong with it, or null. */
+export async function startUserPlugin(id: string) {
+  await plugins.start(id).catch(() => undefined);
+  const failure = plugins.failures().find(({ plugin }) => plugin === id);
+  if (failure) return failure.error;
+  return plugins.manifests().some((manifest) => manifest.id === id) ? null : 'It is not in the HackDesk window.';
+}
+
 /** Why the user's plugins are not running. */
 export const SAFE_MODE_TEXT: Record<SafeMode, string> = {
-  crashed: 'HackDesk crashed while starting your plugins, so this time it started without them.',
+  crashed: 'HackDesk crashed while starting them.',
   asked: 'HackDesk started in safe mode.',
 };
 

@@ -32,6 +32,12 @@ async function load(code: string, packages: Record<string, unknown> = {}) {
 }
 
 describe('building a plugin', () => {
+  it('builds several at the same time', async () => {
+    await write({ 'plugin.json': manifest(), 'ui.ts': 'export default () => "one";' });
+    const built = await Promise.all([1, 2, 3].map(() => buildPlugin(folder, ID)));
+    expect(built.map(({ code }) => code.includes('one'))).toEqual([true, true, true]);
+  });
+
   it('bundles its files, with the packages HackDesk provides taken from the window', async () => {
     await write({
       'plugin.json': manifest({ permissions: ['notes.read'] }),

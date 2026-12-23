@@ -72,7 +72,7 @@ async function main() {
     await build({
       entryPoints: [join(repoRoot, 'benchmarks/inline-preview/editor.tsx')],
       outdir: join(work, 'renderer'), bundle: true, splitting: true, format: 'esm', platform: 'browser', jsx: 'automatic',
-      alias: { '@': join(sourceRoot, 'src'), '@editor': join(sourceRoot, 'plugins/hackdesk.editor'), '@hackdesk/plugin': join(sourceRoot, 'src/core/plugin-api.ts') }, nodePaths: [join(repoRoot, 'node_modules')],
+      alias: { '@': join(sourceRoot, 'src'), '@editor': join(sourceRoot, 'plugins/hackdesk.editor'), '@hackdesk/plugin': join(sourceRoot, 'src/core/plugin-api.ts'), '@hackdesk/plugin/proposed': join(sourceRoot, 'src/core/plugin-api-proposed.ts') }, nodePaths: [join(repoRoot, 'node_modules')],
       define: { 'process.env.NODE_ENV': '"production"' }, loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' }, plugins: [viteAssetSuffixes],
     });
     await writeFile(join(work, 'renderer/index.html'), '<!doctype html><style>body{margin:0;background:#202126;color:#ddd}#editor{width:1080px;height:650px;margin:20px}[data-testid=hackmd-markdown-editor]{height:650px}.cm-editor{height:100%;font-size:14px}.cm-content,.cm-line{font-family:monospace!important;font-size:14px!important}.cm-scroller{overflow:auto}</style><div id="editor"></div><script type="module" src="./editor.js"></script>');

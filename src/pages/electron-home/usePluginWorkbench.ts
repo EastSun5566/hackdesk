@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from 'react';
 
-import type { AppCommand } from '@/core/plugin-api';
+import type { AppCommand } from '@/core/plugin-api-proposed';
 import { getElectronAction, isElectronAction } from '@/lib/electron-actions';
 import type { ElectronActionId } from '@/lib/electron-api';
 

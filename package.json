@@ -92,6 +92,14 @@
       {
         "from": "build/native/esbuild",
         "to": "esbuild"
+      },
+      {
+        "from": "build/native/typescript",
+        "to": "typescript"
+      },
+      {
+        "from": "build/native/plugin-types",
+        "to": "plugin-types"
       }
     ],
     "mac": {
@@ -146,7 +154,8 @@
         "nsis"
       ],
       "signExts": [
-        "!esbuild.exe"
+        "!esbuild.exe",
+        "!tsc.exe"
       ],
       "extraResources": [
         {
@@ -229,6 +238,8 @@
     "@replit/codemirror-emacs": "6.1.0",
     "@replit/codemirror-vim": "^6.3.0",
     "@tanstack/react-query": "^5.90.10",
+    "@types/react": "^18.3.27",
+    "@types/react-dom": "^18.3.7",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "codemirror-helix": "0.6.1",
@@ -252,6 +263,7 @@
     "reveal.js": "^6.0.2",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
+    "typescript": "^7.0.2",
     "yaml": "^2.9.0",
     "zod": "4.6.6"
   },
@@ -265,8 +277,6 @@
     "@testing-library/react": "^16.3.1",
     "@types/node": "^24.13.2",
     "@types/papaparse": "^5.5.2",
-    "@types/react": "^18.3.27",
-    "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.3.4",
     "@vitest/coverage-v8": "4.1.12",
     "@vitest/ui": "4.1.12",
@@ -284,7 +294,6 @@
     "postcss": "^8.5.6",
     "simple-git-hooks": "^2.13.1",
     "tailwindcss": "^4.1.17",
-    "typescript": "^7.0.2",
     "vite": "^7.3.6",
     "vitepress": "2.0.0-alpha.17",
     "vitepress-plugin-llms": "1.15.0",

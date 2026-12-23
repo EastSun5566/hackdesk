@@ -83,6 +83,15 @@ export async function installAgentSkills(home: string) {
   return getAgentSkillTargets(home);
 }
 
+/** Brings the skills an older HackDesk installed up to date, so agents know what this one can do. */
+export async function updateAgentSkills(home: string) {
+  for (const target of TARGETS) {
+    const file = join(skillFolder(home, target), 'SKILL.md');
+    const existing = await readSkill(file);
+    if (existing?.includes(AGENT_SKILL_MARKER) && existing !== AGENT_SKILL) await writeFile(file, AGENT_SKILL, 'utf8');
+  }
+}
+
 /** Removes HackDesk's skill wherever it is, and its folder once nothing else is in it. */
 export async function removeAgentSkills(home: string) {
   const states = await getAgentSkillTargets(home);

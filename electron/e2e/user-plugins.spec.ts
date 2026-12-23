@@ -96,7 +96,7 @@ test('runs a plugin of the user once they allow it, and the new version once the
   await openPluginsPage(app);
   await expect(row).toContainText('Files changed');
   await row.getByRole('button', { name: 'Reload Reading Time' }).click();
-  await expect(row.getByRole('alert')).toContainText('The files on disk have an error, so 0.1.0 keeps running.');
+  await expect(row.getByRole('alert')).toContainText('The new files have an error. 0.1.0 keeps running.');
   await expect(row.getByRole('alert')).toContainText(/ui\.tsx:\d+:\d+ /);
   await expect(page.getByRole('button', { name: 'Reads in 1', includeHidden: true })).toHaveCount(1);
 
@@ -104,7 +104,7 @@ test('runs a plugin of the user once they allow it, and the new version once the
   await writePlugin(home, { 'ui.tsx': ui('Takes'), 'plugin.json': manifest({ version: '0.2.0', permissions: ['notes.read', 'network'] }) });
   await row.getByRole('button', { name: 'Reload Reading Time' }).click();
   const more = page.getByRole('alertdialog', { name: 'Reload “Reading Time”?' });
-  await expect(more).toContainText('Version 0.2.0 says it uses more than 0.1.0 did.');
+  await expect(more).toContainText('Version 0.2.0 uses more than 0.1.0.');
   await expect(more).toContainText('The network');
   await expect(more).not.toContainText('Your notes');
   await more.getByRole('button', { name: 'Reload' }).click();
@@ -146,7 +146,7 @@ test('starts without the user\'s plugins after one of them hangs HackDesk as it 
   await expect.poll(() => readdir(join(app.home, '.hackdesk'))).toContain('plugins-starting');
 
   const next = await app.crash();
-  await expect(next.page.getByText('HackDesk crashed while starting your plugins, so this time it started without them.')).toBeVisible();
+  await expect(next.page.getByText('HackDesk crashed while starting them.')).toBeVisible();
   await next.page.getByRole('button', { name: 'Review' }).click();
   const page = next.page.getByRole('dialog', { name: 'Settings' });
   await expect(page.getByText('Your plugins are not running')).toBeVisible();

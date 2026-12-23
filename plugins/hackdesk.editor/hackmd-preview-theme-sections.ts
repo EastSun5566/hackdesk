@@ -1,5 +1,5 @@
-import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_CONTENT_WIDTH, EDITOR_SIDE_PADDING } from '@hackdesk/plugin';
-export { EDITOR_LINE_WIDTH } from '@hackdesk/plugin';
+import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_CONTENT_WIDTH, EDITOR_SIDE_PADDING } from '@hackdesk/plugin/proposed';
+export { EDITOR_LINE_WIDTH } from '@hackdesk/plugin/proposed';
 
 const EDITOR_CONTROL_HEIGHT = '32px';
 const EDITOR_CONTROL_RADIUS = '6px';

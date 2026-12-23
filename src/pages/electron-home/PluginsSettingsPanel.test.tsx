@@ -48,7 +48,7 @@ describe('the Plugins page', () => {
   it('says how to get a plugin when there is none, and what comes with HackDesk', async () => {
     await open();
     expect(screen.getByText('No plugins yet')).toBeInTheDocument();
-    expect(screen.getByText('Backlinks, Command Palette, Editor, Export, Markdown, Outline and Slides are plugins too, always on.')).toBeInTheDocument();
+    expect(screen.getByText('Backlinks, Command Palette, Editor, Export, Markdown, Outline, Slides')).toBeInTheDocument();
     await click(button('Open Folder'));
     expect(openFolder).toHaveBeenCalledOnce();
     openFolder.mockRejectedValueOnce(new Error('No file manager.'));
@@ -87,7 +87,7 @@ describe('the Plugins page', () => {
   it('also asks about a new plugin that says it uses nothing', async () => {
     await open([plugin({ on: false, allowed: null, files: { version: '0.1.0', permissions: [] } })]);
     await click(toggle());
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('Says it usesNothing in particular');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('UsesNothing in particular');
     expect(calls).toEqual([]);
   });
 
@@ -110,7 +110,7 @@ describe('the Plugins page', () => {
     list = { plugins: [plugin({ changed: true, files: { version: '0.2.0', permissions: ['notes.read', 'notes.write', 'shell'] } })], safeMode: null };
     await click(button('Reload Daily Note'));
     const dialog = screen.getByRole('alertdialog', { name: 'Reload “Daily Note”?' });
-    expect(dialog).toHaveTextContent('Version 0.2.0 says it uses more than 0.1.0 did. Until you reload it, 0.1.0 keeps running.');
+    expect(dialog).toHaveTextContent('Version 0.2.0 uses more than 0.1.0.');
     expect(dialog).toHaveTextContent('Your notes (change), Other programs on this computer');
     await click(within(dialog).getByRole('button', { name: 'Reload' }));
     expect(calls).toEqual([['reload', 'acme.daily', ['notes.read', 'notes.write', 'shell']]]);
@@ -118,19 +118,19 @@ describe('the Plugins page', () => {
 
   it('tries files that can\'t be read without asking, to say what is wrong with them', async () => {
     await open([plugin({ on: false, allowed: null, version: null, files: null, error: 'plugin.json is missing.' })]);
-    expect(screen.getByRole('alert')).toHaveTextContent('Its files have an error, so it can’t be turned on.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Fix this error to turn it on.');
     await click(toggle());
     expect(calls).toEqual([['turnOn', 'acme.daily']]);
   });
 
   it('shows an error to fix, and copies it', async () => {
     await open([plugin({ changed: true, error: 'ui.tsx:14:9 Unexpected ";"' })]);
-    expect(screen.getByRole('alert')).toHaveTextContent('The files on disk have an error, so 0.1.0 keeps running.');
+    expect(screen.getByRole('alert')).toHaveTextContent('The new files have an error. 0.1.0 keeps running.');
     await click(button('Copy'));
     expect(writeClipboardText).toHaveBeenCalledWith('acme.daily: ui.tsx:14:9 Unexpected ";"');
     list = { plugins: [plugin({ on: false, error: 'ui.tsx:14:9 Unexpected ";"' })], safeMode: null };
     await act(async () => tell());
-    expect(screen.getByRole('alert')).toHaveTextContent('The files on disk have an error.');
+    expect(screen.getByRole('alert')).toHaveTextContent('The new files have an error.');
   });
 
   it('says when a plugin that is on does not work in this window', async () => {
@@ -140,7 +140,7 @@ describe('the Plugins page', () => {
       folder: 'acme.daily', builtIn: false, load: async () => { throw new Error('No weather today'); },
       manifest: { id: 'acme.daily', version: '0.1.0', api: '1', title: 'Daily Note', activation: ['startup'] },
     }]));
-    expect(screen.getByRole('alert')).toHaveTextContent('It is on, but it doesn’t work.Could not start: No weather today');
+    expect(screen.getByRole('alert')).toHaveTextContent('It doesn’t work.Could not start: No weather today');
     await act(async () => windowPlugins.remove('acme.daily'));
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -157,7 +157,7 @@ describe('the Plugins page', () => {
 
   it('starts the plugins again from safe mode, where the switches still work', async () => {
     await open({ plugins: [plugin()], safeMode: 'crashed' });
-    expect(screen.getByText(/crashed while starting your plugins.* Turn off the one you suspect, then start the rest\./)).toBeInTheDocument();
+    expect(screen.getByText(/crashed while starting them.* Turn off the one you suspect, then start the others\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload Daily Note' })).toBeNull();
     expect(toggle()).toBeChecked();
     await click(toggle());

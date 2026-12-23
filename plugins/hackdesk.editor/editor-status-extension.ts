@@ -1,5 +1,6 @@
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
-import { countWordsInText, type EditorHost } from '@hackdesk/plugin';
+import { countWordsInText } from '@hackdesk/plugin';
+import type { EditorHost } from '@hackdesk/plugin/proposed';
 
 type EditorMode = EditorHost['mode'];
 type ReportStatus = EditorHost['reportStatus'];

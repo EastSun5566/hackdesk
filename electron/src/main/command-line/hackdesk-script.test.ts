@@ -133,6 +133,30 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     expect(requests[0]).toMatchObject({ method: 'GET', url: '/v1/status', authorization: `Bearer ${TOKEN}` });
   });
 
+  it('manages plugins', async () => {
+    await startBridge();
+    routes.set('/v1/plugins', [{ body: { plugins: [], safeMode: null } }, { status: 201, body: { message: 'Made "it".' } }]);
+    routes.set('/v1/plugin-guide', { body: { content: AWKWARD } });
+    routes.set('/v1/plugins/me.daily/apply', [{ body: { message: 'Daily is on and works.' } }, {
+      status: 422, body: { error: { code: 'plugin_failed', message: 'ui.tsx:1:2 One "thing".\nui.tsx:3:4 Another.' } },
+    }]);
+    expect(await run(['plugin', 'list'])).toMatchObject({ code: 0, stdout: '{"plugins":[],"safeMode":null}\n' });
+    expect(await run(['plugin', 'new', 'me.daily'])).toMatchObject({ code: 0, stdout: 'Made "it".\n' });
+    expect(requests[1]).toMatchObject({ method: 'POST', url: '/v1/plugins', contentType: expect.stringContaining('application/json') as string, body: '{"id":"me.daily"}' });
+    expect(await run(['plugin', 'docs'])).toMatchObject({ code: 0, stdout: AWKWARD });
+    expect(await run(['plugin', 'apply', 'me.daily'])).toMatchObject({ code: 0, stdout: 'Daily is on and works.\n' });
+    expect(requests[3]).toMatchObject({ method: 'POST', url: '/v1/plugins/me.daily/apply', body: '' });
+    expect(await run(['plugin', 'apply', 'me.daily'])).toMatchObject({ code: 1, stdout: '', stderr: 'hackdesk: ui.tsx:1:2 One "thing".\nui.tsx:3:4 Another.\n' });
+  });
+
+  it.each([[[], 'list, new, check'], [['explode'], 'unknown command explode'], [['apply'], 'give the plugin\'s id'], [['list', 'x'], 'nothing goes after it']])(
+    'says how to use plugin %j', async (args, expected) => {
+      const result = await run(['plugin', ...args]);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain(expected);
+    },
+  );
+
   it('searches the active workspace by default and encodes the query', async () => {
     await startBridge();
     routes.set('/v1/workspaces', { body: { workspaces: [

@@ -70,7 +70,20 @@ export type UserPlugins = {
   safeMode: SafeMode | null;
 };
 
+/** What a coding agent waits for: whether a plugin may run, or may use more than before. */
+export type PluginQuestion = {
+  /** Another one when what the plugin says it uses has changed, so an answer can't be about something else. */
+  key: string;
+  about: 'turn-on' | 'reload';
+  plugin: UserPlugin;
+};
+
 /** What the files on disk use that the user has not allowed yet. */
 export function newPermissions({ allowed, files }: Pick<UserPlugin, 'allowed' | 'files'>) {
   return (files?.permissions ?? []).filter((permission) => !allowed?.includes(permission));
+}
+
+/** Whether HackDesk has to ask before it builds a plugin from its files and runs it. */
+export function mustAsk(plugin: Pick<UserPlugin, 'allowed' | 'files'>) {
+  return plugin.files !== null && (plugin.allowed === null || newPermissions(plugin).length > 0);
 }

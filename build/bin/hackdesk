@@ -37,6 +37,17 @@ Agent commands (HackDesk open, with Settings → AI → Agent access on):
                                         then prints accepted, discarded or expired.
   hackdesk proposal <id>                What became of a proposal made with --no-wait:
                                         pending, accepted, discarded or expired
+
+Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as above):
+  hackdesk plugin list                  The plugins and what is wrong with them (JSON)
+  hackdesk plugin new <id>              Make a small plugin to start from; <id> is like me.daily
+  hackdesk plugin check <id>            Find errors, without running the plugin
+  hackdesk plugin apply <id>            Check the plugin, then run it as its files are now. The
+                                        first time, and when it says it uses more than before,
+                                        this waits until the user allows it in HackDesk.
+  hackdesk plugin on|off <id>           Turn a plugin on or off
+  hackdesk plugin remove <id>           Move a plugin to the Trash
+  hackdesk plugin docs                  Print the guide to writing plugins (Markdown)
 EOF
 }
 
@@ -377,6 +388,28 @@ cmd_proposal() {
   printf '%s\n' "$status"
 }
 
+cmd_plugin() {
+  action=${1:-}
+  case $action in
+    list|docs) [ $# -eq 1 ] || fail "plugin $action: nothing goes after it." ;;
+    new|check|apply|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
+    '') fail "plugin: list, new, check, apply, on, off, remove or docs? Run hackdesk --help." ;;
+    *) fail "plugin: unknown command $action. Run hackdesk --help." ;;
+  esac
+  load_bridge
+  case $action in
+    list) call /v1/plugins; return ;;
+    docs) answer=$(call /v1/plugin-guide) || exit 1; printf '%s' "$answer" | json_get content; return ;;
+    new)
+      body=$(printf '{"id":"'; printf '%s' "$2" | { cat; printf x; } | json_encode; printf '"}')
+      answer=$(printf '%s' "$body" | call /v1/plugins -H 'Content-Type: application/json' --data-binary @-) || exit 1
+      ;;
+    *) answer=$(call "/v1/plugins/$(url_encode "$2")/$action" -X POST) || exit 1 ;;
+  esac
+  printf '%s' "$answer" | json_get message
+  printf '\n'
+}
+
 # ---------------------------------------------------------------------------------------------
 # Opening paths.
 
@@ -480,6 +513,7 @@ case ${1:-} in
   read) shift; cmd_read "$@" ;;
   editor) shift; cmd_editor "$@" ;;
   draft) shift; cmd_draft "$@" ;;
+  plugin) shift; cmd_plugin "$@" ;;
   propose) shift; cmd_propose "$@" ;;
   proposal) shift; cmd_proposal "$@" ;;
   -*) fail "unknown option $1. Run hackdesk --help." ;;

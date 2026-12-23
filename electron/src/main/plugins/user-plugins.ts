@@ -259,6 +259,8 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   }
 
   return {
+    /** Where the plugins are, whether or not there are any. */
+    folder: pluginsFolder,
     open: () => enqueue(open),
     list: () => enqueue(list),
     turnOn: (id: string, accepted?: PluginPermission[]) => change(id, async (state) => {
@@ -271,6 +273,8 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     }),
     /** Builds it again from its files. When that fails, the version that runs keeps running. */
     reload: (id: string, accepted?: PluginPermission[]) => change(id, (state) => rebuild(id, state, state[id]?.on ?? false, accepted), { starts: true }),
+    /** Builds it from its files and turns it on, for a coding agent that has just written them. */
+    apply: (id: string, accepted?: PluginPermission[]) => change(id, (state) => rebuild(id, state, true, accepted), { starts: true }),
     /** Moves its folder to the Trash. */
     remove: (id: string) => change(id, async (state) => {
       await trashItem(join(pluginsFolder, id));

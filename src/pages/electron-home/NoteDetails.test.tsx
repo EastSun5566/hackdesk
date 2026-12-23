@@ -4,7 +4,8 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
-import type { LinkingNote, PluginApi, SlotComponent } from '@/core/plugin-api';
+import type { PluginApi, SlotComponent } from '@/core/plugin-api';
+import type { LinkingNote } from '@/core/plugin-api-proposed';
 import type { DocumentSummary } from '@/lib/electron-api';
 import { expectToolbarRovingFocus } from '@/test/accessibility-contracts';
 

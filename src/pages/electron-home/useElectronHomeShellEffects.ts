@@ -8,6 +8,7 @@ import {
   FOLDER_EXPANDED_PREFIX,
   writeStringArrayStorage,
 } from './ui-preferences';
+import { startUserPlugin } from './user-plugins';
 
 export type QuickCaptureDraftResult =
   | { accepted: true }
@@ -108,6 +109,13 @@ export function useElectronHomeShellEffects({
 
       if (command.type === 'app:open-path') {
         openPath(command.target);
+        return;
+      }
+
+      if (command.type === 'agent:start-plugin') {
+        void startUserPlugin(command.pluginId).then((problem) => (
+          api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, problem })
+        ));
         return;
       }
 

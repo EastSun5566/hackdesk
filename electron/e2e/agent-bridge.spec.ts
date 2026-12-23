@@ -1,9 +1,10 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
+import { AGENT_SKILL, AGENT_SKILL_MARKER } from '../src/main/agent-bridge/agent-skill';
 import { definedEnvironment } from './fixtures/environment';
 import { killApp } from './fixtures/process';
 
@@ -204,6 +205,13 @@ test('Agent setup enables access and installs selected tools, and turning it off
   } finally {
     await app.close();
   }
+  // What an older HackDesk installed is brought up to date as this one starts.
+  const skill = join(home, '.agents', 'skills', 'hackdesk', 'SKILL.md');
+  const typesVersion = join(home, '.hackdesk', 'plugin-types', 'version.txt');
+  await mkdir(dirname(skill), { recursive: true });
+  await writeFile(skill, `an older skill\n${AGENT_SKILL_MARKER}\n`);
+  await mkdir(dirname(typesVersion), { recursive: true });
+  await writeFile(typesVersion, 'older');
   const restarted = await launch();
   try {
     const page = await restarted.firstWindow();
@@ -215,6 +223,8 @@ test('Agent setup enables access and installs selected tools, and turning it off
     await expect(toggle).toBeEnabled();
     await expect(toggle).not.toBeChecked();
     expect(await credentialsExist()).toBe(false);
+    await expect.poll(() => readFile(skill, 'utf8')).toBe(AGENT_SKILL);
+    await expect.poll(() => readFile(typesVersion, 'utf8').catch(() => null)).toMatch(/^[0-9a-f]{64}\n$/);
   } finally {
     await restarted.close();
   }

@@ -2,6 +2,7 @@ import type { IncomingHttpHeaders } from 'node:http';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../../src/lib/note-errors';
+import type { PluginCommands } from '../plugins/plugin-commands';
 import type { AgentBridgeNotes } from './notes';
 import { createAgentProposals } from './proposals';
 import { handleAgentBridgeRequest, type AgentBridgeEditor } from './router';
@@ -17,12 +18,23 @@ const editor = {
   createDraft: vi.fn<AgentBridgeEditor['createDraft']>(),
   propose: vi.fn<AgentBridgeEditor['propose']>(),
 };
+const plugins = {
+  list: vi.fn<PluginCommands['list']>(),
+  create: vi.fn<PluginCommands['create']>(),
+  check: vi.fn<PluginCommands['check']>(),
+  apply: vi.fn<PluginCommands['apply']>(),
+  turnOn: vi.fn<PluginCommands['turnOn']>(),
+  turnOff: vi.fn<PluginCommands['turnOff']>(),
+  remove: vi.fn<PluginCommands['remove']>(),
+  readGuide: vi.fn<PluginCommands['readGuide']>(),
+};
 let proposals = createAgentProposals();
 const dependencies = {
   getStatus: () => ({ app: 'HackDesk' as const, version: '2.0.0', apiVersion: 1 as const }),
   notes,
   editor,
   get proposals() { return proposals; },
+  plugins,
   createId: () => 'proposal-1',
 };
 
@@ -274,5 +286,41 @@ describe('agent bridge router: proposals', () => {
 
   it('answers 404 for a proposal it does not know', async () => {
     expect(await get('/v1/proposals/unknown')).toEqual({ status: 404, body: { error: expect.objectContaining({ code: 'proposal_not_found' }) } });
+  });
+});
+
+describe('agent bridge router: plugins', () => {
+  const post = (url: string, body?: unknown) => request(
+    body ? { 'content-type': 'application/json' } : {}, url, 'POST', body ? JSON.stringify(body) : undefined,
+  );
+
+  it('lists the plugins and gives the guide', async () => {
+    plugins.list.mockResolvedValue({ plugins: [], safeMode: null });
+    plugins.readGuide.mockResolvedValue('# Guide');
+    await expect(get('/v1/plugins')).resolves.toEqual({ status: 200, body: { plugins: [], safeMode: null } });
+    await expect(get('/v1/plugin-guide')).resolves.toEqual({ status: 200, body: { content: '# Guide' } });
+  });
+
+  it('makes a plugin', async () => {
+    plugins.create.mockResolvedValue('Made it.');
+    await expect(post('/v1/plugins', { id: 'me.daily' })).resolves.toEqual({ status: 201, body: { message: 'Made it.' } });
+    expect(plugins.create).toHaveBeenCalledWith('me.daily');
+    expect((await post('/v1/plugins', { id: 'me.daily', more: true })).status).toBe(400);
+  });
+
+  it.each([['check', 'check'], ['apply', 'apply'], ['on', 'turnOn'], ['off', 'turnOff'], ['remove', 'remove']] as const)('runs %s, and says what is wrong', async (path, name) => {
+    plugins[name].mockResolvedValueOnce('Done.').mockRejectedValueOnce(new Error('ui.tsx:1:1 No.\nui.tsx:2:1 No.'));
+    await expect(post(`/v1/plugins/me%2Edaily/${path}`)).resolves.toEqual({ status: 200, body: { message: 'Done.' } });
+    expect(plugins[name]).toHaveBeenCalledWith('me.daily');
+    await expect(post(`/v1/plugins/me.daily/${path}`)).resolves.toEqual({
+      status: 422, body: { error: { code: 'plugin_failed', message: 'ui.tsx:1:1 No.\nui.tsx:2:1 No.' } },
+    });
+    expect((await get(`/v1/plugins/me.daily/${path}`)).status).toBe(405);
+  });
+
+  it('knows no other command', async () => {
+    expect((await get('/v1/plugins/me.daily/explode')).status).toBe(404);
+    expect((await post('/v1/plugin-guide')).status).toBe(405);
+    expect((await request({}, '/v1/plugins', 'DELETE')).status).toBe(405);
   });
 });

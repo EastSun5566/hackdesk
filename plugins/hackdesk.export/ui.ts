@@ -1,4 +1,4 @@
-import { definePlugin } from '@hackdesk/plugin';
+import { definePlugin } from '@hackdesk/plugin/proposed';
 
 export default definePlugin((hd) => {
   /** Exports the note `uri` names, or the active one. */

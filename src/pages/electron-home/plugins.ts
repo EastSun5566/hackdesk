@@ -3,6 +3,7 @@ import { lazy, useSyncExternalStore } from 'react';
 import { toast } from '@/components/ui/toast';
 import type { EditorHost } from '@/core/editor-host';
 import type { PluginApi, ViewComponent } from '@/core/plugin-api';
+import type { ProposedApi } from '@/core/plugin-api-proposed';
 import { createPlugins, type PluginFence, type PluginSlot, type PluginViewEntry } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { getElectronActions, setPluginsWithActions } from '@/lib/electron-actions';
@@ -23,10 +24,10 @@ function fromWorkspace<T>() {
 }
 
 const documents = fromWorkspace<PluginApi['documents']>();
-const notes = fromWorkspace<PluginApi['proposed']['notes']>();
+const notes = fromWorkspace<ProposedApi['notes']>();
 const workbench = fromWorkspace<{
   pick: PluginApi['ui']['pick'];
-  listCommands: PluginApi['proposed']['commands']['list'];
+  listCommands: ProposedApi['commands']['list'];
   /** Runs one of HackDesk's own commands. Throws when there is none with this id. */
   runCommand: (commandId: string, args?: unknown) => void;
 }>();

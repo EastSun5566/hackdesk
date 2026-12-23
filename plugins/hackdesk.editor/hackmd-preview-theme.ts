@@ -2,7 +2,7 @@ import { syntaxHighlighting } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
-import type { EditorHost } from '@hackdesk/plugin';
+import type { EditorHost } from '@hackdesk/plugin/proposed';
 
 import {
   BLOCK_SURFACES,

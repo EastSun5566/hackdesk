@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AGENT_SKILL, AGENT_SKILL_MARKER } from './agent-skill';
-import { getAgentSkillTargets, installAgentSkills, removeAgentSkills } from './skill-install';
+import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './skill-install';
 
 const exists = (path: string) => stat(path).then(() => true, () => false);
 
@@ -43,6 +43,20 @@ describe('agent skill install', () => {
     expect(await readFile(skillFile('.agents'), 'utf8')).toBe(AGENT_SKILL);
     expect(await exists(join(home, '.cursor'))).toBe(false);
     expect(await exists(join(home, '.config'))).toBe(false);
+  });
+
+  it('brings the skills it installed up to date, and only those', async () => {
+    for (const agent of ['.cursor', '.gemini']) await mkdir(join(home, agent, 'skills', 'hackdesk'), { recursive: true });
+    await mkdir(join(home, '.claude'));
+    await writeFile(skillFile('.cursor'), `old text\n${AGENT_SKILL_MARKER}\n`);
+    await writeFile(skillFile('.gemini'), 'the user\'s own');
+
+    await updateAgentSkills(home);
+
+    expect(await readFile(skillFile('.cursor'), 'utf8')).toBe(AGENT_SKILL);
+    expect(await readFile(skillFile('.gemini'), 'utf8')).toBe('the user\'s own');
+    expect(await exists(skillFile('.claude'))).toBe(false);
+    expect(await exists(skillFile('.agents'))).toBe(false);
   });
 
   it('updates an older copy of its own skill', async () => {
