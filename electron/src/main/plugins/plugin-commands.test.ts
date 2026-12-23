@@ -195,7 +195,7 @@ describe('hackdesk plugin', () => {
     await writeFile(file('main.ts'), "import { readFile } from 'node:fs/promises';\nimport { definePlugin } from '@hackdesk/plugin/main';\nimport { size } from './shared';\nexport default definePlugin((hd) => { hd.documents.active(); document.title = String(size); void readFile(''); });\n");
     await edit('ui.tsx', (text) => `import { size } from './shared';\n${text}process.exit(size);\n`);
     const error = await commands.check(ID).then(() => '', ({ message }: Error) => message);
-    expect(error).toContain("main.ts:4:42 Property 'documents' does not exist");
+    expect(error).toContain("main.ts:4:52 Property 'active' does not exist");
     expect(error).toMatch(/main\.ts:4:\d+ Cannot find name 'document'/);
     expect(error).toMatch(/ui\.tsx:\d+:1 Cannot find name 'process'/);
     expect(error.split('shared.ts:1:14')).toHaveLength(2);

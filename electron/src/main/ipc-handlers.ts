@@ -116,6 +116,7 @@ import {
   revealLocalVaultNote,
   revealLocalVaultRoot,
   renameLocalFolder,
+  locateLocalNote,
   renameLocalNote,
   moveLocalFolder,
   moveLocalNote,
@@ -132,6 +133,7 @@ import { createUnsavedNotesWindows } from './unsaved-notes-windows';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import { createPluginCommands } from './plugins/plugin-commands';
 import type { PluginHost } from './plugins/plugin-host';
+import { createSaveEvents } from './plugins/save-events';
 import { createPluginQuestions } from './plugins/plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugins/plugin-tools';
 import type { UserPluginsService } from './plugins/user-plugins';
@@ -1066,6 +1068,7 @@ export function registerIpcHandlers(
         create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
       },
     },
+    events: pluginHost && createSaveEvents({ listenersOf: pluginHost.listenersOf, locateNote: locateLocalNote }),
     log: (message, error) => writeLog('main', message, error, 'error'),
   });
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSend, (event, request: unknown) => {

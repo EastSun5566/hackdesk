@@ -1,9 +1,10 @@
-import type { PluginApi } from './plugin-api';
+import type { PluginApi, PluginDocument, TextEdit } from './plugin-api';
 
 export { splitFrontMatter } from '@/lib/front-matter';
 export { fuzzySearch } from '@/lib/fuzzy-search';
 export { countWordsInText } from '@/lib/count-words';
 export { minimalChange } from './documents/minimal-change';
+export type { PluginDocument, TextEdit } from './plugin-api';
 
 /**
  * `@hackdesk/plugin/main`: what a plugin's `main.ts` may import from HackDesk (RFC 0001, API v1).
@@ -11,6 +12,11 @@ export { minimalChange } from './documents/minimal-change';
  * `main.ts` runs once, also while no window is open, in Node and apart from HackDesk's own process. It can use
  * Node and npm packages, and has no page to draw in.
  */
+
+type Edits = TextEdit | TextEdit[] | null | undefined | void;
+
+/** Gets a note as it is about to be saved, and returns what to change in it, if anything. */
+export type WillSaveListener = (note: PluginDocument) => Edits | Promise<Edits>;
 
 /** What works without a window. The parts are the same as in `ui.tsx`, and so are the settings and what is stored. */
 export type PluginMainApi = {
@@ -22,6 +28,20 @@ export type PluginMainApi = {
      * fails when none is open.
      */
     run: PluginApi['commands']['run'];
+  };
+  documents: {
+    /**
+     * Calls `listener` before HackDesk saves a note from a tab. What it returns is changed in the note and saved
+     * with it; its positions are in `note.text`, also when the user types meanwhile. Undo doesn't take it back.
+     *
+     * The save waits 2 seconds at most, for all plugins together. It goes on without a plugin that takes longer
+     * or fails. After 3 times in a row, HackDesk doesn't ask that plugin until it is reloaded.
+     *
+     * Returns a function that stops it.
+     */
+    onWillSave: (listener: WillSaveListener) => () => void;
+    /** Calls `listener` after HackDesk saved a note from a tab, with what was saved. Returns a function that stops it. */
+    onDidSave: (listener: (note: PluginDocument) => void | Promise<void>) => () => void;
   };
   /** Calls `callback` when the plugin is turned off or reloaded. It has 2 seconds, then all that is left of the plugin ends. */
   onStop: (callback: () => void | Promise<void>) => void;

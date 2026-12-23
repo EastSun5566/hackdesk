@@ -3,6 +3,7 @@ import { ChangeSet } from '@codemirror/state';
 import type { LocalRevision } from '@/lib/local-vault';
 
 import { createDocument, toDocumentText } from './document';
+import type { TextEdit } from '../plugin-api';
 import type { SavedNote } from './save-notes';
 
 /**
@@ -55,6 +56,14 @@ export type UnsavedText = {
   id: string | null;
   text: string;
   details: UnsavedNoteDetails;
+};
+
+/** A note as it is before a save, to change it. */
+export type NoteToSave = {
+  title: string;
+  text: string;
+  /** Positions are in `text`. `origin` says who does it. */
+  edit: (edits: TextEdit[], origin: string) => void;
 };
 
 export type UnsavedNotesRequest =
@@ -165,6 +174,15 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     return { id, details, text: isSavedText ? details.baseContent! : text.toString() };
   }
 
+  /** A note as every window has it now, or null when it has no unsaved text. */
+  function look(key: string): NoteToSave | null {
+    const entry = byKey(key);
+    if (!entry) return null;
+    const { details: { title }, document } = entry;
+    const { text, version } = document;
+    return { title, text: text.toString(), edit: (edits, origin) => document.edit(edits, origin, version) };
+  }
+
   /** The note was written. What was typed since stays unsaved. `id` is the text that was read for it. */
   function settle(id: string | null, saved: SavedText) {
     const entry = (id === null ? undefined : entries.get(id)) ?? byKey(saved.key);
@@ -188,6 +206,7 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     closeWindow,
     read,
     find,
+    look,
     saved: settle,
 
     /** Takes in what was kept from the last time. */

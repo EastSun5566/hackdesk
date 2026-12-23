@@ -5,7 +5,7 @@
 // State lives in <home>/fake-hackmd.json, so it survives restarts and a spec can seed it before
 // launch. Every request is appended to <home>/fake-hackmd-requests.jsonl, and the status of each
 // response to <home>/fake-hackmd-responses.jsonl.
-const { safeStorage } = require('electron');
+const { app, safeStorage } = require('electron');
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
@@ -197,4 +197,6 @@ async function handle(input, init) {
   return error(404, `The fake HackMD does not implement ${method} ${path}`);
 }
 
+// Electron takes this file's folder for the app's, where HackDesk looks for what it builds plugins with.
+app.setAppPath(join(__dirname, '../../..'));
 require('../../dist/main.cjs');

@@ -275,4 +275,42 @@ describe('the plugin host', () => {
     await settle();
     expect(processes).toHaveLength(1);
   });
+
+  it('finds the plugins that want to hear of a note, and passes on what they say', async () => {
+    const host = create();
+    host.run([plugin('acme.a'), plugin('acme.b'), plugin('acme.c')]);
+    await settle();
+    const [child] = processes;
+    child.say(2, { type: 'listen', events: ['will-save'] });
+    child.say(1, { type: 'listen', events: ['will-save', 'did-save'] });
+    expect(host.listenersOf('did-save').map(({ pluginId }) => pluginId)).toEqual(['acme.a']);
+    const [a, b] = host.listenersOf('will-save');
+    expect([a.pluginId, a.key, b.pluginId, b.key]).toEqual(['acme.a', 1, 'acme.b', 2]);
+
+    child.take();
+    const note = { uri: 'hackmd://note/1', title: 'Note', text: 'Text' };
+    const told = a.tell(note);
+    const [sent] = child.take();
+    expect(sent).toEqual({ key: 1, message: { type: 'note-event', request: expect.any(Number), event: 'will-save', note } });
+    child.say(1, { type: 'done', request: (sent as { message: { request: number } }).message.request, handled: true, value: ['edits'] });
+    expect(await told).toEqual(['edits']);
+    // One that is turned off meanwhile answers nothing more.
+    const never = b.tell(note);
+    host.run([plugin('acme.a'), plugin('acme.c')]);
+    expect(host.listenersOf('will-save').map(({ pluginId }) => pluginId)).toEqual(['acme.a']);
+    child.end(2);
+    await expect(never).rejects.toThrow('acme.b was turned off or reloaded.');
+
+    a.stopListening('Too slow.');
+    expect(host.listenersOf('will-save')).toEqual([]);
+    expect(host.listenersOf('did-save')).toHaveLength(1);
+    expect(host.getProblem('acme.a')).toBe('Too slow.');
+    // It runs on, and starts afresh when it is reloaded.
+    host.run([plugin('acme.a', '2'), plugin('acme.c')]);
+    child.end(1);
+    await settle();
+    child.say(4, { type: 'listen', events: ['will-save'] });
+    expect(host.getProblem('acme.a')).toBeNull();
+    expect(host.listenersOf('will-save')).toHaveLength(1);
+  });
 });

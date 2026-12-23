@@ -114,10 +114,7 @@ send edits. This follows the model of `@codemirror/collab`:
 ```ts
 const doc = await hd.documents.open("vault://notes/plan.md");
 doc.text;     // string
-doc.version;  // number
-doc.dirty;    // unsaved changes?
 doc.edit([{ from: 0, to: 0, insert: "# Plan\n" }]);
-doc.onDidChange(({ changes, version, origin }) => { /* ... */ });
 ```
 
 `edit` takes positions in `doc.text`, for every edit in the list. A view that was drawn before someone else's change still
@@ -131,8 +128,12 @@ Saving belongs to the core: it asks the resource's provider to write the text an
 autosave and conflict handling. A view never writes a resource itself.
 
 The main process does the saving, for every window. A note is saved once at a time, so a slow save can't put an
-older text over a newer one. The text is read when the save's turn comes, which is also when `onWillSave` runs. A window
-can close before its save is done, and quitting waits for it, up to ten seconds.
+older text over a newer one. The text is read when the save's turn comes, right after `onWillSave` ran. A window can
+close before its save is done, and quitting waits for it, up to ten seconds.
+
+`onWillSave` gets the note and returns edits, so what comes too late can be left out whole. A plugin can't stop a save:
+it waits two seconds for all plugins together, and goes on without one that fails. After three saves in a row, HackDesk
+stops asking that plugin and says so on the Plugins page.
 
 The same model covers two windows showing one note, and leaves room for HackMD's real-time collaboration later. The main
 process keeps a note's text only while it has unsaved changes. From the first edit until the note is saved, discarded or
@@ -180,8 +181,8 @@ see the change.
 ```text
 word-count/
   plugin.json
-  main.ts         optional: runs in the plugin host
-  ui.tsx          optional: runs in each window
+  main.ts         runs in the plugin host; a plugin has this, ui.tsx or both
+  ui.tsx          runs in each window
   README.md       what it does, for people and agents
 ```
 
@@ -200,7 +201,7 @@ word-count/
     },
     "keybindings": [{ "command": "acme.word-count.show", "key": "mod+shift+w" }]
   },
-  "permissions": []
+  "permissions": ["background", "notes.read"]
 }
 ```
 
@@ -209,9 +210,8 @@ word-count/
 import { definePlugin } from "@hackdesk/plugin/main";
 
 export default definePlugin((hd) => {
-  hd.commands.handle("acme.word-count.show", async () => {
-    const doc = hd.documents.active();
-    if (!doc) return;
+  hd.commands.handle("acme.word-count.show", async ({ uri }) => {
+    const doc = await hd.documents.open(uri);
     hd.ui.notify(`${countWords(doc.text, hd.settings.get("ignoreCode"))} words`);
   });
 });
@@ -241,7 +241,7 @@ This is the whole list. Anything not here is not public.
 | API | Where | What |
 | --- | --- | --- |
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
-| `hd.documents` | both | `open(uri)`, `active()` and `onDidChange` for it, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `uri`, `title`, `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
+| `hd.documents` | both | `open(uri)`: a note's `uri`, `title` and `text`. In `ui.tsx`, `active()` and `onDidChange` for it. In `main.ts`, `onWillSave` (may return edits) and `onDidSave`, and `edit()` on an opened note. |
 | `hd.notes` | both | `list()`, the notes of the workspace on screen; `backlinks(uri)`; `show(uri)` in a tab; `onDidChange` for the list. |
 | `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document, which can also `reveal(position)` in the note's editor, its saved `state` and `setState`. |
