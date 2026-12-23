@@ -94,7 +94,7 @@ const NOTE_INSPECTOR_PANEL_ID = 'note-inspector-panel';
 export type { DocumentSyncState } from './document-sync-state';
 
 export type DocumentDetailDocumentState = {
-  /** Names the note's text (getDraftKey), which its editors in other panes share. */
+  /** Names the note's text (getDocumentKey), which its editors in other panes share. */
   documentKey: string | null;
   /** The note's resource URI, null when nothing says where it is. A plugin's view needs it. */
   uri?: string | null;

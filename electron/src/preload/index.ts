@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+import type { UnsavedNotesMessage, UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import type { PluginPermission } from '../../../src/core/plugin-manifest';
 import type { AgentProposalDecision, AgentRequestAck } from '../../../src/lib/agent-bridge';
 import type {
@@ -346,6 +347,18 @@ const api: HackDeskElectronAPI = {
       ipcRenderer.on(ELECTRON_CHANNELS.pluginsDataChanged, listener);
       return () => {
         ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsDataChanged, listener);
+      };
+    },
+  },
+  unsavedNotes: {
+    send: (request: UnsavedNotesRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSend, request),
+    onMessage: (callback: (message: UnsavedNotesMessage) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, message: UnsavedNotesMessage) => {
+        callback(message);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.unsavedNotesChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.unsavedNotesChanged, listener);
       };
     },
   },

@@ -1,0 +1,546 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createUnsavedNotes, type SavedText, type UnsavedNotesMessage, type UnsavedNotesRequest } from './unsaved-notes';
+import type { Draft } from './unsaved-notes-copy';
+
+type Save = { key: string; nextKey: string; title: string; text: string };
+
+/** Each main window with what it does in the app: its own modules, and a workspace that draws a little later. */
+async function openWindows(count: number, file = 'Saved') {
+  const disk = new Map([['note', file]]);
+  const inbox = new Map<string, UnsavedNotesMessage[]>();
+  const outbox = new Map<string, UnsavedNotesRequest[]>();
+  const main = createUnsavedNotes((windowId, message) => {
+    for (const [id, messages] of inbox) if (windowId === null || windowId === id) messages.push(structuredClone(message));
+  });
+
+  async function openWindow(windowId: string) {
+    vi.resetModules();
+    const { createUnsavedNotesCopy } = await import('./unsaved-notes-copy');
+    const { openDocument } = await import('./open-documents');
+    const requests: UnsavedNotesRequest[] = [];
+    inbox.set(windowId, []);
+    outbox.set(windowId, requests);
+
+    /** What this window knows of each saved note, which is what a tab without unsaved text shows. */
+    const files = new Map(disk);
+    let state: { tabs: string[]; drafts: Record<string, Draft> } = { tabs: [], drafts: {} };
+    let updates: ((current: typeof state) => typeof state)[] = [];
+    let shownTab: { key: string; opened: ReturnType<typeof openDocument> } | null = null;
+
+    /** A tab keeps its editor while its new note is saved, so the editor can still name the new note. */
+    const savedAs = new Map<string, string>();
+
+    const update = (change: (current: typeof state) => typeof state) => { updates.push(change); };
+    const setDraft = (key: string, draft: (current: Draft | undefined) => Draft | undefined) => update((current) => {
+      if (!current.tabs.includes(key)) return current;
+      const { [key]: before, ...others } = current.drafts;
+      const next = draft(before);
+      return { ...current, drafts: next ? { ...others, [key]: next } : others };
+    });
+    const copy = createUnsavedNotesCopy({
+      windowId,
+      send: (request) => { requests.push(structuredClone(request)); },
+      host: {
+        show: (key, draft) => setDraft(key, () => draft),
+        clear: (key) => setDraft(key, () => undefined),
+        saved: (saved) => reconcile(saved),
+      },
+    });
+
+    function reconcile({ key, nextKey, title, text }: Save) {
+      files.set(nextKey, text);
+      savedAs.set(key, nextKey);
+      update((current) => {
+        const { [key]: draft, ...drafts } = current.drafts;
+        const tabs = [...new Set(current.tabs.map((tab) => (tab === key ? nextKey : tab)))];
+        const rest = draft && (draft.content !== text || draft.title !== title) ? { ...draft, baseTitle: title, baseContent: text } : undefined;
+        return { tabs, drafts: rest ? { ...drafts, [nextKey]: rest } : drafts };
+      });
+    }
+
+    const contentOf = (key: string) => state.drafts[key]?.content ?? files.get(key) ?? '';
+    const change = (opened: string) => (content: string) => {
+      const key = savedAs.get(opened) ?? opened;
+      setDraft(key, (current) => ({ title: 'Note', baseTitle: 'Note', baseContent: files.get(key) ?? '', ...current, content }));
+    };
+    let tabToShow: string | null = null;
+
+    const page = {
+      windowId,
+      copy,
+      get state() { return state; },
+      /** What the window shows of the note in front. */
+      get text() { return shownTab?.opened.document.text.toString(); },
+      get waiting() { return updates.length > 0; },
+      /** Draws what was asked for since, as React does after an event. */
+      draw() {
+        const changes = updates;
+        updates = [];
+        state = changes.reduce((current, next) => next(current), state);
+        const key = tabToShow !== null && state.tabs.includes(tabToShow) ? tabToShow : state.tabs[0] ?? null;
+        if (shownTab?.key !== key) {
+          const last = shownTab;
+          shownTab = key === null ? null : { key, opened: openDocument(key, contentOf(key), change(key)) };
+          last?.opened.close();
+        }
+        if (shownTab) shownTab.opened.takeContent(contentOf(shownTab.key));
+        copy.update(new Map(state.tabs.map((tab) => [tab, state.drafts[tab]])));
+        // Text that is the same as the note's is not unsaved.
+        for (const [tab, draft] of Object.entries(state.drafts)) if (draft.content === files.get(tab)) page.discard(tab);
+      },
+      open(key: string, draft?: Draft) {
+        files.set(key, disk.get(key) ?? '');
+        tabToShow = key;
+        update((current) => (current.tabs.includes(key) ? current : {
+          tabs: [...current.tabs, key], drafts: draft ? { ...current.drafts, [key]: draft } : current.drafts,
+        }));
+      },
+      /** Closing the last tab of a note takes its unsaved text along. */
+      close: (key: string) => update((current) => ({
+        tabs: current.tabs.filter((tab) => tab !== key),
+        drafts: Object.fromEntries(Object.entries(current.drafts).filter(([other]) => other !== key)),
+      })),
+      type(insert: string, from = shownTab!.opened.document.text.length, to = from) {
+        shownTab!.opened.document.edit({ from, to, insert }, 'editor');
+      },
+      rename: (key: string, title: string) => setDraft(key, (current) => ({ ...current!, title })),
+      /** Writes what the workspace has now, and says so when that is done. */
+      save(key = shownTab!.key, nextKey = key) {
+        const draft = state.drafts[key];
+        if (!draft) return () => undefined;
+        const { title, content: text } = draft;
+        return () => {
+          disk.set(nextKey, text);
+          reconcile({ key, nextKey, title, text });
+          copy.saved({ key, nextKey, title, text, details: { title, baseTitle: title, baseContent: text }, note: null });
+        };
+      },
+      discard(key = shownTab!.key) {
+        copy.discard(key);
+        setDraft(key, () => undefined);
+      },
+      /** Main hears the next thing this window sent. */
+      sendOne() {
+        const request = requests.shift();
+        if (request) main.receive(windowId, request);
+        return request !== undefined;
+      },
+      hearOne() {
+        const message = inbox.get(windowId)!.shift();
+        if (message) copy.receive(message);
+        return message !== undefined;
+      },
+      leave() {
+        inbox.delete(windowId);
+        outbox.delete(windowId);
+        main.closeWindow(windowId);
+      },
+    };
+    copy.start();
+    return page;
+  }
+
+  const pages: Awaited<ReturnType<typeof openWindow>>[] = [];
+  for (let index = 0; index < count; index += 1) pages.push(await openWindow(`window-${index + 1}`));
+  return {
+    main,
+    disk,
+    pages,
+    openWindow,
+    /** Until nothing is on its way. */
+    settle(which = pages) {
+      for (let moved = true; moved;) {
+        moved = false;
+        for (const page of which) {
+          while (page.sendOne()) moved = true;
+          while (page.hearOne()) moved = true;
+          if (page.waiting) moved = true;
+          page.draw();
+        }
+      }
+    },
+    /** The notes the main process has. */
+    unsaved() {
+      inbox.set('test', []);
+      main.receive('test', { type: 'start', windowId: 'test' });
+      const [all] = inbox.get('test')!;
+      inbox.delete('test');
+      return all.type === 'all' ? all.notes : [];
+    },
+  };
+}
+
+async function openOneNoteInTwo(file?: string) {
+  const windows = await openWindows(2, file);
+  const [one, two] = windows.pages;
+  one.open('note');
+  two.open('note');
+  windows.settle();
+  return { ...windows, one, two };
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('notes with unsaved text, in several windows', () => {
+  it('shows at once in every window what one of them typed', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    expect(unsaved()).toEqual([]);
+    one.type(' one');
+    expect(one.text).toBe('Saved one');
+    settle();
+    expect(two.text).toBe('Saved one');
+    expect(two.state.drafts.note).toEqual({ title: 'Note', baseTitle: 'Note', baseContent: 'Saved', content: 'Saved one' });
+    two.type('Two ', 0);
+    settle();
+    expect(one.text).toBe('Two Saved one');
+    expect(unsaved()).toMatchObject([{ key: 'note', text: 'Two Saved one', windows: 2 }]);
+  });
+
+  it('keeps what both windows typed at the same time, from the first key on', async () => {
+    const { one, two, settle } = await openOneNoteInTwo();
+    one.type('One ', 0);
+    two.type(' two');
+    settle();
+    expect([one.text, two.text]).toEqual(['One Saved two', 'One Saved two']);
+    expect([one.state.drafts.note.content, two.state.drafts.note.content]).toEqual(['One Saved two', 'One Saved two']);
+  });
+
+  it('is saved in every window once one of them saved it', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    one.save()();
+    settle();
+    expect([one.state.drafts, two.state.drafts, unsaved()]).toEqual([{}, {}, []]);
+    expect(two.text).toBe('Saved one');
+    // The next text starts from what was saved.
+    two.type(' two');
+    settle();
+    expect(one.state.drafts.note).toMatchObject({ content: 'Saved one two', baseContent: 'Saved one' });
+  });
+
+  it('keeps what was typed while a save ran, based on the saved text', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    const done = one.save();
+    two.type(' two');
+    done();
+    settle();
+    for (const page of [one, two]) {
+      expect(page.text).toBe('Saved one two');
+      expect(page.state.drafts.note).toMatchObject({ content: 'Saved one two', baseContent: 'Saved one' });
+    }
+    expect(unsaved()).toMatchObject([{ text: 'Saved one two', details: { baseContent: 'Saved one' }, windows: 2 }]);
+  });
+
+  it('goes back to the saved text in every window when one discards the unsaved text', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    two.discard();
+    settle();
+    expect([one.text, two.text]).toEqual(['Saved', 'Saved']);
+    expect([one.state.drafts, two.state.drafts, unsaved()]).toEqual([{}, {}, []]);
+  });
+
+  it('does not discard what the window had not seen yet', async () => {
+    const { one, two, settle } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    one.type(' more');
+    one.sendOne();
+    two.discard();
+    settle();
+    expect([one.text, two.text]).toEqual(['Saved one more', 'Saved one more']);
+    expect(two.state.drafts.note.content).toBe('Saved one more');
+  });
+
+  it('gives a window that opens the note later the unsaved text, over an older one it kept', async () => {
+    const { pages: [one, two], settle } = await openWindows(2);
+    one.open('note');
+    settle();
+    one.type(' one');
+    settle();
+    two.open('note', { title: 'Note', baseTitle: 'Note', baseContent: 'Saved', content: 'Saved o' });
+    settle();
+    expect([one.text, two.text]).toEqual(['Saved one', 'Saved one']);
+  });
+
+  it('reaches a tab behind another one, which can then be closed without losing anything', async () => {
+    const { pages: [one, two], settle, unsaved } = await openWindows(2);
+    one.open('note');
+    settle();
+    one.open('other');
+    two.open('note');
+    settle();
+    expect(one.copy.isOpenElsewhere('note')).toBe(false);
+    two.type(' two');
+    settle();
+    expect(one.state.drafts.note.content).toBe('Saved two');
+    expect([one.copy.isOpenElsewhere('note'), two.copy.isOpenElsewhere('note')]).toEqual([true, true]);
+    two.close('note');
+    settle();
+    expect(unsaved()).toMatchObject([{ text: 'Saved two', windows: 1 }]);
+    expect([one.copy.isOpenElsewhere('note'), two.copy.isOpenElsewhere('note')]).toEqual([false, true]);
+    one.open('note');
+    settle();
+    expect(one.text).toBe('Saved two');
+    one.close('note');
+    settle();
+    expect(unsaved()).toEqual([]);
+  });
+
+  it('forgets the text once the last window with the note is gone', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    one.leave();
+    settle([two]);
+    expect(two.text).toBe('Saved one');
+    expect(two.copy.isOpenElsewhere('note')).toBe(false);
+    two.leave();
+    expect(unsaved()).toEqual([]);
+  });
+
+  it('turns a new note into the saved one everywhere, with what was typed since', async () => {
+    const { pages: [one, two], settle, unsaved } = await openWindows(2);
+    const draft = { title: 'Note', content: 'New' };
+    for (const page of [one, two]) page.open('draft', draft);
+    settle();
+    expect([one.text, two.text]).toEqual(['New', 'New']);
+    const done = one.save('draft', 'note-2');
+    two.type(' two');
+    settle();
+    done();
+    one.type(' one');
+    settle();
+    for (const page of [one, two]) {
+      expect(page.state.tabs).toEqual(['note-2']);
+      expect(page.text).toBe('New two one');
+      expect(page.state.drafts['note-2']).toMatchObject({ content: 'New two one', baseContent: 'New' });
+    }
+    expect(unsaved()).toMatchObject([{ key: 'note-2', text: 'New two one', windows: 2 }]);
+  });
+
+  it('shares the title', async () => {
+    const { one, two, settle } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    two.rename('note', 'Two');
+    settle();
+    expect(one.state.drafts.note).toMatchObject({ title: 'Two', content: 'Saved one' });
+    one.rename('note', 'One');
+    two.rename('note', 'Later');
+    settle();
+    expect(one.state.drafts.note.title).toBe(two.state.drafts.note.title);
+  });
+
+  it('starts over from the main process when a window lost track', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    const wrong = { type: 'edited', version: 99, changes: [9], origin: 'editor', replicaId: null } as const;
+    two.copy.receive({ ...wrong, id: 'saved since' });
+    expect(error).not.toHaveBeenCalled();
+    two.copy.receive({ ...wrong, id: unsaved()[0].id });
+    expect(error).toHaveBeenCalledOnce();
+    one.type(' two');
+    settle();
+    expect([one.text, two.text]).toEqual(['Saved one two', 'Saved one two']);
+    two.type('Two ', 0);
+    settle();
+    expect(one.text).toBe('Two Saved one two');
+
+    // Edits already on their way are refused along with the first one. That counts as once.
+    for (let time = 0; time < 9; time += 1) two.copy.restart();
+    settle();
+    two.copy.restart();
+    settle();
+    one.type(' now');
+    settle();
+    expect(two.text).toBe('Two Saved one two now');
+
+    // When that doesn't help, the window goes on alone rather than trying for ever.
+    for (let time = 0; time < 9; time += 1) {
+      two.copy.restart();
+      settle();
+    }
+    one.type(' three');
+    settle();
+    expect(two.text).toBe('Two Saved one two now');
+  });
+
+  it('keeps what is typed while it starts over', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    two.type(' sent');
+    two.sendOne();
+    two.type(' refused');
+    two.copy.restart();
+    two.type(' two');
+    two.draw();
+    one.type('One ', 0);
+    settle();
+    expect([one.text, two.text]).toEqual(['One Saved one sent refused two', 'One Saved one sent refused two']);
+    expect(two.state.drafts.note.content).toBe(two.text);
+    expect(unsaved()).toMatchObject([{ text: two.text, windows: 2 }]);
+  });
+
+  it('keeps what is typed before a window that opens has heard from the main process', async () => {
+    const { pages: [one], openWindow, pages, settle } = await openWindows(1);
+    one.open('note');
+    settle();
+    one.type(' one');
+    settle();
+    for (const [title, draft, text] of [
+      ['clean', undefined, 'Two Saved one'],
+      ['older', { title: 'Note', baseTitle: 'Note', baseContent: 'Saved', content: 'Saved o' }, 'Two Two Saved one'],
+    ] as const) {
+      const late = await openWindow(title);
+      pages.push(late);
+      late.open('note', draft);
+      late.draw();
+      late.type('Two ', 0);
+      late.draw();
+      settle();
+      expect(pages.map((page) => page.text)).toEqual(pages.map(() => text));
+    }
+  });
+
+  it('tells of a save and of a closed tab while it starts over', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    two.copy.restart();
+    two.save()();
+    settle();
+    expect([one.state.drafts, two.state.drafts, unsaved()]).toEqual([{}, {}, []]);
+
+    one.type(' more');
+    settle();
+    two.copy.restart();
+    two.close('note');
+    two.draw();
+    settle();
+    expect(unsaved()).toMatchObject([{ windows: 1 }]);
+  });
+
+  it.each([0, 1, 2])('ends with one title when both windows change it, whichever is first (%i)', async (order) => {
+    const { one, two, settle } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    one.rename('note', 'One');
+    two.rename('note', 'Two');
+    one.draw();
+    two.draw();
+    if (order > 0) (order === 1 ? one : two).sendOne();
+    one.rename('note', 'One more');
+    one.draw();
+    settle(order === 1 ? [two, one] : [one, two]);
+    expect(one.state.drafts.note.title).toBe(two.state.drafts.note.title);
+  });
+
+  it('ends with one text whatever comes in which order', async () => {
+    let seed = 7;
+    const pick = (max: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % max;
+    };
+    const errors = vi.spyOn(console, 'error');
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => { now += 60_000; return now; });
+    for (let run = 0; run < 200; run += 1) {
+      const windows = await openWindows(3, 'One\nTwo 中文\nThree');
+      const saves: (() => void)[] = [];
+      let typed = 0;
+      for (const page of windows.pages) page.open('note');
+      windows.settle();
+      for (let step = 0; step < 80; step += 1) {
+        const page = windows.pages[pick(3)];
+        const kind = pick(15);
+        if (kind < 5 && page.text !== undefined) {
+          const from = pick(page.text.length + 1);
+          page.type(['a', 'BC', '\n', '中文', ''][pick(5)], from, pick(3) ? from : Math.min(page.text.length, from + pick(5)));
+          typed += 1;
+        } else if (kind < 7) page.sendOne();
+        else if (kind < 9) page.hearOne();
+        else if (kind < 11) page.draw();
+        else if (kind === 11 && saves.length === 0) saves.push(page.save('note'));
+        else if (kind === 12) saves.splice(0).forEach((done) => done());
+        else if (kind === 14) page.copy.restart();
+        else if (kind === 13) (page.state.tabs.includes('note') ? page.close : page.open)('note');
+      }
+      saves.forEach((done) => done());
+      windows.settle();
+      for (const page of windows.pages) page.open('note');
+      windows.settle();
+
+      const [unsaved] = windows.unsaved();
+      const expected = unsaved ? unsaved.text : windows.disk.get('note');
+      expect(typed).toBeGreaterThan(0);
+      expect(windows.pages.map((page) => page.text), `run ${run}`).toEqual([expected, expected, expected]);
+      expect(windows.pages.map((page) => page.state.drafts.note?.content), `run ${run}`).toEqual([unsaved?.text, unsaved?.text, unsaved?.text]);
+    }
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('loses nothing that was typed, whatever comes in which order', async () => {
+    let seed = 11;
+    const pick = (max: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % max;
+    };
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => { now += 60_000; return now; });
+    for (let run = 0; run < 300; run += 1) {
+      const windows = await openWindows(2, '....');
+      for (const page of windows.pages) page.open('note');
+      if (pick(2)) windows.settle();
+      else for (const page of windows.pages) page.draw();
+      let typed = '';
+      for (let step = 0; step < 6 + (run % 30); step += 1) {
+        if (step === 12) {
+          const late = await windows.openWindow('late');
+          windows.pages.push(late);
+          late.open('note');
+          late.draw();
+        }
+        const page = windows.pages[pick(windows.pages.length)];
+        const kind = pick(12);
+        if (kind < 4) {
+          const character = String.fromCharCode(0x4e00 + step);
+          typed += character;
+          page.type(character, pick(page.text!.length + 1));
+        } else if (kind < 6) page.sendOne();
+        else if (kind < 8) page.hearOne();
+        else if (kind < 11) page.draw();
+        else page.copy.restart();
+      }
+      windows.settle();
+      const [text, ...others] = windows.pages.map((page) => page.text!);
+      expect(others, `run ${run}`).toEqual(others.map(() => text));
+      expect([...text.replaceAll('.', '')].sort().join(''), `run ${run}`).toBe(typed);
+    }
+  });
+});
+
+describe('the main process', () => {
+  it('answers a save of a note it knows nothing of, so the other windows hear of it', () => {
+    const send = vi.fn();
+    const main = createUnsavedNotes(send);
+    const saved: SavedText = { key: 'note', nextKey: 'note', title: 'Note', text: 'Text', details: { title: 'Note' }, note: { id: '1' } };
+    main.receive('one', { type: 'saved', id: null, saved });
+    expect(send.mock.calls).toEqual([[null, { type: 'saved', id: null, saved, rest: null, windowId: 'one' }]]);
+  });
+
+  it('refuses an edit that does not fit the text', () => {
+    const main = createUnsavedNotes(vi.fn());
+    main.receive('one', { type: 'open', id: 'a', key: 'note', text: 'Text', details: { title: 'Note' } });
+    expect(() => main.receive('one', { type: 'edit', id: 'a', replicaId: 'r', version: 0, changes: [99], origin: 'editor' })).toThrow(RangeError);
+    expect(() => main.receive('one', { type: 'edit', id: 'a', replicaId: 'r', version: 5, changes: [4, [0, 'x']], origin: 'editor' })).toThrow(RangeError);
+  });
+});

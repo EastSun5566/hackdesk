@@ -1386,6 +1386,29 @@ export function replaceNoteTabPlaceholder(
   });
 }
 
+function getTabByDraftKey(state: NoteWorkspaceState, draftKey: string) {
+  return Object.values(state.tabs).find((tab) => getDraftKey(tab) === draftKey);
+}
+
+/** Takes in unsaved text that changed in another window. */
+export function showSharedDraft(state: NoteWorkspaceState, draftKey: string, draft: NoteDocumentDraft) {
+  const tab = getTabByDraftKey(state, draftKey);
+  return tab ? updateNoteTabDraft(state, tab.tabId, draft) : state;
+}
+
+/** Drops unsaved text that was discarded in another window. */
+export function clearSharedDraft(state: NoteWorkspaceState, draftKey: string) {
+  const tab = getTabByDraftKey(state, draftKey);
+  return tab ? clearNoteTabDraft(state, tab.tabId) : state;
+}
+
+/** What text typed after a save is based on. A new note takes its title from the note it became. */
+export function getSavedDraftBase(note: NoteSummary, submittedDraft: NoteDocumentDraft, wasNew: boolean): Omit<NoteDocumentDraft, 'content'> {
+  const title = wasNew ? getTabTitle(note) : submittedDraft.title;
+  const baseRevision = getNoteLocalRevision(note);
+  return { title, baseTitle: title, baseContent: submittedDraft.content, ...(baseRevision ? { baseRevision } : {}) };
+}
+
 export function clearNoteTabDraft(state: NoteWorkspaceState, tabId: string) {
   const key = getDraftKey(state.tabs[tabId]);
   if (key === null || !state.drafts[key]) {

@@ -4,7 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { editorAt } from '@/core/editors';
-import { openDocument } from '@/core/documents/open-documents';
+import { openDocument, OTHER_WINDOW } from '@/core/documents/open-documents';
 
 import { NoteEditor } from './NoteEditor';
 import { loadEditor } from '@/test/load-editor';
@@ -119,6 +119,25 @@ describe('the note an editor shows', () => {
 
     act(() => { right.dispatch({ changes: { from: 0, to: 2 } }); });
     expect(left.state.doc.toString()).toBe('one two three!');
+  });
+
+  it('undoes an edit made elsewhere in this window, but not one from another window', () => {
+    const { views, unmount } = renderTwoEditors('text');
+    const [left] = views();
+    const { document, close } = openDocument('note:a', 'text', vi.fn());
+    act(() => {
+      left.dispatch({ changes: { from: 4, insert: ' typed' } });
+      document.edit({ from: 0, insert: 'window ' }, OTHER_WINDOW);
+      document.edit({ from: 0, insert: 'agent ' }, 'agent');
+    });
+    expect(left.state.doc.toString()).toBe('agent window text typed');
+    act(() => { undo(left); });
+    expect(left.state.doc.toString()).toBe('window text typed');
+    act(() => { undo(left); });
+    expect(left.state.doc.toString()).toBe('window text');
+    expect(undo(left)).toBe(false);
+    close();
+    unmount();
   });
 
   it('keeps what was typed when the owner passes back an older text', () => {

@@ -176,14 +176,14 @@ describe('replicas', () => {
 
     left.type({ from: 4, insert: '!' });
     expect(left.text).toBe('Plan!');
-    expect(left.replica.pending).toBe(true);
+    expect(left.replica.pending?.toJSON()).toBeTruthy();
     expect(right.text).toBe('Plan');
 
     settle([left, right]);
     expect(right.text).toBe('Plan!');
     expect(right.applied).toEqual([{ text: 'Plan!', origin: 'editor' }]);
     expect(left.applied).toEqual([]);
-    expect(left.replica.pending).toBe(false);
+    expect(left.replica.pending).toBeNull();
   });
 
   it('keeps an agent\'s edit and typing that cross on the way', () => {
@@ -236,7 +236,7 @@ describe('replicas', () => {
 
     expect(document.text.toString()).toBe('>abc');
     expect(text.toString()).toBe('>abc');
-    expect(replica.pending).toBe(false);
+    expect(replica.pending).toBeNull();
   });
 
   it('refuses a change that arrives out of order', () => {
@@ -278,7 +278,7 @@ describe('replicas', () => {
 
       for (const view of views) {
         expect(view.text, `seed ${seed}`).toBe(document.text.toString());
-        expect(view.replica.pending, `seed ${seed}`).toBe(false);
+        expect(view.replica.pending, `seed ${seed}`).toBeNull();
       }
     }
   });

@@ -19,6 +19,8 @@ export type WorkbenchTabLifecycleOptions = {
   getTabSyncState: (tab: OpenNoteTab) => DocumentSyncState;
   getTabTitle: (tab: OpenNoteTab) => string;
   isTabDirty: (tab: OpenNoteTab) => boolean;
+  /** Whether another window has the tab's note open too. It keeps the unsaved text. */
+  isTabOpenElsewhere: (tab: OpenNoteTab) => boolean;
   manualEmptyWorkspaceRef: MutableRefObject<boolean>;
   panes: NotePane[];
   activePaneId: string;
@@ -37,6 +39,7 @@ export function useWorkbenchTabLifecycle({
   getTabSyncState,
   getTabTitle,
   isTabDirty,
+  isTabOpenElsewhere,
   manualEmptyWorkspaceRef,
   panes,
   activePaneId,
@@ -58,7 +61,8 @@ export function useWorkbenchTabLifecycle({
   }, [getTabSyncState, isTabDirty, tabs]);
 
   const confirmCloseUnsafeTabs = useCallback(async (candidateTabs: OpenNoteTab[], title: string, confirmLabel: string, draftDisposition: 'discard' | 'retain' = 'discard') => {
-    const unsafeTabs = getUnsafeTabs(candidateTabs);
+    const unsafeTabs = getUnsafeTabs(candidateTabs)
+      .filter((tab) => draftDisposition === 'retain' || !isTabOpenElsewhere(tab));
     if (unsafeTabs.length === 0) {
       return true;
     }
@@ -89,7 +93,7 @@ export function useWorkbenchTabLifecycle({
       toast.error(error instanceof Error ? error.message : 'Failed to confirm close.');
       return false;
     }
-  }, [getTabSyncState, getTabTitle, getUnsafeTabs]);
+  }, [getTabSyncState, getTabTitle, getUnsafeTabs, isTabOpenElsewhere]);
 
   const requestCloseTab = useCallback(async (tabId: string) => {
     const tab = tabs[tabId];

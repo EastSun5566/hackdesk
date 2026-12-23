@@ -1138,6 +1138,25 @@ describe('registerIpcHandlers', () => {
     expect(() => call(ELECTRON_CHANNELS.pluginsReload, '')).toThrow(/Invalid plugins:reload payload/);
   });
 
+  it('shares unsaved text between the windows, validated', () => {
+    registerIpcHandlers(windowManager);
+    const createSender = () => ({ on: vi.fn(), isDestroyed: () => false, send: vi.fn() });
+    const [one, two] = [createSender(), createSender()];
+    const send = (sender: typeof one, request: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesSend)?.({ sender }, request);
+    send(one, { type: 'start', windowId: 'one' });
+    send(two, { type: 'start', windowId: 'two' });
+    const details = { title: '', baseTitle: 'Note', baseContent: '', baseRevision: { contentHash: 'abc', mtimeMs: 1.5 } };
+    send(one, { type: 'open', id: 'a', key: 'note', text: '', details });
+    send(one, { type: 'edit', id: 'a', replicaId: 'r', version: 0, changes: [[0, 'One', 'two']], origin: 'editor' });
+    expect(two.send.mock.calls.slice(1)).toEqual([
+      [ELECTRON_CHANNELS.unsavedNotesChanged, { type: 'opened', note: { id: 'a', key: 'note', text: '', version: 0, details, windows: 1 } }],
+      [ELECTRON_CHANNELS.unsavedNotesChanged, { type: 'edited', id: 'a', version: 1, changes: [[0, 'One', 'two']], origin: 'editor', replicaId: 'r' }],
+    ]);
+    for (const wrong of [{ type: 'other' }, { type: 'hold' }, { type: 'details', id: 'a', details: { text: 'x' } }]) {
+      expect(() => send(one, wrong)).toThrow(/Invalid unsaved-notes:send payload/);
+    }
+  });
+
   it('validates and forwards quick capture submission acknowledgements', () => {
     registerIpcHandlers(windowManager);
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.appResolveQuickCaptureSubmission);

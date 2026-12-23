@@ -232,6 +232,16 @@ describe('the plugin host', () => {
     expect([host.getProblem('acme.timer'), host.getProblem('acme.other')]).toEqual(['It did not start within 30 seconds.', null]);
   });
 
+  it('reports a failed start once, even if its thread takes long to end', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    processes[0].say(1, { type: 'failed', error: 'No disk', log: 'No disk' });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(host.getProblem('acme.timer')).toBe('No disk');
+    expect(addToLog).toHaveBeenCalledOnce();
+  });
+
   it('starts every plugin again after a crash, but not twice within a minute', async () => {
     const host = create();
     host.run([plugin('acme.timer'), plugin('acme.other')]);

@@ -113,6 +113,8 @@ export const ELECTRON_CHANNELS = {
   pluginsReadData: 'plugins:read-data',
   pluginsSetData: 'plugins:set-data',
   pluginsDataChanged: 'plugins:data-changed',
+  unsavedNotesSend: 'unsaved-notes:send',
+  unsavedNotesChanged: 'unsaved-notes:changed',
   shellOpenExternal: 'shell:open-external',
   shellOpenHackmdEditor: 'shell:open-hackmd-editor',
   appConfirm: 'app:confirm',

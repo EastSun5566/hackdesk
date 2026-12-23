@@ -3,7 +3,7 @@ import {
 } from 'react';
 
 import { useTheme } from '@/components/theme-provider';
-import { openDocument } from '@/core/documents/open-documents';
+import { openDocument, OTHER_WINDOW } from '@/core/documents/open-documents';
 import { createReplica } from '@/core/documents/replica';
 import type { EditorHost } from '@/core/editor-host';
 import { registerEditor, type Editor } from '@/core/editors';
@@ -70,7 +70,7 @@ function useNoteDocument({ documentKey, value, onChange }: Pick<NoteEditorProps,
       version: document.version,
       origin: 'editor',
       send: document.receive,
-      apply,
+      apply: (changes, origin) => apply(changes, origin !== OTHER_WINDOW),
     });
     const text = document.text.toString();
     const unsubscribe = document.onDidChange(replica.receive);

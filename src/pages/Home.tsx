@@ -24,7 +24,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTheme } from '@/components/theme-provider';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
-import type { ElectronSafeSettings, FolderSummary, NoteSummary } from '@/lib/electron-api';
+import type { DocumentSummary, ElectronSafeSettings, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { getNoteCurrentFolderId } from '@/lib/hackmd-note-dnd';
 import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
@@ -63,7 +63,7 @@ import {
   useElectronHomeShellEffects,
   type QuickCaptureDraftResult,
 } from './electron-home/useElectronHomeShellEffects';
-import { useElectronNoteMutations } from './electron-home/useElectronNoteMutations';
+import { cacheSavedNote, useElectronNoteMutations } from './electron-home/useElectronNoteMutations';
 import { useDocumentCommands } from './electron-home/useDocumentCommands';
 import { useLocalDocumentRecovery } from './electron-home/useLocalDocumentRecovery';
 import { useRemoteDocumentRecovery } from './electron-home/useRemoteDocumentRecovery';
@@ -102,7 +102,7 @@ import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
 import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, readNoteWorkspaceLayoutStorage, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
 import { closedSyncKeys, draftSyncKey, EMPTY_SYNC_ACTIVITY, isSyncSaving, noteSyncKey, syncActivityReducer } from './electron-home/note-sync-activity';
-import { EMPTY_FOLDERS, EMPTY_NOTES, getScopeStorageKey } from './electron-home/repository';
+import { EMPTY_FOLDERS, EMPTY_NOTES, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
 import {
   DEFAULT_WORKSPACE_SCOPE,
   getInitialWorkspaceScope,
@@ -205,7 +205,19 @@ export function Home() {
     }
     toggleNavigatorCollapsed();
   }, [expandNavigator, hackMode, overlayControls, toggleNavigatorCollapsed]);
-  const noteWorkspace = useNoteWorkspaceTabs(scopeStorageKey, usingInitialDrafts && settingsQuery.data?.shouldShowHackmdOnboarding === true);
+  const noteWorkspace = useNoteWorkspaceTabs(scopeStorageKey, usingInitialDrafts && settingsQuery.data?.shouldShowHackmdOnboarding === true, {
+    api: rawApi,
+    onSavedElsewhere: ({ scopeKey, note, identity = note }) => {
+      cacheSavedNote(queryClient, scopeKey === scopeStorageKey ? scope : null, note, identity);
+      clearSaveFailure(identity);
+    },
+    onDiscardedElsewhere: (note, content) => {
+      // The other window may have read a newer note from HackMD. A Local Vault note is read again once its file changes.
+      const queryKey = ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id];
+      const known = unwrapRepositoryValue(queryClient.getQueryData<RepositoryValue<DocumentSummary>>(queryKey));
+      if (known && known.content !== content) void queryClient.invalidateQueries({ queryKey });
+    },
+  });
   const activePaneId = noteWorkspace.state.activePaneId;
   const inspectorCollapsed = isPaneInspectorCollapsed(activePaneId);
   const currentScopeKeyRef = useRef(scopeStorageKey);
@@ -897,6 +909,7 @@ export function Home() {
     getTabSyncState,
     getTabTitle,
     isTabDirty,
+    isTabOpenElsewhere: noteWorkspace.isTabOpenElsewhere,
     manualEmptyWorkspaceRef,
     panes: noteWorkspace.state.panes,
     selectTab: noteWorkspace.selectTab,

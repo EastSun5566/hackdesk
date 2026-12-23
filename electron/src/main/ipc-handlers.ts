@@ -128,6 +128,7 @@ import {
 } from './local-vault-service';
 import { openExternalUrl, openHackmdEditor } from './url-policy';
 import { createHackmdRequests } from './hackmd-requests';
+import { createUnsavedNotesWindows } from './unsaved-notes-windows';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import { createPluginCommands } from './plugins/plugin-commands';
 import type { PluginHost } from './plugins/plugin-host';
@@ -208,6 +209,7 @@ import {
   noteVersionsQuerySchema,
   newWindowInputSchema,
   hackmdRequestOptionsSchema,
+  unsavedNotesRequestSchema,
   validateIpcInput,
   validateBoolean,
   validateNonEmptyString,
@@ -1047,6 +1049,11 @@ export function registerIpcHandlers(
       : await dialog.showMessageBox(messageBoxOptions);
 
     return { confirmed: result.response === 0 };
+  });
+
+  const unsavedNotes = createUnsavedNotesWindows();
+  ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSend, (event, request: unknown) => {
+    unsavedNotes.receive(event.sender, validateIpcInput(ELECTRON_CHANNELS.unsavedNotesSend, unsavedNotesRequestSchema, request));
   });
 
   if (plugins) {

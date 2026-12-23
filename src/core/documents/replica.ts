@@ -33,9 +33,14 @@ export function createReplica({ id, version: initialVersion, origin, send, apply
   }
 
   return {
-    /** Edits the view has made that the document hasn't confirmed. */
+    /** The last version the replica has heard of. */
+    get version() {
+      return version;
+    },
+
+    /** What the view has changed that the document hasn't confirmed, or null. */
     get pending() {
-      return sent !== null || waiting !== null;
+      return sent && waiting ? sent.compose(waiting) : sent ?? waiting;
     },
 
     /** Call with each edit the view has just made to its own text. */

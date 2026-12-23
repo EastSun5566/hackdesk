@@ -16,7 +16,8 @@ import { formatResourceUri } from '@/core/resource-uri';
 import { cn } from '@/lib/utils';
 
 import { DocumentDetail, type DocumentSyncState } from './DocumentDetail';
-import { getDraftKey, getNoteTabEditorKey, getSavedTabNoteIdentity, isDraftNoteTab, isBlankNoteTab, type NotePane, type OpenNoteTab } from './note-workspace';
+import { getNoteTabEditorKey, getSavedTabNoteIdentity, isDraftNoteTab, isBlankNoteTab, type NotePane, type OpenNoteTab } from './note-workspace';
+import { getDocumentKey } from './useUnsavedNotes';
 import { ActionMenuShortcut } from './ActionShortcutContext';
 import { EmptyState } from './interaction-primitives';
 import { layoutNodeId, layoutPaneIds, leadingPaneId, topRowPaneIds, trailingPaneId, type PaneLayoutNode } from './pane-layout';
@@ -372,7 +373,7 @@ export function DocumentWorkspace({
                 document: view.document,
                 isDraft: view.isDraft,
                 title: view.title,
-                documentKey: getDraftKey(view.activeTab),
+                documentKey: getDocumentKey(scopeKey, view.activeTab),
                 uri: getViewUri(view),
                 ...(view.activeTab && !isBlankNoteTab(view.activeTab) ? { view: view.activeTab.view, viewStates: view.activeTab.viewStates } : {}),
                 content: view.content,
