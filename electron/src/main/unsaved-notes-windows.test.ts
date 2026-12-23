@@ -1,10 +1,17 @@
 import { EventEmitter } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { WebContents } from 'electron';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesWindows } from './unsaved-notes-windows';
+
+let folder: string;
+beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'hackdesk-unsaved-notes-')); });
+afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 3 }));
 
 function createWindow() {
   const events = new EventEmitter();
@@ -29,7 +36,7 @@ function createWindow() {
 }
 
 function openTwoWindows() {
-  const windows = createUnsavedNotesWindows();
+  const windows = createUnsavedNotesWindows({ folder, log: vi.fn() });
   const [one, two] = [createWindow(), createWindow()];
   windows.receive(one.contents, { type: 'start', windowId: 'one' });
   windows.receive(two.contents, { type: 'start', windowId: 'two' });
@@ -62,7 +69,20 @@ describe('unsaved notes of the windows', () => {
     end(two);
     const late = createWindow();
     windows.receive(late.contents, { type: 'start', windowId: 'late' });
-    expect(late.heard()).toEqual([{ type: 'all', notes: [] }]);
+    // The text is kept for whoever opens it next.
+    expect(late.heard()).toMatchObject([{ type: 'all', notes: [{ id: 'a', text: 'Text', windows: 0 }] }]);
+  });
+
+  it('has the text again after a restart', async () => {
+    const { windows, one } = openTwoWindows();
+    windows.receive(one.contents, { type: 'edit', id: 'a', replicaId: 'r', version: 0, changes: [4, [0, '!']], origin: 'editor' });
+    expect(await windows.flush()).toBe(true);
+    windows.receive(one.contents, { type: 'edit', id: 'a', replicaId: 'r', version: 1, changes: [5, [0, '?']], origin: 'editor' });
+    windows.dispose();
+    const next = createUnsavedNotesWindows({ folder, log: vi.fn() });
+    const page = createWindow();
+    next.receive(page.contents, { type: 'start', windowId: 'next' });
+    expect(page.heard()).toEqual([{ type: 'all', notes: [{ id: 'a', key: 'note', text: 'Text!?', version: 0, details: { title: 'Note' }, windows: 0 }] }]);
   });
 
   it('goes on when a window moves within its page', () => {

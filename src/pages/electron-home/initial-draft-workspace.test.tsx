@@ -2,8 +2,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyNoteWorkspaceState, openDraftNoteTab, readNoteWorkspaceLayoutStorage, writeNoteWorkspaceLayoutStorage } from './note-workspace';
-import { draftOf } from './note-workspace.test-utils';
+import { createEmptyNoteWorkspaceState, openDraftNoteTab } from './note-workspace';
+import { draftOf, readStoredWorkspace, storeWorkspace } from './note-workspace.test-utils';
 import { INITIAL_DRAFT_SCOPE_KEY, mergeInitialDrafts } from './initial-draft-workspace';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 
@@ -37,7 +37,7 @@ describe('initial drafts', () => {
     expect(result.current.state.drafts).toEqual(before.drafts);
     expect(result.current.state.layout).toEqual(before.layout);
     expect(result.current.state.panes).toEqual(before.panes);
-    expect(readNoteWorkspaceLayoutStorage(localStorage, INITIAL_DRAFT_SCOPE_KEY).tabs).toEqual({});
+    expect(readStoredWorkspace(INITIAL_DRAFT_SCOPE_KEY).tabs).toEqual({});
   });
 
   it('leaves the initial drafts empty when an update queued before the move renders after it', () => {
@@ -58,7 +58,7 @@ describe('initial drafts', () => {
     });
     expect(result.current.state.scopeKey).toBe('local:vault-a');
     expect(Object.values(result.current.state.drafts).map(draft => draft.content)).toEqual(['Moved draft']);
-    expect(readNoteWorkspaceLayoutStorage(localStorage, INITIAL_DRAFT_SCOPE_KEY).tabs).toEqual({});
+    expect(readStoredWorkspace(INITIAL_DRAFT_SCOPE_KEY).tabs).toEqual({});
   });
 
   it('preserves an existing target and appends drafts in pane order, selecting the requested draft', () => {
@@ -77,7 +77,7 @@ describe('initial drafts', () => {
 
   it.each([1, 2, 3])('keeps source text when handoff write %i fails and retries without duplicates', failure => {
     const target = openDraftNoteTab(createEmptyNoteWorkspaceState('local:vault-a'), { content: 'Existing target' });
-    writeNoteWorkspaceLayoutStorage(localStorage, target);
+    storeWorkspace(target);
     const { result, rerender } = renderHook((key: string) => useNoteWorkspaceTabs(key), { initialProps: INITIAL_DRAFT_SCOPE_KEY });
     act(() => { result.current.openDraftNote({ content: 'Last input' }); });
     const id = result.current.activeTab!.tabId;
@@ -107,10 +107,10 @@ describe('initial drafts', () => {
 
   it('recovers a handoff interrupted after the target write and keeps existing remote state untouched', () => {
     const personal = openDraftNoteTab(createEmptyNoteWorkspaceState('personal'), { content: 'Earlier remote draft' });
-    writeNoteWorkspaceLayoutStorage(localStorage, personal);
+    storeWorkspace(personal);
     const source = openDraftNoteTab(createEmptyNoteWorkspaceState(INITIAL_DRAFT_SCOPE_KEY), { content: 'Initial draft' });
-    writeNoteWorkspaceLayoutStorage(localStorage, source);
-    writeNoteWorkspaceLayoutStorage(localStorage, mergeInitialDrafts(source, personal));
+    storeWorkspace(source);
+    storeWorkspace(mergeInitialDrafts(source, personal));
     const { result, rerender } = renderHook((key: string) => useNoteWorkspaceTabs(key), { initialProps: INITIAL_DRAFT_SCOPE_KEY });
     const id = result.current.activeTab!.tabId;
     act(() => { result.current.updateDraft(id, { title: '', content: 'Last input after restart' }); });

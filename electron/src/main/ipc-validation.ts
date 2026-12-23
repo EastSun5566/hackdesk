@@ -530,13 +530,14 @@ export const agentProposalDecisionSchema = z.strictObject({
 /** What the user allowed a plugin. */
 export const pluginPermissionsSchema = z.array(z.enum(PLUGIN_PERMISSIONS)).optional();
 
-const unsavedNoteDetailsSchema = z.strictObject({
+export const unsavedNoteDetailsSchema = z.strictObject({
   title: z.string(),
   baseTitle: z.string().optional(),
   baseContent: z.string().optional(),
   baseRevision: localVaultRevisionSchema.optional(),
 });
-const unsavedNoteIdSchema = z.string().min(1).max(100);
+/** Also names the note's file. */
+export const unsavedNoteIdSchema = z.string().regex(/^[\w-]{1,100}$/);
 const unsavedNoteVersionSchema = z.number().int().nonnegative();
 
 export const unsavedNotesRequestSchema = z.discriminatedUnion('type', [

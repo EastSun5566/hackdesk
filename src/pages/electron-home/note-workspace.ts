@@ -1,7 +1,6 @@
 import type { NoteSummary } from '@/lib/electron-api';
 import type { LocalRevision } from '@/lib/local-vault';
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
-import { trySetStorageItem } from '@/lib/storage';
 
 import {
   equalizeLayout,
@@ -123,7 +122,7 @@ export type PersistedNoteWorkspaceLayout = Pick<
   drafts: Record<string, NoteDocumentDraft>;
 };
 
-const NOTE_WORKSPACE_LAYOUT_PREFIX = 'hackdesk_note_workspace:';
+export const NOTE_WORKSPACE_LAYOUT_PREFIX = 'hackdesk_note_workspace:';
 export const MAX_PANES = MAX_NOTE_PANES;
 const MAX_RECENTLY_CLOSED_TABS = 10;
 const MAX_NAVIGATION_STACK = 50;
@@ -192,6 +191,12 @@ export function getSavedTabNoteIdentity(tab: OpenNoteTab | undefined | null): No
 
 export function getNoteIdentityKey(note: NoteIdentity) {
   return `${note.teamPath ?? 'personal'}:${note.id}`;
+}
+
+/** The note a draft key names, or null for a new note. */
+function parseDraftKey(draftKey: string): NoteIdentity | null {
+  const [, teamPath, id] = /^note:([^:]*):(.*)$/s.exec(draftKey) ?? [];
+  return id === undefined ? null : { id, teamPath: teamPath === 'personal' ? null : teamPath };
 }
 
 /** The key of the draft a tab shows. Tabs showing the same note, or copies of one new draft, share it. */
@@ -1489,7 +1494,8 @@ export function syncNoteTabSummary(state: NoteWorkspaceState, note: NoteSummary)
   return { ...state, drafts, tabs: withNoteSummary(state.tabs, matching, note, savedLocalRevision) };
 }
 
-export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState): PersistedNoteWorkspaceLayout {
+/** `isStoredHere` says which unsaved text is stored with the tabs. The rest is kept by the main process. */
+export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState, isStoredHere: (draftKey: string) => boolean = () => true): PersistedNoteWorkspaceLayout {
   const meaningfulDrafts = Object.fromEntries(Object.values(state.tabs).flatMap((tab) => {
     const draft = getTabDraft(state, tab);
     if (!draft) return [];
@@ -1519,7 +1525,7 @@ export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState): Persi
     version: 3,
     scopeKey: state.scopeKey,
     tabs: persistedTabs,
-    drafts: meaningfulDrafts,
+    drafts: Object.fromEntries(Object.entries(meaningfulDrafts).filter(([tabId]) => isStoredHere(getDraftKey(state.tabs[tabId])!))),
     panes,
     layout: state.layout,
     activePaneId: panes.some((pane) => pane.paneId === state.activePaneId)
@@ -1543,13 +1549,25 @@ function normalizePersistedDraft(value: unknown): NoteDocumentDraft | null {
   };
 }
 
+/** Unsaved text the main process keeps, and whether a window has the note open. */
+export type KeptDraft = { draft: NoteDocumentDraft; isOpen: boolean };
+type KeptDrafts = ReadonlyMap<string, KeptDraft>;
+
+const sameContent = (one: string, other: string) => one.replace(/\r\n?/g, '\n') === other.replace(/\r\n?/g, '\n');
+
 /**
  * Reads drafts stored per tab into one per note. Earlier versions let two tabs of a note hold
- * different unsaved text; the second one then becomes a new draft, so neither text is lost.
+ * different unsaved text; the second one then becomes a new draft, so neither text is lost. So does
+ * text that differs from what the main process keeps of the note.
  */
-function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: Record<string, unknown>) {
+function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: Record<string, unknown>, kept: KeptDrafts) {
   const tabs = { ...storedTabs };
   const drafts: Record<string, NoteDocumentDraft> = {};
+  for (const tab of Object.values(storedTabs)) {
+    const key = getDraftKey(tab);
+    const keptDraft = key === null ? undefined : kept.get(key);
+    if (keptDraft) drafts[key!] = keptDraft.draft;
+  }
   for (const [tabId, tab] of Object.entries(storedTabs)) {
     const draft = normalizePersistedDraft(storedDrafts[tabId]);
     const key = getDraftKey(tab);
@@ -1557,7 +1575,7 @@ function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: R
     const shared = drafts[key];
     if (!shared) {
       drafts[key] = draft;
-    } else if (shared.title !== draft.title || shared.content !== draft.content) {
+    } else if (shared.title !== draft.title || !sameContent(shared.content, draft.content)) {
       const ownTab: DraftOpenNoteTab = { ...createDraftTab(), tabId };
       tabs[tabId] = ownTab;
       drafts[`draft:${ownTab.draftId}`] = { title: draft.title, content: draft.content };
@@ -1566,7 +1584,40 @@ function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: R
   return { tabs, drafts };
 }
 
-export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): NoteWorkspaceState {
+/** Gives unsaved text that has no tab one, unless another window has it: its window closed, or its tabs were not stored. */
+function openKeptDrafts(state: NoteWorkspaceState, kept: KeptDrafts): NoteWorkspaceState {
+  const shown = new Set(Object.values(state.tabs).map(getDraftKey));
+  const missing = [...kept].filter(([draftKey, { isOpen }]) => !isOpen && !shown.has(draftKey)).map(([draftKey, { draft }]): [string, OpenNoteTab] => {
+    const identity = parseDraftKey(draftKey);
+    return [draftKey, identity ? {
+      kind: 'note',
+      tabId: createTabId(),
+      noteId: identity.id,
+      teamPath: identity.teamPath,
+      title: draft.baseTitle ?? draft.title,
+      shortId: null,
+      updatedAtMillis: null,
+      ...(draft.baseRevision ? { localRevision: draft.baseRevision } : {}),
+    } : { ...createDraftTab(), draftId: draftKey.slice('draft:'.length), title: draft.title }];
+  });
+  if (missing.length === 0) return state;
+  const pane = getActivePane(state);
+  const tabIds = missing.map(([, tab]) => tab.tabId);
+  return {
+    ...state,
+    tabs: { ...state.tabs, ...Object.fromEntries(missing.map(([, tab]) => [tab.tabId, tab])) },
+    drafts: { ...state.drafts, ...Object.fromEntries(missing.map(([draftKey]) => [draftKey, kept.get(draftKey)!.draft])) },
+    panes: state.panes.map((candidate) => (candidate === pane
+      ? { ...pane, tabIds: [...pane.tabIds, ...tabIds], activeTabId: pane.activeTabId ?? tabIds[0] }
+      : candidate)),
+  };
+}
+
+export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown, kept: KeptDrafts = new Map()): NoteWorkspaceState {
+  return openKeptDrafts(readNoteWorkspaceLayout(scopeKey, layout, kept), kept);
+}
+
+function readNoteWorkspaceLayout(scopeKey: string, layout: unknown, kept: KeptDrafts): NoteWorkspaceState {
   if (!layout || typeof layout !== 'object') {
     return createEmptyNoteWorkspaceState(scopeKey);
   }
@@ -1587,9 +1638,7 @@ export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): N
           typeof tabId === 'string'
           && tab.tabId === tabId
           && typeof tab.draftId === 'string'
-          && draft
-          && typeof draft.title === 'string'
-          && typeof draft.content === 'string'
+          && (kept.has(getDraftKey(tab)!) || (draft && typeof draft.title === 'string' && typeof draft.content === 'string'))
         );
       }
       if (isBlankNoteTab(tab)) {
@@ -1625,7 +1674,7 @@ export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): N
   return normalizeState({
     version: 3,
     scopeKey,
-    ...shareTabDrafts(tabs, persistedDrafts),
+    ...shareTabDrafts(tabs, persistedDrafts, kept),
     panes,
     layout: parsePaneLayout(value.layout) ?? legacyPaneLayout(value.panes) ?? paneLeaf(panes[0]?.paneId ?? 'note-pane-primary'),
     zoomedPaneId: null,
@@ -1651,26 +1700,4 @@ function legacyPaneLayout(panes: unknown[]): PaneLayoutNode | null {
     children: sized.map((pane) => paneLeaf(pane.paneId)),
     sizes: sized.map((pane) => pane.size),
   });
-}
-
-function getStorageKey(scopeKey: string) {
-  return `${NOTE_WORKSPACE_LAYOUT_PREFIX}${scopeKey}`;
-}
-
-export function hasNoteWorkspaceLayoutStorage(storage: Storage, scopeKey: string) {
-  try { return storage.getItem(getStorageKey(scopeKey)) !== null; }
-  catch { return false; }
-}
-
-export function readNoteWorkspaceLayoutStorage(storage: Storage, scopeKey: string) {
-  try {
-    return hydrateNoteWorkspaceLayout(scopeKey, JSON.parse(storage.getItem(getStorageKey(scopeKey)) ?? 'null'));
-  } catch {
-    return createEmptyNoteWorkspaceState(scopeKey);
-  }
-}
-
-/** Returns false when the backup could not be written; the caller keeps the in-memory state. */
-export function writeNoteWorkspaceLayoutStorage(storage: Storage, state: NoteWorkspaceState) {
-  return trySetStorageItem(storage, getStorageKey(state.scopeKey), JSON.stringify(toPersistedNoteWorkspaceLayout(state)));
 }

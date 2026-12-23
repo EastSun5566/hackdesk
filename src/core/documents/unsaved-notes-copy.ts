@@ -109,7 +109,11 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
       start();
       return;
     }
-    // Starting over doesn't help, so this window goes on alone.
+    // Starting over doesn't help.
+    stop();
+  }
+
+  function stop() {
     state = 'off';
     for (const entry of [...entries.values()]) forget(entry);
   }
@@ -169,10 +173,10 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   }
 
   /** The note got unsaved text here. */
-  function open(key: string, draft: Draft) {
+  function open(key: string, draft: Draft, held = true) {
     const { content, details } = splitDraft(draft);
     const id = crypto.randomUUID();
-    const entry = add({ id, key, text: content, version: 0, details, windows: 1 }, true);
+    const entry = add({ id, key, text: content, version: 0, details, windows: 1 }, held);
     // An editor here can be ahead of the workspace.
     entry.theirs = entry.shared.document.text;
     send({ type: 'open', id, key, text: textOf(entry), details });
@@ -245,6 +249,9 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
 
   function handle(message: UnsavedNotesMessage) {
     switch (message.type) {
+      case 'not-kept':
+        // For whoever shows it. The text here stays as it is.
+        return;
       case 'all':
         if (state === 'on') return;
         state = 'on';
@@ -338,13 +345,24 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   return {
     start,
 
-    stop() {
-      state = 'off';
-      for (const entry of [...entries.values()]) {
-        if (entry.held) send({ type: 'leave', id: entry.id });
-        forget(entry);
-      }
+    /** The window goes on alone. */
+    stop,
+
+    /** Whether the main process has the unsaved text of this window. */
+    get isSharing() {
+      return state !== 'off';
     },
+
+    /** Whether it has it now. Not so while starting over after something went wrong. */
+    get isInSync() {
+      return state === 'on';
+    },
+
+    /** The notes with unsaved text, and how many windows have each one open. */
+    list: () => [...entries.values()].map((entry) => ({ key: entry.key, draft: { ...entry.details, content: textOf(entry) }, windows: entry.windows })),
+
+    /** Takes in a new note before a tab shows it. */
+    open: (key: string, draft: Draft) => open(key, draft, false),
 
     receive(message: UnsavedNotesMessage) {
       if (state === 'off') return;

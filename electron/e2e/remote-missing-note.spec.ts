@@ -7,6 +7,7 @@ import { defaultSettings } from '../../src/lib/settings';
 import { HACKMD_NOTE_NOT_FOUND_MESSAGE } from '../../src/lib/note-errors';
 import { definedEnvironment } from './fixtures/environment';
 import { killApp } from './fixtures/process';
+import { readUnsavedTexts } from './fixtures/unsaved-notes';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -59,7 +60,7 @@ test('keeps a remote draft reachable when HackMD reports the note missing, ignor
 
     await expect(page.locator('.cm-content')).toContainText('Saved remote body');
     await page.locator('.cm-content').fill('Unsaved remote edit');
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('hackdesk_note_workspace:personal') ?? '')).toContain('Unsaved remote edit');
+    await expect.poll(() => readUnsavedTexts(home)).toEqual(['Unsaved remote edit']);
 
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await app.evaluate(({ ipcMain, BrowserWindow }) => {

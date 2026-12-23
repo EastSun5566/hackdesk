@@ -292,8 +292,8 @@ describe('notes with unsaved text, in several windows', () => {
     expect(unsaved()).toEqual([]);
   });
 
-  it('forgets the text once the last window with the note is gone', async () => {
-    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+  it('keeps the text once the last window with the note is gone, for the next one that opens it', async () => {
+    const { one, two, settle, unsaved, openWindow } = await openOneNoteInTwo();
     one.type(' one');
     settle();
     one.leave();
@@ -301,7 +301,61 @@ describe('notes with unsaved text, in several windows', () => {
     expect(two.text).toBe('Saved one');
     expect(two.copy.isOpenElsewhere('note')).toBe(false);
     two.leave();
+    expect(unsaved()).toMatchObject([{ key: 'note', text: 'Saved one', windows: 0 }]);
+    const later = await openWindow('later');
+    later.open('note');
+    settle([later]);
+    expect(later.text).toBe('Saved one');
+    expect(unsaved()).toMatchObject([{ text: 'Saved one', windows: 1 }]);
+    later.close('note');
+    settle([later]);
     expect(unsaved()).toEqual([]);
+  });
+
+  it.each([
+    ['a saved note with its saved text', { title: 'Note', baseTitle: 'Note', baseContent: 'Saved\r\ntext' }, 'Saved\ntext'],
+    ['a new note without text', { title: 'Untitled' }, ' \n'],
+  ])('does not keep %s', (_name, details, text) => {
+    const heard: UnsavedNotesMessage[] = [];
+    const changed = vi.fn();
+    const main = createUnsavedNotes((_id, message) => heard.push(message), changed);
+    main.receive('one', { type: 'start', windowId: 'one' });
+    main.receive('one', { type: 'open', id: 'a', key: 'note', text, details });
+    expect(main.read('a')).toBeNull();
+    main.receive('one', { type: 'edit', id: 'a', replicaId: 'r', version: 0, changes: [text.length, [0, '!']], origin: 'editor' });
+    expect(main.read('a')).toEqual({ key: 'note', text: `${text}!`, details });
+    main.receive('one', { type: 'edit', id: 'a', replicaId: 'r', version: 1, changes: [text.length, [1]], origin: 'editor' });
+    expect(changed.mock.calls).toEqual([['a'], ['a'], ['a']]);
+    main.closeWindow('one');
+    expect(heard.at(-1)).toEqual({ type: 'closed', id: 'a' });
+    expect(changed).toHaveBeenCalledTimes(4);
+  });
+
+  it('is told of a new title and of a save', () => {
+    const changed = vi.fn();
+    const main = createUnsavedNotes(() => undefined, changed);
+    const details = { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' };
+    main.receive('one', { type: 'open', id: 'a', key: 'note', text: 'One two', details });
+    main.receive('one', { type: 'details', id: 'a', details: { ...details, title: 'New' } });
+    expect([changed.mock.calls.length, main.read('a')?.details.title]).toEqual([2, 'New']);
+    const saved = { key: 'note', nextKey: 'note', title: 'New', details: { title: 'New', baseTitle: 'New', baseContent: 'One' }, note: null };
+    main.receive('one', { type: 'saved', id: 'a', saved: { ...saved, text: 'One' } });
+    expect([changed.mock.calls.length, main.read('a')]).toEqual([3, { key: 'note', text: 'One two', details: saved.details }]);
+    main.receive('one', { type: 'saved', id: 'a', saved: { ...saved, text: 'One two' } });
+    expect([changed.mock.calls.length, main.read('a')]).toEqual([4, null]);
+  });
+
+  it('starts with what was kept, and tells which notes could not be', () => {
+    const heard: UnsavedNotesMessage[] = [];
+    const main = createUnsavedNotes((_id, message) => heard.push(message));
+    main.restore([{ id: 'a', key: 'note', text: 'Text', details: { title: 'Note' } }]);
+    main.setNotKept(['a', 'gone']);
+    main.receive('one', { type: 'start', windowId: 'one' });
+    expect(heard).toEqual([
+      { type: 'not-kept', keys: ['note'] },
+      { type: 'all', notes: [{ id: 'a', key: 'note', text: 'Text', version: 0, details: { title: 'Note' }, windows: 0 }] },
+      { type: 'not-kept', keys: ['note'] },
+    ]);
   });
 
   it('turns a new note into the saved one everywhere, with what was typed since', async () => {

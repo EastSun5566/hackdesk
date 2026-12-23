@@ -2,6 +2,8 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { WindowManager } from './window-manager';
 import type { watchLocalVault } from './local-vault-service';
 import { EventEmitter } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { dialog } from 'electron';
 
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -121,7 +123,7 @@ vi.mock('electron', () => ({
   app: {
     getName: vi.fn(() => 'HackDesk'),
     getVersion: vi.fn(() => '1.0.0'),
-    getPath: vi.fn(() => '/home/test'),
+    getPath: vi.fn((name: string) => (name === 'userData' ? join(tmpdir(), 'hackdesk-ipc-handlers-test') : '/home/test')),
   },
   clipboard: clipboardMock,
   dialog: {
@@ -1138,7 +1140,7 @@ describe('registerIpcHandlers', () => {
     expect(() => call(ELECTRON_CHANNELS.pluginsReload, '')).toThrow(/Invalid plugins:reload payload/);
   });
 
-  it('shares unsaved text between the windows, validated', () => {
+  it('shares unsaved text between the windows, validated', async () => {
     registerIpcHandlers(windowManager);
     const createSender = () => ({ on: vi.fn(), isDestroyed: () => false, send: vi.fn() });
     const [one, two] = [createSender(), createSender()];
@@ -1155,6 +1157,10 @@ describe('registerIpcHandlers', () => {
     for (const wrong of [{ type: 'other' }, { type: 'hold' }, { type: 'details', id: 'a', details: { text: 'x' } }]) {
       expect(() => send(one, wrong)).toThrow(/Invalid unsaved-notes:send payload/);
     }
+    // The id names a file.
+    expect(() => send(one, { type: 'open', id: '../a', key: 'other', text: '', details })).toThrow(/Invalid unsaved-notes:send payload/);
+    send(one, { type: 'discard', id: 'a', replicaId: 'r', version: 1 });
+    await expect(ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesFlush)?.({ sender: one })).resolves.toBe(true);
   });
 
   it('validates and forwards quick capture submission acknowledgements', () => {

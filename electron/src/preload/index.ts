@@ -352,6 +352,7 @@ const api: HackDeskElectronAPI = {
   },
   unsavedNotes: {
     send: (request: UnsavedNotesRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSend, request),
+    flush: () => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesFlush),
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, message: UnsavedNotesMessage) => {
         callback(message);

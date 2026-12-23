@@ -132,7 +132,11 @@ autosave and conflict handling. A view never writes a resource itself.
 
 The same model covers two windows showing one note, and leaves room for HackMD's real-time collaboration later. The main
 process keeps a note's text only while it has unsaved changes. From the first edit until the note is saved, discarded or
-closed in every window, each window sends its edits there and gets the others'. A window undoes only its own edits.
+its last tab closed, each window sends its edits there and gets the others'. A window undoes only its own edits.
+
+The main process also writes that text to disk, one file for each note, at most half a second after it was typed. So it
+is there after a crash, and after a window with it closed. Windows store only their tabs. Unsaved text that has no tab
+gets one when its workspace opens.
 
 ### Views and tabs
 

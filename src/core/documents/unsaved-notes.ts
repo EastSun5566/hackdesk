@@ -7,8 +7,9 @@ import { createDocument, toDocumentText } from './document';
 /**
  * The notes with unsaved text, which every window shares (RFC 0001, Documents). The main process has the
  * text itself, and each window a copy (`unsaved-notes-copy.ts`). A note is here from its first edit until
- * it is saved, its text is discarded, or no window has it open. A saved note needs nothing from here:
- * each window reads it from its file or HackMD.
+ * it is saved, its text is discarded, or its last tab is closed. A window that closes or crashes leaves its
+ * notes here, and they are kept on disk, so they are there the next time. A saved note needs nothing from
+ * here: each window reads it from its file or HackMD.
  */
 
 /** What a note's unsaved text comes with. */
@@ -31,6 +32,9 @@ export type UnsavedNote = {
   /** How many windows have the note open. */
   windows: number;
 };
+
+/** What is kept of a note while HackDesk doesn't run. */
+export type KeptNote = Pick<UnsavedNote, 'id' | 'key' | 'text' | 'details'>;
 
 export type SavedText = {
   key: string;
@@ -64,6 +68,8 @@ export type UnsavedNotesMessage =
   | { type: 'details'; id: string; details: UnsavedNoteDetails; windowId: string }
   | { type: 'windows'; id: string; windows: number }
   | { type: 'closed'; id: string }
+  /** The notes, by key, that could not be written to disk. */
+  | { type: 'not-kept'; keys: string[] }
   /** `rest` is what the note's text is based on now, or null when all of it was saved. */
   | { type: 'saved'; id: string | null; saved: SavedText; rest: UnsavedNoteDetails | null; windowId: string };
 
@@ -77,31 +83,54 @@ type Entry = {
   editedBy: Map<string, number>;
 };
 
-/** `send` takes a message to one window, or with null to every window that started. */
-export function createUnsavedNotes(send: (windowId: string | null, message: UnsavedNotesMessage) => void) {
+/** Whether a note's text is worth keeping: not when it is the saved text, nor for a new note without any. */
+function isWorthKeeping({ details: { title, baseTitle, baseContent }, document: { text } }: Entry) {
+  if (baseTitle !== undefined || baseContent !== undefined) return title !== baseTitle || !text.eq(toDocumentText(baseContent ?? ''));
+  return text.toString().trim() !== '' || !['', 'Untitled'].includes(title.trim());
+}
+
+/**
+ * `send` takes a message to one window, or with null to every window that started. `onDidChange` hears of each
+ * note whose text or details changed, or that is gone.
+ */
+export function createUnsavedNotes(send: (windowId: string | null, message: UnsavedNotesMessage) => void, onDidChange: (id: string) => void = () => undefined) {
   const entries = new Map<string, Entry>();
+  let notKept: string[] = [];
 
   const describe = ({ id, key, details, document, windows }: Entry): UnsavedNote => ({
     id, key, details, text: document.text.toString(), version: document.version, windows: windows.size,
   });
   const byKey = (key: string) => [...entries.values()].find((entry) => entry.key === key);
 
-  function open(windowId: string, { id, key, text, details }: { id: string; key: string; text: string; details: UnsavedNoteDetails }) {
-    // Two windows started at the same time. The second one hears of the first and joins it.
-    if (byKey(key)) return;
+  function add({ id, key, text, details }: KeptNote, windows: string[]) {
     const document = createDocument(text);
-    const entry: Entry = { id, key, details, document, windows: new Set([windowId]), editedBy: new Map() };
+    const entry: Entry = { id, key, details, document, windows: new Set(windows), editedBy: new Map() };
     document.onDidChange(({ version, changes, origin, replicaId }) => {
       if (replicaId) entry.editedBy.set(replicaId, version);
       send(null, { type: 'edited', id, version, changes: changes.toJSON(), origin, replicaId });
+      onDidChange(id);
     });
     entries.set(id, entry);
-    send(null, { type: 'opened', note: describe(entry) });
+    return entry;
+  }
+
+  function open(windowId: string, note: KeptNote) {
+    // Two windows started at the same time. The second one hears of the first and joins it.
+    if (byKey(note.key)) return;
+    send(null, { type: 'opened', note: describe(add(note, [windowId])) });
+    onDidChange(note.id);
   }
 
   function close({ id }: Entry) {
     entries.delete(id);
     send(null, { type: 'closed', id });
+    onDidChange(id);
+  }
+
+  /** What to keep of the note, or null when it is gone or not worth keeping. */
+  function read(id: string): Omit<KeptNote, 'id'> | null {
+    const entry = entries.get(id);
+    return entry && isWorthKeeping(entry) ? { key: entry.key, text: entry.document.text.toString(), details: entry.details } : null;
   }
 
   function leave(entry: Entry, windowId: string) {
@@ -110,9 +139,13 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     else send(null, { type: 'windows', id: entry.id, windows: entry.windows.size });
   }
 
-  /** The window closed or started over, so it no longer has any note open. */
+  /** The window closed or started over, so it no longer has any note open. Their unsaved text stays. */
   function closeWindow(windowId: string) {
-    for (const entry of [...entries.values()]) leave(entry, windowId);
+    for (const entry of [...entries.values()]) {
+      if (!entry.windows.delete(windowId)) continue;
+      if (entry.windows.size === 0 && !isWorthKeeping(entry)) close(entry);
+      else send(null, { type: 'windows', id: entry.id, windows: entry.windows.size });
+    }
   }
 
   function save(windowId: string, id: string | null, saved: SavedText) {
@@ -127,16 +160,30 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
         entry.key = saved.nextKey;
         entry.details = rest;
       }
+      onDidChange(entry.id);
     }
     send(null, { type: 'saved', id: entry?.id ?? null, saved, rest, windowId });
   }
 
   return {
     closeWindow,
+    read,
+
+    /** Takes in what was kept from the last time. */
+    restore(notes: KeptNote[]) {
+      for (const note of notes) add(note, []);
+    },
+
+    /** Tells the windows which notes could not be written to disk. */
+    setNotKept(ids: string[]) {
+      notKept = ids.flatMap((id) => entries.get(id)?.key ?? []);
+      send(null, { type: 'not-kept', keys: notKept });
+    },
 
     receive(windowId: string, request: UnsavedNotesRequest) {
       if (request.type === 'start') {
         send(windowId, { type: 'all', notes: [...entries.values()].map(describe) });
+        if (notKept.length > 0) send(windowId, { type: 'not-kept', keys: notKept });
         return;
       }
       if (request.type === 'open') {
@@ -157,6 +204,7 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
           return;
         case 'details':
           entry.details = request.details;
+          onDidChange(entry.id);
           send(null, { type: 'details', id: entry.id, details: request.details, windowId });
           return;
         case 'hold':
