@@ -69,7 +69,7 @@ describe('createApplicationTray', () => {
     const showMainWindow = vi.fn();
     const showQuickCaptureWindow = vi.fn();
 
-    createApplicationTray({ showMainWindow, showQuickCaptureWindow });
+    createApplicationTray({ showMainWindow, showQuickCaptureWindow, runPluginCommand: vi.fn() });
 
     const template = currentTemplate();
     expect(template[0]?.label).toContain('Quick Hack');
@@ -83,7 +83,7 @@ describe('createApplicationTray', () => {
   });
 
   it('labels Quick Hack with the hotkey from Settings, and follows a change', () => {
-    const actions = { showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn() };
+    const actions = { showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn(), runPluginCommand: vi.fn() };
     const tray = createApplicationTray(actions);
     expect(currentTemplate()[0]?.label).toMatch(/^Quick Hack \((⌃⌥H|Ctrl\+Alt\+H)\)$/);
 
@@ -101,6 +101,7 @@ describe('createApplicationTray', () => {
     createApplicationTray({
       showMainWindow: vi.fn(),
       showQuickCaptureWindow: vi.fn(),
+      runPluginCommand: vi.fn(),
     });
 
     const template = currentTemplate();
@@ -112,11 +113,26 @@ describe('createApplicationTray', () => {
     expect(trayMocks.quit).toHaveBeenCalledOnce();
   });
 
+  it('puts what plugins add between HackDesk\'s own items and Quit', () => {
+    const actions = { showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn(), runPluginCommand: vi.fn() };
+    const tray = createApplicationTray(actions);
+    const command = { id: 'me.timer.start', title: 'Start & Stop' };
+
+    setApplicationTrayMenu(tray, actions, 'none', [command]);
+    expect(currentTemplate().map(({ label, type }) => label ?? type))
+      .toEqual(['Quick Hack', 'Show HackDesk', 'separator', 'Start && Stop', 'separator', 'Quit']);
+    currentTemplate()[3]?.click?.({} as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent);
+    expect(actions.runPluginCommand).toHaveBeenCalledExactlyOnceWith(command);
+
+    setApplicationTrayMenu(tray, actions, 'none', []);
+    expect(currentTemplate()).toHaveLength(4);
+  });
+
   it('follows app icon changes outside macOS, and stops once the tray is gone', () => {
     const platform = process.platform;
     Object.defineProperty(process, 'platform', { value: 'win32' });
     try {
-      createApplicationTray({ showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn() });
+      createApplicationTray({ showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn(), runPluginCommand: vi.fn() });
       expect(trayMocks.iconListeners).toHaveLength(1);
 
       trayMocks.iconListeners[0]();
@@ -138,7 +154,7 @@ describe('createApplicationTray', () => {
         Object.defineProperty(process, 'platform', { value: os });
         trayMocks.tray.on.mockClear();
         const showMainWindow = vi.fn();
-        createApplicationTray({ showMainWindow, showQuickCaptureWindow: vi.fn() });
+        createApplicationTray({ showMainWindow, showQuickCaptureWindow: vi.fn(), runPluginCommand: vi.fn() });
         const click = trayMocks.tray.on.mock.calls.find(([event]) => event === 'click')?.[1] as (() => void) | undefined;
         click?.();
         expect(showMainWindow).toHaveBeenCalledOnce();
@@ -146,7 +162,7 @@ describe('createApplicationTray', () => {
 
       Object.defineProperty(process, 'platform', { value: 'darwin' });
       trayMocks.tray.on.mockClear();
-      createApplicationTray({ showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn() });
+      createApplicationTray({ showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn(), runPluginCommand: vi.fn() });
       expect(trayMocks.tray.on).not.toHaveBeenCalledWith('click', expect.anything());
     } finally {
       Object.defineProperty(process, 'platform', { value: platform });
@@ -157,7 +173,7 @@ describe('createApplicationTray', () => {
     const platform = process.platform;
     Object.defineProperty(process, 'platform', { value: 'darwin' });
     try {
-      createApplicationTray({ showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn() });
+      createApplicationTray({ showMainWindow: vi.fn(), showQuickCaptureWindow: vi.fn(), runPluginCommand: vi.fn() });
       expect(trayMocks.iconListeners).toHaveLength(0);
     } finally {
       Object.defineProperty(process, 'platform', { value: platform });

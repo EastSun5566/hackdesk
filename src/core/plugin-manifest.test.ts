@@ -131,6 +131,17 @@ describe('plugin manifests', () => {
     })).toThrow('contributes.commands.1.id: acme.word-count.show is declared twice.');
   });
 
+  it('puts a command in the tray that can run there', () => {
+    const tray = (command: object, id = 'acme.word-count.show') => parse({
+      contributes: { commands: [{ id: 'acme.word-count.show', title: 'Show', ...command }], slots: [{ slot: 'menu.tray', command: id }] },
+    });
+    expect(tray({})).not.toThrow();
+    expect(tray({}, 'acme.word-count.hide')).toThrow("contributes.slots.0.command: acme.word-count.hide is not one of this plugin's commands.");
+    expect(tray({ when: 'note' })).toThrow("contributes.slots.0.command: acme.word-count.show needs an open note, which the tray doesn't have.");
+    expect(tray({ args: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }))
+      .toThrow('contributes.slots.0.command: acme.word-count.show has a required argument');
+  });
+
   it('names slot entries and views like commands, with ids nothing else has', () => {
     expect(parse({ contributes: { slots: [{ slot: 'details', id: 'acme.other.section', title: 'Words' }] } }))
       .toThrow('contributes.slots.0.id: Name it acme.word-count.<name>');

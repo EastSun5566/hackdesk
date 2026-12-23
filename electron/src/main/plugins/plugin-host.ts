@@ -321,6 +321,7 @@ export function createPluginHost(options: PluginHostOptions) {
       return run.ready.promise.then(() => ({ problem: null }), (error: Error) => ({ problem: error.message }));
     },
     runAnywhere,
+    runInBackground,
     /** Runs a command for a window whose plugin doesn't handle it. */
     async runCommand(commandId: string, args: unknown) {
       const done = await runInBackground(commandId, args);

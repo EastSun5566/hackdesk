@@ -452,6 +452,23 @@ export default definePlugin((hd) => {
 - **Start**: the function you export has 30 seconds. Don't wait in it for what takes longer.
 - **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
 
+## A command in the tray
+
+The menu of HackDesk's icon in the tray, or in the menu bar on macOS, can have commands of your plugin:
+
+```json
+{
+  "contributes": {
+    "commands": [{ "id": "me.daily.files", "title": "Count Files" }],
+    "slots": [{ "slot": "menu.tray", "command": "me.daily.files" }]
+  }
+}
+```
+
+The item shows the command's title. A command that `main.ts` handles runs without a window. For one in `ui.tsx`, HackDesk shows its window first, and opens one when there is none. When a command fails, a notification says why.
+
+A command with `"when": "note"` or a required argument can't be in the tray.
+
 ## Notes without a window
 
 `main.ts` can open and edit any note by its URI. This one keeps a log: a command in `ui.tsx` stores which note is the log, and `main.ts` adds a line to it every hour.
