@@ -118,4 +118,41 @@ describe('the thread of a plugin\'s main.ts', () => {
     expect(order).toEqual(['last', 'first']);
     expect(take()).toEqual([{ type: 'pong' }, { type: 'log', level: 'error', text: 'Stuck' }, { type: 'stopped' }]);
   });
+
+  it('hears of notes being saved while it wants to, and says what to change', async () => {
+    const stops: (() => void)[] = [];
+    const saved: unknown[] = [];
+    const { receive, take } = await start((hd) => {
+      stops.push(hd.documents.onWillSave(async (note) => ({ from: note.text.length, insert: '!' })));
+      stops.push(hd.documents.onWillSave(() => undefined), hd.documents.onWillSave(() => [{ from: 0, to: 1 }]));
+      hd.documents.onDidSave((note) => { saved.push(note); });
+    });
+    const note = { uri: 'hackmd://note/1', title: 'Note', text: 'Text' };
+    expect(take().slice(-2)).toEqual([{ type: 'listen', events: ['will-save', 'did-save'] }, { type: 'started' }]);
+    await receive({ type: 'note-event', request: 1, event: 'will-save', note });
+    expect(take()).toEqual([{ type: 'done', request: 1, handled: true, value: [{ from: 4, to: 4, insert: '!' }, { from: 0, to: 1 }] }]);
+    expect(saved).toEqual([]);
+    await receive({ type: 'note-event', request: 2, event: 'did-save', note });
+    expect(take()).toEqual([{ type: 'done', request: 2, handled: true, value: [] }]);
+    expect(saved).toEqual([note]);
+    for (const stop of stops) { stop(); stop(); }
+    expect(take().at(-1)).toEqual({ type: 'listen', events: ['did-save'] });
+  });
+
+  it('logs what goes wrong with a note, and lets its other listeners hear of it', async () => {
+    const heard = vi.fn();
+    const { receive, take } = await start((hd) => {
+      hd.documents.onWillSave(() => { throw new Error('No date'); });
+      hd.documents.onWillSave(() => 'a new text' as never);
+      hd.documents.onWillSave(heard);
+    });
+    take();
+    await receive({ type: 'note-event', request: 1, event: 'will-save', note: { uri: 'hackmd://note/1', title: 'Note', text: 'Text' } });
+    expect(take()).toMatchObject([
+      { type: 'log', level: 'error', text: expect.stringContaining('No date') },
+      { type: 'log', level: 'error', text: expect.stringContaining('An edit looks like') },
+      { type: 'done', request: 1, error: 'No date' },
+    ]);
+    expect(heard).toHaveBeenCalledOnce();
+  });
 });

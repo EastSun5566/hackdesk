@@ -573,6 +573,17 @@ async function requireNoteVaultRoot(noteId: string) {
   )) ?? requireActiveLocalVaultPath();
 }
 
+/** Where a note is, by its id. Null when no folder has it. */
+export async function locateLocalNote(noteId: string): Promise<{ vaultId: string; relativePath: string } | null> {
+  let location: { vaultId: string; relativePath: string } | null = null;
+  await findConfiguredVaultRoot(({ vaultId, notes }) => {
+    const relativePath = Object.keys(notes).find((path) => notes[path].id === noteId);
+    if (relativePath !== undefined) location = { vaultId, relativePath };
+    return relativePath !== undefined;
+  });
+  return location;
+}
+
 /** The configured folder whose manifest has `vaultId`, the id every snapshot and note carries. */
 async function requireVaultRootByManifestId(vaultId: string) {
   const root = await findConfiguredVaultRoot((manifest) => manifest.vaultId === vaultId);

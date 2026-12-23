@@ -4,7 +4,7 @@ import { HACKMD_NOTE_UNCHECKED_MESSAGE, LOCAL_NOTE_CHANGED_MESSAGE } from '@/lib
 
 import { toSavedNoteKey, type NoteIdentity } from './document-key';
 import { deriveNoteTitle } from './note-title';
-import type { SavedText, UnsavedNoteDetails, UnsavedText } from './unsaved-notes';
+import type { NoteToSave, SavedText, UnsavedNoteDetails, UnsavedText } from './unsaved-notes';
 
 /**
  * Saves notes in the main process (RFC 0001, Documents), for every window. One note is saved once at a time.
@@ -55,18 +55,27 @@ export type NotePlaces = {
   };
 };
 
+/** What plugins do as notes are saved. Neither may fail. */
+export type SaveEvents = {
+  /** Comes before the text is read. `look` gives the note as it is each time. */
+  willSave: (request: Pick<SaveRequest, 'key' | 'target'>, look: () => NoteToSave | null) => Promise<void>;
+  didSave: (saved: SavedText) => void;
+};
+
 const messageOf = (error: unknown) => (error instanceof Error ? ` ${error.message}` : '');
 
 function identityOf(saved: SavedNote): NoteIdentity {
   return saved.kind === 'vault' ? { id: saved.document.id, teamPath: LOCAL_VAULT_TEAM_PATH } : saved.document;
 }
 
-export function createNoteSaver({ notes, places: { hackmd, vault } }: {
+export function createNoteSaver({ notes, places: { hackmd, vault }, events }: {
   notes: {
     find: (key: string) => UnsavedText | null;
+    look: (key: string) => NoteToSave | null;
     saved: (id: string | null, saved: SavedText) => void;
   };
   places: NotePlaces;
+  events?: SaveEvents;
 }) {
   const queues = new Map<string, Promise<unknown>>();
   /** The new notes that have been saved. A window can ask again before it knows. */
@@ -122,6 +131,8 @@ export function createNoteSaver({ notes, places: { hackmd, vault } }: {
   async function saveNow({ key, target, own }: SaveRequest): Promise<SaveResult> {
     const already = made.get(key);
     if (already) return save({ key: already.key, target: already.target, own });
+    // A window's own text is not for plugins: the window would not hear of what they change.
+    if (events && !own && notes.find(key)) await events.willSave({ key, target }, () => notes.look(key));
     const unsaved = own ? { id: null, ...own } : notes.find(key);
     if (!unsaved) return { status: 'saved', saved: null };
 
@@ -145,6 +156,7 @@ export function createNoteSaver({ notes, places: { hackmd, vault } }: {
       note: result,
     };
     notes.saved(unsaved.id, saved);
+    events?.didSave(saved);
     return { status: 'saved', saved };
   }
 

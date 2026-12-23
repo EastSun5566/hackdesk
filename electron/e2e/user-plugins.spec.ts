@@ -1,6 +1,7 @@
 import { expect, openPluginsPage, runCommand, test, type HackDesk } from './fixtures/hackdesk';
+import { writePluginFiles } from './fixtures/user-plugins';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 const manifest = (more: Record<string, unknown> = {}) => JSON.stringify({
   id: 'acme.reading-time',
@@ -32,13 +33,7 @@ const ui = (label: string) => `
   });
 `;
 
-async function writePlugin(home: string, files: Record<string, string>, id = 'acme.reading-time') {
-  for (const [path, text] of Object.entries(files)) {
-    const file = join(home, '.hackdesk/plugins', id, path);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, text);
-  }
-}
+const writePlugin = (home: string, files: Record<string, string>, id = 'acme.reading-time') => writePluginFiles(home, id, files);
 
 const readingTime = (label = 'Reads in') => ({
   'plugin.json': manifest(),

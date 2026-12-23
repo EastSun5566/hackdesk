@@ -1,6 +1,6 @@
 import type { Event, WebContents, WebContentsDidStartNavigationEventParams } from 'electron';
 
-import { createNoteSaver, type NotePlaces } from '../../../src/core/documents/save-notes';
+import { createNoteSaver, type NotePlaces, type SaveEvents } from '../../../src/core/documents/save-notes';
 import { createUnsavedNotes, type UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesFiles } from './unsaved-notes-files';
@@ -9,9 +9,10 @@ import { createUnsavedNotesFiles } from './unsaved-notes-files';
  * Connects the windows to the notes with unsaved text, which are kept in `folder` until they are saved to
  * `places`. A window that closes, reloads or crashes has none open.
  */
-export function createUnsavedNotesWindows({ folder, places, log }: {
+export function createUnsavedNotesWindows({ folder, places, events, log }: {
   folder: string;
   places: NotePlaces;
+  events?: SaveEvents;
   log: (message: string, error?: unknown) => void;
 }) {
   const windows = new Map<string, WebContents>();
@@ -24,7 +25,7 @@ export function createUnsavedNotesWindows({ folder, places, log }: {
   }, (id) => files.change(id));
   const files = createUnsavedNotesFiles({ folder, read: notes.read, onFailed: notes.setNotKept, log });
   notes.restore(files.load());
-  const saver = createNoteSaver({ notes, places });
+  const saver = createNoteSaver({ notes, places, events });
 
   function close(contents: WebContents) {
     const windowId = idOf.get(contents);

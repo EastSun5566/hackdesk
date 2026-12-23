@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary } from '@/lib/electron-api';
 import type { LocalVaultDocumentMutationResult } from '@/lib/local-vault';
 
-import { createNoteSaver, type NotePlaces, type SaveRequest } from './save-notes';
+import { createNoteSaver, type NotePlaces, type SaveEvents, type SaveRequest } from './save-notes';
 import { createUnsavedNotes, type SavedText, type UnsavedNoteDetails } from './unsaved-notes';
 
 const noteKey = (note: string) => JSON.stringify(['personal', note]);
@@ -19,7 +19,7 @@ const inVault = (content: string, more: object = {}) => ({
 }) as unknown as LocalVaultDocumentMutationResult;
 
 /** The notes with unsaved text, and the places they are saved to. HackMD has one note, with `latest`. */
-function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetails }[], latest = 'Base') {
+function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetails }[], latest = 'Base', events?: SaveEvents) {
   const notes = createUnsavedNotes(() => undefined);
   notes.restore(unsaved.map((note, index) => ({ id: `${index}`, details: BASE, ...note })));
   const places = {
@@ -39,8 +39,9 @@ function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetail
   };
   const saved = vi.fn((_id: string | null, _saved: SavedText) => undefined);
   const saver = createNoteSaver({
-    notes: { find: notes.find, saved: (id, text) => { notes.saved(id, text); saved(id, text); } },
+    notes: { find: notes.find, look: notes.look, saved: (id, text) => { notes.saved(id, text); saved(id, text); } },
     places,
+    events,
   });
   let version = 0;
   return {
@@ -253,5 +254,71 @@ describe('saving a file', () => {
     const same = setup([{ key: KEY, text: 'Own' }]);
     await same.saver.save({ ...HACKMD, own });
     expect(same.notes.find(KEY)).toBeNull();
+  });
+});
+
+describe('what plugins do with a save', () => {
+  const createEvents = () => ({ willSave: vi.fn<SaveEvents['willSave']>(async () => undefined), didSave: vi.fn<SaveEvents['didSave']>() });
+
+  it('saves what they change, with what is typed while they work', async () => {
+    const events = createEvents();
+    const { notes, saver, written } = setup([{ key: KEY, text: 'date: old\nText' }], 'Base', events);
+    events.willSave.mockImplementation(async (_request, look) => {
+      const note = look()!;
+      expect(note).toMatchObject({ title: 'Note', text: 'date: old\nText' });
+      notes.receive('one', { type: 'edit', id: '0', replicaId: 'r', version: 0, changes: [[0, 'typed', ''], note.text.length], origin: 'editor' });
+      note.edit([{ from: 6, to: 9, insert: 'new' }, { from: 10, insert: '- ' }], 'acme.date');
+      expect(look()!.text).toBe('typed\ndate: new\n- Text');
+    });
+    const result = await saver.save(HACKMD);
+    expect(written()).toEqual(['typed\ndate: new\n- Text']);
+    expect(events.willSave).toHaveBeenCalledExactlyOnceWith(HACKMD, expect.any(Function));
+    expect(events.didSave).toHaveBeenCalledExactlyOnceWith((result as { saved: SavedText }).saved);
+    expect(notes.find(KEY)).toBeNull();
+  });
+
+  it('asks them when its turn comes, and not without anything to save', async () => {
+    const events = createEvents();
+    const { append, saver, written } = setup([{ key: KEY, text: 'one' }], 'Base', events);
+    const seen: string[] = [];
+    events.willSave.mockImplementation(async (_request, look) => { seen.push(look()!.text); });
+    const first = saver.save(HACKMD);
+    const second = saver.save(HACKMD);
+    append(' two');
+    await Promise.all([first, second, saver.save(HACKMD)]);
+    expect(seen).toEqual(written());
+    expect(written()).toEqual(['one two']);
+    expect(events.didSave).toHaveBeenCalledOnce();
+  });
+
+  it('writes nothing when the text is discarded meanwhile, and a late change has no effect', async () => {
+    const events = createEvents();
+    const { notes, places, saver } = setup([{ key: KEY, text: 'one' }], 'Base', events);
+    events.willSave.mockImplementation(async (_request, look) => {
+      const note = look()!;
+      notes.receive('one', { type: 'discard', id: '0', replicaId: 'r', version: 0 });
+      expect(look()).toBeNull();
+      note.edit([{ from: 0, insert: 'late' }], 'acme.date');
+    });
+    expect(await saver.save(HACKMD)).toEqual({ status: 'saved', saved: null });
+    expect(places.hackmd.write).not.toHaveBeenCalled();
+    expect(events.didSave).not.toHaveBeenCalled();
+  });
+
+  it('leaves the text of a window on its own alone, and tells them once it is saved', async () => {
+    const events = createEvents();
+    const { saver, written } = setup([{ key: KEY, text: 'shared' }], 'Base', events);
+    await saver.save({ ...HACKMD, own: { text: 'own', details: BASE } });
+    expect(events.willSave).not.toHaveBeenCalled();
+    expect(written()).toEqual(['own']);
+    expect(events.didSave).toHaveBeenCalledOnce();
+  });
+
+  it('tells them nothing of a save that fails', async () => {
+    const events = createEvents();
+    const { places, saver } = setup([{ key: KEY, text: 'one' }], 'Base', events);
+    places.hackmd.write.mockRejectedValue(new Error('Offline'));
+    await expect(saver.save(HACKMD)).rejects.toThrow('Offline');
+    expect(events.didSave).not.toHaveBeenCalled();
   });
 });

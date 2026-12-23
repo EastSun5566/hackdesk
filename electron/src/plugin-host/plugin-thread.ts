@@ -1,10 +1,11 @@
-import type { CommandHandler } from '../../../src/core/plugin-api';
+import { readTextEdits } from '../../../src/core/documents/text-edits';
+import type { CommandHandler, PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import { createPluginDataCopy } from '../../../src/core/plugin-data-copy';
 import { createLoggedConsole, describeForLog } from '../../../src/core/plugin-log-text';
 import * as mainApi from '../../../src/core/plugin-main-api';
 import { readSetting } from '../../../src/core/plugin-settings';
 import { MAX_PLUGIN_LOG_TEXT, PROVIDED_PACKAGES_KEY, type PluginDataKind, type PluginDataUpdateResult } from '../../../src/lib/user-plugins';
-import type { FromPluginThread, PluginThreadData, ToPluginThread } from '../shared/plugin-host';
+import type { FromPluginThread, NoteEvent, PluginThreadData, ToPluginThread } from '../shared/plugin-host';
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -14,6 +15,7 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
   importCode: (url: string) => Promise<unknown>;
 }) {
   const handlers = new Map<string, CommandHandler>();
+  const noteListeners: { event: NoteEvent; listener: (note: PluginDocument) => unknown }[] = [];
   const stopCallbacks: (() => void | Promise<void>)[] = [];
   /** What waits for an answer of the main process. */
   const asked = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -41,6 +43,19 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
     }
   });
 
+  const listenTo = (event: NoteEvent) => (listener: (note: PluginDocument) => unknown) => {
+    const entry = { event, listener };
+    const tell = () => send({ type: 'listen', events: [...new Set(noteListeners.map((added) => added.event))] });
+    noteListeners.push(entry);
+    tell();
+    return () => {
+      const index = noteListeners.indexOf(entry);
+      if (index === -1) return;
+      noteListeners.splice(index, 1);
+      tell();
+    };
+  };
+
   const hd: mainApi.PluginMainApi = {
     commands: {
       handle: (commandId, handler) => {
@@ -56,6 +71,10 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
         const handler = handlers.get(commandId);
         return handler ? handler(args) : ask((request) => ({ type: 'run-command', request, commandId, args }));
       },
+    },
+    documents: {
+      onWillSave: listenTo('will-save'),
+      onDidSave: listenTo('did-save'),
     },
     onStop: (callback) => { stopCallbacks.push(callback); },
     settings: {
@@ -96,6 +115,21 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
     }
   }
 
+  async function runNoteListeners({ request, event, note }: Extract<ToPluginThread, { type: 'note-event' }>) {
+    const edits: TextEdit[] = [];
+    let error: string | undefined;
+    for (const { listener } of noteListeners.filter((added) => added.event === event)) {
+      try {
+        const result = await listener({ ...note });
+        if (event === 'will-save') edits.push(...readTextEdits(result, note.text.length));
+      } catch (failure) {
+        logError(failure);
+        error ??= messageOf(failure);
+      }
+    }
+    send({ type: 'done', request, handled: true, value: edits, ...(error === undefined ? {} : { error }) });
+  }
+
   return {
     /** What the plugin's code finds in `globalThis`. */
     globals: {
@@ -115,6 +149,9 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       switch (message.type) {
         case 'command':
           await runCommand(message);
+          return;
+        case 'note-event':
+          await runNoteListeners(message);
           return;
         case 'answer': {
           const waiting = asked.get(message.request);

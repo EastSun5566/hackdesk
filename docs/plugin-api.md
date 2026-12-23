@@ -403,12 +403,45 @@ export default definePlugin((hd) => {
 });
 ```
 
-`main.ts` can use Node and npm packages, except those with native code. It can't draw, and can't read notes yet. It has `hd.commands`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
+`main.ts` can use Node and npm packages, except those with native code. It can't draw, and gets a note only [as it is saved](#when-a-note-is-saved). It has `hd.commands`, `hd.documents`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
 
 - **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
 - **Clean up**: timers and servers end with the plugin. Use `hd.onStop` for what would stay, such as a file; it has 2 seconds.
 - **Start**: the function you export has 30 seconds. Don't wait in it for what takes longer.
 - **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
+
+## When a note is saved
+
+`main.ts` can change a note before it is saved. This one keeps the date in `updated:`, in the front matter:
+
+```json
+{ "permissions": ["background", "notes.read", "notes.write"], "activation": ["startup"] }
+```
+
+```ts
+import { definePlugin, splitFrontMatter } from '@hackdesk/plugin/main';
+
+export default definePlugin((hd) => {
+  hd.documents.onWillSave((note) => {
+    const { yaml } = splitFrontMatter(note.text);
+    const line = yaml === null ? null : /^updated: (.*)$/m.exec(yaml);
+    if (!line) return;
+    // The front matter starts after `---` and a new line.
+    const from = '---\n'.length + line.index + 'updated: '.length;
+    return { from, to: from + line[1].length, insert: new Date().toISOString().slice(0, 10) };
+  });
+  hd.documents.onDidSave((note) => console.log('Saved', note.title));
+});
+```
+
+| | |
+| --- | --- |
+| `hd.documents.onWillSave(listener)` | Calls `listener` with the note's `uri`, `title` and `text`. Return an edit, several or nothing. |
+| `hd.documents.onDidSave(listener)` | Calls `listener` with what was saved. A new note has a `draft://` URI before its first save and its real one here. |
+
+- **Positions** are in `note.text`, also when the user types meanwhile. Undo doesn't take your edits back.
+- **Time**: a save waits 2 seconds for all plugins together, then goes on without the rest. A plugin that fails or is too slow at 3 saves in a row isn't asked again until you reload it.
+- **Which saves**: those of a note in a tab that has changes. Quick Hack and changes made outside HackDesk don't count.
 
 ## Colors
 
@@ -483,4 +516,4 @@ Errors nobody caught are there too, with their place in your files. Don't replac
 
 ## What a plugin can't do yet
 
-A plugin has no place for passwords, and its `main.ts` can't read notes. `ui.tsx` may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.
+A plugin has no place for passwords, and its `main.ts` can't open notes. `ui.tsx` may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.

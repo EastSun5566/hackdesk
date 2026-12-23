@@ -1,7 +1,8 @@
 import { pathToFileURL } from 'node:url';
 
+import type { PluginDocument } from '../../../../src/core/plugin-api';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
-import type { FromPluginHost, FromPluginThread, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
+import type { FromPluginHost, FromPluginThread, NoteEvent, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
 
 /** How long a `main.ts` has to start. */
 const START_WITHIN_MS = 30_000;
@@ -43,12 +44,26 @@ function deferred<T>() {
 
 type Answer = { handled: boolean; value?: unknown };
 
+/** A plugin that wants to hear of notes being saved. */
+export type NoteEventListener = {
+  /** Names this start of the plugin: a reloaded one has another. */
+  key: number;
+  pluginId: string;
+  /** Gives what the plugin answers. Fails when the plugin does, or ends. */
+  tell: (note: PluginDocument) => Promise<unknown>;
+  log: (problem: string) => void;
+  /** Tells it no more, and shows the user why. */
+  stopListening: (problem: string) => void;
+};
+
 /** One start of a plugin's `main.ts`. */
 type Run = {
   key: number;
   plugin: RunningPlugin;
   ready: ReturnType<typeof deferred<void>>;
-  commands: Map<number, ReturnType<typeof deferred<Answer>>>;
+  /** What it was asked to do: to run a command, or to hear of a note. */
+  asked: Map<number, ReturnType<typeof deferred<Answer>>>;
+  events: Set<NoteEvent>;
   /** Changes to its data from before it got the data. */
   early: PluginDataChange[] | null;
   starting: NodeJS.Timeout | null;
@@ -104,8 +119,8 @@ export function createPluginHost(options: PluginHostOptions) {
     if (run.starting) clearTimeout(run.starting);
     if (run.stopping) clearTimeout(run.stopping);
     run.ready.reject(new Error(reason));
-    for (const command of run.commands.values()) command.reject(new Error(reason));
-    run.commands.clear();
+    for (const waiting of run.asked.values()) waiting.reject(new Error(reason));
+    run.asked.clear();
     run.gone.resolve();
   }
 
@@ -143,7 +158,7 @@ export function createPluginHost(options: PluginHostOptions) {
     const { id, manifest } = plugin;
     if (problems.delete(id)) options.onDidChange();
     lastKey += 1;
-    const run: Run = { key: lastKey, plugin, ready: deferred(), commands: new Map(), early: [], starting: null, stopping: null, gone: deferred() };
+    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
     runs.set(id, run);
     runsByKey.set(run.key, run);
     void Promise.resolve(last?.gone.promise).then(options.readData).then((all) => {
@@ -205,12 +220,15 @@ export function createPluginHost(options: PluginHostOptions) {
         failToStart(run, message.error, message.log);
         return;
       case 'done': {
-        const waiting = run.commands.get(message.request);
-        run.commands.delete(message.request);
+        const waiting = run.asked.get(message.request);
+        run.asked.delete(message.request);
         if (message.error === undefined) waiting?.resolve(message);
         else waiting?.reject(new Error(message.error));
         return;
       }
+      case 'listen':
+        run.events = new Set(message.events);
+        return;
       case 'log':
         options.addToLog({ id, level: message.level, text: message.text });
         return;
@@ -239,18 +257,21 @@ export function createPluginHost(options: PluginHostOptions) {
     [...plugins.values()].find(({ manifest }) => manifest.contributes.commands.some(({ id }) => id === commandId))
   );
 
+  function ask(run: Run, make: (request: number) => ToPluginThread) {
+    lastRequest += 1;
+    const waiting = deferred<Answer>();
+    run.asked.set(lastRequest, waiting);
+    post(run, make(lastRequest));
+    return waiting.promise;
+  }
+
   /** Runs a command in the `main.ts` of its plugin, which starts for it. Null when it has none, or doesn't handle it. */
   async function runInBackground(commandId: string, args: unknown): Promise<Answer | null> {
     const plugin = ownerOf(commandId);
     if (!plugin) return null;
     const run = runs.get(plugin.id) ?? start(plugin);
     await run.ready.promise;
-    lastRequest += 1;
-    const request = lastRequest;
-    const waiting = deferred<Answer>();
-    run.commands.set(request, waiting);
-    post(run, { type: 'command', request, commandId, args });
-    const done = await waiting.promise;
+    const done = await ask(run, (request) => ({ type: 'command', request, commandId, args }));
     return done.handled ? done : null;
   }
 
@@ -294,6 +315,21 @@ export function createPluginHost(options: PluginHostOptions) {
       if (!done) throw new Error(`No plugin handles ${commandId}.`);
       return done.value;
     },
+    /** The plugins that want to hear of `event`, always in the same order. */
+    listenersOf: (event: NoteEvent): NoteEventListener[] => [...plugins.keys()].flatMap((pluginId) => {
+      const run = runs.get(pluginId);
+      if (!run?.events.has(event)) return [];
+      return [{
+        key: run.key,
+        pluginId,
+        tell: async (note: PluginDocument) => (await ask(run, (request) => ({ type: 'note-event', request, event, note }))).value,
+        log: (text: string) => options.addToLog({ id: pluginId, level: 'error' as const, text }),
+        stopListening: (problem: string) => {
+          run.events.delete(event);
+          fail(run, problem);
+        },
+      }];
+    }),
     getProblem: (id: string) => problems.get(id) ?? null,
     /** Follows a change to what a plugin keeps. */
     receiveData(change: PluginDataChange) {
