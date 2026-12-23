@@ -1,0 +1,47 @@
+import type { Event, WebContents, WebContentsDidStartNavigationEventParams } from 'electron';
+
+import { createUnsavedNotes, type UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
+import { ELECTRON_CHANNELS } from '../shared/channels';
+
+/** Connects the windows to the notes with unsaved text. A window that closes, reloads or crashes has none open. */
+export function createUnsavedNotesWindows() {
+  const windows = new Map<string, WebContents>();
+  const idOf = new WeakMap<WebContents, string>();
+  const watched = new WeakSet<WebContents>();
+  const notes = createUnsavedNotes((windowId, message) => {
+    for (const [id, contents] of windows) {
+      if ((windowId === null || windowId === id) && !contents.isDestroyed()) contents.send(ELECTRON_CHANNELS.unsavedNotesChanged, message);
+    }
+  });
+
+  function close(contents: WebContents) {
+    const windowId = idOf.get(contents);
+    if (windowId === undefined) return;
+    idOf.delete(contents);
+    windows.delete(windowId);
+    notes.closeWindow(windowId);
+  }
+
+  function watch(contents: WebContents) {
+    if (watched.has(contents)) return;
+    watched.add(contents);
+    contents.on('destroyed', () => close(contents));
+    contents.on('render-process-gone', () => close(contents));
+    contents.on('did-start-navigation', (details: Event<WebContentsDidStartNavigationEventParams>) => {
+      if (details.isMainFrame && !details.isSameDocument) close(contents);
+    });
+  }
+
+  return {
+    receive(contents: WebContents, request: UnsavedNotesRequest) {
+      if (request.type === 'start' && idOf.get(contents) !== request.windowId) {
+        close(contents);
+        watch(contents);
+        idOf.set(contents, request.windowId);
+        windows.set(request.windowId, contents);
+      }
+      const windowId = idOf.get(contents);
+      if (windowId !== undefined) notes.receive(windowId, request);
+    },
+  };
+}

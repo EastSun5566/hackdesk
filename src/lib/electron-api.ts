@@ -1,3 +1,4 @@
+import type { UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
 import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
@@ -779,6 +780,11 @@ export type HackDeskElectronAPI = {
     readData?: () => Promise<Record<string, PluginData>>;
     setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
     onDidChangeData?: (callback: (change: PluginDataChange) => void) => () => void;
+  };
+  /** The notes with unsaved text, which the windows share. Optional for renderer hot reloads against an older preload. */
+  unsavedNotes?: {
+    send: (request: UnsavedNotesRequest) => Promise<void>;
+    onMessage: (callback: (message: UnsavedNotesMessage) => void) => () => void;
   };
   app: {
     confirm: (options: ConfirmDialogOptions) => Promise<ConfirmDialogResult>;

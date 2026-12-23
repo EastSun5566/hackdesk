@@ -530,6 +530,34 @@ export const agentProposalDecisionSchema = z.strictObject({
 /** What the user allowed a plugin. */
 export const pluginPermissionsSchema = z.array(z.enum(PLUGIN_PERMISSIONS)).optional();
 
+const unsavedNoteDetailsSchema = z.strictObject({
+  title: z.string(),
+  baseTitle: z.string().optional(),
+  baseContent: z.string().optional(),
+  baseRevision: localVaultRevisionSchema.optional(),
+});
+const unsavedNoteIdSchema = z.string().min(1).max(100);
+const unsavedNoteVersionSchema = z.number().int().nonnegative();
+
+export const unsavedNotesRequestSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('start'), windowId: unsavedNoteIdSchema }),
+  z.strictObject({ type: z.literal('open'), id: unsavedNoteIdSchema, key: z.string().min(1), text: z.string(), details: unsavedNoteDetailsSchema }),
+  z.strictObject({
+    type: z.literal('edit'), id: unsavedNoteIdSchema, replicaId: unsavedNoteIdSchema, version: unsavedNoteVersionSchema, changes: z.array(z.unknown()), origin: z.string(),
+  }),
+  z.strictObject({ type: z.literal('details'), id: unsavedNoteIdSchema, details: unsavedNoteDetailsSchema }),
+  z.strictObject({ type: z.literal('hold'), id: unsavedNoteIdSchema }),
+  z.strictObject({ type: z.literal('leave'), id: unsavedNoteIdSchema }),
+  z.strictObject({ type: z.literal('discard'), id: unsavedNoteIdSchema, replicaId: unsavedNoteIdSchema, version: unsavedNoteVersionSchema }),
+  z.strictObject({
+    type: z.literal('saved'),
+    id: unsavedNoteIdSchema.nullable(),
+    saved: z.strictObject({
+      key: z.string().min(1), nextKey: z.string().min(1), title: z.string(), text: z.string(), details: unsavedNoteDetailsSchema, note: z.unknown(),
+    }),
+  }),
+]);
+
 export const pluginDataUpdateSchema = z.strictObject({
   id: z.string().refine(isPluginId),
   kind: z.enum(['settings', 'storage']),
