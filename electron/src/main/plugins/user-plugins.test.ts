@@ -341,14 +341,14 @@ describe('safe mode', () => {
 
     const next = start();
     background = [];
-    await next.startBackground();
+    expect(await next.startBackground()).toMatchObject({ plugins: [{ id: ID }], safeMode: null });
     expect(background).toEqual([[[ID, true]]]);
     expect(isStarting()).toBe(false);
     // It crashes as a window opens.
     await next.open();
     const crashed = start();
     background = [];
-    await crashed.startBackground();
+    expect(await crashed.startBackground()).toEqual({ plugins: [], safeMode: 'crashed' });
     expect(background).toEqual([[]]);
     expect(await crashed.open()).toEqual({ plugins: [], safeMode: 'crashed' });
     await crashed.startPlugins();

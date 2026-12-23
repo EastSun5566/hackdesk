@@ -49,7 +49,8 @@ type Drawn<Entry, Component> = Entry & {
 };
 
 type Contributes = PluginManifest['contributes'];
-export type PluginSlot = Drawn<Contributes['slots'][number], SlotComponent>;
+/** What a window draws. The main process has the tray's menu. */
+export type PluginSlot = Drawn<Exclude<Contributes['slots'][number], { slot: 'menu.tray' }>, SlotComponent>;
 export type PluginViewEntry = Drawn<Contributes['views'][number], ViewComponent>;
 /** Its `id` is the language, as a note writes it. */
 export type PluginFence = Drawn<{ id: string; title: string }, FenceRenderer>;
@@ -164,7 +165,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
         return run.components.get(entry.id) as Component;
       },
     });
-    run.slots = contributes.slots.map((entry) => drawn(entry));
+    run.slots = contributes.slots.flatMap((entry) => (entry.slot === 'menu.tray' ? [] : [drawn(entry)]));
     run.views = contributes.views.map((entry) => drawn(entry));
     run.fences = contributes.fences.map(({ language, title }) => drawn({ id: language, title }));
     run.editors = contributes.editors.map((entry) => drawn(entry));

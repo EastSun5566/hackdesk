@@ -9,7 +9,7 @@ import { PROVIDED_PACKAGES_KEY, type PluginData, type ProvidedPackage, type Runn
 
 import { pluginData } from './plugin-data';
 import { plugins } from './plugins';
-import { runUserPlugins, startUserPlugin, useUserPlugins } from './user-plugins';
+import { runCommandFromMain, runUserPlugins, startUserPlugin, useUserPlugins } from './user-plugins';
 
 function running(id: string, build: string, more: Partial<RunningPlugin> = {}): RunningPlugin {
   return {
@@ -148,6 +148,30 @@ describe('useUserPlugins', () => {
     await act(async () => answer({ 'acme.a': { settings: {}, storage: { done: 3 } } }));
     expect(ids()).toEqual(['acme.a']);
     expect(pluginData.get('acme.a', 'storage', 'done')).toBe(3);
+  });
+
+  it('runs a command that comes as the window opens once it has its plugins', async () => {
+    let answer!: (running: RunningPlugins) => void;
+    provide({ plugins: [], safeMode: null });
+    Object.assign(window.hackdeskAPI!.plugins!, { open: () => new Promise((resolve) => { answer = resolve; }) });
+    renderHook(() => useUserPlugins(() => undefined));
+    const runInBackground = vi.fn(async () => 'done');
+    Object.assign(window.hackdeskAPI!.plugins!, { runInBackground });
+    const ran = runCommandFromMain('acme.a.run', { times: 2 });
+    const started = startUserPlugin('acme.a');
+    await act(async () => answer({ plugins: [running('acme.a', '1', { codeUrl: null, hasMain: true })], safeMode: null }));
+    await expect(ran).resolves.toBe('done');
+    await expect(started).resolves.toBeNull();
+    expect(runInBackground).toHaveBeenCalledExactlyOnceWith('acme.a.run', { times: 2 });
+  });
+
+  it('runs one that comes when they could not start, too', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    provide({ plugins: [], safeMode: null });
+    Object.assign(window.hackdeskAPI!.plugins!, { open: async () => { throw new Error('No.'); } });
+    renderHook(() => useUserPlugins(() => undefined));
+    vi.spyOn(plugins, 'runAnyCommand').mockResolvedValueOnce('ran');
+    await expect(runCommandFromMain('new-note', undefined)).resolves.toBe('ran');
   });
 
   it('says why they are not running, and opens the page to do something about it', async () => {

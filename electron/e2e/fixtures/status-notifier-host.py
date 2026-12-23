@@ -7,6 +7,7 @@ prints what each registered item offers as one JSON line, and acts on the item l
 reads a command on stdin:
 
   activate          a left click (StatusNotifierItem.Activate)
+  menu              prints what the menu has now
   click <label>     choosing the menu item with that label (dbusmenu Event "clicked")
   open-notification a click on the last desktop notification (its "default" action)
 
@@ -152,6 +153,10 @@ def on_command(source, _condition):
             emit('done', command=command, argument=argument)
             return True
         item = items[-1]
+        if command == 'menu':
+            entries = menu_entries(item['service'], item['menuPath'])
+            emit('menu', menu=[entry['label'] or entry['type'] for entry in entries])
+            return True
         if command == 'activate':
             bus.get_object(item['service'], item['path']).Activate(0, 0, dbus_interface=ITEM)
         elif command == 'click':

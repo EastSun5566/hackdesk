@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { defaultSettings } from '../../src/lib/settings';
 import { expect, openPluginsPage, test } from './fixtures/hackdesk';
+import { turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
 
 // scripts/e2e-linux-tray.sh runs this in its own D-Bus session, with a Python that has dbus and gi.
 const python = process.env.HACKDESK_E2E_TRAY_PYTHON;
@@ -32,6 +33,12 @@ async function startPanelTray() {
   await waitFor('ready');
   return {
     item: () => waitFor<RegisteredItem>('registered'),
+    /** What the menu has now. */
+    async menu() {
+      const after = events.length;
+      child.stdin.write('menu\n');
+      return (await waitFor<HostEvent & { menu: string[] }>('menu', after)).menu;
+    },
     /** The desktop notifications sent so far. */
     notifications: () => events.filter((e): e is Notification => e.event === 'notified'),
     /** A left click on the tray icon, choosing a menu item by its label, or a click on the last notification. */
@@ -199,6 +206,62 @@ test('the timer in the plugin guide goes on after the window closed, and says wh
     await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
     const reopened = app.windows().find(window => window.url().includes('#/electron') && window !== page)!;
     await expect(reopened.getByRole('button', { name: 'Start', exact: true })).toBeVisible();
+  } finally { await panel.stop(); }
+});
+
+test('plugins put commands in the tray menu, which run without a window or bring one back', async ({ hackdesk }) => {
+  const panel = await startPanelTray();
+  const own = ['Quick Hack (Ctrl+Alt+H)', 'Show HackDesk', 'separator'];
+  try {
+    const desk = await hackdesk({
+      vault: { 'Note.md': '# Note\n' },
+      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true } },
+    });
+    const commands = [['count', 'Count Files'], ['ask', 'Ask'], ['fail', 'Fail']].map(([name, title]) => ({ id: `me.tray.${name}`, title }));
+    await writePluginFiles(desk.home, 'me.tray', {
+      'plugin.json': JSON.stringify({
+        id: 'me.tray', version: '0.1.0', api: '1', title: 'Files', permissions: ['background'],
+        contributes: { commands, slots: commands.map(({ id }) => ({ slot: 'menu.tray', command: id })) },
+      }),
+      'main.ts': `import { definePlugin } from '@hackdesk/plugin/main';
+export default definePlugin((hd) => {
+  hd.commands.handle('me.tray.count', () => hd.ui.notify('3 files'));
+  hd.commands.handle('me.tray.fail', () => { throw new Error('The disk is full.'); });
+});`,
+      'ui.tsx': `import { definePlugin } from '@hackdesk/plugin';
+export default definePlugin((hd) => {
+  hd.commands.handle('me.tray.ask', async () => { await hd.ui.pick({ title: 'Which day?', items: [{ id: 'today', title: 'Today' }] }); });
+});`,
+    });
+    await panel.item();
+    expect(await panel.menu()).toEqual([...own, 'Quit']);
+    await turnOnPlugin(desk, 'Files');
+    const withPlugin = [...own, 'Count Files', 'Ask', 'Fail', 'separator', 'Quit'];
+    await expect.poll(panel.menu).toEqual(withPlugin);
+    // They are there again when HackDesk starts. Until its icon is, the panel has none to ask.
+    const { app, page } = await desk.restart();
+    await expect(async () => expect(await panel.menu()).toEqual(withPlugin)).toPass({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+
+    await closeMainWindows(app);
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(false);
+    await panel.send('click Count Files');
+    await expect.poll(() => panel.notifications().length).toBe(1);
+    expect(panel.notifications()[0]).toMatchObject({ summary: '3 files' });
+    await panel.send('click Fail');
+    await expect.poll(() => panel.notifications().length).toBe(2);
+    expect(panel.notifications()[1]).toMatchObject({ summary: 'Fail failed', body: 'The disk is full.' });
+    expect(await windowVisible(app, '#/electron')).toBe(false);
+
+    await panel.send('click Ask');
+    await expect.poll(() => windowVisible(app, '#/electron')).toBe(true);
+    const reopened = app.windows().find(window => window.url().includes('#/electron') && window !== page)!;
+    await expect(reopened.getByRole('dialog', { name: 'Which day?' })).toBeVisible();
+    await reopened.keyboard.press('Escape');
+
+    const settings = await openPluginsPage({ page: reopened });
+    await settings.getByRole('switch', { name: 'Files' }).click();
+    await expect.poll(panel.menu).toEqual([...own, 'Quit']);
   } finally { await panel.stop(); }
 });
 

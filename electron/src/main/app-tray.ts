@@ -3,10 +3,12 @@ import { app, Menu, nativeImage, Tray } from 'electron';
 import { displayShortcutConfig } from '../../../src/lib/keyboard-shortcuts';
 import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { createTrayIcon, onAppIconChanged } from './app-icon';
+import type { TrayCommand } from './plugins/tray-commands';
 
 type ApplicationTrayActions = {
   showMainWindow: () => void;
   showQuickCaptureWindow: () => void;
+  runPluginCommand: (command: TrayCommand) => void;
 };
 
 export function createApplicationTray(
@@ -37,11 +39,12 @@ export function createApplicationTray(
   return tray;
 }
 
-/** Builds the tray menu; called again when the Quick Hack hotkey changes in Settings. */
+/** Builds the tray menu; called again when the Quick Hack hotkey or what plugins add changes. */
 export function setApplicationTrayMenu(
   tray: Tray,
-  { showMainWindow, showQuickCaptureWindow }: ApplicationTrayActions,
+  { showMainWindow, showQuickCaptureWindow, runPluginCommand }: ApplicationTrayActions,
   quickHackShortcut: string,
+  pluginCommands: TrayCommand[] = [],
 ) {
   if (tray.isDestroyed()) return;
   const shortcutLabel = displayShortcutConfig(quickHackShortcut, process.platform);
@@ -55,6 +58,12 @@ export function setApplicationTrayMenu(
       click: showMainWindow,
     },
     { type: 'separator' },
+    ...pluginCommands.map((command) => ({
+      // A single & marks the letter after it as a key on Windows and Linux.
+      label: command.title.replaceAll('&', '&&'),
+      click: () => runPluginCommand(command),
+    })),
+    ...(pluginCommands.length > 0 ? [{ type: 'separator' } as const] : []),
     {
       label: 'Quit',
       click: () => app.quit(),

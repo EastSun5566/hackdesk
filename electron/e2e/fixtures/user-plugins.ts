@@ -15,8 +15,11 @@ export async function writePluginFiles(home: string, id: string, files: Record<s
 export async function turnOnPlugin({ page }: HackDesk, title: string) {
   const settings = await openPluginsPage({ page });
   await settings.getByRole('switch', { name: title }).click();
-  await page.getByRole('alertdialog', { name: `Turn on “${title}”?` }).getByRole('button', { name: 'Turn On' }).click();
+  const question = page.getByRole('alertdialog', { name: `Turn on “${title}”?` });
+  await question.getByRole('button', { name: 'Turn On' }).click();
   await expect(settings.getByRole('switch', { name: title })).toBeChecked();
+  // While the question fades out, it still gets the key.
+  await expect(question).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(settings).toHaveCount(0);
 }

@@ -352,10 +352,12 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     /** Where the plugins are, whether or not there are any. */
     folder: pluginsFolder,
     open: () => enqueue(open),
-    /** Starts what runs without a window, as HackDesk starts. Nothing after a crash, as for a window. */
+    /** Starts what runs without a window, as HackDesk starts, and gives what is on. Nothing after a crash, as for a window. */
     startBackground: () => enqueue(async () => {
       if (start === 'before' && existsSync(startingPath)) safeMode ??= 'crashed';
-      background?.run((await getRunning()).plugins);
+      const running = await getRunning();
+      background?.run(running.plugins);
+      return running;
     }),
     /** Tells the windows that the list has something new to say. */
     refresh: () => enqueue(async () => onDidChange(await getRunning())),

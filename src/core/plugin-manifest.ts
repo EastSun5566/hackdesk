@@ -81,6 +81,8 @@ const slotEntrySchema = z.discriminatedUnion('slot', [
   z.strictObject({ slot: z.literal('details'), ...slotEntry }),
   /** An item in the line at the bottom of the window. A click runs `command`, one of the plugin's own. */
   z.strictObject({ slot: z.literal('statusLine'), ...slotEntry, command: z.string().min(1).optional() }),
+  /** An item in the menu of the tray icon (the menu bar on macOS), with the title of `command`, one of the plugin's own. */
+  z.strictObject({ slot: z.literal('menu.tray'), command: z.string().min(1) }),
 ]);
 
 /** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
@@ -183,7 +185,9 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
 
   const ids = new Set<string>();
   for (const kind of ['commands', 'slots', 'views', 'editors'] as const) {
-    manifest.contributes[kind].forEach(({ id }, index) => {
+    manifest.contributes[kind].forEach((entry, index) => {
+      if (!('id' in entry)) return;
+      const { id } = entry;
       const name = id.startsWith(`${manifest.id}.`) ? id.slice(manifest.id.length + 1) : null;
       if (name === null || !CONTRIBUTION_NAME.test(name)) {
         throw issue(['contributes', kind, index, 'id'], `Name it ${manifest.id}.<name>, in lowercase kebab-case.`);
@@ -222,10 +226,17 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     const command = manifest.contributes.commands.find(({ id }) => id === commandId);
     if (!command) throw issue([...path, 'command'], `${commandId} is not one of this plugin's commands.`);
     if (command.args?.required.length) throw issue([...path, 'command'], `${commandId} has a required argument, which nothing gives it here.`);
+    return command;
   };
   manifest.contributes.keybindings.forEach(({ command }, index) => checkCommand(command, ['contributes', 'keybindings', index]));
+  const inTray = new Set<string>();
   manifest.contributes.slots.forEach((entry, index) => {
-    if (entry.slot === 'statusLine' && entry.command) checkCommand(entry.command, ['contributes', 'slots', index]);
+    if (!('command' in entry) || !entry.command) return;
+    const command = checkCommand(entry.command, ['contributes', 'slots', index]);
+    if (entry.slot !== 'menu.tray') return;
+    if (command.when) throw issue(['contributes', 'slots', index, 'command'], `${command.id} needs an open note, which the tray doesn't have.`);
+    if (inTray.has(command.id)) throw issue(['contributes', 'slots', index, 'command'], `${command.id} is in the tray twice.`);
+    inTray.add(command.id);
   });
 
   return manifest;

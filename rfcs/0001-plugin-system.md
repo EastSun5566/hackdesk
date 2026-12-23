@@ -8,7 +8,7 @@
 
 HackDesk becomes a small core that hosts plugins. Everything people see is a plugin, written against one public API,
 whether it ships with HackDesk or not: the note editor, the slides view, the HackMD and Local Vault workspaces, the
-sidebar's file tree, the command palette, the tray and the AI features.
+sidebar's file tree, the command palette, Quick Hack and the AI features.
 
 A plugin is a folder with a `plugin.json` and one or two TypeScript files. People and agents make one, check it and load
 it into the running app in seconds with the `hackdesk` command, and every command a plugin adds is also a tool agents can
@@ -309,10 +309,11 @@ v1 slots:
 | `titleBar` | An item in the window's title bar. |
 | `settings` | A custom page in Settings, for settings the generated form can't show. |
 | `menu.note`, `menu.tab`, `menu.editor` | A command in the note, tab or editor context menu. These take a command and a `when` condition, not a component. |
+| `menu.tray` | A command in the menu of HackDesk's tray icon, or menu bar icon on macOS. One that `main.ts` handles needs no window. |
 
 A `details` section's component gets the note's `uri` and `setCount(n)`, which shows a number after the title, as in
-"Backlinks (3)". Every slot entry has a `title`; when a plugin fails to start or draw, HackDesk says so in the entry's
-place and the rest of the window keeps working.
+"Backlinks (3)". Every slot entry with a component has a `title`; when a plugin fails to start or draw, HackDesk says
+so in the entry's place and the rest of the window keeps working.
 
 ### Fences
 
@@ -384,6 +385,8 @@ The core:
 - documents, commands and key bindings, settings, storage and secrets, including the HackMD tokens
 - the window shell: panes, tabs, slots and theme tokens
 - the updater and the agent bridge
+- the tray icon, with Show HackDesk and Quit. With every window closed it is the way back on Windows and Linux, so it must
+  not go away with a plugin. Plugins add commands to its menu.
 
 Everything else is a built-in plugin in `plugins/` in this repository, using only the public API and proposed API:
 
@@ -399,7 +402,7 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.backlinks` | The Backlinks section in Note Details. |
 | `hackdesk.palette` | The command palette and the leader menu. |
 | `hackdesk.ai`, `hackdesk.dictation` | AI actions and dictation. |
-| `hackdesk.tray`, `hackdesk.quick-capture` | The tray and Quick Hack. |
+| `hackdesk.quick-hack` | Quick Hack. |
 | `hackdesk.export` | The Export Note as Markdown command. |
 
 When a built-in plugin needs something the API doesn't have, we add proposed API rather than reach into the core.
@@ -546,7 +549,7 @@ describe its current behaviour and fail when the behaviour is removed.
    1. Plugins with a `ui.tsx`: plugins that come and go while HackDesk runs, the user plugin folder, the Plugins page,
       safe mode, `hackdesk plugin …`, rollback; then `hd.settings`, `hd.storage` and the `statusLine` slot.
    2. The plugin host, which runs `main.ts`: documents move to the main process, every command becomes an agent tool, and
-      the tray becomes a plugin. We use the first phase for a while before settling the details of this one.
+      plugins can add to the tray's menu. We use the first phase for a while before settling the details of this one.
 5. **Workspaces as providers.** `hackdesk.hackmd` and `hackdesk.vault` as providers and sidebar panels.
 6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
    outside plugins.

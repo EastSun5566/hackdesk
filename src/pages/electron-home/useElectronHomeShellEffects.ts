@@ -8,8 +8,7 @@ import {
   FOLDER_EXPANDED_PREFIX,
   writeStringArrayStorage,
 } from './ui-preferences';
-import { plugins } from './plugins';
-import { startUserPlugin } from './user-plugins';
+import { runCommandFromMain, startUserPlugin } from './user-plugins';
 
 export type QuickCaptureDraftResult =
   | { accepted: true }
@@ -123,7 +122,7 @@ export function useElectronHomeShellEffects({
       if (command.type === 'agent:run-command') {
         // Past its expiry the plugin has already been told that it did not end.
         if (command.expiresAt <= Date.now()) return;
-        plugins.runAnyCommand(command.commandId, command.args).then(
+        runCommandFromMain(command.commandId, command.args).then(
           (value) => ({ value, error: null }),
           (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }),
         ).then((result) => (
