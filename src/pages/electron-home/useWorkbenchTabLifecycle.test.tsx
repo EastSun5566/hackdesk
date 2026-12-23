@@ -83,6 +83,7 @@ function createOptions(overrides: Partial<WorkbenchTabLifecycleOptions> = {}): W
     getAutoSelectSuppressionKey: vi.fn(() => 'suppressed-next'),
     getTabSyncState: vi.fn((): DocumentSyncState => 'saved'),
     getTabTitle: vi.fn((tab: OpenNoteTab) => tab.title),
+    isTabOpenElsewhere: () => false,
     isTabDirty: vi.fn(() => false),
     manualEmptyWorkspaceRef: { current: false },
     panes: [pane],
@@ -177,6 +178,22 @@ describe('useWorkbenchTabLifecycle', () => {
       detail: expect.stringContaining('Closing will discard drafts'),
       destructive: true,
     }));
+  });
+
+  it('closes a tab without asking while another window has the note, but still asks to close the window', async () => {
+    const options = createOptions({ isTabDirty: () => true, isTabOpenElsewhere: (tab) => tab.tabId === 'tab-1' });
+    const { result } = renderHook(() => useWorkbenchTabLifecycle(options));
+    mockConfirm(false);
+    confirmDialogMock.mockClear();
+    await act(async () => { await result.current.requestCloseTab('tab-1'); });
+    expect(confirmDialogMock).not.toHaveBeenCalled();
+    expect(options.closeTab).toHaveBeenCalledWith('tab-1');
+    await act(async () => { await result.current.requestCloseTab('tab-2'); });
+    expect(confirmDialogMock).toHaveBeenCalledOnce();
+    await act(async () => {
+      await result.current.confirmCloseUnsafeTabs([options.tabs['tab-1']], 'Close HackDesk', 'Close', 'retain');
+    });
+    expect(confirmDialogMock).toHaveBeenCalledTimes(2);
   });
 
   it('asks about a note only when its last tab closes, and counts it once', async () => {

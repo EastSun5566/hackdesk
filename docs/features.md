@@ -57,6 +57,8 @@ Press **Cmd+S** / **Ctrl+S** to save the active note. A dot on its tab marks uns
 
 The note header shows its location. Choose a workspace or folder there to reveal it in the sidebar. Toolbar actions appear on hover or keyboard focus, and stay visible while edits are unsaved.
 
+If a note is open in two windows of the same workspace, both show what you type, and saving in one saves it for both.
+
 HackDesk keeps recovery copies of unsaved edits. If a backup fails, save or copy the text. If a note changes elsewhere, review the conflict before saving again.
 
 ## Review versions and conflicts

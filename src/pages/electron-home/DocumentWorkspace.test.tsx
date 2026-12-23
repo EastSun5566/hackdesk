@@ -423,13 +423,13 @@ describe('DocumentWorkspace', () => {
     ));
     const props = createWorkspaceProps();
     const { rerender } = render(<DocumentWorkspace {...props} />);
-    expect(documentKeys()).toEqual(['note:personal:tab-a-note', 'note:personal:tab-b-note']);
+    expect(documentKeys()).toEqual(['["personal","note:personal:tab-a-note"]', '["personal","note:personal:tab-b-note"]']);
 
     rerender(<DocumentWorkspace {...props} getPaneView={(candidate) => {
       const view = createView(candidate);
       return { ...view, activeTab: view.activeTab && { ...view.activeTab, noteId: 'same-note' } };
     }} />);
-    expect(documentKeys()).toEqual(['note:personal:same-note', 'note:personal:same-note']);
+    expect(documentKeys()).toEqual(['["personal","note:personal:same-note"]', '["personal","note:personal:same-note"]']);
   });
 
   it('labels the split pane resize separator', () => {
