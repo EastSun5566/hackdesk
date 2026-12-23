@@ -2,6 +2,7 @@ import type { Event, WebContents, WebContentsDidStartNavigationEventParams } fro
 
 import { createNoteOpener } from '../../../src/core/documents/open-notes';
 import { createNoteSaver, type SaveEvents } from '../../../src/core/documents/save-notes';
+import { moveHistoryNotes } from '../../../src/core/documents/unsaved-history-notes';
 import { createUnsavedNotes, type UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import type { NoteProviders } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -26,7 +27,9 @@ export function createUnsavedNotesWindows({ folder, providers, events, log }: {
     }
   }, (id) => files.change(id));
   const files = createUnsavedNotesFiles({ folder, read: notes.read, onFailed: notes.setNotKept, log });
-  notes.restore(files.load());
+  const kept = moveHistoryNotes(files.load());
+  notes.restore(kept.notes);
+  for (const id of kept.moved) files.change(id);
   const saver = createNoteSaver({ notes, providers, events });
 
   const opener = createNoteOpener({ notes, providers, save: saver.save });

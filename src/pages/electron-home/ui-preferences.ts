@@ -127,8 +127,9 @@ export function readWorkspaceScopeStorage(key: string, fallback: WorkspaceScope)
       return stored;
     }
 
-    if (value.type === 'history') {
-      return { type: 'history', label: typeof value.label === 'string' && value.label ? value.label : 'History' };
+    // Earlier versions had History as a workspace. Its tabs are in My Workspace now (`moveHistoryWorkspace`).
+    if ((value.type as string) === 'history') {
+      return { type: 'personal', label: 'My Workspace' };
     }
 
     if (value.type === 'team' && typeof value.teamPath === 'string' && value.teamPath.trim()) {

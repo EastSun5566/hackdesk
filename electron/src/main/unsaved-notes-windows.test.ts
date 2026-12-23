@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -86,6 +86,18 @@ describe('unsaved notes of the windows', () => {
     const page = createWindow();
     next.receive(page.contents, { type: 'start', windowId: 'next' });
     expect(page.heard()).toEqual([{ type: 'all', notes: [{ id: 'a', key: 'note', text: 'Text!?', version: 0, details: { title: 'Note' }, windows: 0 }] }]);
+  });
+
+  it('moves the text of the History workspace to My Workspace, on disk too', async () => {
+    const [from, to] = ['history@one', 'personal@one'].map((scopeKey) => JSON.stringify([scopeKey, 'note:personal:n1']));
+    const file = { version: 1, key: from, text: 'Unsaved', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' } };
+    await writeFile(join(folder, 'a.json'), JSON.stringify(file));
+    const windows = createUnsavedNotesWindows({ folder, providers, log: vi.fn() });
+    const page = createWindow();
+    windows.receive(page.contents, { type: 'start', windowId: 'one' });
+    expect(page.heard()).toMatchObject([{ type: 'all', notes: [{ id: 'a', key: to, text: 'Unsaved', details: file.details }] }]);
+    expect(await windows.flush()).toBe(true);
+    expect(JSON.parse(await readFile(join(folder, 'a.json'), 'utf8'))).toEqual({ ...file, key: to });
   });
 
   it('saves a note for a window that closed meanwhile, and tells the others', async () => {
