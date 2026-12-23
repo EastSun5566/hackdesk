@@ -2,15 +2,18 @@ import { z } from 'zod';
 
 import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 
+import { isSettingValue } from './plugin-settings';
+
 /**
  * `plugin.json`, as RFC 0001 describes it. Only the parts HackDesk can act on are accepted: a field
- * from the RFC that isn't supported yet (settings, themes, …) is an error, not silently
+ * from the RFC that isn't supported yet (themes, menus, …) is an error, not silently
  * ignored, so a plugin never seems to declare something that does nothing.
  */
 
 const NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const PLUGIN_ID = new RegExp(`^${NAME}\\.${NAME}$`);
 const CONTRIBUTION_NAME = new RegExp(`^${NAME}$`);
+const SETTING_NAME = /^[a-z][a-zA-Z0-9]{0,63}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
@@ -75,6 +78,25 @@ const fenceSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
 });
 
+/** What HackDesk shows of a setting. */
+const settingText = {
+  title: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(200).optional(),
+};
+
+/** A setting HackDesk shows on the Plugins page. The plugin reads it with `hd.settings.get`. */
+const settingSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('boolean'), ...settingText, default: z.boolean() }),
+  z.strictObject({ type: z.literal('number'), ...settingText, default: z.number(), min: z.number().optional(), max: z.number().optional() }),
+  z.strictObject({ type: z.literal('string'), ...settingText, default: z.string() }),
+  z.strictObject({
+    type: z.literal('select'),
+    ...settingText,
+    default: z.string(),
+    options: z.array(z.strictObject({ value: z.string().min(1).max(100), title: z.string().trim().min(1).max(80) })).min(1).max(50),
+  }),
+]);
+
 /** An editor for notes. HackDesk uses the first one it has. */
 const editorSchema = z.strictObject({
   id: z.string(),
@@ -98,12 +120,16 @@ const manifestSchema = z.strictObject({
     views: z.array(viewSchema).max(50).default([]),
     fences: z.array(fenceSchema).max(50).default([]),
     editors: z.array(editorSchema).max(1).default([]),
-  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [] }),
+    /** By the name the plugin reads each with. */
+    settings: z.record(z.string(), settingSchema).default({}),
+  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], settings: {} }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
 });
 
 export type PluginManifest = z.infer<typeof manifestSchema>;
+
+export const isPluginId = (id: string) => PLUGIN_ID.test(id);
 
 function issue(path: (string | number)[], message: string) {
   return new Error(`${path.join('.')}: ${message}`);
@@ -149,6 +175,17 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   languages.forEach((language, index) => {
     if (languages.indexOf(language) < index) throw issue(['contributes', 'fences', index, 'language'], `${language} is declared twice.`);
   });
+
+  for (const [name, setting] of Object.entries(manifest.contributes.settings)) {
+    const path = ['contributes', 'settings', name];
+    if (!SETTING_NAME.test(name)) throw issue(path, 'Name it in camelCase, like showSeconds.');
+    if (setting.type === 'select') {
+      const values = setting.options.map(({ value: option }) => option);
+      const twice = values.find((option, index) => values.indexOf(option) < index);
+      if (twice !== undefined) throw issue([...path, 'options'], `${twice} is declared twice.`);
+    }
+    if (!isSettingValue(setting, setting.default)) throw issue([...path, 'default'], 'It must be a value the setting can have.');
+  }
 
   manifest.contributes.keybindings.forEach((keybinding, index) => {
     if (!manifest.contributes.commands.some((command) => command.id === keybinding.command)) {

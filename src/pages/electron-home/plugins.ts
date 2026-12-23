@@ -9,6 +9,7 @@ import { getDesktopAPI } from '@/lib/desktop-api';
 import { getElectronActions, setPluginsWithActions } from '@/lib/electron-actions';
 import { sanitizeFileName } from '@/lib/electron-note-portability';
 
+import { pluginData } from './plugin-data';
 import { reportPluginError } from './plugin-log';
 
 /** Something the workspace on screen provides, until the function `provide` returns is called. */
@@ -57,6 +58,7 @@ export const plugins = createPlugins({
       return source.pick(options);
     },
   },
+  data: pluginData,
   onError: ({ folder, build }, error, whileStarting) => reportPluginError(folder, error, whileStarting ? build : undefined),
   runAppCommand: async (commandId, args) => {
     const source = workbench.get();

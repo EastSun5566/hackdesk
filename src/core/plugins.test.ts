@@ -540,3 +540,67 @@ describe('plugins that need others', () => {
     expect(log).not.toContain('acme.alone');
   });
 });
+
+describe('settings and storage', () => {
+  function createData(kept: Record<string, unknown> = {}) {
+    const listeners = new Set<() => void>();
+    const stopped = vi.fn();
+    return {
+      kept,
+      listeners,
+      stopped,
+      store: {
+        get: (id: string, kind: string, key: string) => kept[`${id} ${kind} ${key}`],
+        set: async (id: string, kind: string, key: string, value: unknown) => {
+          kept[`${id} ${kind} ${key}`] = value;
+          for (const listener of [...listeners]) listener();
+        },
+        onDidChange: (_id: string, _kind: string, listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); stopped(); }; },
+      },
+    };
+  }
+  const timer = {
+    ...manifest('acme.timer', []),
+    activation: ['startup'],
+    contributes: { settings: { minutes: { type: 'number', title: 'Minutes', default: 25, max: 90 } } },
+  };
+  async function startWith(data: ReturnType<typeof createData>) {
+    const plugins = createPlugins({ ...services, data: data.store });
+    let hd!: BuiltInPluginApi;
+    plugins.add([source(timer, (given) => { hd = given; })]);
+    await plugins.start('acme.timer');
+    return { plugins, hd };
+  }
+
+  it('gives a plugin what the user chose if the setting can have it, else the default', async () => {
+    const data = createData();
+    const { hd } = await startWith(data);
+    expect(hd.settings.get('minutes')).toBe(25);
+    data.kept['acme.timer settings minutes'] = 50;
+    expect(hd.settings.get<number>('minutes')).toBe(50);
+    for (const old of [120, '50', null]) {
+      data.kept['acme.timer settings minutes'] = old;
+      expect(hd.settings.get('minutes')).toBe(25);
+    }
+    expect(() => hd.settings.get('seconds')).toThrow("seconds is not a setting in acme.timer's plugin.json.");
+    expect(() => hd.settings.get('toString')).toThrow('is not a setting');
+  });
+
+  it('stores values under the plugin, and tells it of changes until it stops', async () => {
+    const data = createData();
+    const { plugins, hd } = await startWith(data);
+    const listener = vi.fn();
+    hd.storage.onDidChange(listener);
+    const stop = hd.settings.onDidChange(listener);
+    await hd.storage.set('done', 3);
+    expect(hd.storage.get<number>('done')).toBe(3);
+    expect(data.kept).toEqual({ 'acme.timer storage done': 3 });
+    expect(listener).toHaveBeenCalledTimes(2);
+    hd.settings.onDidChange(() => undefined);
+    stop();
+    expect(data.listeners.size).toBe(2);
+    plugins.remove('acme.timer');
+    expect(data.listeners.size).toBe(0);
+    expect(data.stopped).toHaveBeenCalledTimes(3);
+  });
+});

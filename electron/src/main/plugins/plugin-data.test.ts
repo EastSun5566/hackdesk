@@ -1,0 +1,113 @@
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { PluginDataChange } from '../../../../src/lib/user-plugins';
+import { renameOver } from '../rename-over';
+import { createPluginData } from './plugin-data';
+
+vi.mock('../rename-over', { spy: true });
+
+const ID = 'acme.timer';
+let folder: string;
+let told: PluginDataChange[];
+let removed: Set<string>;
+const log = vi.fn();
+const trashItem = vi.fn((path: string) => rm(path));
+
+beforeEach(async () => {
+  folder = join(await mkdtemp(join(tmpdir(), 'hackdesk-plugin-data-')), 'plugin-data');
+  told = [];
+  removed = new Set();
+  vi.clearAllMocks();
+});
+afterEach(() => rm(join(folder, '..'), { recursive: true, force: true }));
+
+const start = () => createPluginData({ folder, exists: (id) => !removed.has(id), trashItem, onDidChange: (change) => told.push(change), log });
+const store = (key: string, value: unknown, id = ID) => ({ id, kind: 'storage' as const, key, value });
+const onDisk = async (id = ID) => JSON.parse(await readFile(join(folder, `${id}.json`), 'utf8')) as unknown;
+
+describe('what plugins keep', () => {
+  it('is there after a restart, for each plugin on its own', async () => {
+    const data = start();
+    expect(await data.readAll()).toEqual({});
+    expect(await data.set(store('done', { today: 3 }))).toEqual({ value: { today: 3 } });
+    await data.set({ id: ID, kind: 'settings', key: 'minutes', value: 50 });
+    await data.set(store('done', 1, 'acme.other'));
+    expect(told).toHaveLength(3);
+    expect(told[0]).toEqual(store('done', { today: 3 }));
+
+    expect(await start().readAll()).toEqual({
+      [ID]: { settings: { minutes: 50 }, storage: { done: { today: 3 } } },
+      'acme.other': { settings: {}, storage: { done: 1 } },
+    });
+    if (process.platform !== 'win32') expect((await stat(join(folder, `${ID}.json`))).mode & 0o777).toBe(0o600);
+
+    await data.set(store('done', undefined));
+    expect(await onDisk()).toEqual({ settings: { minutes: 50 }, storage: {} });
+  });
+
+  it('has the last of many changes made at once, and leaves no other file', async () => {
+    const data = start();
+    const answers = await Promise.all(Array.from({ length: 20 }, (_, count) => data.set(store('count', count))));
+    expect(answers.at(-1)).toEqual({ value: 19 });
+    expect(await onDisk()).toMatchObject({ storage: { count: 19 } });
+    expect(await readdir(folder)).toEqual([`${ID}.json`]);
+  });
+
+  it('is 1 MB at most: what does not fit changes nothing', async () => {
+    const data = start();
+    await data.set(store('text', 'small'));
+    expect(await data.set(store('text', 'é'.repeat(600_000)))).toEqual({ value: 'small', error: 'A plugin can store 1 MB at most.' });
+    expect(told).toHaveLength(1);
+    expect(await data.readAll()).toEqual({ [ID]: { settings: {}, storage: { text: 'small' } } });
+    expect(await data.set(store('text', 'e'.repeat(600_000)))).not.toHaveProperty('error');
+  });
+
+  it('starts empty when the file is damaged, and keeps that file', async () => {
+    await mkdir(folder);
+    await writeFile(join(folder, `${ID}.json`), '{"storage": {"done": 3');
+    const data = start();
+    expect(await data.readAll()).toEqual({ [ID]: { settings: {}, storage: {} } });
+    expect(log).toHaveBeenCalledOnce();
+    await data.set(store('done', 1));
+    expect(await readFile(join(folder, `${ID}.damaged.json`), 'utf8')).toBe('{"storage": {"done": 3');
+    expect(await start().readAll()).toEqual({ [ID]: { settings: {}, storage: { done: 1 } } });
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says when it could not be written', async () => {
+    await mkdir(folder, { mode: 0o500 });
+    expect(await start().set(store('done', 1))).toEqual({ value: 1, error: 'What the plugin stored could not be written to disk.' });
+    await chmod(folder, 0o700);
+  });
+
+  it('goes to the Trash with its plugin, which can store nothing after that', async () => {
+    const data = start();
+    await data.set(store('done', 3));
+    removed.add(ID);
+    await data.remove(ID);
+    expect(trashItem).toHaveBeenCalledWith(join(folder, `${ID}.json`));
+    expect(told.at(-1)).toEqual({ id: ID });
+    expect(await data.set(store('done', 4))).toEqual({ value: undefined });
+    expect(await data.readAll()).toEqual({});
+    await data.remove('acme.never-stored');
+    expect(trashItem).toHaveBeenCalledOnce();
+  });
+
+  it('writes what is on its way when HackDesk quits', async () => {
+    const data = start();
+    await data.set(store('done', 1));
+    const later = data.set(store('done', 2));
+    // Not a moment longer, so that the write is still going on.
+    while (told.length < 2) await Promise.resolve();
+    vi.mocked(renameOver).mockClear();
+    data.dispose();
+    expect(existsSync(join(folder, `${ID}.json`))).toBe(true);
+    expect(await onDisk()).toMatchObject({ storage: { done: 2 } });
+    // The write that was going on would put an older file back.
+    await later;
+    expect(renameOver).not.toHaveBeenCalled();
+  });
+});

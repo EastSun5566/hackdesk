@@ -341,7 +341,7 @@ events themselves. Every key goes through the core, which already ignores keys a
 commands want the same key by default, the first one has it: HackDesk's own, then the built-in plugins', then the
 others'. The second one has no key until the user gives it one in Settings; the user's own bindings always win.
 
-Settings declared in `plugin.json` (a JSON Schema with titles and descriptions) appear in Settings and its search with no
+Settings declared in `plugin.json` (a switch, a number, a text or a choice, each with a title and a default) appear in Settings and its search with no
 UI code. Shortcuts the user assigns to a command that no longer exists are kept and ignored, not treated as an error.
 
 ### Themes
@@ -423,7 +423,7 @@ operations on notes, folders and teams, not `request`.
   so in its place. Other plugins keep working. `hackdesk --safe-mode` starts with built-in plugins only, and so does the
   next start after HackDesk crashed or hung while plugins were starting.
 - **Off and removed:** a plugin that is turned off keeps its settings, storage and secrets, so turning it on again
-  restores it. Removing a plugin asks whether to delete them too.
+  restores it. Removing a plugin moves them to the Trash with it.
 
 ## Agents
 
@@ -434,7 +434,7 @@ hackdesk plugin new <id>                    make a small plugin to start from (w
 hackdesk plugin check <id>                  check plugin.json and types without running anything
 hackdesk plugin apply <id>                  check, build, reload and start; print each error as file:line:column
 hackdesk plugin list | on <id> | off <id>   list plugins, turn one on or off
-hackdesk plugin remove <id>                 move a plugin to the Trash; its data stays until Settings deletes it
+hackdesk plugin remove <id>                 move a plugin and its data to the Trash
 hackdesk plugin docs                        the guide to writing plugins
 hackdesk plugin logs <id>                   what the plugin wrote to its console, and its errors
 hackdesk plugin rollback <id>               go back to the version before the last change; also a button

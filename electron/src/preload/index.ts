@@ -59,7 +59,7 @@ import type {
   LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
-import type { PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
+import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
@@ -336,6 +336,17 @@ const api: HackDeskElectronAPI = {
     },
     answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
     log: (entry: PluginLogEntry) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsLog, entry),
+    readData: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsReadData),
+    setData: (update: PluginDataUpdate) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsSetData, update),
+    onDidChangeData: (callback: (change: PluginDataChange) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, change: PluginDataChange) => {
+        callback(change);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.pluginsDataChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsDataChanged, listener);
+      };
+    },
   },
   app: {
     confirm: (options: ConfirmDialogOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.appConfirm, options),

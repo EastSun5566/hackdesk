@@ -30,6 +30,16 @@ export const PLUGIN_POSITION = /[a-z]+:\/\/[^\s/]+\/plugins\/([a-z0-9-]+\.[a-z0-
 
 export const MAX_PLUGIN_LOG_TEXT = 2_000;
 
+/** `settings`: what the user chose. `storage`: what the plugin stored. */
+export type PluginDataKind = 'settings' | 'storage';
+export type PluginData = Record<PluginDataKind, Record<string, unknown>>;
+/** A value to keep, or to forget when it is undefined. */
+export type PluginDataUpdate = { id: string; kind: PluginDataKind; key: string; value: unknown };
+/** The value there is after an update, and what went wrong with it. */
+export type PluginDataUpdateResult = { value: unknown; error?: string };
+/** An update, or only an id: that plugin was removed, and all it kept. */
+export type PluginDataChange = PluginDataUpdate | { id: string };
+
 /** A line in a plugin's log. */
 export type PluginLogEntry = {
   id: string;

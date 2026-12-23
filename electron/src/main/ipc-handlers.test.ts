@@ -1117,7 +1117,7 @@ describe('registerIpcHandlers', () => {
 
   it('passes on what the user decides about plugins, validated', async () => {
     const plugins = {
-      turnOn: vi.fn(async () => 'on'), reload: vi.fn(async () => 'reloaded'), ensureFolder: vi.fn(async () => '/plugins'),
+      turnOn: vi.fn(async () => 'on'), reload: vi.fn(async () => 'reloaded'), data: { readAll: vi.fn(), set: vi.fn(async () => ({ value: 1 })) }, ensureFolder: vi.fn(async () => '/plugins'),
     } as unknown as UserPluginsService;
     registerIpcHandlers(windowManager, { plugins });
     const call = (channel: string, ...args: unknown[]) => ipcHandlers.get(channel)?.({}, ...args);
@@ -1127,6 +1127,12 @@ describe('registerIpcHandlers', () => {
     await expect(call(ELECTRON_CHANNELS.pluginsReload, 'acme.a')).resolves.toBe('reloaded');
     expect(plugins.reload).toHaveBeenCalledWith('acme.a', undefined);
     expect(() => call(ELECTRON_CHANNELS.pluginsTurnOn, 'acme.a', ['everything'])).toThrow(/Invalid plugins:turn-on payload/);
+    const update = { id: 'acme.a', kind: 'storage', key: 'done', value: 1 };
+    await expect(call(ELECTRON_CHANNELS.pluginsSetData, update)).resolves.toEqual({ value: 1 });
+    expect(plugins.data.set).toHaveBeenCalledWith(update);
+    for (const wrong of [{ id: '../settings' }, { kind: 'secrets' }, { key: '' }]) {
+      expect(() => call(ELECTRON_CHANNELS.pluginsSetData, { ...update, ...wrong })).toThrow(/Invalid plugins:set-data payload/);
+    }
     expect(() => call(ELECTRON_CHANNELS.pluginsReload, '')).toThrow(/Invalid plugins:reload payload/);
   });
 

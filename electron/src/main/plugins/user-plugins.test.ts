@@ -29,6 +29,7 @@ const start = ({ askedForSafeMode = false } = {}) => createUserPlugins({
   askedForSafeMode,
   trashItem: (path) => rm(path, { recursive: true }),
   onDidChange: (running) => told.push(running),
+  onDidChangeData: () => undefined,
   log: () => undefined,
 });
 type Service = ReturnType<typeof start>;
@@ -180,13 +181,18 @@ describe('the user\'s plugins', () => {
     expect(only(await service.reload(ID, ['shell']))).toMatchObject({ version: '0.2.0', allowed: ['files', 'shell'], error: null });
   });
 
-  it('removes a plugin with its build, and asks again when one comes back', async () => {
+  it('removes a plugin with its build and data, and asks again when one comes back', async () => {
     await write();
     const service = start();
     await service.turnOn(ID, []);
+    await service.data.set({ id: ID, kind: 'storage', key: 'done', value: 1 });
+    await service.turnOff(ID);
+    expect(await service.data.readAll()).toHaveProperty([ID]);
     expect(await service.remove(ID)).toEqual({ plugins: [], safeMode: null });
     expect(told.at(-1)?.plugins).toEqual([]);
     expect(await readdir(join(root, 'plugin-builds'))).toEqual([]);
+    expect(await readdir(join(root, 'plugin-data'))).toEqual([]);
+    expect(await service.data.set({ id: ID, kind: 'storage', key: 'done', value: 2 })).toEqual({ value: undefined });
 
     await write();
     await service.turnOn(ID, []);

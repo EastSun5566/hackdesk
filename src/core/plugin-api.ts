@@ -168,9 +168,30 @@ export type PluginApi = {
      */
     get: <Exports>(pluginId: string) => Exports;
   };
+  settings: {
+    /**
+     * The value of a setting this plugin's `plugin.json` declares: what the user chose, or the default. It
+     * always fits what `plugin.json` says, also when it was chosen for another version of the plugin.
+     */
+    get: <Value extends boolean | number | string = boolean | number | string>(name: string) => Value;
+    /** Calls `listener` when the user changes one of the plugin's settings. Returns a function that stops that. */
+    onDidChange: (listener: () => void) => () => void;
+  };
   slots: {
     /** Shows `component` as a slot entry this plugin's `plugin.json` declares. */
     render: (entryId: string, component: SlotComponent) => void;
+  };
+  /**
+   * JSON values the plugin keeps, also after a restart and in every window: 1 MB at most in all. They are in a
+   * file anyone can read, so no place for a password.
+   */
+  storage: {
+    /** What was last stored under `key`, or undefined. Store a new value instead of changing this one. */
+    get: <Value = unknown>(key: string) => Value | undefined;
+    /** Stores a value, or removes it when it is undefined. `get` gives it at once; this resolves when it is on disk. */
+    set: (key: string, value: unknown) => Promise<void>;
+    /** Calls `listener` when a value changes, in this window or another. Returns a function that stops that. */
+    onDidChange: (listener: () => void) => () => void;
   };
   views: {
     /** Shows notes as `component` in a view this plugin's `plugin.json` declares. */

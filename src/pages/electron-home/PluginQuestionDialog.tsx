@@ -75,7 +75,7 @@ export function PluginQuestionDialog({ asked, fromAgent = false, onCancel, onCon
 }
 
 function describeQuestion({ plugin: { version, files }, about }: AskedAboutPlugin) {
-  if (about === 'remove') return 'Its folder moves to the Trash.';
+  if (about === 'remove') return 'Its folder and settings move to the Trash.';
   if (about === 'reload') {
     return `Version ${files?.version} uses more than ${version}.`;
   }

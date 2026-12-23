@@ -159,6 +159,61 @@ test('starts without the user\'s plugins after one of them hangs HackDesk as it 
   await expect(page.getByRole('switch', { name: 'Reading Time' })).not.toBeChecked();
 });
 
+test('keeps a plugin\'s settings and what it stores, until it is removed', async ({ hackdesk }) => {
+  const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
+  const { page, home } = app;
+  await writePlugin(home, {
+    'plugin.json': JSON.stringify({
+      id: 'me.pomodoro', version: '0.1.0', api: '1', title: 'Pomodoro',
+      contributes: {
+        commands: [{ id: 'me.pomodoro.finish', title: 'Finish Pomodoro' }],
+        settings: {
+          minutes: { type: 'number', title: 'Minutes', default: 25, min: 5, max: 90 },
+          sound: { type: 'boolean', title: 'Play a sound', default: true },
+        },
+      },
+    }),
+    'ui.ts': `import { definePlugin } from '@hackdesk/plugin';
+      export default definePlugin((hd) => {
+        hd.settings.onDidChange(() => hd.ui.notify('Now ' + hd.settings.get('minutes') + ' minutes'));
+        hd.commands.handle('me.pomodoro.finish', async () => {
+          await hd.storage.set('done', (hd.storage.get<number>('done') ?? 0) + 1);
+          hd.ui.notify(hd.storage.get('done') + ' done, ' + hd.settings.get('minutes') + ' minutes each');
+        });
+      });`,
+  }, 'me.pomodoro');
+  const turnOn = async (current: Pick<HackDesk, 'page'>) => {
+    const settings = await openPluginsPage(current);
+    await settings.getByRole('switch', { name: 'Pomodoro' }).click();
+    await current.page.getByRole('button', { name: 'Turn On' }).click();
+    return settings;
+  };
+  const settings = await turnOn(app);
+  await expect(settings.getByLabel('Minutes')).toHaveValue('25');
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await runCommand(page, 'Finish Pomodoro');
+  await expect(page.getByText('1 done, 25 minutes each')).toBeVisible();
+
+  await openPluginsPage(app);
+  await settings.getByLabel('Search settings').fill('minutes');
+  await settings.getByRole('option', { name: /Minutes/ }).click();
+  await settings.getByLabel('Minutes').fill('50');
+  await expect(page.getByText('Now 50 minutes')).toBeVisible();
+  await expect.poll(async () => JSON.parse(await readFile(join(home, '.hackdesk/plugin-data/me.pomodoro.json'), 'utf8')) as unknown)
+    .toEqual({ settings: { minutes: 50 }, storage: { done: 1 } });
+
+  const again = await app.restart();
+  await runCommand(again.page, 'Finish Pomodoro');
+  await expect(again.page.getByText('2 done, 50 minutes each')).toBeVisible();
+  const page2 = await openPluginsPage(again);
+  await expect(page2.getByLabel('Minutes')).toHaveValue('50');
+  await page2.getByRole('button', { name: 'Remove Pomodoro' }).click();
+  await again.page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page2.getByLabel('Minutes')).toHaveCount(0);
+  await expect.poll(() => readdir(join(home, '.hackdesk/plugin-data'))).toEqual([]);
+});
+
 test('--safe-mode starts without the user\'s plugins', async ({ hackdesk }) => {
   const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
   await writePlugin(app.home, readingTime());

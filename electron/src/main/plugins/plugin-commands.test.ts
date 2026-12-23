@@ -42,7 +42,7 @@ afterEach(() => rm(home, { recursive: true, force: true, maxRetries: 10 }));
 
 function start({ askedForSafeMode = false } = {}) {
   const plugins = createUserPlugins({
-    root, home, askedForSafeMode, trashItem: (path) => rm(path, { recursive: true }), onDidChange: () => undefined, log: () => undefined,
+    root, home, askedForSafeMode, trashItem: (path) => rm(path, { recursive: true }), onDidChange: () => undefined, onDidChangeData: () => undefined, log: () => undefined,
   });
   const questions = createPluginQuestions((question) => asked.push(question));
   return {

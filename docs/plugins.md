@@ -19,7 +19,7 @@ A plugin can do anything HackDesk can, such as read and change your notes. Turn 
 
 The list of what a plugin uses comes from the plugin itself. It helps you decide; HackDesk does not enforce it.
 
-Turn a plugin off with the same switch. **Remove** moves its folder to the Trash.
+Turn a plugin off with the same switch. A plugin's own settings are on the same page. **Remove** moves its folder and settings to the Trash.
 
 ## Write a plugin
 
