@@ -39,7 +39,8 @@ You need no Node.js. For an npm package, install it in the plugin's folder. Don'
 ```text
 ~/.hackdesk/plugins/me.daily/
   plugin.json     what the plugin declares: its commands, their keys, its sections, its views, its fences, its settings
-  ui.tsx          what it does (or ui.ts); it can import other files in the folder, CSS included
+  ui.tsx          what it does in each window (or ui.ts); it can import other files in the folder, CSS included
+  main.ts         what it does without a window; a plugin has this, ui.tsx or both
   tsconfig.json   for your code editor; HackDesk doesn't use it
 ```
 
@@ -52,10 +53,10 @@ You need no Node.js. For an npm package, install it in the plugin's folder. Don'
 | `api` | `"1"`. |
 | `title` | What people see. |
 | `description` | Optional: what it does, in a sentence. |
-| `permissions` | What it uses, for the user to read before they turn it on: `notes.read`, `notes.write`, `network`, `files`, `secrets`, `shell`. |
+| `permissions` | What it uses, for the user to read before they turn it on: `notes.read`, `notes.write`, `network`, `files`, `secrets`, `shell`, `background`. |
 | `contributes` | What it adds; the rest of this page describes each part. |
 | `requires` | Other plugins it uses. |
-| `activation` | `["startup"]` runs `ui.tsx` as each window opens. Without it, that happens when something the plugin declares is first used. |
+| `activation` | `["startup"]` runs `ui.tsx` as each window opens, and `main.ts` as HackDesk starts. Without it, that happens when something the plugin declares is first used. |
 
 `ui.tsx` exports a function that gets `hd`, which is everything HackDesk offers. Every id a plugin declares starts with the plugin's own id.
 
@@ -350,6 +351,35 @@ export default definePlugin((hd) => {
 });
 ```
 
+## Work without a window
+
+`ui.tsx` runs in every window and ends with it. `main.ts` runs once, apart from the windows, and goes on while HackDesk does. It can use Node and npm packages, except those with native code. It needs a permission, or the plugin isn't built:
+
+```json
+{ "permissions": ["background"], "activation": ["startup"] }
+```
+
+```ts
+import { readdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { definePlugin } from '@hackdesk/plugin/main';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.files', async () => {
+    const files = await readdir(homedir());
+    await hd.storage.set('files', files.length);
+    hd.ui.notify(`${files.length} files in your home folder`);
+  });
+});
+```
+
+`main.ts` has `hd.commands`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`. It can't read notes yet. The types are in `plugin-main-api.d.ts`.
+
+- **Commands**: one that `ui.tsx` doesn't handle goes to `main.ts`. `hd.commands.run` runs any command. One that needs a window runs in the window used last, and fails when none is open.
+- **With `ui.tsx`**: both see the same settings and storage at once, and each can run the other's commands.
+- **With every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**.
+- **When it fails**: an error nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended. It starts again when a command needs it.
+
 ## Colors
 
 Use HackDesk's CSS variables, so a plugin fits every theme, light and dark:
@@ -423,4 +453,4 @@ Errors nobody caught are there too, with their place in your files. Don't replac
 
 ## What a plugin can't do yet
 
-A plugin runs in HackDesk's windows. It has no place for passwords, and no part that runs while every window is closed. It may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.
+A plugin has no place for passwords, and its `main.ts` can't read notes. `ui.tsx` may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.

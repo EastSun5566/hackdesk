@@ -93,9 +93,11 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
 └──────────────────────────────┘   └───────────────────────────────────┘
 ```
 
-- **`main.ts`** runs once, in a separate Node process (Electron's `utilityProcess`). A plugin that crashes or blocks
-  there doesn't freeze the window. This is where providers, file and network access, and most command handlers live.
+- **`main.ts`** runs once, in a separate Node process (Electron's `utilityProcess`), which is there only while a plugin
+  needs it. Each plugin has a thread of its own there, so one that throws or blocks stops neither HackDesk nor the other
+  plugins. This is where providers, file and network access, and work that goes on without a window live.
 - **`ui.tsx`** runs in every window. This is where views, slot components and fence renderers live.
+- The two sides share `hd.settings` and `hd.storage`, and call each other through commands. There is no other channel.
 - A plugin can have either file or both. A plugin that only adds a theme or key bindings has neither: its `plugin.json`
   is enough.
 
@@ -194,7 +196,7 @@ word-count/
 
 ```ts
 // main.ts
-import { definePlugin } from "@hackdesk/plugin";
+import { definePlugin } from "@hackdesk/plugin/main";
 
 export default definePlugin((hd) => {
   hd.commands.handle("acme.word-count.show", async () => {
@@ -329,6 +331,8 @@ stays listed, dimmed, with the reason. Until something needs more, `"note"` is t
 A command can also have a `description` and `keywords`, which the palette and Settings search, and an `icon` from a
 short list HackDesk keeps. `"category": "navigation"` lists it with those shortcuts in Settings. Built-in plugins' commands are in the same list as HackDesk's own: the menus, the leader menu,
 the palette and the shortcuts in Settings show both alike. HackDesk decides which of them its menus hold.
+
+A plugin's command goes to the handler in `ui.tsx`, or else to the one in `main.ts`.
 
 Commands run without a window too: the agent bridge, the `hackdesk` command and, later, schedules call them. A handler in
 `main.ts` must not assume a window is open; with none, `hd.ui.confirm`, `pick` and `input` fail at once with an error
@@ -478,8 +482,8 @@ v1 plugins are trusted code, like VS Code extensions and pi's extensions. We say
 installing a plugin is like installing an app.
 
 - **Permissions are disclosures in v1.** A plugin declares what it uses (`notes.read`, `notes.write`, `network`,
-  `files`, `secrets`, `shell`), and HackDesk shows that before the plugin first runs and again when an update asks for
-  more. `ui.tsx` runs in the app's own page, and `main.ts` is Node, so v1 cannot enforce these limits, and we don't claim
+  `files`, `secrets`, `shell`, `background`), and HackDesk shows that before the plugin first runs and again when an
+  update asks for more. A plugin with a `main.ts` has to declare `background`, or it isn't built. `ui.tsx` runs in the app's own page, and `main.ts` is Node, so v1 cannot enforce these limits, and we don't claim
   it does.
 - **The API never hands out the HackMD token.** This holds for every plugin, built-in ones included. The core stores the
   tokens apart from `hd.secrets`, and adds one to each request `hackdesk.hackmd` makes through `hd.proposed.hackmd`.
@@ -535,7 +539,9 @@ describe its current behaviour and fail when the behaviour is removed.
 - **Plugins in the window only, as in Obsidian.** Simpler, but a slow or crashing plugin freezes the window, and the
   window has no Node. The plugin host costs one process.
 - **A process per plugin, as in Blast and Raycast's design.** Better isolation and the model to grow into for untrusted
-  plugins, but more machinery than v1 needs.
+  plugins, but it costs more than v1 needs. In Electron 44 on Linux, a plugin took about 30 MB as a process and 10 to
+  15 MB as a thread in the shared one. A thread that throws, ends itself or never returns leaves the others alone; one that
+  runs out of memory takes the process with it, and HackDesk starts that again.
 - **WebAssembly, as in Zed.** Safe and fast, but harder for people and agents to write, and it leaves out the
   JavaScript ecosystem plugins need.
 - **Pi Roam's whole model** (objects shared across hosts, people and roles). Built for a server many people use; HackDesk
