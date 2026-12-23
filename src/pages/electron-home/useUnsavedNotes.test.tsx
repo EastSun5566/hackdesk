@@ -356,7 +356,7 @@ describe('unsaved notes shared with other windows', () => {
 
 describe('saving from a window', () => {
   const saveKey = key('home');
-  const target = { kind: 'hackmd', note: { id: 'n1', teamPath: null } } as const;
+  const target = { scheme: 'hackmd', note: { id: 'n1', teamPath: null } } as const;
   const draft = { ...base, content: 'Mine' };
 
   function setup() {

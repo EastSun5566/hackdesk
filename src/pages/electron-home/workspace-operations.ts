@@ -283,10 +283,10 @@ export function getWorkspaceOperations(
 export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string | undefined, localVaultId: string | null): SaveTarget {
   if (scope.type === 'local') {
     if (!localVaultId) throw new Error('Local Vault is still loading. Try again when it is ready.');
-    return { kind: 'new-in-vault', vaultId: localVaultId, parentPath: getLocalFolderPathFromFolderId(parentFolderId) };
+    return { scheme: 'vault', workspace: localVaultId, folder: getLocalFolderPathFromFolderId(parentFolderId) };
   }
   if (scope.type === 'history') throw new Error('Choose My Workspace or a team before creating notes.');
-  return { kind: 'new-in-hackmd', teamPath: scope.type === 'team' ? scope.teamPath : null, ...(parentFolderId ? { parentFolderId } : {}) };
+  return { scheme: 'hackmd', workspace: scope.type === 'team' ? scope.teamPath : null, folder: parentFolderId || null };
 }
 
 export function isLocalVaultNote(scope: WorkspaceScope, note: Pick<NoteSummary, 'teamPath'>) {

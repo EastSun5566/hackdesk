@@ -25,6 +25,8 @@ import type {
   HackmdRequestOptions,
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
+import { createHackmdProvider } from '../../../src/core/providers/hackmd-provider';
+import { createVaultProvider } from '../../../src/core/providers/vault-provider';
 import type {
   LocalVaultCreateFolderInput,
   LocalVaultCreateNoteInput,
@@ -1063,21 +1065,22 @@ export function registerIpcHandlers(
 
   const unsavedNotes = createUnsavedNotesWindows({
     folder: join(app.getPath('userData'), 'unsaved-notes'),
-    places: {
-      hackmd: {
+    providers: new Map([
+      ['hackmd', createHackmdProvider({
         read: ({ id, teamPath }) => getNote(id, teamPath),
         readIfChanged: ({ id, teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
         write: ({ id, teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
         create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
-      },
-      vault: {
+      })],
+      ['vault', createVaultProvider({
+        find: findLocalNoteId,
+        locate: locateLocalNote,
+        read: readLocalNote,
         write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
         create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
-        find: findLocalNoteId,
-        read: readLocalNote,
-      },
-    },
-    events: pluginHost && createSaveEvents({ listenersOf: pluginHost.listenersOf, locateNote: locateLocalNote }),
+      })],
+    ]),
+    events: pluginHost && createSaveEvents({ listenersOf: pluginHost.listenersOf }),
     log: (message, error) => writeLog('main', message, error, 'error'),
   });
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSend, (event, request: unknown) => {

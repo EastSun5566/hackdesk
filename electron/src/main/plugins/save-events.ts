@@ -1,7 +1,5 @@
-import { parseDocumentKey } from '../../../../src/core/documents/document-key';
-import type { SaveEvents, SaveRequest } from '../../../../src/core/documents/save-notes';
+import type { SaveEvents } from '../../../../src/core/documents/save-notes';
 import type { TextEdit } from '../../../../src/core/plugin-api';
-import { formatResourceUri } from '../../../../src/core/resource-uri';
 import type { NoteEvent } from '../../shared/plugin-host';
 import type { NoteEventListener } from './plugin-host';
 
@@ -22,27 +20,11 @@ function waitAtMost<T>(work: Promise<T>, ms: number) {
  * Lets the `main.ts` of plugins change a note before it is saved, and tells them after (RFC 0001, Documents).
  * One that is slow or fails never stops the save.
  */
-export function createSaveEvents({ listenersOf, locateNote }: {
+export function createSaveEvents({ listenersOf }: {
   listenersOf: (event: NoteEvent) => NoteEventListener[];
-  /** Where a Local Vault note is. */
-  locateNote: (noteId: string) => Promise<{ vaultId: string; relativePath: string } | null>;
 }): SaveEvents {
   /** How many saves in a row each start of a plugin failed at. */
   const failures = new Map<number, number>();
-
-  async function getUri({ key, target }: Pick<SaveRequest, 'key' | 'target'>) {
-    switch (target.kind) {
-      case 'hackmd':
-        return formatResourceUri({ scheme: 'hackmd', noteId: target.note.id, teamPath: target.note.teamPath ?? null });
-      case 'vault': {
-        const location = await locateNote(target.noteId);
-        return location && formatResourceUri({ scheme: 'vault', vaultId: location.vaultId, path: location.relativePath });
-      }
-      case 'new-in-hackmd':
-      case 'new-in-vault':
-        return formatResourceUri({ scheme: 'draft', draftId: parseDocumentKey(key)[1].replace(/^draft:/, '') });
-    }
-  }
 
   function count(listener: NoteEventListener, failed: boolean) {
     const inARow = failed ? (failures.get(listener.key) ?? 0) + 1 : 0;
@@ -54,11 +36,11 @@ export function createSaveEvents({ listenersOf, locateNote }: {
   }
 
   return {
-    async willSave(request, look) {
+    async willSave(getUri, look) {
       const listeners = listenersOf('will-save');
       if (listeners.length === 0) return;
       // Without one the note is gone, and the save says so.
-      const uri = await getUri(request).catch(() => null);
+      const uri = await getUri().catch(() => null);
       if (!uri) return;
 
       const end = Date.now() + LONGEST_WAIT_MS;
@@ -88,13 +70,8 @@ export function createSaveEvents({ listenersOf, locateNote }: {
       for (const { listener, failed } of asked) count(listener, failed);
     },
 
-    didSave({ text, details: { title }, note }) {
-      const listeners = listenersOf('did-save');
-      if (listeners.length === 0) return;
-      const uri = note.kind === 'vault'
-        ? formatResourceUri({ scheme: 'vault', vaultId: note.snapshot.vaultId, path: note.document.relativePath })
-        : formatResourceUri({ scheme: 'hackmd', noteId: note.document.id, teamPath: note.document.teamPath ?? null });
-      for (const { tell } of listeners) tell({ uri, title, text }).catch(() => undefined);
+    didSave(note) {
+      for (const { tell } of listenersOf('did-save')) tell(note).catch(() => undefined);
     },
   };
 }

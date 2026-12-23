@@ -164,11 +164,11 @@ function withSavedBase(draft: NoteDocumentDraft, note: DocumentSummary): NoteDoc
 }
 
 function getSaveTarget(scope: WorkspaceScope, note: DocumentSummary, { baseContent = note.content }: NoteDocumentDraft): SaveTarget {
-  if (isLocalVaultNote(scope, note)) return { kind: 'vault', noteId: note.id };
+  if (isLocalVaultNote(scope, note)) return { scheme: 'vault', note: { id: note.id, teamPath: LOCAL_VAULT_TEAM_PATH } };
   return {
-    kind: 'hackmd',
+    scheme: 'hackmd',
     note: { id: note.id, teamPath: note.teamPath ?? null },
-    ...(note.etag && note.content === baseContent ? { etag: note.etag } : {}),
+    ...(note.etag && note.content === baseContent ? { revision: note.etag } : {}),
   };
 }
 

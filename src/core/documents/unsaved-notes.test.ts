@@ -2,7 +2,7 @@ import { ChangeSet } from '@codemirror/state';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { toDocumentText } from './document';
-import type { SavedNote } from './save-notes';
+import type { SavedNote } from '../providers/note-provider';
 import { createUnsavedNotes, type SavedText, type UnsavedNotesMessage, type UnsavedNotesRequest } from './unsaved-notes';
 import { createUnsavedNotesCopy, type Draft } from './unsaved-notes-copy';
 

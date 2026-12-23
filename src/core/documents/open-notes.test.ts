@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary } from '@/lib/electron-api';
 import type { LocalDocument } from '@/lib/local-vault';
 
-import { createNoteOpener, type ReadablePlaces } from './open-notes';
+import { createHackmdProvider, type HackmdNotes } from '../providers/hackmd-provider';
+import { createVaultProvider, type VaultNotes } from '../providers/vault-provider';
+import { createNoteOpener } from './open-notes';
 import type { SaveRequest, SaveResult } from './save-notes';
 import { createUnsavedNotes } from './unsaved-notes';
 
@@ -17,14 +19,18 @@ function setup(unsaved: { key: string; text: string }[] = []) {
   const notes = createUnsavedNotes(() => undefined);
   notes.restore(unsaved.map((note, index) => ({ id: `${index}`, details: { title: 'Unsaved' }, ...note })));
   const places = {
-    hackmd: { read: vi.fn<ReadablePlaces['hackmd']['read']>(async () => ({ source: 'remote', data: { title: 'Note', content: saved.hackmd, etag: 'e1' } as DocumentSummary })) },
+    hackmd: { read: vi.fn<HackmdNotes['read']>(async () => ({ source: 'remote', data: { title: 'Note', content: saved.hackmd, etag: 'e1' } as DocumentSummary })) },
     vault: {
-      find: vi.fn<ReadablePlaces['vault']['find']>(async ({ relativePath }) => (relativePath === 'Plans/A.md' ? 'local-1' : null)),
-      read: vi.fn<ReadablePlaces['vault']['read']>(async () => ({ title: 'A', content: saved.file, revision }) as LocalDocument),
+      find: vi.fn<VaultNotes['find']>(async ({ relativePath }) => (relativePath === 'Plans/A.md' ? 'local-1' : null)),
+      read: vi.fn<VaultNotes['read']>(async () => ({ title: 'A', content: saved.file, revision }) as LocalDocument),
     },
   };
   const save = vi.fn(async (_request: SaveRequest): Promise<SaveResult> => ({ status: 'saved', saved: null }));
-  return { ...createNoteOpener({ notes, places, save }), notes, places, save, saved };
+  const providers = new Map([
+    ['hackmd', createHackmdProvider({ readIfChanged: vi.fn(), write: vi.fn(), create: vi.fn(), ...places.hackmd })],
+    ['vault', createVaultProvider({ locate: vi.fn(), write: vi.fn(), create: vi.fn(), ...places.vault })],
+  ]);
+  return { ...createNoteOpener({ notes, providers, save }), notes, places, save, saved };
 }
 
 describe('opening a note', () => {
@@ -47,7 +53,7 @@ describe('opening a note', () => {
     expect(await open(FILE)).toMatchObject({ text: 'Edited' });
   });
 
-  it.each(['draft://gone', 'vault://v/Missing.md', 'https://hackmd.io/1', ''])('says that there is no note at %j', async (uri) => {
+  it.each(['draft://gone', 'vault://v/Missing.md', 'https://hackmd.io/1', 'gist://1', ''])('says that there is no note at %j', async (uri) => {
     await expect(setup().open(uri)).rejects.toThrow(`There is no note at ${uri}.`);
   });
 
@@ -81,13 +87,13 @@ describe('editing a note', () => {
     await desk.edit(FILE, await desk.open(FILE), [{ from: 4, insert: '!' }], 'acme.a');
     expect(desk.save.mock.calls).toEqual([[{
       key: inWorkspace('plugins', 'note:personal:1'),
-      target: { kind: 'hackmd', note: { id: '1', teamPath: null }, etag: 'e1' },
+      target: { scheme: 'hackmd', note: { id: '1', teamPath: null }, revision: 'e1' },
       own: { text: '# Base\nwords', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Base\r\ntext' } },
       byPlugin: true,
     }], [{
       key: inWorkspace('plugins', 'note:__hackdesk_local_vault__:local-1'),
-      target: { kind: 'vault', noteId: 'local-1' },
-      own: { text: 'File!', details: { title: 'A', baseTitle: 'A', baseContent: 'File', baseRevision: revision } },
+      target: { scheme: 'vault', note: { id: 'local-1', teamPath: '__hackdesk_local_vault__' }, revision },
+      own: { text: 'File!', details: { title: 'A', baseTitle: 'A', baseContent: 'File' } },
       byPlugin: true,
     }]]);
   });
