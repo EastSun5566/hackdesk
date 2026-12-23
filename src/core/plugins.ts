@@ -1,10 +1,11 @@
 import type { EditorComponent } from './editor-host';
 import type { CommandHandler, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
+import type { BuiltInPluginApi, ProposedApi } from './plugin-api-proposed';
 import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
 
 /** What the app gives plugins besides what they register. */
-type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'onStop' | 'plugins' | 'proposed' | 'slots' | 'views'> & {
-  proposed: Omit<PluginApi['proposed'], 'editors'>;
+type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'onStop' | 'plugins' | 'slots' | 'views'> & {
+  proposed: Omit<ProposedApi, 'editors'>;
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
 };
@@ -243,7 +244,7 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     if (typeof offer === 'function') run.offer = offer as Run['offer'];
   }
 
-  function createApi(run: Run): PluginApi {
+  function createApi(run: Run): BuiltInPluginApi {
     const { id: pluginId, requires } = run.manifest;
     /** A plugin draws only what its own `plugin.json` declares. */
     const registerIn = (declared: { id: string }[]) => (id: string, component: unknown) => {

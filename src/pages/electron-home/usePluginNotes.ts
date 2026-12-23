@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 
-import type { LinkingNote } from '@/core/plugin-api';
+import type { LinkingNote } from '@/core/plugin-api-proposed';
 import { formatResourceUri } from '@/core/resource-uri';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { NoteBacklinksInput, NoteLinkTarget } from '@/lib/note-index';

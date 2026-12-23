@@ -12,7 +12,7 @@ import {
   type DecorationSet,
 } from '@codemirror/view';
 import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
-import type { EditorHost } from '@hackdesk/plugin';
+import type { EditorHost } from '@hackdesk/plugin/proposed';
 
 import { activeLinesChanged, getActiveLines, getFrontmatterRange, revealInitialSelection } from './hfm-decoration-ranges';
 import { getHfmDocumentIndex, hfmDocumentIndexExtension } from './hfm-document-index';

@@ -61,7 +61,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import type { AppCommand } from '@/core/plugin-api';
+import type { AppCommand } from '@/core/plugin-api-proposed';
 import {
   getActionDisabledReason,
   getActionLabel,

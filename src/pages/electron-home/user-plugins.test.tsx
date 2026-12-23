@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Toaster } from '@/components/ui/toast';
 import type { PluginApi } from '@/core/plugin-api';
+import type { BuiltInPluginApi } from '@/core/plugin-api-proposed';
 import { parsePluginManifest } from '@/core/plugin-manifest';
 import { PROVIDED_PACKAGES_KEY, type ProvidedPackage, type RunningPlugin, type RunningPlugins } from '@/lib/user-plugins';
 
@@ -60,7 +61,7 @@ describe('running the user\'s plugins in a window', () => {
       const provided = (globalThis as unknown as Record<string, Record<string, Record<string, unknown>>>)[PROVIDED_PACKAGES_KEY];
       seen.push(...packages.map((name) => Object.keys(provided[name]).length > 0));
       seen.push(provided.react.default === (await import('react')).default, provided['@codemirror/state'].EditorState === (await import('@codemirror/state')).EditorState);
-      return { default: (hd: PluginApi) => { void hd.proposed; } };
+      return { default: (hd: BuiltInPluginApi) => { void hd.proposed; } };
     });
     await vi.waitFor(() => expect(plugins.failures()).toEqual([{ plugin: 'acme.a', error: expect.stringContaining('hd.proposed') as string }]));
     expect(seen).toEqual([true, true, true, true, true]);

@@ -2,7 +2,7 @@ import { History } from 'lucide-react';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import { Toolbar, ToolbarButton } from '@/components/ui/toolbar';
-import { countWordsInText } from '@/lib/editor-status-store';
+import { countWordsInText } from '@/lib/count-words';
 import type { DocumentSummary, NoteComment, NotePermissionRole } from '@/lib/electron-api';
 import { cn } from '@/lib/utils';
 

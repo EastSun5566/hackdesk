@@ -1,4 +1,4 @@
-import { definePlugin } from '@hackdesk/plugin';
+import { definePlugin } from '@hackdesk/plugin/proposed';
 
 import type { EditorApi } from './api';
 import { addExtension } from './added-extensions';

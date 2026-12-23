@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AppCommand } from '@hackdesk/plugin';
+import type { AppCommand } from '@hackdesk/plugin/proposed';
 
 import { getPaletteItems, SHOW_PALETTE } from './items';
 

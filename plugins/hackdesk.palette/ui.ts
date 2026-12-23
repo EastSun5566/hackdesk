@@ -1,4 +1,4 @@
-import { definePlugin } from '@hackdesk/plugin';
+import { definePlugin } from '@hackdesk/plugin/proposed';
 
 import { getPaletteItems, SHOW_PALETTE } from './items';
 

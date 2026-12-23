@@ -1,4 +1,4 @@
-import { definePlugin, type LinkingNote } from '@hackdesk/plugin';
+import { definePlugin, type LinkingNote } from '@hackdesk/plugin/proposed';
 import { ArrowUpRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 

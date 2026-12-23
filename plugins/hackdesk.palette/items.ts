@@ -1,4 +1,5 @@
-import { fuzzySearch, type AppCommand, type PickItem } from '@hackdesk/plugin';
+import { fuzzySearch, type PickItem } from '@hackdesk/plugin';
+import type { AppCommand } from '@hackdesk/plugin/proposed';
 
 /** The palette's own command, which it doesn't list. */
 export const SHOW_PALETTE = 'hackdesk.palette.show';

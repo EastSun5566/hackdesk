@@ -1,7 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 
-import type { PluginApi } from '@/core/plugin-api';
+import type { ProposedApi } from '@/core/plugin-api-proposed';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { NoteLinkTarget } from '@/lib/note-index';
 
@@ -9,7 +9,7 @@ import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { OpenNoteTab } from './note-workspace';
 import { usePluginNotes } from './usePluginNotes';
 
-const provided = vi.hoisted(() => ({ notes: null as PluginApi['proposed']['notes'] | null }));
+const provided = vi.hoisted(() => ({ notes: null as ProposedApi['notes'] | null }));
 vi.mock('./plugins', () => ({
   providePluginNotes: (source: typeof provided.notes) => {
     provided.notes = source;
