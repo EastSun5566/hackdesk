@@ -238,7 +238,8 @@ This is the whole list. Anything not here is not public.
 | `hd.settings` | both | `get(key)`, `onDidChange`, for the plugin's own settings. |
 | `hd.storage` | both | JSON values that belong to the plugin and survive restarts and reloads. |
 | `hd.secrets` | main | `get`, `set`, `delete` for the plugin's own secrets, kept in the system keychain. It never reaches another plugin's secrets or the core's. |
-| `hd.plugins` | both | `get(id)`: the API another plugin exports. The plugin must be listed in `requires`. |
+| `hd.plugins` | both | `get(id)`: what another plugin offers. The plugin must be listed in `requires`. |
+| `hd.onStop` | both | `onStop(callback)`: when the plugin is turned off or reloaded, for what `hd` doesn't take away itself, such as a timer. |
 | `hd.events` | both | `on(name, handler)` for core events: `window.focus`, `tab.open`, `tab.close`, `app.quit`. |
 
 `hd.ui.pick({ title, items })` searches a list of items itself. With `items: (query) => …` the plugin decides what to
@@ -261,8 +262,21 @@ const editor = hd.plugins.get<EditorApi>("hackdesk.editor");
 editor.addExtension(myCodeMirrorExtension);
 ```
 
-What a plugin offers is what the function it gives `definePlugin` returns. HackDesk starts a required plugin before the
-plugins that need it.
+A plugin that offers something returns a function from the one it gives `definePlugin`. HackDesk calls it for each plugin
+that asks, so the offer can be undone when that plugin goes:
+
+```ts
+export default definePlugin((hd) => (user) => ({
+  addExtension(extension) {
+    const takeOut = addToEveryEditor(extension);
+    user.onStop(takeOut);
+    return takeOut;
+  },
+}));
+```
+
+HackDesk starts a required plugin before the plugins that need it. When it is reloaded they start again, and when it goes
+they are turned off.
 
 This keeps the core small, and makes dependencies visible: if the editor is replaced, HackDesk says which plugins needed
 the old one instead of letting them break.
@@ -324,7 +338,8 @@ that says so, instead of waiting.
 Plugins bind keys only in `plugin.json` (`contributes.keybindings`, with an optional `when`), never by listening for key
 events themselves. Every key goes through the core, which already ignores keys an input method is composing
 (`Process` on Linux, `isComposing` on macOS), so typing Zhuyin or Pinyin never sets off a plugin's shortcut. When two
-plugins want the same key by default, the core asks once which one gets it; the user's own bindings always win.
+commands want the same key by default, the first one has it: HackDesk's own, then the built-in plugins', then the
+others'. The second one has no key until the user gives it one in Settings; the user's own bindings always win.
 
 Settings declared in `plugin.json` (a JSON Schema with titles and descriptions) appear in Settings and its search with no
 UI code. Shortcuts the user assigns to a command that no longer exists are kept and ignored, not treated as an error.
@@ -394,13 +409,16 @@ operations on notes, folders and teams, not `request`.
 - **Startup:** HackDesk reads every `plugin.json`, then runs plugin code only when it is needed: when one of the plugin's
   commands runs, its view opens, its slot is shown, or its provider's scheme is used. `"activation": ["startup"]` runs
   code at startup, for the few plugins that need it.
-- **Building:** HackDesk bundles a plugin with esbuild and treats `@hackdesk/plugin`, React and the editor's packages as
+- **Building:** HackDesk bundles a plugin with esbuild, which it ships (about 11 MB), and treats `@hackdesk/plugin`, React and the editor's packages as
   provided by the app. Packages a plugin depends on are the plugin's to install (`npm install` in its folder); HackDesk
   never runs npm.
-- **Reload:** when a plugin's files change, HackDesk builds it, removes everything the old version registered, and loads
-  the new one. Open views of the plugin mount again with their saved state. Documents and unsaved text are not touched.
-- **Failure:** a plugin that fails to build, load or activate is turned off for this run and listed with its error on
-  the Plugins page. Other plugins keep working. `hackdesk --safe-mode` starts with built-in plugins only.
+- **Reload:** `hackdesk plugin apply` or the Reload button on the Plugins page builds the plugin, removes everything the
+  old version registered, and loads the new one. HackDesk doesn't watch the files, so a half-written plugin never runs.
+  Open views of the plugin mount again with their saved state. Documents and unsaved text are not touched. When the new
+  version doesn't build, the old one stays.
+- **Failure:** a plugin that fails to load or start is listed with its error on the Plugins page, and what it declares says
+  so in its place. Other plugins keep working. `hackdesk --safe-mode` starts with built-in plugins only, and so does the
+  next start after HackDesk crashed while it was starting.
 - **Off and removed:** a plugin that is turned off keeps its settings, storage and secrets, so turning it on again
   restores it. Removing a plugin asks whether to delete them too.
 
@@ -411,7 +429,7 @@ The `hackdesk` command gets a `plugin` group, and the skill HackDesk installs fo
 ```text
 hackdesk plugin new <id> [--with main,ui]   make a plugin folder from the template
 hackdesk plugin check [<id>]                check plugin.json and types without running anything
-hackdesk plugin apply [<id>]                build and reload; print each error as file:line:column
+hackdesk plugin apply [<id>]                check, build and reload; print each error as file:line:column
 hackdesk plugin list | on <id> | off <id>   list plugins, turn one on or off
 hackdesk plugin remove <id>                 remove a plugin; asks whether to delete its data
 hackdesk plugin logs <id>                   the plugin's recent log and errors
@@ -435,8 +453,10 @@ HackDesk: "Auto-update front matter" wants to change note text. Allow / Don't al
 
 Rules for this loop:
 
-- Every apply of a user plugin is committed to a Git repository in `~/.hackdesk/plugins`, so `rollback` always works
-  and people can see what an agent changed.
+- Every apply of a user plugin first keeps a copy of the version that was running, so `rollback` always works and people
+  can see what an agent changed. These are plain folders: not everyone has Git, and a plugin's folder may be a
+  repository of its own.
+- HackDesk ships the TypeScript compiler (about 27 MB), so an agent gets type errors on a machine without Node.
 - With Agent access on, the agent bridge lists commands (`GET /v1/commands`) and runs them (`POST /v1/commands/<id>`)
   with arguments checked against their schema. Every command, built-in or not, is then an agent tool.
 
@@ -455,7 +475,7 @@ installing a plugin is like installing an app.
   malicious plugin: `main.ts` is Node running as the user.
 - **Note content never runs code.** No note, shared or local, can install or run a plugin. Installing takes an explicit
   action in Settings or the `hackdesk` command.
-- **Later:** stronger isolation for plugins we don't trust. Options: Node's permission model for the plugin host, and
+- **Later:** stronger isolation for plugins we don't trust, such as a process of its own under the system's sandbox, and
   widgets in sandboxed iframes using the MCP Apps format (`ui://` resources), which would also let HackDesk show the
   interfaces MCP servers provide.
 
@@ -474,8 +494,7 @@ The same notes open on hackmd.io, so plugins may change how a note looks in Hack
 - `@hackdesk/plugin` holds the types and `definePlugin`. `plugin.json` names the major API version (`"api": "1"`).
 - Within `v1`, nothing is removed or changed incompatibly. A breaking change is `v2`, and HackDesk keeps loading `v1`
   plugins for at least two minor releases after `v2` ships.
-- Proposed API lives under `hd.proposed`. Built-in plugins can use it in every build; other plugins can use it only in
-  development builds. `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
+- Proposed API lives under `hd.proposed`. Only built-in plugins can use it. `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
 
 ## Plan
 
@@ -488,8 +507,11 @@ describe its current behaviour and fail when the behaviour is removed.
 3. **The editor as a plugin.** Rewrite the editor around the document service as `hackdesk.editor`, with fence
    renderers in `hackdesk.markdown` and `addExtension` for other plugins. This is where a second view (an outline or a
    board) proves the model.
-4. **User plugins and the agent loop.** The user plugin folder, the plugin host, reload, the Plugins page, safe mode,
-   `hackdesk plugin …`, rollback. The tray becomes a plugin here, since it needs the plugin host.
+4. **User plugins and the agent loop.** In two phases:
+   1. Plugins with a `ui.tsx`: plugins that come and go while HackDesk runs, the user plugin folder, the Plugins page,
+      safe mode, `hackdesk plugin …`, rollback; then `hd.settings`, `hd.storage` and the `statusBar` slot.
+   2. The plugin host, which runs `main.ts`: documents move to the main process, every command becomes an agent tool, and
+      the tray becomes a plugin. We use the first phase for a while before settling the details of this one.
 5. **Workspaces as providers.** `hackdesk.hackmd` and `hackdesk.vault` as providers and sidebar panels.
 6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
    outside plugins.
@@ -514,6 +536,6 @@ describe its current behaviour and fail when the behaviour is removed.
    matches what people expect when they switch views; it fits better once documents live in the main process.
 2. **The UI kit.** Which components does `@hackdesk/plugin/ui` export in v1? Few is easier to keep stable.
 3. **Plugin sources.** When do npm and Git sources (`npm:`, `git:`, as in pi) come, and do they need a review step?
-4. **Isolation.** Is Node's permission model usable in Electron's `utilityProcess`, so that `files` and `network` can be
-   enforced for `main.ts`?
+4. **Isolation.** How can `files` and `network` be enforced for `main.ts`? Node's permission model can't do it: in
+   Electron 44, a `utilityProcess` started with `--permission` still read any file and started programs (tried on Linux).
 5. **Windows paths.** `%USERPROFILE%\.hackdesk\plugins` to match the agent bridge, or the app data folder?

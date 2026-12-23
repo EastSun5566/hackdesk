@@ -16,7 +16,7 @@ import type { Fence } from '@hackdesk/plugin';
 
 import { activeLinesChanged, getActiveLines, getFrontmatterRange, revealInitialSelection } from './hfm-decoration-ranges';
 import { ensureFontAwesomeCss, resolveEmojiShortcode } from './emoji-and-icons';
-import { fenceRenderers, MATH_LANGUAGE, parseFenceOpening, type FenceRenderers } from './fence-renderers';
+import { fenceRenderers, MATH_LANGUAGE, parseFenceOpening, type FenceRenderer, type FenceRenderers } from './fence-renderers';
 import { findInlineMath } from './inline-math';
 import { treeGrowthEffect } from './tree-progress';
 
@@ -92,17 +92,16 @@ class FontAwesomeIconWidget extends WidgetType {
 }
 
 /** CodeMirror puts a widget in the page right after it asks for its DOM; a renderer may measure, so it waits for that. */
-async function renderFence(renderers: FenceRenderers, language: string, fence: Fence, element: HTMLElement) {
+async function renderFence(renderer: FenceRenderer, fence: Fence, element: HTMLElement) {
   await Promise.resolve();
-  await renderers.render(language, fence, element);
+  await renderer.render(fence, element);
 }
 
 /** A fence as what a plugin shows for its language. */
 class FenceWidget extends WidgetType {
   constructor(
-    private readonly renderers: FenceRenderers,
+    private readonly renderer: FenceRenderer,
     private readonly language: string,
-    private readonly title: string,
     private readonly fence: Fence,
     private readonly sourceFrom: number,
   ) {
@@ -110,7 +109,8 @@ class FenceWidget extends WidgetType {
   }
 
   eq(other: FenceWidget): boolean {
-    return other.language === this.language
+    return other.renderer === this.renderer
+      && other.language === this.language
       && other.fence.text === this.fence.text
       && other.fence.info === this.fence.info
       && other.sourceFrom === this.sourceFrom;
@@ -128,14 +128,14 @@ class FenceWidget extends WidgetType {
 
     const pending = document.createElement('div');
     pending.className = 'cm-hackmd-rich-render-pending';
-    pending.textContent = `Rendering ${this.title}...`;
+    pending.textContent = `Rendering ${this.renderer.title}...`;
     const body = document.createElement('div');
     body.className = 'cm-hackmd-rich-render-body';
     wrap.append(pending, body);
 
-    void renderFence(this.renderers, this.language, this.fence, body)
+    void renderFence(this.renderer, this.fence, body)
       .catch((error: unknown) => {
-        body.textContent = error instanceof Error ? error.message : `Unable to render ${this.title}.`;
+        body.textContent = error instanceof Error ? error.message : `Unable to render ${this.renderer.title}.`;
         wrap.classList.add('cm-hackmd-rich-render-error');
       })
       .finally(() => {
@@ -155,7 +155,7 @@ class FenceWidget extends WidgetType {
 /** Math within a line of text. */
 class InlineMathWidget extends WidgetType {
   constructor(
-    private readonly renderers: FenceRenderers,
+    private readonly renderer: FenceRenderer,
     private readonly source: string,
     private readonly sourceFrom: number,
     /** `$$…$$` within a line: display math, centred on a row of its own as HackMD shows it. */
@@ -165,7 +165,7 @@ class InlineMathWidget extends WidgetType {
   }
 
   eq(other: InlineMathWidget): boolean {
-    return other.source === this.source && other.sourceFrom === this.sourceFrom && other.display === this.display;
+    return other.renderer === this.renderer && other.source === this.source && other.sourceFrom === this.sourceFrom && other.display === this.display;
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -178,7 +178,7 @@ class InlineMathWidget extends WidgetType {
     const body = document.createElement('span');
     wrap.append(pending, body);
 
-    void renderFence(this.renderers, MATH_LANGUAGE, { text: this.source, info: '', display: this.display }, body)
+    void renderFence(this.renderer, { text: this.source, info: '', display: this.display }, body)
       .catch(() => {
         body.textContent = this.source;
         wrap.classList.add('cm-hackmd-rich-render-error');
@@ -212,7 +212,8 @@ const richPreviewField = StateField.define<RichPreview>({
   },
   update(preview, transaction) {
     const treeGrew = transaction.effects.some((effect) => effect.is(treeGrowthEffect));
-    if (transaction.docChanged || treeGrew) {
+    const renderersChanged = transaction.startState.facet(fenceRenderers) !== transaction.state.facet(fenceRenderers);
+    if (transaction.docChanged || treeGrew || renderersChanged) {
       const all = buildRichPreviewDecorations(transaction.state);
       return { all, shown: hideActiveWidgets(all, transaction.state) };
     }
@@ -277,9 +278,8 @@ function getFenceDecoration(state: EditorState, from: number, to: number): Range
   const startLine = state.doc.lineAt(from);
   const endLine = state.doc.lineAt(Math.max(from, to - 1));
   const opening = parseFenceOpening(startLine.text);
-  const renderers = state.facet(fenceRenderers);
-  const title = opening && renderers.title(opening.language);
-  if (!title) return null;
+  const renderer = opening && state.facet(fenceRenderers).get(opening.language);
+  if (!renderer) return null;
 
   const contentLines: string[] = [];
   for (let lineNumber = startLine.number + 1; lineNumber <= endLine.number; lineNumber += 1) {
@@ -293,7 +293,7 @@ function getFenceDecoration(state: EditorState, from: number, to: number): Range
   const fence = { text: contentLines.join('\n'), info: opening.info.trim(), display: true };
   return Decoration.replace({
     block: true,
-    widget: new FenceWidget(renderers, opening.language, title, fence, startLine.from),
+    widget: new FenceWidget(renderer, opening.language, fence, startLine.from),
   }).range(startLine.from, endLine.to);
 }
 
@@ -302,9 +302,8 @@ function addDollarMathBlocks(
   fencedLineNumbers: ReadonlySet<number>,
   ranges: Array<Range<Decoration>>,
 ) {
-  const renderers = state.facet(fenceRenderers);
-  const title = renderers.title(MATH_LANGUAGE);
-  if (!title) return;
+  const renderer = state.facet(fenceRenderers).get(MATH_LANGUAGE);
+  if (!renderer) return;
 
   let opener: { from: number; to: number } | null = null;
   let lineNumber = 0;
@@ -331,7 +330,7 @@ function addDollarMathBlocks(
     if (source.trim().length > 0) {
       ranges.push(Decoration.replace({
         block: true,
-        widget: new FenceWidget(renderers, MATH_LANGUAGE, title, { text: source, info: '', display: true }, opener.from),
+        widget: new FenceWidget(renderer, MATH_LANGUAGE, { text: source, info: '', display: true }, opener.from),
       }).range(opener.from, lineFrom + text.length));
     }
 
@@ -344,8 +343,7 @@ function addInlineWidgets(
   fencedLineNumbers: ReadonlySet<number>,
   ranges: Array<Range<Decoration>>,
 ) {
-  const renderers = state.facet(fenceRenderers);
-  const hasMath = renderers.title(MATH_LANGUAGE) !== null;
+  const mathRenderer = state.facet(fenceRenderers).get(MATH_LANGUAGE);
   let lineNumber = 0;
   let from = 0;
   for (const text of state.doc.iterLines()) {
@@ -359,7 +357,7 @@ function addInlineWidgets(
     // Each pattern needs its delimiter; most lines have none of them.
     if (text.includes(':')) addEmojiWidgets(text, lineFrom, ranges);
     if (text.includes('<')) addFontAwesomeWidgets(text, lineFrom, ranges);
-    if (hasMath && text.includes('$')) addInlineMathWidgets(renderers, text, lineFrom, ranges);
+    if (mathRenderer && text.includes('$')) addInlineMathWidgets(mathRenderer, text, lineFrom, ranges);
   }
 }
 
@@ -396,10 +394,10 @@ function addFontAwesomeWidgets(text: string, lineFrom: number, ranges: Array<Ran
   }
 }
 
-function addInlineMathWidgets(renderers: FenceRenderers, text: string, lineFrom: number, ranges: Array<Range<Decoration>>) {
+function addInlineMathWidgets(renderer: FenceRenderer, text: string, lineFrom: number, ranges: Array<Range<Decoration>>) {
   for (const match of findInlineMath(text)) {
     ranges.push(Decoration.replace({
-      widget: new InlineMathWidget(renderers, match.source, lineFrom + match.from, match.display),
+      widget: new InlineMathWidget(renderer, match.source, lineFrom + match.from, match.display),
     }).range(lineFrom + match.from, lineFrom + match.to));
   }
 }

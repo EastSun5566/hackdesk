@@ -3,10 +3,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Toggle } from '@/components/ui/toggle';
-import { ELECTRON_ACTIONS, getResolvedActionShortcut, resolveWorkbenchShortcut } from '@/lib/electron-actions';
+import { getResolvedActionShortcut, resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 import { displayShortcutConfig } from '@/lib/keyboard-shortcuts';
 import { WIDGET_KEYS } from '@/lib/key-hints';
+import { usePluginContributions } from './plugins';
 import type { ElectronFocusZone } from './useElectronFocusZones';
 const REGION_NAMES: Record<ElectronFocusZone, string> = { navigator: 'Sidebar', tabs: 'Tabs', editor: 'Editor', inspector: 'Note Details' };
 
@@ -26,7 +27,7 @@ export function KeyboardShortcutsDialog({ open, region, returnFocus, shortcuts, 
   const [currentOnly, setCurrentOnly] = useState(true);
   const scope = region === 'tabs' ? 'editor' : region;
   const matches = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
-  const actions = ELECTRON_ACTIONS.filter(action => (!currentOnly || !action.scope || action.scope === 'global' || action.scope === scope || (scope === 'navigator' && action.scope === 'workspace'))
+  const actions = usePluginContributions().actions.filter(action => (!currentOnly || !action.scope || action.scope === 'global' || action.scope === scope || (scope === 'navigator' && action.scope === 'workspace'))
     && matches([action.label, action.description, ...action.keywords, getResolvedActionShortcut(action.id, shortcuts, platform, characterShortcutsEnabled) ?? ''].join(' ')));
   const widgets = WIDGET_KEYS.filter(item => (!currentOnly || item.region === region) && matches(`${item.label} ${item.description} ${item.keys}`));
 

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultSettings } from '@/lib/settings';
 
+import { plugins } from './plugins';
 import {
   renderSettingsDialog,
 } from './SettingsDialog.test-utils';
@@ -45,6 +46,21 @@ describe('SettingsDialog: shortcuts and updates', () => {
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
     expect(onSave).toHaveBeenCalledWith({ title: 'HackDesk', shortcuts: {}, keyboardNavigation: { characterShortcutsEnabled: true, keyHintsVisible: false } });
+  });
+
+  it('lists the command of a plugin while it is there', () => {
+    renderSettingsDialog({ initialTab: 'shortcuts' });
+    act(() => plugins.add([{
+      folder: 'acme.board',
+      manifest: {
+        id: 'acme.board', version: '1.0.0', api: '1', title: 'Board',
+        contributes: { commands: [{ id: 'acme.board.tidy', title: 'Tidy Board' }] },
+      },
+      builtIn: false,
+    }]));
+    expect(screen.getByText('Tidy Board')).toBeInTheDocument();
+    act(() => plugins.remove('acme.board'));
+    expect(screen.queryByText('Tidy Board')).toBeNull();
   });
 
   it('saves character navigation at once', async () => {

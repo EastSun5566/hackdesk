@@ -31,7 +31,7 @@ import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getLocalVaults, getLocalWorkspaces } from '@/lib/settings';
 
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
-import { runPluginCommand } from './electron-home/built-in-plugins';
+import { runPluginCommand } from './electron-home/plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { usePluginNotes } from './electron-home/usePluginNotes';
 import { usePluginWorkbench } from './electron-home/usePluginWorkbench';

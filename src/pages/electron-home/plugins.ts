@@ -1,0 +1,163 @@
+import { lazy, useSyncExternalStore } from 'react';
+
+import { toast } from '@/components/ui/toast';
+import type { EditorHost } from '@/core/editor-host';
+import type { PluginApi, ViewComponent } from '@/core/plugin-api';
+import { createPlugins, type PluginFence, type PluginSlot, type PluginViewEntry } from '@/core/plugins';
+import { getDesktopAPI } from '@/lib/desktop-api';
+import { getElectronActions, setPluginsWithActions } from '@/lib/electron-actions';
+import { sanitizeFileName } from '@/lib/electron-note-portability';
+
+/** Something the workspace on screen provides, until the function `provide` returns is called. */
+function fromWorkspace<T>() {
+  let current: T | null = null;
+  return {
+    get: () => current,
+    provide: (source: T) => {
+      current = source;
+      return () => {
+        if (current === source) current = null;
+      };
+    },
+  };
+}
+
+const documents = fromWorkspace<PluginApi['documents']>();
+const notes = fromWorkspace<PluginApi['proposed']['notes']>();
+const workbench = fromWorkspace<{
+  pick: PluginApi['ui']['pick'];
+  listCommands: PluginApi['proposed']['commands']['list'];
+  /** Runs one of HackDesk's own commands. Throws when there is none with this id. */
+  runCommand: (commandId: string, args?: unknown) => void;
+}>();
+export const providePluginDocuments = documents.provide;
+export const providePluginNotes = notes.provide;
+export const providePluginWorkbench = workbench.provide;
+
+/** This window's plugins. */
+export const plugins = createPlugins({
+  documents: {
+    active: () => documents.get()?.active() ?? null,
+    open: async (uri) => {
+      const source = documents.get();
+      if (!source) throw new Error('No workspace is open.');
+      return source.open(uri);
+    },
+  },
+  ui: {
+    notify: (message, options) => {
+      toast.success(message, options);
+    },
+    pick: async (options) => {
+      const source = workbench.get();
+      if (!source) throw new Error('No workspace is open.');
+      return source.pick(options);
+    },
+  },
+  runAppCommand: async (commandId, args) => {
+    const source = workbench.get();
+    if (!source) throw new Error('No workspace is open.');
+    source.runCommand(commandId, args);
+  },
+  proposed: {
+    commands: {
+      list: () => workbench.get()?.listCommands() ?? [],
+    },
+    files: {
+      save: async ({ name, text, filters }) => {
+        const api = getDesktopAPI();
+        if (!api) throw new Error('Files can only be saved in the desktop app.');
+        const extension = filters[0]?.extensions[0];
+        const fileName = sanitizeFileName(name);
+        return api.app.saveTextFile({
+          defaultFileName: extension ? `${fileName}.${extension}` : fileName,
+          content: text,
+          filters,
+        });
+      },
+    },
+    notes: {
+      backlinks: async (uri) => {
+        const source = notes.get();
+        if (!source) throw new Error('No workspace is open.');
+        return source.backlinks(uri);
+      },
+    },
+  },
+});
+
+const code = import.meta.glob('/plugins/*/ui.{ts,tsx}');
+/** The plugins in this repository's `plugins/` folder, bundled with the app. */
+plugins.add(Object.entries(import.meta.glob('/plugins/*/plugin.json', { eager: true, import: 'default' })).map(([path, manifest]) => {
+  const root = path.slice(0, -'/plugin.json'.length);
+  return { folder: root.slice('/plugins/'.length), manifest, builtIn: true, load: code[`${root}/ui.ts`] ?? code[`${root}/ui.tsx`] };
+}));
+
+for (const failure of plugins.failures()) {
+  console.error(`Built-in plugin ${failure.plugin} failed to load: ${failure.error}`);
+}
+
+/** Runs a plugin's command and shows the error when it fails. */
+export function runPluginCommand(commandId: string, args?: unknown) {
+  plugins.runCommand(commandId, args).catch((error: unknown) => {
+    toast.error(error instanceof Error ? error.message : `Could not run ${commandId}.`);
+  });
+}
+
+/** Makes something for each entry, and the same thing again for an entry whose plugin did not change. */
+function forEachEntry<Entry extends { key: string }, Made>(make: (entry: Entry) => Made) {
+  let made = new Map<string, Made>();
+  return (entries: Entry[]) => {
+    made = new Map(entries.map((entry) => [entry.key, made.get(entry.key) ?? make(entry)]));
+    return [...made.values()];
+  };
+}
+
+type Fences = EditorHost['fences'];
+export type DocumentViewEntry = PluginViewEntry & { Component: ViewComponent };
+
+const listSections = forEachEntry((slot: PluginSlot) => ({
+  ...slot,
+  Component: lazy(async () => ({ default: await slot.load() })),
+}));
+const listViews = forEachEntry((view: PluginViewEntry): DocumentViewEntry => ({
+  ...view,
+  Component: lazy(async () => ({ default: await view.load() })),
+}));
+const listFences = forEachEntry(({ id, title, load }: PluginFence): [string, NonNullable<ReturnType<Fences['get']>>] => [id, {
+  title,
+  render: async (fence, element) => {
+    const render = await load();
+    await render(fence, element);
+  },
+}]);
+
+/** What plugins add to the window. A plugin's code loads when something it adds is first shown. */
+function listContributions() {
+  setPluginsWithActions(plugins.manifests());
+  return {
+    /** HackDesk's own commands and the plugins'. */
+    actions: getElectronActions(),
+    /** The sections of Note Details. */
+    detailsSections: listSections(plugins.slots()),
+    /** The views for notes, besides the editor. */
+    documentViews: listViews(plugins.views()),
+    /** The code fences that are shown as something else, by language. */
+    fences: new Map(listFences(plugins.fences())) as Fences,
+  };
+}
+
+let contributions = listContributions();
+plugins.onDidChange(() => { contributions = listContributions(); });
+
+/** What plugins add to the window now; draws the component again when plugins come or go. */
+export function usePluginContributions() {
+  return useSyncExternalStore(plugins.onDidChange, () => contributions);
+}
+
+/** The editor notes open in. Its plugin's code loads with the first note. */
+export const NoteEditorComponent = lazy(async () => {
+  const [editor] = plugins.editors();
+  if (!editor) throw new Error('No plugin has an editor.');
+  return { default: await editor.load() };
+});

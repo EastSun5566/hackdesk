@@ -6,7 +6,7 @@ import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { getNoteResourceUri, getTabResourceUri, type LocalNoteLocation } from './agent-editor-snapshot';
-import { providePluginDocuments } from './built-in-plugins';
+import { providePluginDocuments } from './plugins';
 import { isDraftNoteTab, type NoteIdentity, type OpenNoteTab } from './note-workspace';
 import type { useWorkbenchDocuments } from './useWorkbenchDocuments';
 

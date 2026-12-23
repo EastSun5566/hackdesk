@@ -34,7 +34,7 @@ export function getRichPreviewSourceRanges(state: EditorState): RichPreviewSourc
       }
 
       const opening = parseFenceOpening(startLine.text);
-      if (opening && renderers.title(opening.language) !== null) {
+      if (opening && renderers.has(opening.language)) {
         ranges.push({
           from: startLine.from,
           kind: 'fence',
@@ -45,7 +45,7 @@ export function getRichPreviewSourceRanges(state: EditorState): RichPreviewSourc
     },
   });
 
-  if (renderers.title(MATH_LANGUAGE) !== null) addDollarMathBlockRanges(state, fencedLineNumbers, ranges);
+  if (renderers.has(MATH_LANGUAGE)) addDollarMathBlockRanges(state, fencedLineNumbers, ranges);
   addTableRanges(state, ranges);
   addImageRanges(state, ranges);
 

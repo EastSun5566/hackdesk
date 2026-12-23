@@ -33,12 +33,12 @@ export type EditorHost = {
   theme: ResolvedThemeMode;
   /** Whether a note that opens takes typing at once. */
   focusOnOpen: boolean;
-  /** What draws code fences and math. */
-  fences: {
-    /** The title of what a language is shown as, or null when it stays code. */
-    title: (language: string) => string | null;
-    render: (language: string, fence: Fence, element: HTMLElement) => Promise<void>;
-  };
+  /** What draws code fences and math, by language. A language that isn't here stays code. */
+  fences: ReadonlyMap<string, {
+    /** What the fence is shown as, such as "Mermaid". */
+    title: string;
+    render: (fence: Fence, element: HTMLElement) => Promise<void>;
+  }>;
   /** Where to load an image from, given how the note writes it; null for one HackDesk doesn't load. */
   imageUrl: (source: string) => string | null;
   /** What HackDesk itself attaches, as the editor opens: later changes to this list do nothing. */

@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
+import { plugins } from './plugins';
 
 function fixture(extra = {}) {
   return render(<KeyboardShortcutsDialog open region="tabs" returnFocus={null} platform="darwin" characterShortcutsEnabled onOpenChange={vi.fn()} onCustomize={vi.fn()} {...extra} />);
@@ -26,5 +27,23 @@ describe('keyboard shortcuts help', () => {
     expect(screen.getAllByText('Disabled').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Customize in Settings' }));
     expect(onCustomize).toHaveBeenCalledOnce();
+  });
+  it('lists the command of a plugin while it is there', () => {
+    fixture();
+    fireEvent.click(screen.getByRole('button', { name: 'All Actions' }));
+    act(() => plugins.add([{
+      folder: 'acme.board',
+      manifest: {
+        id: 'acme.board', version: '1.0.0', api: '1', title: 'Board',
+        contributes: {
+          commands: [{ id: 'acme.board.tidy', title: 'Tidy Board' }],
+          keybindings: [{ command: 'acme.board.tidy', key: 'mod+alt+8' }],
+        },
+      },
+      builtIn: false,
+    }]));
+    expect(screen.getByText('Tidy Board').closest('li')).toHaveTextContent('⌥⌘8');
+    act(() => plugins.remove('acme.board'));
+    expect(screen.queryByText('Tidy Board')).toBeNull();
   });
 });

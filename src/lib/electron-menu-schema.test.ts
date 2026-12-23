@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { ELECTRON_ACTIONS } from './electron-actions';
+import { getElectronActions } from './electron-actions';
 import { ELECTRON_MENU_SCHEMA } from './electron-menu-schema';
 
-const KNOWN_ACTION_IDS = new Set(ELECTRON_ACTIONS.map((action) => action.id));
+const KNOWN_ACTION_IDS = new Set(getElectronActions().map((action) => action.id));
 
 describe('electron menu schema', () => {
   it('references only real actions, without duplicates', () => {

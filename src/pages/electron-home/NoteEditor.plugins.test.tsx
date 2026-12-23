@@ -1,12 +1,15 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import type { PluginApi } from '@/core/plugin-api';
 import { loadEditor } from '@/test/load-editor';
 
+import type { EditorApi } from '../../../plugins/hackdesk.editor/api';
 import { addExtension } from '../../../plugins/hackdesk.editor/added-extensions';
 import { NoteEditor } from './NoteEditor';
+import { plugins, runPluginCommand, usePluginContributions } from './plugins';
 
 beforeAll(loadEditor);
 
@@ -43,5 +46,61 @@ describe('what plugins add to the editor', () => {
     expect(tabSizes()).toEqual([5]);
     act(() => { removals[0](); removals[1](); });
     expect(tabSizes()).toEqual([4]);
+  });
+});
+
+describe('a plugin that comes and goes while a note is open', () => {
+  afterEach(() => act(() => plugins.remove('acme.a')));
+
+  function add(contributes: object, setup: (hd: PluginApi) => void) {
+    act(() => plugins.add([{
+      folder: 'acme.a',
+      manifest: { id: 'acme.a', version: '1.0.0', api: '1', title: 'A', requires: ['hackdesk.editor'], contributes },
+      builtIn: false,
+      load: async () => ({ default: setup }),
+    }]));
+  }
+
+  it('leaves what other plugins show as it is', () => {
+    const { result } = renderHook(usePluginContributions);
+    const { detailsSections: [backlinks], documentViews: [view], fences } = result.current;
+    add({}, () => undefined);
+    expect(result.current.detailsSections[0]).toBe(backlinks);
+    expect(result.current.documentViews[0]).toBe(view);
+    expect(result.current.fences.get('mermaid')).toBe(fences.get('mermaid'));
+    expect(fences.get('mermaid')?.title).toBe('Mermaid');
+  });
+
+  it('takes what it added to the editor with it', async () => {
+    render(<NoteEditor value="# One" onChange={vi.fn()} />);
+    const addTabSize = (size: number) => add({ commands: [{ id: 'acme.a.run', title: 'Run' }] }, (hd) => {
+      hd.commands.handle('acme.a.run', () => {
+        hd.plugins.get<EditorApi>('hackdesk.editor').addExtension(EditorState.tabSize.of(size));
+      });
+    });
+    addTabSize(7);
+    runPluginCommand('acme.a.run');
+    await vi.waitFor(() => expect(tabSizes()).toEqual([7]));
+    addTabSize(5);
+    expect(tabSizes()).toEqual([4]);
+    runPluginCommand('acme.a.run');
+    await vi.waitFor(() => expect(tabSizes()).toEqual([5]));
+    act(() => plugins.remove('acme.a'));
+    expect(tabSizes()).toEqual([4]);
+  });
+
+  it('has its fences drawn, and shown as code again', async () => {
+    render(<NoteEditor value={'end\n\n```chart\n1\n```'} onChange={vi.fn()} />);
+    expect(views()[0].dom).toHaveTextContent('1');
+    const addChart = (text: string) => add({ fences: [{ language: 'chart', title: 'Chart' }] }, (hd) => {
+      hd.markdown.fences.register('chart', (_fence, element) => { element.textContent = text; });
+    });
+    addChart('a chart');
+    await vi.waitFor(() => expect(views()[0].dom).toHaveTextContent('a chart'));
+    addChart('a better chart');
+    await vi.waitFor(() => expect(views()[0].dom).toHaveTextContent('a better chart'));
+    act(() => plugins.remove('acme.a'));
+    expect(views()[0].dom).not.toHaveTextContent('chart a');
+    expect(views()[0].dom.querySelector('.cm-hackmd-rich-block')).toBeNull();
   });
 });

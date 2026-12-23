@@ -7,7 +7,7 @@ import type { DocumentSummary, NoteComment, NotePermissionRole } from '@/lib/ele
 import { cn } from '@/lib/utils';
 
 import { ToolbarIconButton } from './interaction-primitives';
-import { detailsSections } from './built-in-plugins';
+import { usePluginContributions } from './plugins';
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { CommentsSection } from './NoteComments';
 import { PluginSection } from './PluginSection';
@@ -66,17 +66,19 @@ function NoteDetailsPanel({
     [commentsQuery.data],
   );
 
+  const { detailsSections } = usePluginContributions();
   const pluginSections = uri ? detailsSections : [];
   const [pluginCounts, setPluginCounts] = useState<Record<string, number>>({});
-  const setPluginCount = useCallback((id: string, count: number) => {
-    setPluginCounts((counts) => ({ ...counts, [id]: count }));
+  const setPluginCount = useCallback((key: string, count: number) => {
+    setPluginCounts((counts) => ({ ...counts, [key]: count }));
   }, []);
   const sections = [
     ...(hasComments ? [{ id: COMMENTS, title: 'Comments', count: openCommentCount }] : []),
-    ...pluginSections.map(({ id, title }) => ({ id, title, count: pluginCounts[id] })),
+    ...pluginSections.map(({ key, id, title }) => ({ id, title, count: pluginCounts[key] })),
   ];
 
-  const [selected, setSelected] = useState(sections[0]?.id);
+  const [chosen, setSelected] = useState(sections[0]?.id);
+  const selected = sections.some(({ id }) => id === chosen) ? chosen : sections[0]?.id;
   const scrollRegionRef = useRef<HTMLDivElement>(null);
   const idPrefix = useId();
 
@@ -175,11 +177,11 @@ function NoteDetailsPanel({
             onRevealComment={actions.onRevealComment}
           />
         ) : null}
-        {uri ? pluginSections.map(({ id, title, Component }) => (
+        {uri ? pluginSections.map(({ key, id, title, Component }) => (
           <PluginSection
-            // Another note, or the same one after its file moved, starts the section again.
-            key={`${id} ${uri}`}
-            id={id}
+            // Another note, the same one after its file moved, or a reloaded plugin starts the section again.
+            key={`${key} ${uri}`}
+            countKey={key}
             domId={`${idPrefix}${id}`}
             title={title}
             Component={Component}

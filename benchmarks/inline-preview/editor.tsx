@@ -25,7 +25,7 @@ function createHost(mode: EditorHost['mode'], text: string): EditorHost {
     findKeys: ['Mod-f'],
     theme: 'dark',
     focusOnOpen: true,
-    fences: { title: () => null, render: async () => undefined },
+    fences: new Map(),
     imageUrl: (source) => (/^https?:/.test(source) ? source : null),
     extensions: [],
     connect: () => ({ text, edit: () => undefined, close: () => undefined }),

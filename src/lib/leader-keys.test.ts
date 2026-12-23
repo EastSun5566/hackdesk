@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ELECTRON_ACTIONS, type ElectronActionContext } from './electron-actions';
+import { getElectronActions, type ElectronActionContext } from './electron-actions';
 import { getLeaderLevel, leaderSequences } from './leader-keys';
 
 const actionContext = {
@@ -16,7 +16,7 @@ const options = { actionContext, shortcuts: undefined, platform: 'darwin', chara
 describe('leader keys', () => {
   it('runs each action from one sequence, none a prefix of another, all real actions', () => {
     const sequences = leaderSequences();
-    const ids = new Set(ELECTRON_ACTIONS.map(action => action.id));
+    const ids = new Set(getElectronActions().map(action => action.id));
     expect(sequences.every(([, id]) => ids.has(id))).toBe(true);
     const keys = sequences.map(([path]) => path.join(' '));
     expect(new Set(keys).size).toBe(keys.length);

@@ -10,7 +10,7 @@ import type { OpenNoteTab } from './note-workspace';
 import { usePluginNotes } from './usePluginNotes';
 
 const provided = vi.hoisted(() => ({ notes: null as PluginApi['proposed']['notes'] | null }));
-vi.mock('./built-in-plugins', () => ({
+vi.mock('./plugins', () => ({
   providePluginNotes: (source: typeof provided.notes) => {
     provided.notes = source;
     return () => { provided.notes = null; };

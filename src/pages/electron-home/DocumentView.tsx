@@ -2,7 +2,7 @@ import { Suspense, useCallback, useEffect, useRef, type KeyboardEvent, type RefO
 
 import type { PluginDocument } from '@/core/plugin-api';
 
-import type { DocumentViewEntry } from './built-in-plugins';
+import type { DocumentViewEntry } from './plugins';
 import { PluginBoundary } from './PluginBoundary';
 import { useViewDocument, type NoteLine } from './useViewDocument';
 
@@ -25,7 +25,7 @@ function Loaded({ onLoaded }: { onLoaded: () => void }) {
 /** A note shown in a plugin's view, where the editor would be. */
 export function DocumentView({ frameRef, view: { id, title, Component }, note, documentKey, state, onContentChange, onReveal, onStateChange }: {
   frameRef: RefObject<HTMLDivElement>;
-  view: DocumentViewEntry;
+  view: Pick<DocumentViewEntry, 'id' | 'title' | 'Component'>;
   /** The note as the workspace holds it. */
   note: PluginDocument;
   /** Names the note, so the view and the note's editors work on one document. */

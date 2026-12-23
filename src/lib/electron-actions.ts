@@ -6,6 +6,7 @@ import {
   displayShortcutConfig,
   getShortcutConflicts,
   resolveActionShortcut,
+  shortcutConfigsOverlap,
   type ShortcutOverrides,
 } from './keyboard-shortcuts';
 import type { EditorMode } from './settings';
@@ -1083,22 +1084,59 @@ export function getPluginActions({ contributes }: PluginManifest): ElectronActio
   return [...commands, ...views];
 }
 
-/** Every command: HackDesk's own and the built-in plugins'. */
-export const ELECTRON_ACTIONS: ElectronActionDefinition[] = [...APP_ACTIONS, ...BUILT_IN_MANIFESTS.flatMap(getPluginActions)];
-
-export function isPluginCommand(actionId: ElectronActionId): actionId is PluginCommandId {
-  return actionId.startsWith('hackdesk.');
+/** Whether two keys are the same on any platform. */
+function keysOverlap(first: string, second: string) {
+  return ['darwin', 'win32'].some((platform) => shortcutConfigsOverlap(first, second, platform));
 }
 
-const VIEW_IDS = new Set<string>(BUILT_IN_MANIFESTS.flatMap(({ contributes }) => contributes.views.map(({ id }) => id)));
+/** Leaves each key to the first action that has it by default, so no action shows keys that run another. */
+function withoutTakenKeys(actions: ElectronActionDefinition[]) {
+  const taken: string[] = [];
+  return actions.map((action) => {
+    const keys = action.defaultKeybinding?.split(',').filter((key) => !taken.some((other) => keysOverlap(other, key))) ?? [];
+    taken.push(...keys);
+    return { ...action, defaultKeybinding: keys.join(',') || undefined };
+  });
+}
+
+/** Every command: HackDesk's own, then the plugins'. */
+function listActions(plugins: PluginManifest[]) {
+  const actions = withoutTakenKeys([...APP_ACTIONS, ...plugins.flatMap(getPluginActions)]);
+  return {
+    actions,
+    byId: new Map<string, ElectronActionDefinition>(actions.map((action) => [action.id, action])),
+    viewIds: new Set(plugins.flatMap(({ contributes }) => contributes.views.map(({ id }) => id))),
+    defaultKeys: Object.fromEntries(actions.flatMap(({ id, defaultKeybinding }) => (defaultKeybinding ? [[id, defaultKeybinding]] : []))),
+  };
+}
+
+let current = listActions(BUILT_IN_MANIFESTS);
+
+/** Every command there is now. The same list until plugins come or go. */
+export function getElectronActions(): readonly ElectronActionDefinition[] {
+  return current.actions;
+}
+
+/**
+ * Sets which plugins there are besides the built-in ones. The built-in ones' commands always stay, since
+ * HackDesk's menus name them; running one whose plugin is off says so.
+ */
+export function setPluginsWithActions(manifests: PluginManifest[]) {
+  const builtIn = new Set(BUILT_IN_MANIFESTS.map(({ id }) => id));
+  current = listActions([...BUILT_IN_MANIFESTS, ...manifests.filter(({ id }) => !builtIn.has(id))]);
+}
+
+export function isPluginCommand(actionId: ElectronActionId): actionId is PluginCommandId {
+  return actionId.includes('.');
+}
 
 /** Whether an action shows the note in a plugin's view. */
 export function isPluginView(actionId: ElectronActionId): actionId is PluginCommandId {
-  return VIEW_IDS.has(actionId);
+  return current.viewIds.has(actionId);
 }
 
 export function getElectronAction(actionId: ElectronActionId) {
-  const action = ELECTRON_ACTIONS.find((candidate) => candidate.id === actionId);
+  const action = current.byId.get(actionId);
 
   if (!action) {
     throw new Error(`Unknown Electron action: ${actionId}`);
@@ -1111,27 +1149,18 @@ export function getElectronActionLabel(actionId: ElectronActionId) {
   return getElectronAction(actionId).label;
 }
 
-export const DEFAULT_ACTION_KEYBINDINGS = ELECTRON_ACTIONS.reduce((acc, action) => {
-  if (action.defaultKeybinding) {
-    acc[action.id] = action.defaultKeybinding;
-  }
-  return acc;
-}, {} as Partial<Record<ElectronActionId, string>>);
-
-const ACTION_IDS = new Set<string>(ELECTRON_ACTIONS.map((action) => action.id));
-
 export function isElectronAction(id: string): id is ElectronActionId {
-  return ACTION_IDS.has(id);
+  return current.byId.has(id);
 }
 
 /** Saved shortcuts of actions that exist; others (a plugin's, or a removed action's) are ignored here. */
 function liveActionShortcuts(shortcuts: ShortcutOverrides) {
-  return Object.fromEntries(Object.entries(shortcuts).filter(([id]) => ACTION_IDS.has(id)));
+  return Object.fromEntries(Object.entries(shortcuts).filter(([id]) => current.byId.has(id)));
 }
 
 export function resolveWorkbenchShortcut(actionId: ElectronActionId, shortcuts: ShortcutOverrides | undefined, characterShortcutsEnabled = true) {
   if (!characterShortcutsEnabled && getElectronAction(actionId).keyboardContext === 'character' && shortcuts?.[actionId] === undefined) return 'none';
-  const resolved = resolveActionShortcut(actionId, DEFAULT_ACTION_KEYBINDINGS, shortcuts);
+  const resolved = resolveActionShortcut(actionId, current.defaultKeys, shortcuts);
   // A default added after someone saved the same keys for another action yields to their choice.
   if (resolved && shortcuts && shortcuts[actionId] === undefined
     && ['darwin', 'win32'].some(platform => getShortcutConflicts(actionId, resolved, liveActionShortcuts(shortcuts), {}, platform).length > 0)) return 'none';

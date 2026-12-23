@@ -2,7 +2,7 @@ import { useCallback, useEffect } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 
 import type { ElectronActionId } from '@/lib/electron-api';
-import { ELECTRON_ACTIONS, getElectronAction, resolveWorkbenchShortcut } from '@/lib/electron-actions';
+import { getElectronAction, getElectronActions, resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import {
   clearNoteFinderFilters,
   clearNoteFinderQuery,
@@ -93,7 +93,7 @@ export function useWorkbenchShortcuts({
       return;
     }
 
-    const matchedAction = ELECTRON_ACTIONS.find(action => {
+    const matchedAction = getElectronActions().find(action => {
       if (action.id === 'save-note') return false;
       const config = resolveWorkbenchShortcut(action.id, shortcuts, characterShortcutsEnabled);
       return matchShortcutConfig(config, event, platform)

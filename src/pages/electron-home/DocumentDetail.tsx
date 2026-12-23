@@ -63,7 +63,7 @@ import { createImageUploadPlaceholder } from '@/lib/markdown-image';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { EmptyState, PanelHeader, PanelShell, ToolbarDropdownMoreTrigger, ToolbarIconButton } from './interaction-primitives';
 import { copyNoteContentText } from './useDocumentCommands';
-import { documentViews, type DocumentViewEntry } from './built-in-plugins';
+import { usePluginContributions, type DocumentViewEntry } from './plugins';
 import { DocumentView } from './DocumentView';
 import type { NoteLine } from './useViewDocument';
 import { PluginIcon } from './PluginIcon';
@@ -531,6 +531,7 @@ function ActiveDocumentDetail({
   const { uri, title, content } = documentState;
   const { onShowView } = actions;
   const viewFrameRef = useRef<HTMLDivElement>(null);
+  const { documentViews } = usePluginContributions();
   const view = uri ? documentViews.find(({ id }) => id === documentState.view) : undefined;
   const viewedDocument = useMemo(() => (uri ? { uri, title, text: content } : null), [uri, title, content]);
   const editorTaskRef = useRef<((editor: Editor) => void) | null>(null);
@@ -731,7 +732,7 @@ function ActiveDocumentDetail({
       <div className="relative flex min-h-0 flex-1 overflow-clip">
         {view && viewedDocument ? (
           <DocumentView
-            key={`${editorKey}:${view.id}`}
+            key={`${editorKey}:${view.key}`}
             frameRef={viewFrameRef}
             view={view}
             note={viewedDocument}
@@ -943,6 +944,7 @@ function DocumentHeader({
   const updated = documentState.document ? `Updated ${formatDate(documentState.document.updatedAtMillis)}` : undefined;
   const isSlideNote = documentState.document?.publishType === 'slide' || hasSlideType(documentState.content);
   // Any note can go to any view from the Command Palette; then the button leads back.
+  const { documentViews } = usePluginContributions();
   const offeredViews = documentState.uri
     ? documentViews.filter((entry) => entry === view || entry.noteType === 'any' || (entry.noteType === 'slide' && isSlideNote))
     : [];

@@ -33,9 +33,10 @@ const markdownEditorOpenSearch = vi.hoisted(() => vi.fn());
 const markdownEditorRevealText = vi.hoisted(() => vi.fn(() => true));
 const markdownEditorRevealRange = vi.hoisted(() => vi.fn(() => true));
 const markdownEditorSetCursor = vi.hoisted(() => vi.fn());
+const brokenView = vi.hoisted(() => ({ fixed: false }));
 const markdownEditorMounts = vi.hoisted(() => ({ nextId: 0 }));
 
-vi.mock('./built-in-plugins', async (importOriginal) => {
+vi.mock('./plugins', async (importOriginal) => {
   const { lazy } = await import('react');
   const Board: ViewComponent = ({ document, state, setState }) => (
     <>
@@ -44,14 +45,21 @@ vi.mock('./built-in-plugins', async (importOriginal) => {
       <button type="button" onClick={() => document.reveal(document.text.length)}>Go to the end</button>
     </>
   );
+  const original = await importOriginal<typeof import('./plugins')>();
+  const documentViews = [
+    { id: 'acme.a.board', title: 'Board', noteType: 'slide', Component: Board },
+    { id: 'acme.a.any', title: 'Map', noteType: 'any', Component: Board },
+    { id: 'acme.a.lazy', title: 'Late board', Component: lazy(async () => ({ default: Board })) },
+    { id: 'acme.b.broken', title: 'Broken', Component: () => { throw new Error('boom'); } },
+  ].map((view) => ({ ...view, key: view.id }));
   return {
-    ...await importOriginal<typeof import('./built-in-plugins')>(),
-    documentViews: [
-      { id: 'acme.a.board', title: 'Board', noteType: 'slide', Component: Board },
-      { id: 'acme.a.any', title: 'Map', noteType: 'any', Component: Board },
-      { id: 'acme.a.lazy', title: 'Late board', Component: lazy(async () => ({ default: Board })) },
-      { id: 'acme.b.broken', title: 'Broken', Component: () => { throw new Error('boom'); } },
-    ],
+    ...original,
+    usePluginContributions: () => ({
+      ...original.usePluginContributions(),
+      documentViews: brokenView.fixed
+        ? documentViews.map((view) => (view.id === 'acme.b.broken' ? { ...view, key: 'acme.b.broken 2', Component: Board } : view))
+        : documentViews,
+    }),
   };
 });
 
@@ -416,11 +424,17 @@ describe('DocumentDetail', () => {
       info.mockRestore();
     });
 
-    it('keeps the rest of the note when a view fails', () => {
+    it('keeps the rest of the note when a view fails, and shows the view once its plugin is reloaded', () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      renderDocumentDetail({ documentState: { uri, view: 'acme.b.broken' } });
+      const { props, rerenderDocumentDetail } = renderDocumentDetail({ documentState: { uri, content: 'Text', view: 'acme.b.broken' } });
       expect(screen.getByText('Broken stopped working.')).toBeVisible();
       expect(screen.getByRole('button', { name: 'Show Broken' })).toBeVisible();
+
+      brokenView.fixed = true;
+      onTestFinished(() => { brokenView.fixed = false; });
+      rerenderDocumentDetail({ ...props });
+      expect(screen.queryByText('Broken stopped working.')).toBeNull();
+      expect(screen.getByRole('button', { name: /^Board of Text/ })).toBeVisible();
       consoleError.mockRestore();
     });
   });

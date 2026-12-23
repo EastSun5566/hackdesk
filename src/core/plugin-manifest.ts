@@ -100,9 +100,6 @@ const manifestSchema = z.strictObject({
 });
 
 export type PluginManifest = z.infer<typeof manifestSchema>;
-export type PluginSlotEntry = z.infer<typeof slotEntrySchema>;
-export type PluginView = z.infer<typeof viewSchema>;
-export type PluginEditor = z.infer<typeof editorSchema>;
 
 function issue(path: (string | number)[], message: string) {
   return new Error(`${path.join('.')}: ${message}`);

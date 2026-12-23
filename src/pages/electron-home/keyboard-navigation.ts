@@ -1,5 +1,5 @@
 import { editorAt } from '@/core/editors';
-import { ELECTRON_ACTIONS, getResolvedActionShortcut, resolveWorkbenchShortcut } from '@/lib/electron-actions';
+import { getElectronActions, getResolvedActionShortcut, resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import type { ElectronActionId } from '@/lib/electron-api';
 import { isMacPlatform, parseShortcutConfig, type ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 import { hasWorkbenchPopup } from './workbench-keyboard-context';
@@ -82,7 +82,7 @@ export function collectNavigationTargets(shortcuts: ShortcutOverrides | undefine
 export function safeNavigationLetters(platform: string, shortcuts: ShortcutOverrides | undefined, characterEnabled: boolean, focused: Element | null) {
   const mac = isMacPlatform(platform);
   const blocked = new Set(NATIVE_LETTERS);
-  for (const action of ELECTRON_ACTIONS) {
+  for (const action of getElectronActions()) {
     for (const binding of parseShortcutConfig(resolveWorkbenchShortcut(action.id, shortcuts, characterEnabled) ?? '', platform)) {
       // Hints only consume primary-only chords. Additional modifiers cancel them.
       if ((mac ? binding.meta && !binding.ctrl : binding.ctrl && !binding.meta) && !binding.shift && !binding.alt) blocked.add(binding.key.toLowerCase());

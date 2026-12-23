@@ -4,15 +4,18 @@ import type { Fence } from '@hackdesk/plugin';
 
 import { fenceOpenPattern } from './hfm-patterns';
 
-/** What the editor shows in place of code fences, from outside: plugins register the renderers. */
-export type FenceRenderers = {
-  /** What fences of a language show, such as "Mermaid", or null for those that stay code. */
-  title: (language: string) => string | null;
+/** What fences of a language are shown as. */
+export type FenceRenderer = {
+  /** Such as "Mermaid". */
+  title: string;
   /** Shows a fence in `element`, which is in the page by then. */
-  render: (language: string, fence: Fence, element: HTMLElement) => Promise<void>;
+  render: (fence: Fence, element: HTMLElement) => Promise<void>;
 };
 
-const NO_RENDERERS: FenceRenderers = { title: () => null, render: async () => undefined };
+/** What the editor shows in place of code fences, by language: plugins register the renderers. */
+export type FenceRenderers = ReadonlyMap<string, FenceRenderer>;
+
+const NO_RENDERERS: FenceRenderers = new Map();
 
 export const fenceRenderers = Facet.define<FenceRenderers, FenceRenderers>({
   combine: ([renderers]) => renderers ?? NO_RENDERERS,
