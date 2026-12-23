@@ -1,4 +1,5 @@
-import type { PluginDocument } from '../../../src/core/plugin-api';
+import type { OpenedText } from '../../../src/core/documents/open-notes';
+import type { PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import type { PluginManifest } from '../../../src/core/plugin-manifest';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginLogEntry } from '../../../src/lib/user-plugins';
 
@@ -39,6 +40,9 @@ export type FromPluginThread =
   | { type: 'log'; level: PluginLogEntry['level']; text: string }
   | { type: 'notify'; message: string; description?: string }
   | { type: 'run-command'; request: number; commandId: string; args: unknown }
+  /** The answer to both is an `OpenedText`. */
+  | { type: 'open-note'; request: number; uri: string }
+  | { type: 'edit-note'; request: number; uri: string; opened: OpenedText; edits: TextEdit[] }
   | { type: 'set-data'; request: number; update: PluginDataUpdate }
   | { type: 'pong' }
   | { type: 'stopped' };

@@ -2,7 +2,7 @@ import type { DocumentSummary, RepositoryValue } from '@/lib/electron-api';
 import { LOCAL_VAULT_TEAM_PATH, type LocalRevision, type LocalVaultDocumentMutationResult } from '@/lib/local-vault';
 import { HACKMD_NOTE_UNCHECKED_MESSAGE, LOCAL_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
-import { toSavedNoteKey, type NoteIdentity } from './document-key';
+import { parseDocumentKey, toSavedNoteKey, type NoteIdentity } from './document-key';
 import { deriveNoteTitle } from './note-title';
 import type { NoteToSave, SavedText, UnsavedNoteDetails, UnsavedText } from './unsaved-notes';
 
@@ -31,6 +31,8 @@ export type SaveRequest = {
   target: SaveTarget;
   /** The text, from a window that doesn't share it. */
   own?: { text: string; details: UnsavedNoteDetails };
+  /** Plugins don't hear of it: one that edits a note after each save would never end. */
+  byPlugin?: true;
 };
 
 export type SaveResult =
@@ -77,6 +79,7 @@ export function createNoteSaver({ notes, places: { hackmd, vault }, events }: {
   places: NotePlaces;
   events?: SaveEvents;
 }) {
+  /** By note, whichever workspace saves it. */
   const queues = new Map<string, Promise<unknown>>();
   /** The new notes that have been saved. A window can ask again before it knows. */
   const made = new Map<string, { key: string; target: SaveTarget }>();
@@ -128,7 +131,7 @@ export function createNoteSaver({ notes, places: { hackmd, vault }, events }: {
     }
   }
 
-  async function saveNow({ key, target, own }: SaveRequest): Promise<SaveResult> {
+  async function saveNow({ key, target, own, byPlugin }: SaveRequest): Promise<SaveResult> {
     const already = made.get(key);
     if (already) return save({ key: already.key, target: already.target, own });
     // A window's own text is not for plugins: the window would not hear of what they change.
@@ -156,17 +159,18 @@ export function createNoteSaver({ notes, places: { hackmd, vault }, events }: {
       note: result,
     };
     notes.saved(unsaved.id, saved);
-    events?.didSave(saved);
+    if (!byPlugin) events?.didSave(saved);
     return { status: 'saved', saved };
   }
 
   function save(request: SaveRequest): Promise<SaveResult> {
-    const last = queues.get(request.key) ?? Promise.resolve();
+    const note = parseDocumentKey(request.key)[1];
+    const last = queues.get(note) ?? Promise.resolve();
     const next = last.then(() => saveNow(request));
     const settled = next.catch(() => undefined).then(() => {
-      if (queues.get(request.key) === settled) queues.delete(request.key);
+      if (queues.get(note) === settled) queues.delete(note);
     });
-    queues.set(request.key, settled);
+    queues.set(note, settled);
     return next;
   }
 

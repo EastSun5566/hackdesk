@@ -1,5 +1,6 @@
 import type { Event, WebContents, WebContentsDidStartNavigationEventParams } from 'electron';
 
+import { createNoteOpener, type ReadablePlaces } from '../../../src/core/documents/open-notes';
 import { createNoteSaver, type NotePlaces, type SaveEvents } from '../../../src/core/documents/save-notes';
 import { createUnsavedNotes, type UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -11,7 +12,7 @@ import { createUnsavedNotesFiles } from './unsaved-notes-files';
  */
 export function createUnsavedNotesWindows({ folder, places, events, log }: {
   folder: string;
-  places: NotePlaces;
+  places: NotePlaces & ReadablePlaces;
   events?: SaveEvents;
   log: (message: string, error?: unknown) => void;
 }) {
@@ -26,6 +27,8 @@ export function createUnsavedNotesWindows({ folder, places, events, log }: {
   const files = createUnsavedNotesFiles({ folder, read: notes.read, onFailed: notes.setNotKept, log });
   notes.restore(files.load());
   const saver = createNoteSaver({ notes, places, events });
+
+  const opener = createNoteOpener({ notes, places, save: saver.save });
 
   function close(contents: WebContents) {
     const windowId = idOf.get(contents);
@@ -57,6 +60,7 @@ export function createUnsavedNotesWindows({ folder, places, events, log }: {
       if (windowId !== undefined) notes.receive(windowId, request);
     },
     save: saver.save,
+    opener,
     finishSaves: saver.finish,
     /** Writes everything to disk now. Gives false when a note could not be written. */
     flush: files.flush,

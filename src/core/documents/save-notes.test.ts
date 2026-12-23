@@ -321,4 +321,29 @@ describe('what plugins do with a save', () => {
     await expect(saver.save(HACKMD)).rejects.toThrow('Offline');
     expect(events.didSave).not.toHaveBeenCalled();
   });
+
+  it('tells them nothing of what a plugin saves itself', async () => {
+    const events = createEvents();
+    const { saver, written } = setup([], 'Base', events);
+    await saver.save({ ...HACKMD, own: { text: 'own', details: BASE }, byPlugin: true });
+    expect(written()).toEqual(['own']);
+    expect(events.willSave).not.toHaveBeenCalled();
+    expect(events.didSave).not.toHaveBeenCalled();
+  });
+});
+
+it('saves a note once at a time, also from two workspaces', async () => {
+  const { places, saver } = setup([]);
+  const answers: (() => void)[] = [];
+  places.hackmd.write.mockImplementation((_note, { title, content }) => new Promise((resolve) => { answers.push(() => resolve(inHackmd(content, { title }))); }));
+  const first = saver.save({ ...HACKMD, own: { text: 'one', details: BASE } });
+  const second = saver.save({ ...HACKMD, key: JSON.stringify(['plugins', 'note:personal:1']), own: { text: 'two', details: BASE } });
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  await new Promise((resolve) => { setTimeout(resolve, 10); });
+  expect(answers).toHaveLength(1);
+  answers[0]();
+  await first;
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1]();
+  await second;
 });

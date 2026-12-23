@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import type { WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ReadablePlaces } from '../../../src/core/documents/open-notes';
 import type { NotePlaces } from '../../../src/core/documents/save-notes';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesWindows } from './unsaved-notes-windows';
 
 let folder: string;
 const create = vi.fn();
-const places = { hackmd: { create }, vault: {} } as unknown as NotePlaces;
+const places = { hackmd: { create }, vault: {} } as unknown as NotePlaces & ReadablePlaces;
 beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'hackdesk-unsaved-notes-')); });
 afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 3 }));
 

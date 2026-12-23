@@ -403,12 +403,34 @@ export default definePlugin((hd) => {
 });
 ```
 
-`main.ts` can use Node and npm packages, except those with native code. It can't draw, and gets a note only [as it is saved](#when-a-note-is-saved). It has `hd.commands`, `hd.documents`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
+`main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
 
 - **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
 - **Clean up**: timers and servers end with the plugin. Use `hd.onStop` for what would stay, such as a file; it has 2 seconds.
 - **Start**: the function you export has 30 seconds. Don't wait in it for what takes longer.
 - **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
+
+## Notes without a window
+
+`main.ts` can open and edit any note by its URI. This one keeps a log: a command in `ui.tsx` stores which note is the log, and `main.ts` adds a line to it every hour.
+
+```ts
+import { definePlugin } from '@hackdesk/plugin/main';
+
+export default definePlugin((hd) => {
+  setInterval(async () => {
+    const uri = hd.storage.get<string>('log');
+    if (!uri) return;
+    const note = await hd.documents.open(uri);
+    await note.edit({ from: note.text.length, insert: `\n- ${new Date().toLocaleTimeString()}` });
+  }, 60 * 60 * 1000);
+});
+```
+
+- **Unsaved changes**: `text` has them, and your edit joins them. The user saves both.
+- **Otherwise** HackDesk saves your edit at once, and an open tab shows it. `onWillSave` and `onDidSave` don't hear of it.
+- **Positions** are in `note.text`. To edit again, use the note that `edit` returns: `note = await note.edit(…)`.
+- **Someone else changed the note** since you opened it: `edit` fails. Open it again.
 
 ## When a note is saved
 
@@ -516,4 +538,4 @@ Errors nobody caught are there too, with their place in your files. Don't replac
 
 ## What a plugin can't do yet
 
-A plugin has no place for passwords, and its `main.ts` can't open notes. `ui.tsx` may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.
+A plugin has no place for passwords. `ui.tsx` may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.

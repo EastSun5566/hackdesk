@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
+import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { PluginDocument } from '../../../../src/core/plugin-api';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
 import type { FromPluginHost, FromPluginThread, NoteEvent, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
@@ -25,6 +26,7 @@ type PluginHostOptions = {
   readData: () => Promise<Record<string, PluginData>>;
   setData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
   notify: (message: string, description?: string) => void;
+  getNoteOpener: () => NoteOpener;
   /** Runs a command in a window. Fails when none is open. */
   runInWindow: (commandId: string, args: unknown) => Promise<unknown>;
   addToLog: (entry: PluginLogEntry) => void;
@@ -240,6 +242,12 @@ export function createPluginHost(options: PluginHostOptions) {
         answer(run, message.request, ownerOf(message.commandId)?.id === id
           ? options.runInWindow(message.commandId, message.args)
           : runCommand(message.commandId, message.args));
+        return;
+      case 'open-note':
+        answer(run, message.request, options.getNoteOpener().open(message.uri));
+        return;
+      case 'edit-note':
+        answer(run, message.request, options.getNoteOpener().edit(message.uri, message.opened, message.edits, id));
         return;
       case 'set-data':
         // Its own data, whatever it says.

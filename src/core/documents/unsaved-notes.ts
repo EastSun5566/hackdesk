@@ -3,6 +3,7 @@ import { ChangeSet } from '@codemirror/state';
 import type { LocalRevision } from '@/lib/local-vault';
 
 import { createDocument, toDocumentText } from './document';
+import { parseDocumentKey } from './document-key';
 import type { TextEdit } from '../plugin-api';
 import type { SavedNote } from './save-notes';
 
@@ -57,6 +58,9 @@ export type UnsavedText = {
   text: string;
   details: UnsavedNoteDetails;
 };
+
+/** The unsaved text of a note, for one who opens it. `version` is for an edit made in this text. */
+export type OpenUnsavedText = { id: string; version: number; title: string; text: string };
 
 /** A note as it is before a save, to change it. */
 export type NoteToSave = {
@@ -183,6 +187,12 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     return { title, text: text.toString(), edit: (edits, origin) => document.edit(edits, origin, version) };
   }
 
+  /** The unsaved text of a note in any workspace, or null when it has none. With several, the one started last. */
+  function peek(draftKey: string): OpenUnsavedText | null {
+    const entry = [...entries.values()].reverse().find(({ key }) => parseDocumentKey(key)[1] === draftKey);
+    return entry ? { id: entry.id, version: entry.document.version, title: entry.details.title, text: entry.document.text.toString() } : null;
+  }
+
   /** The note was written. What was typed since stays unsaved. `id` is the text that was read for it. */
   function settle(id: string | null, saved: SavedText) {
     const entry = (id === null ? undefined : entries.get(id)) ?? byKey(saved.key);
@@ -207,6 +217,9 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     read,
     find,
     look,
+    peek,
+    /** Edits a note's unsaved text. Positions are in the text at `version`. */
+    edit: (id: string, version: number, edits: TextEdit[], origin: string) => entries.get(id)?.document.edit(edits, origin, version),
     saved: settle,
 
     /** Takes in what was kept from the last time. */

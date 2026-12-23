@@ -116,6 +116,7 @@ import {
   revealLocalVaultNote,
   revealLocalVaultRoot,
   renameLocalFolder,
+  findLocalNoteId,
   locateLocalNote,
   renameLocalNote,
   moveLocalFolder,
@@ -1066,6 +1067,8 @@ export function registerIpcHandlers(
       vault: {
         write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
         create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
+        find: findLocalNoteId,
+        read: readLocalNote,
       },
     },
     events: pluginHost && createSaveEvents({ listenersOf: pluginHost.listenersOf, locateNote: locateLocalNote }),
@@ -1140,6 +1143,7 @@ export function registerIpcHandlers(
       updateInstalledFiles().catch(error => writeLog('main', 'could not update the installed skills and plugin types', error, 'warn'));
     },
     finishSaves: unsavedNotes.finishSaves,
+    noteOpener: unsavedNotes.opener,
     dispose: () => {
       unsavedNotes.dispose();
       agentBridge.dispose();

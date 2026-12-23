@@ -13,6 +13,18 @@ export type { PluginDocument, TextEdit } from './plugin-api';
  * Node and npm packages, and has no page to draw in.
  */
 
+/** A note as it was when the plugin opened it. */
+export type OpenedNote = PluginDocument & {
+  /**
+   * Edits the note, and gives it as it is then. Positions are in this object's `text`.
+   *
+   * When the note has unsaved changes, the edit joins them and the user saves it. Otherwise HackDesk saves it at
+   * once. `onWillSave` and `onDidSave` don't hear of that. Fails when someone else changed the saved note since it
+   * was opened: open it again.
+   */
+  edit: (edits: TextEdit | TextEdit[]) => Promise<OpenedNote>;
+};
+
 type Edits = TextEdit | TextEdit[] | null | undefined | void;
 
 /** Gets a note as it is about to be saved, and returns what to change in it, if anything. */
@@ -30,6 +42,8 @@ export type PluginMainApi = {
     run: PluginApi['commands']['run'];
   };
   documents: {
+    /** Opens a note by its URI, with any unsaved changes. No window has to show it. Fails when it can't be read. */
+    open: (uri: string) => Promise<OpenedNote>;
     /**
      * Calls `listener` before HackDesk saves a note from a tab. What it returns is changed in the note and saved
      * with it; its positions are in `note.text`, also when the user types meanwhile. Undo doesn't take it back.

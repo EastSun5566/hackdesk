@@ -62,6 +62,7 @@ import {
   createLocalFolder,
   resolveLocalDirectory,
   createLocalNote,
+  findLocalNoteId,
   locateLocalNote,
   getLocalVaultSnapshotFor,
   measureLocalVaultFolder,
@@ -288,6 +289,14 @@ describe('LocalVaultService', () => {
       expect(renamed.document.relativePath).toBe('Renamed in B.md');
       expect(await locateLocalNote(document.id)).toEqual({ vaultId: snapshot.vaultId, relativePath: 'Renamed in B.md' });
       expect(await locateLocalNote('missing-note')).toBeNull();
+      const find = (relativePath: string, vaultId = snapshot.vaultId) => findLocalNoteId({ vaultId, relativePath });
+      expect(await find('Renamed in B.md')).toBe(document.id);
+      // Another program made this one since the last scan.
+      await writeFile(join(otherPath, 'Newer.md'), 'Newer');
+      expect(await readLocalNote((await find('Newer.md'))!)).toMatchObject({ content: 'Newer' });
+      expect(await find('Missing.md')).toBeNull();
+      expect(await find('constructor')).toBeNull();
+      expect(await find('Renamed in B.md', 'another-folder')).toBeNull();
       await expect(readLocalVaultImage({
         vaultId: snapshot.vaultId, noteId: document.id, relativePath: 'Renamed in B.md', src: 'image.png',
       })).resolves.toMatchObject({ mimeType: 'image/png' });

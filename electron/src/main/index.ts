@@ -21,6 +21,7 @@ import { initCrashReporter, initLogging, writeLog } from './logging';
 import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
 import { getHackDeskRootPath } from './paths';
+import type { NoteOpener } from '../../../src/core/documents/open-notes';
 import { createPluginHost } from './plugins/plugin-host';
 import { locatePluginTools } from './plugins/plugin-tools';
 import { createUserPlugins } from './plugins/user-plugins';
@@ -39,6 +40,7 @@ keepE2EWindowsInBackground();
 const windowManager = new WindowManager();
 let tray: Electron.Tray | null = null;
 let disposeIpcHandlers: (() => void) | null = null;
+let noteOpener: NoteOpener | null = null;
 let finishSaves: () => Promise<unknown> | null = () => null;
 // Windows must not open before settings are readable; the renderer depends on them.
 let startupComplete = false;
@@ -69,6 +71,8 @@ const pluginHost = createPluginHost({
     // Without the system's notifications, it waits in the window used last.
     if (windowManager.getMainWindow()) windowManager.sendCommandToMainWindow(command, { focus: false });
   },
+  // Plugins start later than it.
+  getNoteOpener: () => noteOpener!,
   runInWindow: async (commandId, args) => {
     const outcome = await windowManager.requestForAgent('agent:run-command', { commandId, args });
     if (outcome.status === 'no-window') throw new Error('No HackDesk window is open.');
@@ -253,6 +257,7 @@ app.whenReady().then(async () => {
   });
   disposeIpcHandlers = ipcHandlers.dispose;
   finishSaves = ipcHandlers.finishSaves;
+  noteOpener = ipcHandlers.noteOpener;
   windowManager.onMenuStateChanged(rebuildMenus);
   if (!await ensureReadableSettings()) {
     writeLog('main', 'quit from settings recovery; settings file left unchanged');
