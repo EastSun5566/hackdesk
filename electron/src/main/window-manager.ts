@@ -45,6 +45,8 @@ const QUICK_CAPTURE_SIZE = { width: 480, height: 320 };
 const QUICK_CAPTURE_PRESENTATION_TIMEOUT_MS = 1000;
 const QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS = 15_000;
 const AGENT_REQUEST_TIMEOUT_MS = 10_000;
+/** A command can wait for the user to pick something. */
+const COMMAND_TIMEOUT_MS = 10 * 60_000;
 
 // Channels only the Quick Hack and presentation windows may call; the main window may call the rest.
 const QUICK_CAPTURE_CHANNELS = new Set<string>([
@@ -111,6 +113,7 @@ type MainWindowRequestAcks = {
   'agent:create-draft': Extract<AgentRequestAck, { type: 'agent:create-draft' }>;
   'agent:propose-edit': Extract<AgentRequestAck, { type: 'agent:propose-edit' }>;
   'agent:start-plugin': Extract<AgentRequestAck, { type: 'agent:start-plugin' }>;
+  'agent:run-command': Extract<AgentRequestAck, { type: 'agent:run-command' }>;
 };
 export type AgentRequestType = AgentRequestAck['type'];
 export type AgentRequestOutcome<T extends AgentRequestType> =
@@ -292,6 +295,14 @@ export class WindowManager {
     }
 
     this.dispatchCommandToWindow(window, command);
+  }
+
+  /** Sends a command to the window the user looks at. False when that is none of HackDesk's. */
+  sendCommandToWindowInFront(command: HackDeskCommandPaletteCommand) {
+    const window = this.getMainWindows().find((candidate) => candidate.isFocused());
+    if (!window) return false;
+    this.dispatchCommandToWindow(window, command);
+    return true;
   }
 
   /** Sends a menu command to the window whose menu was clicked, falling back to the focused one. */
@@ -810,7 +821,7 @@ export class WindowManager {
   requestForAgent<T extends AgentRequestType>(type: T, input: MainWindowRequestInput<T>): Promise<AgentRequestOutcome<T>> {
     if (!this.getMainWindow()) return Promise.resolve({ status: 'no-window' });
     return new Promise((resolve) => {
-      this.requestFromMainWindow(type, input, AGENT_REQUEST_TIMEOUT_MS, (outcome) => {
+      this.requestFromMainWindow(type, input, type === 'agent:run-command' ? COMMAND_TIMEOUT_MS : AGENT_REQUEST_TIMEOUT_MS, (outcome) => {
         resolve(outcome.status === 'cancelled' ? { status: 'no-window' } : outcome);
       });
     });
@@ -821,6 +832,7 @@ export class WindowManager {
     if (ack.type === 'agent:editor-snapshot') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else if (ack.type === 'agent:create-draft') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else if (ack.type === 'agent:start-plugin') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    else if (ack.type === 'agent:run-command') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     if (!answered) {
       writeLog('main', 'received unknown agent request acknowledgement', { requestId: ack.requestId, type: ack.type }, 'warn');

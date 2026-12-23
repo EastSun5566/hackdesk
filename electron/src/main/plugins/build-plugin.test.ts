@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PLUGIN_CONSOLES_KEY, PROVIDED_PACKAGES_KEY } from '../../../../src/lib/user-plugins';
@@ -35,7 +36,7 @@ describe('building a plugin', () => {
   it('builds several at the same time', async () => {
     await write({ 'plugin.json': manifest(), 'ui.ts': 'export default () => "one";' });
     const built = await Promise.all([1, 2, 3].map(() => buildPlugin(folder, ID)));
-    expect(built.map(({ code }) => code.includes('one'))).toEqual([true, true, true]);
+    expect(built.map(({ code }) => code!.includes('one'))).toEqual([true, true, true]);
   });
 
   it('bundles its files, with the packages HackDesk provides taken from the window', async () => {
@@ -58,7 +59,7 @@ describe('building a plugin', () => {
     expect(built.styles).toBeNull();
     expect(Object.keys(built.inputs).sort()).toEqual(['greet.ts', 'node_modules/own-package/index.js', 'plugin.json', 'ui.tsx']);
 
-    const module = await load(built.code, {
+    const module = await load(built.code!, {
       react: { useState: () => 1, default: { useState: null }, __esModule: true },
       'react/jsx-runtime': { jsx: (type: string, props: object) => ({ type, props }) },
       '@hackdesk/plugin': { definePlugin: (setup: unknown) => setup },
@@ -78,9 +79,46 @@ describe('building a plugin', () => {
       log: (text: string) => lines.push([id, 'log', text]), warn: (text: string) => lines.push([id, 'warn', text]),
     }) });
     const built = await buildPlugin(folder, ID);
-    (await load(built.code)).default(null);
+    (await load(built.code!)).default(null);
     expect(lines).toEqual([[ID, 'log', 'package'], [ID, 'log', 'ui'], [ID, 'warn', 'ui']]);
     expect(Object.keys(built.inputs).sort()).toEqual(['node_modules/package/index.js', 'own.ts', 'plugin.json', 'ui.ts']);
+  });
+
+  it('builds main.ts for Node, with the packages it needs and none of the window\'s', async () => {
+    const files = {
+      'plugin.json': manifest({ permissions: ['background'] }),
+      'main.ts': `
+        import { readFileSync } from 'node:fs';
+        import { definePlugin } from '@hackdesk/plugin/main';
+        import own from 'own-package';
+        import { shared } from './shared';
+        const later: number = await Promise.resolve(3);
+        export default definePlugin((hd) => [hd, own, shared, later, typeof readFileSync]);`,
+      'shared.ts': 'export const shared = 2;',
+      'node_modules/own-package/index.js': "const { sep } = require('path'); module.exports = [sep.length, typeof __dirname, process.env.NODE_ENV];",
+    };
+    await write(files);
+    const built = await buildPlugin(folder, ID);
+    expect(built).toMatchObject({ code: null, styles: null, packages: [] });
+    expect(Object.keys(built.inputs).sort()).toEqual(['main.ts', 'node_modules/own-package/index.js', 'plugin.json', 'shared.ts']);
+    // As a file, because packages ask where they are.
+    const file = join(folder, 'main.mjs');
+    await writeFile(file, built.mainCode!);
+    Object.assign(globalThis, { [PROVIDED_PACKAGES_KEY]: { '@hackdesk/plugin/main': { definePlugin: (setup: unknown) => setup } } });
+    const module = await import(/* @vite-ignore */ pathToFileURL(file).href) as { default: (hd: unknown) => unknown };
+    expect(module.default('hd')).toEqual(['hd', [1, 'string', 'production'], 2, 3, 'function']);
+
+    await write({ 'ui.ts': 'export default () => {};' });
+    expect(await buildPlugin(folder, ID)).toMatchObject({ code: expect.any(String), mainCode: expect.any(String) });
+  });
+
+  it('says what a plugin with a main.ts has wrong', async () => {
+    await write({ 'plugin.json': manifest(), 'main.ts': 'export default () => {};' });
+    await expect(buildPlugin(folder, ID)).rejects.toThrow('plugin.json: permissions: add "background", which main.ts needs.');
+    await write({ 'plugin.json': manifest({ permissions: ['background'] }), 'main.ts': "import { definePlugin } from '@hackdesk/plugin';\nexport default definePlugin(() => {});" });
+    await expect(buildPlugin(folder, ID)).rejects.toThrow('main.ts:1:30 @hackdesk/plugin needs a window. In main.ts, import @hackdesk/plugin/main.');
+    await write({ 'main.ts': 'export default () => {};', 'ui.ts': "import { definePlugin } from '@hackdesk/plugin/main';\nexport default definePlugin(() => {});" });
+    await expect(buildPlugin(folder, ID)).rejects.toThrow('ui.ts:1:30 @hackdesk/plugin/main is for main.ts. In a window, import @hackdesk/plugin.');
   });
 
   it('keeps styles apart, and images inside them', async () => {
@@ -108,7 +146,7 @@ describe('building a plugin', () => {
     await write({ 'ui.ts': 'const a = ;' });
     await expect(buildPlugin(folder, ID)).rejects.toThrow('ui.ts:1:11 Unexpected ";"');
     await rm(join(folder, 'ui.ts'));
-    await expect(buildPlugin(folder, ID)).rejects.toThrow('It has no ui.tsx or ui.ts.');
+    await expect(buildPlugin(folder, ID)).rejects.toThrow('It has no ui.tsx, ui.ts or main.ts.');
   });
 
   it('knows when a file it was built from changes or goes, also in a folder that is a link', async () => {

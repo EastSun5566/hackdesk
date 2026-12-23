@@ -130,6 +130,7 @@ import { openExternalUrl, openHackmdEditor } from './url-policy';
 import { createHackmdRequests } from './hackmd-requests';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import { createPluginCommands } from './plugins/plugin-commands';
+import type { PluginHost } from './plugins/plugin-host';
 import { createPluginQuestions } from './plugins/plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugins/plugin-tools';
 import type { UserPluginsService } from './plugins/user-plugins';
@@ -227,6 +228,7 @@ export function registerIpcHandlers(
     onSettingsUpdated?: (settings: Awaited<ReturnType<typeof updateStoredSettings>>) => void;
     plugins?: UserPluginsService;
     pluginTools?: PluginTools;
+    pluginHost?: PluginHost;
   } = {},
 ) {
   const ipcMain = {
@@ -325,7 +327,7 @@ export function registerIpcHandlers(
   });
   setHackmdDurableFallback(noteIndex.hackmdFallback);
   const agentProposals = createAgentProposals();
-  const { plugins, pluginTools } = options;
+  const { plugins, pluginTools, pluginHost } = options;
   const pluginTypesFolder = join(getHackDeskRootPath(), 'plugin-types');
   const pluginQuestions = createPluginQuestions(question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsAsked, question));
   const agentBridge = createAgentBridge({
@@ -356,6 +358,7 @@ export function registerIpcHandlers(
       tools: pluginTools,
       typesFolder: pluginTypesFolder,
       hasWindow: () => windowManager.getMainWindows().length > 0,
+      startInBackground: async pluginId => await pluginHost?.start(pluginId) ?? null,
       startInWindow: async (pluginId) => {
         const outcome = await windowManager.requestForAgent('agent:start-plugin', { pluginId });
         return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problem } : outcome;
@@ -1075,6 +1078,9 @@ export function registerIpcHandlers(
     });
     ipcMain.handle(ELECTRON_CHANNELS.pluginsLog, (_event, entry: unknown) => (
       plugins.log(validateIpcInput(ELECTRON_CHANNELS.pluginsLog, pluginLogEntrySchema, entry))
+    ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsRunInBackground, (_event, commandId: unknown, args: unknown) => (
+      pluginHost?.runCommand(validateNonEmptyString(ELECTRON_CHANNELS.pluginsRunInBackground, commandId), args)
     ));
     ipcMain.handle(ELECTRON_CHANNELS.pluginsReadData, () => plugins.data.readAll());
     ipcMain.handle(ELECTRON_CHANNELS.pluginsSetData, (_event, update: unknown) => (

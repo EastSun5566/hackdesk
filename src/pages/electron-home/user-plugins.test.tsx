@@ -13,7 +13,7 @@ import { runUserPlugins, startUserPlugin, useUserPlugins } from './user-plugins'
 
 function running(id: string, build: string, more: Partial<RunningPlugin> = {}): RunningPlugin {
   return {
-    id, build, codeUrl: `test:${id}/${build}`, styleUrl: null, packages: [],
+    id, build, codeUrl: `test:${id}/${build}`, styleUrl: null, packages: [], hasMain: false,
     manifest: parsePluginManifest({
       id, version: '1.0.0', api: '1', title: id, activation: ['startup'],
       contributes: { commands: [{ id: `${id}.run`, title: 'Run' }] },

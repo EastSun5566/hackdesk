@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildPlugin, findEntry, readPluginManifest } from './build-plugin';
+import { buildPlugin, findEntries, readPluginManifest } from './build-plugin';
 import type { PluginTools } from './plugin-tools';
 
 const MAX_ERRORS = 20;
@@ -21,15 +21,18 @@ function readErrors(output: string) {
   return errors;
 }
 
-/** Checks a plugin's types. Its own `tsconfig.json` is for its author's editor and doesn't count, as for the build. */
-async function checkTypes(folder: string, { typescript, types }: PluginTools) {
-  const root = await realpath(folder);
+/**
+ * Checks the types of one of a plugin's entries, with what it imports. The plugin's own `tsconfig.json` is for
+ * its author's editor and doesn't count, as for the build.
+ */
+async function checkTypes(root: string, entry: string, compilerOptions: object, { typescript, types }: PluginTools) {
   const work = await mkdtemp(join(tmpdir(), 'hackdesk-check-'));
   try {
     const config = join(work, 'tsconfig.json');
     await writeFile(config, JSON.stringify({
       extends: join(types, 'tsconfig.json'),
-      files: [join(root, findEntry(root))],
+      compilerOptions,
+      files: [join(root, entry)],
       include: [join(root, '**/*.d.ts')],
       exclude: [join(root, 'node_modules')],
     }));
@@ -42,11 +45,7 @@ async function checkTypes(folder: string, { typescript, types }: PluginTools) {
         else resolve(stdout);
       });
     });
-    const errors = readErrors(output);
-    if (errors.length === 0) return;
-    const shown = errors.slice(0, MAX_ERRORS);
-    if (errors.length > shown.length) shown.push(`…and ${errors.length - shown.length} more.`);
-    throw new Error(shown.join('\n'));
+    return readErrors(output);
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -58,6 +57,19 @@ async function checkTypes(folder: string, { typescript, types }: PluginTools) {
  */
 export async function checkPlugin(folder: string, id: string, tools: PluginTools) {
   await readPluginManifest(folder, id);
-  await checkTypes(folder, tools);
+  const root = await realpath(folder);
+  const { ui, main } = findEntries(root);
+  // A window has no Node, and the background no page.
+  const found = await Promise.all([
+    ui ? checkTypes(root, ui, { types: [] }, tools) : [],
+    main ? checkTypes(root, main, { lib: ['esnext'] }, tools) : [],
+  ]);
+  // A file both import can have the same error in both.
+  const errors = [...new Set(found.flat())];
+  if (errors.length > 0) {
+    const shown = errors.slice(0, MAX_ERRORS);
+    if (errors.length > shown.length) shown.push(`…and ${errors.length - shown.length} more.`);
+    throw new Error(shown.join('\n'));
+  }
   await buildPlugin(folder, id, { esbuildPath: tools.esbuild });
 }

@@ -88,7 +88,9 @@ export type AgentRequestAck =
   | ({ requestId: string; type: 'agent:create-draft' } & AgentDraftResult)
   | ({ requestId: string; type: 'agent:propose-edit' } & AgentProposalShown)
   /** `problem` is what is wrong with the plugin, or null when it has started. */
-  | { requestId: string; type: 'agent:start-plugin'; problem: string | null };
+  | { requestId: string; type: 'agent:start-plugin'; problem: string | null }
+  /** `error` is why the command failed, or null. */
+  | { requestId: string; type: 'agent:run-command'; value?: unknown; error: string | null };
 
 /**
  * One agent's skill folder: whether that agent is on this computer, whether HackDesk's skill is

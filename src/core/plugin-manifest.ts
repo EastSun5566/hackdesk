@@ -22,8 +22,8 @@ const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lo
 const PLUGIN_ICONS = ['download', 'outline', 'slides'] as const;
 export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
-/** What a plugin can say it uses, as HackDesk shows it before the plugin first runs. */
-export const PLUGIN_PERMISSIONS = ['notes.read', 'notes.write', 'network', 'files', 'secrets', 'shell'] as const;
+/** What a plugin can say it uses, as HackDesk shows it before the plugin first runs. One with a `main.ts` must say `background`. */
+export const PLUGIN_PERMISSIONS = ['notes.read', 'notes.write', 'network', 'files', 'secrets', 'shell', 'background'] as const;
 export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
 
 /** What the palette and Settings show of a command or a view. */
@@ -111,7 +111,7 @@ const manifestSchema = z.strictObject({
   api: z.literal('1'),
   title: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500).optional(),
-  /** `startup` runs the plugin's code when HackDesk starts, for one that must answer its first key at once. */
+  /** `startup` runs the plugin's code when HackDesk starts, for one that must answer its first key at once, or that waits for a time. */
   activation: z.array(z.literal('startup')).max(1).default([]),
   /** Plugins this one uses through `hd.plugins.get`. They start first; without one of them, this one is turned off. */
   requires: z.array(pluginIdSchema).max(20).default([]),

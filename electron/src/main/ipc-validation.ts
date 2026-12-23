@@ -514,6 +514,12 @@ export const agentRequestAckSchema = z.union([
     type: z.literal('agent:start-plugin'),
     problem: z.string().nullable(),
   }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:run-command'),
+    value: z.unknown().optional(),
+    error: z.string().nullable(),
+  }),
 ]);
 
 export const agentProposalDecisionSchema = z.strictObject({

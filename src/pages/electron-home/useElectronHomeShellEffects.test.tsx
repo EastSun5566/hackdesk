@@ -1,8 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { toast } from '@/components/ui/toast';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 
+import { plugins } from './plugins';
 import { getScopeStorageKey } from './repository';
 import type { WorkspaceScope } from './types';
 import { FOLDER_EXPANDED_PREFIX, readStringArrayStorage } from './ui-preferences';
@@ -38,6 +40,7 @@ function createApiMock() {
     emitAgentCommand: (command:
       | { type: 'agent:editor-snapshot' }
       | { type: 'agent:start-plugin'; pluginId: string }
+      | { type: 'agent:run-command'; commandId: string; args: unknown }
       | { type: 'agent:create-draft'; content: string }
       | { type: 'agent:propose-edit'; proposalId: string; tabId: string; baseContent: string; content: string }, expiresAt = Date.now() + 1000) => (
       commandListener?.({ ...command, requestId: 'agent-request', expiresAt })
@@ -337,6 +340,34 @@ describe('useElectronHomeShellEffects', () => {
     await vi.waitFor(() => expect(api.app.resolveAgentRequest).toHaveBeenCalledWith({
       requestId: 'agent-request', type: 'agent:start-plugin', problem: 'It is not in the HackDesk window.',
     }));
+  });
+
+  it('runs a command for a plugin\'s main.ts, and shows what it tells the user', async () => {
+    const { api, emitAgentCommand, emitCommand } = createApiMock();
+    renderHook(() => useElectronHomeShellEffects({
+      api,
+      expandedFolderIds: new Set(),
+      openQuickCaptureDraft: vi.fn(() => ({ accepted: true as const })),
+      getAgentEditorSnapshot: emptySnapshot,
+      showAgentProposal: vi.fn(() => ({ shown: true as const })),
+      openPath: vi.fn(),
+      runAction: vi.fn(),
+      folderStateKey: 'personal',
+    }));
+    const run = vi.spyOn(plugins, 'runAnyCommand').mockResolvedValueOnce(7).mockRejectedValueOnce(new Error('No note is open.'));
+    emitAgentCommand({ type: 'agent:run-command', commandId: 'acme.timer.run', args: 1 });
+    await vi.waitFor(() => expect(api.app.resolveAgentRequest).toHaveBeenLastCalledWith({
+      requestId: 'agent-request', type: 'agent:run-command', value: 7, error: null,
+    }));
+    expect(run).toHaveBeenCalledWith('acme.timer.run', 1);
+    emitAgentCommand({ type: 'agent:run-command', commandId: 'acme.timer.run', args: 1 });
+    await vi.waitFor(() => expect(api.app.resolveAgentRequest).toHaveBeenLastCalledWith({
+      requestId: 'agent-request', type: 'agent:run-command', error: 'No note is open.',
+    }));
+
+    const show = vi.spyOn(toast, 'success').mockReturnValue('');
+    emitCommand({ type: 'app:notify', message: 'Time is up', description: 'Take a break' });
+    expect(show).toHaveBeenCalledWith('Time is up', { description: 'Take a break' });
   });
 
   it('hands a path opened from outside to the window instead of running it as an action', () => {

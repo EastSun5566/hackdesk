@@ -25,8 +25,11 @@ export const PROVIDED_PACKAGES_KEY = '__hackdeskPackages';
 /** Where a window has what makes a plugin's console, by the plugin's id. */
 export const PLUGIN_CONSOLES_KEY = '__hackdeskConsole';
 
-/** A place in the code of a plugin's build, as a stack has it: the plugin's id, the build, the line and the column. */
-export const PLUGIN_POSITION = /[a-z]+:\/\/[^\s/]+\/plugins\/([a-z0-9-]+\.[a-z0-9-]+)\/([0-9a-f-]{36})\/ui\.js:(\d+):(\d+)/;
+/**
+ * A place in the code of a plugin's build, as a stack has it: the plugin's id, the build, the file, the line and
+ * the column. A window loads the file from HackDesk's address, the background from the disk.
+ */
+export const PLUGIN_POSITION = /[a-z]+:\/\/\S*?\/plugin(?:s|-builds)\/([a-z0-9-]+\.[a-z0-9-]+)\/([0-9a-f-]{36})\/(ui\.js|main\.mjs):(\d+):(\d+)/;
 
 export const MAX_PLUGIN_LOG_TEXT = 2_000;
 
@@ -56,11 +59,13 @@ export type RunningPlugin = {
   /** Another one each time it is built. */
   build: string;
   manifest: PluginManifest;
-  /** Where its code is. */
-  codeUrl: string;
+  /** Where its `ui.tsx` is, when it has one. */
+  codeUrl: string | null;
   styleUrl: string | null;
   /** The packages of HackDesk its code uses. */
   packages: ProvidedPackage[];
+  /** Whether it has a `main.ts`, which runs outside the windows. */
+  hasMain: boolean;
 };
 
 /** Why the user's plugins don't run: HackDesk crashed as it started, or was started with `--safe-mode`. */
@@ -92,6 +97,8 @@ export type UserPlugin = {
   changed: boolean;
   /** What is wrong with its files. A version built earlier keeps running. */
   error: string | null;
+  /** Why its `main.ts` doesn't run any more. */
+  problem: string | null;
 };
 
 export type UserPlugins = {

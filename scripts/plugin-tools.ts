@@ -48,6 +48,7 @@ async function copyTypeScript(output: string) {
 
 /** The packages whose types a plugin sees. Those they need themselves come with them. */
 const TYPED_PACKAGES = [
+  '@types/node',
   '@types/react',
   '@types/react-dom',
   '@codemirror/autocomplete',
@@ -72,9 +73,12 @@ const TSCONFIG = {
     skipLibCheck: true,
     allowImportingTsExtensions: true,
     resolveJsonModule: true,
-    types: [],
+    // For `main.ts`. HackDesk checks `ui.tsx` without them.
+    types: ['node'],
+    typeRoots: ['./packages'],
     paths: {
       '@hackdesk/plugin': ['./hackdesk/src/core/plugin-api.d.ts'],
+      '@hackdesk/plugin/main': ['./hackdesk/src/core/plugin-main-api.d.ts'],
       '@hackdesk/plugin/editor': ['./hackdesk/plugins/hackdesk.editor/api.d.ts'],
       // A package that is not here comes from the plugin's own `node_modules`.
       '*': ['./packages/*'],
@@ -96,7 +100,7 @@ async function emitApiTypes(typescript: string, target: string) {
     await writeFile(config, JSON.stringify({
       extends: join(root, 'tsconfig.json'),
       compilerOptions: { noEmit: false, declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: target, types: [], typeRoots: [join(root, 'node_modules/@types')] },
-      files: [join(root, 'src/core/plugin-api.ts'), join(root, 'plugins/hackdesk.editor/api.ts')],
+      files: [join(root, 'src/core/plugin-api.ts'), join(root, 'src/core/plugin-main-api.ts'), join(root, 'plugins/hackdesk.editor/api.ts')],
       include: [],
     }));
     execFileSync(typescript, ['-p', config], { stdio: 'inherit' });

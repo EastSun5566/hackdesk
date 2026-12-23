@@ -513,6 +513,10 @@ export type HackDeskCommandPaletteCommand =
   | ({ type: 'agent:propose-edit'; requestId: string; expiresAt: number } & AgentProposalInput)
   /** A coding agent has turned on a plugin and wants to know whether it starts. */
   | { type: 'agent:start-plugin'; pluginId: string; requestId: string; expiresAt: number }
+  /** A plugin's `main.ts` runs a command that needs the window. */
+  | { type: 'agent:run-command'; commandId: string; args: unknown; requestId: string; expiresAt: number }
+  /** A plugin's `main.ts` tells the user something, and this window is in front. */
+  | { type: 'app:notify'; message: string; description?: string }
   /** The hackdesk command, Finder or another launch asks this window to open a folder or a note. */
   | { type: 'app:open-path'; target: HackDeskOpenTarget };
 
@@ -769,6 +773,8 @@ export type HackDeskElectronAPI = {
     onDidAsk?: (callback: (question: PluginQuestion | null) => void) => () => void;
     answer?: (key: string, allowed: boolean) => Promise<void>;
     log?: (entry: PluginLogEntry) => Promise<void>;
+    /** Runs a command of a plugin in its `main.ts`. */
+    runInBackground?: (commandId: string, args: unknown) => Promise<unknown>;
     /** What is kept for each plugin: its settings and what it stored. */
     readData?: () => Promise<Record<string, PluginData>>;
     setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;

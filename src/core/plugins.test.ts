@@ -113,6 +113,27 @@ describe('loading plugins', () => {
     expect(runAppCommand).toHaveBeenCalledExactlyOnceWith('search-notes', { query: 'plan' });
   });
 
+  it('leaves the commands the window\'s code does not handle to its main.ts', async () => {
+    const onError = vi.fn();
+    const runInBackground = vi.fn(async (commandId: string, args: unknown) => [commandId, args] as unknown);
+    const plugins = load([
+      source(manifest('acme.only', ['run']), undefined, { runInBackground }),
+      source(manifest('acme.both', ['here', 'there', 'other']), (hd) => {
+        hd.commands.handle('acme.both.here', () => 'here');
+        hd.commands.handle('acme.both.other', () => hd.commands.run('acme.only.run', 2));
+      }, { runInBackground }),
+    ], { ...services, onError });
+    await expect(plugins.runCommand('acme.only.run', 1)).resolves.toEqual(['acme.only.run', 1]);
+    await expect(plugins.runAnyCommand('acme.both.other')).resolves.toEqual(['acme.only.run', 2]);
+    await expect(plugins.runCommand('acme.both.here')).resolves.toBe('here');
+    await expect(plugins.runCommand('acme.both.there', 3)).resolves.toEqual(['acme.both.there', 3]);
+    // It has put its error in the log itself.
+    runInBackground.mockRejectedValueOnce(new Error('No disk'));
+    await expect(plugins.runCommand('acme.only.run')).rejects.toThrow('No disk');
+    expect(onError).not.toHaveBeenCalled();
+    expect(plugins.failures()).toEqual([]);
+  });
+
   it('turns off a plugin with a wrong plugin.json, says when one can\'t start, and keeps the others', async () => {
     const plugins = load([
       source({ id: 'acme.broken' }),

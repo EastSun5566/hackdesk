@@ -334,6 +334,98 @@ test('lets a plugin follow the notes, show one, and reach the user while HackDes
   await expect(page.getByText('Later is now')).toHaveCount(0);
 });
 
+test('runs a plugin\'s main.ts apart from the windows, and goes on when it fails', async ({ hackdesk }) => {
+  const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
+  const command = (name: string, title: string) => ({ id: `me.timer.${name}`, title });
+  await writePlugin(app.home, {
+    'plugin.json': JSON.stringify({
+      id: 'me.timer', version: '0.1.0', api: '1', title: 'Timer', permissions: ['background'], activation: ['startup'],
+      contributes: {
+        commands: [command('count', 'Count Up'), command('throw', 'Throw Later'), command('hang', 'Hang'), command('page', 'Set It Up'), command('exit', 'End It')],
+        slots: [{ slot: 'statusLine', id: 'me.timer.status', title: 'Timer', command: 'me.timer.count' }],
+      },
+    }),
+    'main.ts': `import { readFile } from 'node:fs/promises';
+      import { definePlugin } from '@hackdesk/plugin/main';
+      export default definePlugin(async (hd) => {
+        const { title } = JSON.parse(await readFile(${JSON.stringify(join(app.home, '.hackdesk/plugins/me.timer/plugin.json'))}, 'utf8'));
+        await hd.storage.set('starts', (hd.storage.get<number>('starts') ?? 0) + 1);
+        hd.commands.handle('me.timer.count', async () => {
+          await hd.storage.set('count', (hd.storage.get<number>('count') ?? 0) + 1);
+          hd.ui.notify(title + ' counted ' + hd.storage.get('count'));
+        });
+        hd.commands.handle('me.timer.throw', () => { setTimeout(() => { throw new Error('Thrown later'); }, 0); });
+        hd.commands.handle('me.timer.hang', () => { for (;;) { /* Never ends. */ } });
+        hd.commands.handle('me.timer.page', () => hd.commands.run('open-settings'));
+        hd.commands.handle('me.timer.exit', () => process.exit(1));
+      });`,
+    'ui.tsx': `import { useSyncExternalStore } from 'react';
+      import { definePlugin } from '@hackdesk/plugin';
+      export default definePlugin((hd) => {
+        hd.slots.render('me.timer.status', () => {
+          const count = useSyncExternalStore(hd.storage.onDidChange, () => hd.storage.get<number>('count') ?? 0);
+          const starts = useSyncExternalStore(hd.storage.onDidChange, () => hd.storage.get<number>('starts') ?? 0);
+          return 'Count ' + count + ' in ' + starts;
+        });
+      });`,
+  }, 'me.timer');
+  const settings = await openPluginsPage(app);
+  await settings.getByRole('switch', { name: 'Timer' }).click();
+  const question = app.page.getByRole('alertdialog', { name: 'Turn on “Timer”?' });
+  await expect(question).toContainText('Everything on this computer, in the background');
+  await question.getByRole('button', { name: 'Turn On' }).click();
+  await expect(settings.getByRole('switch', { name: 'Timer' })).toBeChecked();
+  await app.page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+
+  const item = (page: HackDesk['page']) => page.getByRole('button', { name: /^Count / });
+  await expect(item(app.page)).toHaveText('Count 0 in 1');
+  await item(app.page).click();
+  await expect(app.page.getByText('Timer counted 1')).toBeVisible();
+  await expect(item(app.page)).toHaveText('Count 1 in 1');
+  // An error nobody caught ends nothing.
+  await runCommand(app.page, 'Throw Later');
+  await item(app.page).click();
+  await expect(item(app.page)).toHaveText('Count 2 in 1');
+  // What needs a window runs in this one.
+  await runCommand(app.page, 'Set It Up');
+  await expect(settings).toBeVisible();
+
+  // It starts with HackDesk, and knows what it stored.
+  const { page, app: electron } = await app.restart();
+  await expect(item(page)).toHaveText('Count 2 in 2');
+  // While the user is in another app, it reaches them with a notification of the system.
+  await electron.evaluate(({ BrowserWindow, Notification }) => {
+    const shown: unknown[] = [];
+    Object.assign(globalThis, { shownNotifications: shown });
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function show(this: Electron.Notification) { shown.push(this.title); };
+    for (const window of BrowserWindow.getAllWindows()) window.isFocused = () => false;
+  });
+  await item(page).click();
+  await expect.poll(() => electron.evaluate(() => (globalThis as unknown as { shownNotifications: unknown }).shownNotifications))
+    .toEqual(['Timer counted 3']);
+  await expect(page.getByText('Timer counted 3')).toHaveCount(0);
+  // A plugin that ends itself says so, and starts again when it is needed.
+  await runCommand(page, 'End It');
+  await expect(page.getByText('me.timer ended itself.')).toBeVisible();
+  const row = (await openPluginsPage({ page })).getByRole('listitem').filter({ hasText: 'Timer' });
+  await expect(row.getByRole('alert')).toContainText('me.timer ended itself.');
+  await page.keyboard.press('Escape');
+  await item(page).click();
+  await expect(item(page)).toHaveText('Count 4 in 3');
+
+  // HackDesk and its window go on while the plugin is in an endless loop. Turning it off ends that.
+  const countHosts = () => electron.evaluate(({ app: current }) => current.getAppMetrics().filter(({ name }) => name === 'HackDesk Plugins').length);
+  expect(await countHosts()).toBe(1);
+  await runCommand(page, 'Hang');
+  await openPluginsPage({ page });
+  await expect(row.getByRole('alert')).toHaveCount(0);
+  await row.getByRole('switch').click();
+  await expect(row.getByRole('switch')).not.toBeChecked();
+  await expect.poll(countHosts).toBe(0);
+});
+
 test('--safe-mode starts without the user\'s plugins', async ({ hackdesk }) => {
   const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
   await writePlugin(app.home, readingTime());

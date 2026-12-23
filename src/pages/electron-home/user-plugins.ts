@@ -4,6 +4,7 @@ import { toast } from '@/components/ui/toast';
 import { providePackages } from '@/core/provided-packages';
 import type { PluginSource } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
+import { stripIpcErrorPrefix } from '@/lib/note-errors';
 import type { RunningPlugin, RunningPlugins, SafeMode } from '@/lib/user-plugins';
 
 import { loadPluginData, receivePluginData } from './plugin-data';
@@ -24,13 +25,22 @@ function addStyles(url: string) {
   return () => link.remove();
 }
 
-function toSource({ id, build, manifest, codeUrl, styleUrl, packages }: RunningPlugin, importCode: (url: string) => Promise<unknown>): PluginSource {
+async function runInBackground(commandId: string, args: unknown) {
+  try {
+    return await getDesktopAPI()?.plugins?.runInBackground?.(commandId, args);
+  } catch (error) {
+    throw new Error(error instanceof Error ? stripIpcErrorPrefix(error.message) : String(error), { cause: error });
+  }
+}
+
+function toSource({ id, build, manifest, codeUrl, styleUrl, packages, hasMain }: RunningPlugin, importCode: (url: string) => Promise<unknown>): PluginSource {
   return {
     folder: id,
     manifest,
     builtIn: false,
     build,
-    load: async () => {
+    ...(hasMain ? { runInBackground } : {}),
+    load: codeUrl === null ? undefined : async () => {
       await providePackages(packages);
       const { default: setup } = await importCode(codeUrl) as { default?: unknown };
       if (typeof setup !== 'function' || !styleUrl) return { default: setup };
