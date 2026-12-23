@@ -154,6 +154,27 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     expect(requests.at(-1)).toMatchObject({ method: 'GET', url: '/v1/plugins/me.daily/logs' });
   });
 
+  it('lists the commands of plugins and runs one', async () => {
+    await startBridge();
+    routes.set('/v1/commands', { body: { commands: [] } });
+    routes.set('/v1/commands/me.daily.add', [{ body: { result: AWKWARD } }, { body: { result: '' } }, { status: 422, body: { error: { code: 'command_failed', message: 'No "text".' } } }]);
+    expect(await run(['commands'])).toMatchObject({ code: 0, stdout: '{"commands":[]}\n' });
+    // Each value is one argument, whatever is in it.
+    const text = 'Say "hi" to C:\\Ann 週報 && $HOME --times 3';
+    expect(await run(['run', 'me.daily.add', '--text', text, '--times', '2'])).toMatchObject({ code: 0, stdout: `${AWKWARD}\n` });
+    expect(requests[1]).toMatchObject({ method: 'POST', url: '/v1/commands/me.daily.add', contentType: expect.stringContaining('application/json') as string });
+    expect(JSON.parse(requests[1]!.body)).toEqual({ args: { text, times: '2' } });
+    expect(await run(['run', 'me.daily.add'])).toMatchObject({ code: 0, stdout: '' });
+    expect(JSON.parse(requests[2]!.body)).toEqual({ args: {} });
+    expect(await run(['run', 'me.daily.add'])).toMatchObject({ code: 1, stdout: '', stderr: 'hackdesk: No "text".\n' });
+  });
+
+  it.each([[['run'], 'give a command\'s id'], [['run', 'me.daily.add', 'text'], '--<argument> <value>'], [['run', 'me.daily.add', '--text'], '--text needs a value'], [['commands', 'x'], 'nothing goes after it']])(
+    'says how to use %j', async (args, expected) => {
+      expect(await run(args)).toMatchObject({ code: 1, stdout: '', stderr: expect.stringContaining(expected) as string });
+    },
+  );
+
   it.each([[[], 'list, new, check, apply, logs'], [['explode'], 'unknown command explode'], [['apply'], 'give the plugin\'s id'], [['new'], 'give the plugin\'s id'], [['new', 'me.daily', '--with', 'ui'], '--with main'], [['new', 'me.daily', 'more'], '--with main'], [['list', 'x'], 'nothing goes after it']])(
     'says how to use plugin %j', async (args, expected) => {
       const result = await run(['plugin', ...args]);

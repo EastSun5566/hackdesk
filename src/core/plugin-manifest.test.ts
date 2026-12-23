@@ -68,6 +68,22 @@ describe('plugin manifests', () => {
     expect(slot({ slot: 'details', command: 'acme.word-count.show' })).toThrow(/command/);
   });
 
+  it('takes what a command can be given, by name', () => {
+    const id = 'acme.word-count.add';
+    const command = (args: object, more = {}) => parse({ contributes: { commands: [{ id, title: 'Add', args: { type: 'object', ...args } }], ...more } });
+    const text = { type: 'string', description: 'What to add.' };
+    const properties = { text, dueDate: { type: 'string', enum: ['now', 'later'] }, times: { type: 'integer' }, score: { type: 'number' }, pinned: { type: 'boolean' } };
+    expect(command({ properties, required: ['text'] })).not.toThrow();
+    expect(command({ properties: { 'due-date': text } })).toThrow('contributes.commands.0.args.properties.due-date: Name it in camelCase');
+    expect(command({ properties, required: ['texts'] })).toThrow('contributes.commands.0.args.required: texts is not in properties.');
+    expect(command({ properties: { list: { type: 'array' } } })).toThrow(/^contributes\.commands\.0\.args\.properties\.list/);
+    expect(command({})).toThrow(/properties/);
+    // Nothing there could give it.
+    const keybindings = [{ command: id, key: 'mod+shift+w' }];
+    expect(command({ properties }, { keybindings })).not.toThrow();
+    expect(command({ properties, required: ['text'] }, { keybindings })).toThrow(`contributes.keybindings.0.command: ${id} has a required argument, which nothing gives it here.`);
+  });
+
   it('takes settings whose defaults they can have', () => {
     const settings = (declared: object, name = 'size') => parse({ contributes: { settings: { [name]: { title: 'Size', ...declared } } } });
     const options = [{ value: 's', title: 'Small' }, { value: 'l', title: 'Large' }];
@@ -171,7 +187,7 @@ describe('plugin manifests', () => {
     expect(parse({ contributes: { slots: [{ slot: 'titleBar', id: 'acme.word-count.status', title: 'Words' }] } }))
       .toThrow(/^contributes\.slots\.0\.slot: /);
     const command = { id: 'acme.word-count.show', title: 'Show' };
-    expect(parse({ contributes: { commands: [{ ...command, args: {} }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "args"/);
+    expect(parse({ contributes: { commands: [{ ...command, aliases: [] }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "aliases"/);
     expect(parse({ contributes: { commands: [{ ...command, when: 'view == \'editor\'' }] } })).toThrow(/^contributes\.commands\.0\.when: /);
     expect(parse({ contributes: { commands: [{ ...command, icon: 'rocket' }] } })).toThrow(/^contributes\.commands\.0\.icon: /);
     expect(parse({ api: '2' })).toThrow(/^api: /);

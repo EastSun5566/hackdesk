@@ -1055,7 +1055,8 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
  * Each of its views has one, too, which shows the note in it or goes back to the editor.
  */
 export function getPluginActions({ contributes }: PluginManifest): ElectronActionDefinition[] {
-  const commands = contributes.commands.map(({ id, title, description, keywords, icon, when, category }) => {
+  // One that needs an argument is for agents: nothing here could give it.
+  const commands = contributes.commands.filter(({ args }) => !args?.required.length).map(({ id, title, description, keywords, icon, when, category }) => {
     const keys = contributes.keybindings.filter(({ command }) => command === id).map(({ key }) => key);
     return {
       id: id as PluginCommandId,

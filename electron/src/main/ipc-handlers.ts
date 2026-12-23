@@ -24,6 +24,7 @@ import type {
   UpdateNoteVersionInput,
   HackmdRequestOptions,
 } from '../../../src/lib/electron-api';
+import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import type {
   LocalVaultCreateFolderInput,
   LocalVaultCreateNoteInput,
@@ -88,6 +89,7 @@ import {
 import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateStoredSettings } from './settings';
 import { getActiveLocalVaultPath, type AppSettings } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
+import { createAgentCommands } from './agent-bridge/commands';
 import { createAgentBridgeNotes } from './agent-bridge/notes';
 import { createAgentProposals } from './agent-bridge/proposals';
 import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
@@ -358,6 +360,10 @@ export function registerIpcHandlers(
       },
     },
     proposals: agentProposals,
+    commands: plugins && pluginHost && createAgentCommands({
+      listPlugins: async () => [...BUILT_IN_MANIFESTS, ...(await plugins.listRunning()).map(({ manifest }) => manifest)],
+      runCommand: pluginHost.runAnywhere,
+    }),
     plugins: plugins && pluginTools && createPluginCommands({
       plugins,
       questions: pluginQuestions,

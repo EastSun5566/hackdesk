@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../../src/lib/note-errors';
 import type { PluginCommands } from '../plugins/plugin-commands';
+import type { AgentCommands } from './commands';
 import type { AgentBridgeNotes } from './notes';
 import { createAgentProposals } from './proposals';
 import { handleAgentBridgeRequest, type AgentBridgeEditor } from './router';
@@ -30,6 +31,7 @@ const plugins = {
   rollback: vi.fn<PluginCommands['rollback']>(),
   readGuide: vi.fn<PluginCommands['readGuide']>(),
 };
+const commands = { list: vi.fn<AgentCommands['list']>(), run: vi.fn<AgentCommands['run']>() };
 let proposals = createAgentProposals();
 const dependencies = {
   getStatus: () => ({ app: 'HackDesk' as const, version: '2.0.0', apiVersion: 1 as const }),
@@ -37,6 +39,7 @@ const dependencies = {
   editor,
   get proposals() { return proposals; },
   plugins,
+  commands,
   createId: () => 'proposal-1',
 };
 
@@ -335,5 +338,33 @@ describe('agent bridge router: plugins', () => {
     expect((await get('/v1/plugins/me.daily/explode')).status).toBe(404);
     expect((await post('/v1/plugin-guide')).status).toBe(405);
     expect((await request({}, '/v1/plugins', 'DELETE')).status).toBe(405);
+  });
+});
+
+describe('agent bridge router: commands', () => {
+  const run = (body?: string, contentType = 'application/json') => request({ 'content-type': contentType }, '/v1/commands/me.daily%2Eadd', 'POST', body);
+
+  it('lists the commands', async () => {
+    commands.list.mockResolvedValue([{ id: 'me.daily.add', title: 'Add', plugin: 'Daily', when: undefined, args: undefined }]);
+    await expect(get('/v1/commands')).resolves.toEqual({ status: 200, body: { commands: [{ id: 'me.daily.add', title: 'Add', plugin: 'Daily' }] } });
+  });
+
+  it('runs one, and says what is wrong', async () => {
+    commands.run.mockResolvedValue('Added.');
+    await expect(run('{"args":{"text":"a"}}')).resolves.toEqual({ status: 200, body: { result: 'Added.' } });
+    await expect(run()).resolves.toMatchObject({ status: 200 });
+    await expect(run('{}')).resolves.toMatchObject({ status: 200 });
+    expect(commands.run.mock.calls).toEqual([['me.daily.add', { text: 'a' }], ['me.daily.add', {}], ['me.daily.add', {}]]);
+    commands.run.mockRejectedValue(new Error('It needs text.'));
+    await expect(run('{}')).resolves.toEqual({ status: 422, body: { error: { code: 'command_failed', message: 'It needs text.' } } });
+  });
+
+  it('refuses another body or method', async () => {
+    expect((await run('{"args":["a"]}')).status).toBe(400);
+    expect((await run('{"text":"a"}')).status).toBe(400);
+    expect((await run('{}', 'text/plain')).status).toBe(415);
+    expect((await get('/v1/commands/me.daily.add')).status).toBe(405);
+    expect((await request({}, '/v1/commands', 'POST')).status).toBe(405);
+    expect(commands.run).not.toHaveBeenCalled();
   });
 });

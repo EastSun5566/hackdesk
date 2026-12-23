@@ -153,7 +153,11 @@ export type PluginUser = {
 
 export type PluginApi = {
   commands: {
-    /** Handles a command this plugin's `plugin.json` declares. Returns a function that stops handling it. */
+    /**
+     * Handles a command this plugin's `plugin.json` declares. What the handler returns goes to whoever ran the
+     * command: another plugin, or an agent, which gets text as it is and anything else as JSON. Returns a function
+     * that stops handling it.
+     */
     handle: (commandId: string, handler: CommandHandler) => () => void;
     /** Runs any command: the plugin's own, another plugin's or one of HackDesk's. */
     run: (commandId: string, args?: unknown) => Promise<unknown>;

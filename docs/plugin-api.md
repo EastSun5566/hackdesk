@@ -90,6 +90,48 @@ export default definePlugin((hd) => {
 
 `hd.commands.run` runs any command: another plugin's or one of HackDesk's own.
 
+### Commands for agents
+
+With [Agent access](./agents.md) on, coding agents can run every command of a plugin. `args` says what an agent can give it, as JSON Schema:
+
+```json
+{
+  "contributes": {
+    "commands": [{
+      "id": "me.daily.add",
+      "title": "Add to Today",
+      "description": "Adds a line to today's note.",
+      "args": {
+        "type": "object",
+        "properties": { "text": { "type": "string", "description": "The line to add." } },
+        "required": ["text"]
+      }
+    }]
+  }
+}
+```
+
+The handler gets the arguments, and the agent gets what it returns:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.add', (args) => {
+    const { text } = args as { text: string };
+    hd.storage.set('lines', [...hd.storage.get<string[]>('lines') ?? [], text]);
+    return 'Added.';
+  });
+});
+```
+
+Try it as an agent does: `hackdesk run me.daily.add --text "Met Ann"`. `hackdesk commands` lists all commands.
+
+- An argument is a `string`, a `number`, an `integer` or a `boolean`. A `string` can have an `enum` of the values it takes.
+- HackDesk checks what an agent gives. Another plugin's `hd.commands.run` isn't checked.
+- A command with a `required` argument isn't in the palette and can't have a key: nothing there could give it.
+- Handle the command in [`main.ts`](#work-without-a-window) if it has to work while no window is open.
+
 ## Notes
 
 Each note has a URI, such as `hackmd://note/<id>` or `vault://<folder>/<path>`. A new note that isn't saved yet has one, too.

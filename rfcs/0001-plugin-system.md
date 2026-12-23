@@ -61,7 +61,7 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
    its own copy of the content.
 5. **A small, versioned API.** Every public name is a promise. New API starts as *proposed*, which only built-in plugins
    and development builds can use, and becomes part of `v1` once two plugins have used it.
-6. **Agents use what people use.** A command is a palette entry, a key binding target and an agent tool at the same time.
+6. **Agents use what people use.** A plugin's command is a palette entry, a key binding target and an agent tool at the same time.
 
 ## Words
 
@@ -345,6 +345,9 @@ A command can also have a `description` and `keywords`, which the palette and Se
 short list HackDesk keeps. `"category": "navigation"` lists it with those shortcuts in Settings. Built-in plugins' commands are in the same list as HackDesk's own: the menus, the leader menu,
 the palette and the shortcuts in Settings show both alike. HackDesk decides which of them its menus hold.
 
+`args` is the part of JSON Schema that a command line can give: text, numbers and booleans by name, nothing nested. A
+command with a `required` argument is for agents and other plugins only, as the palette, keys and menus can't give it.
+
 A plugin's command goes to the handler in `ui.tsx`, or else to the one in `main.ts`.
 
 Commands run without a window too: the agent bridge, the `hackdesk` command and, later, schedules call them. A handler in
@@ -486,8 +489,11 @@ Rules for this loop:
 - HackDesk ships the TypeScript compiler (about 27 MB), so an agent gets type errors on a machine without Node. Type
   errors stop `apply`, not the Reload button: a plugin's author may know better. The types, which are the API's
   reference, are in `~/.hackdesk/plugin-types`, for the author's editor as well.
-- With Agent access on, the agent bridge lists commands (`GET /v1/commands`) and runs them (`POST /v1/commands/<id>`)
-  with arguments checked against their schema. Every command, built-in or not, is then an agent tool.
+- With Agent access on, the agent bridge lists the commands of plugins, built-in or not (`GET /v1/commands`), and runs
+  them (`POST /v1/commands/<id>`) with arguments checked against their schema: `hackdesk commands` and `hackdesk run`.
+  Every command of a plugin is then an agent tool.
+- HackDesk's own commands are not. Some delete or save notes, which agents may not do, and most act on whatever the user
+  has in front of them.
 
 ## Trust
 
