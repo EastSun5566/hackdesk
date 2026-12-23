@@ -141,6 +141,7 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
       key: `${entry.id} ${runCount}`,
       load: async () => {
         await start(run);
+        checkRunning(run);
         if (!run.components.has(entry.id)) throw new Error(`${pluginId} did not provide ${entry.id}.`);
         return run.components.get(entry.id) as Component;
       },
@@ -226,12 +227,17 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     return run.started;
   }
 
+  /** Throws when a plugin went while something waited for it. */
+  function checkRunning(run: Run) {
+    if (run.stopped) throw new Error(`${run.manifest.id} was turned off or reloaded.`);
+  }
+
   async function activate(run: Run) {
     // Without waiting when there is nothing to wait for: a plugin that starts with the app loads at once.
     if (run.needs.length > 0) await Promise.all(run.needs.map(start));
     if (!run.source.load) throw new Error('it has no ui.ts.');
     const module = await run.source.load() as { default?: unknown };
-    if (run.stopped) throw new Error(`${run.manifest.id} was turned off or reloaded.`);
+    checkRunning(run);
     if (typeof module.default !== 'function') throw new Error('ui.ts must export a default function.');
     const offer: unknown = module.default(createApi(run));
     if (typeof offer === 'function') run.offer = offer as Run['offer'];
@@ -285,6 +291,7 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     const run = ownerOf(commandId);
     if (!run) throw new Error(`Unknown command: ${commandId}`);
     await start(run);
+    checkRunning(run);
     const handler = run.handlers.get(commandId);
     if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
     return handler(args);
