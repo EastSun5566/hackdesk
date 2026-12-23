@@ -1,0 +1,131 @@
+import { act, render, renderHook, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Toaster } from '@/components/ui/toast';
+import type { PluginApi } from '@/core/plugin-api';
+import { parsePluginManifest } from '@/core/plugin-manifest';
+import { PROVIDED_PACKAGES_KEY, type ProvidedPackage, type RunningPlugin, type RunningPlugins } from '@/lib/user-plugins';
+
+import { plugins } from './plugins';
+import { runUserPlugins, useUserPlugins } from './user-plugins';
+
+function running(id: string, build: string, more: Partial<RunningPlugin> = {}): RunningPlugin {
+  return {
+    id, build, codeUrl: `test:${id}/${build}`, styleUrl: null, packages: [],
+    manifest: parsePluginManifest({
+      id, version: '1.0.0', api: '1', title: id, activation: ['startup'],
+      contributes: { commands: [{ id: `${id}.run`, title: 'Run' }] },
+    }, { builtIn: false }),
+    ...more,
+  };
+}
+
+/** Loads code that says which build ran, and which stopped. */
+function createCode() {
+  const log: string[] = [];
+  const importCode = vi.fn(async (url: string) => ({
+    default: (hd: PluginApi) => {
+      log.push(`start ${url}`);
+      hd.commands.handle(`${url.slice('test:'.length).split('/')[0]}.run`, () => url);
+      hd.onStop(() => log.push(`stop ${url}`));
+    },
+  }));
+  return { log, importCode };
+}
+
+afterEach(() => act(() => runUserPlugins([])));
+
+describe('running the user\'s plugins in a window', () => {
+  it('starts, replaces and stops them as the user changes them, and leaves the others alone', async () => {
+    const { log, importCode } = createCode();
+    runUserPlugins([running('acme.a', '1'), running('acme.b', '1')], importCode);
+    await vi.waitFor(() => expect(log).toEqual(['start test:acme.a/1', 'start test:acme.b/1']));
+    await expect(plugins.runCommand('acme.a.run')).resolves.toBe('test:acme.a/1');
+
+    log.length = 0;
+    runUserPlugins([running('acme.a', '2'), running('acme.b', '1')], importCode);
+    await vi.waitFor(() => expect(log).toEqual(['stop test:acme.a/1', 'start test:acme.a/2']));
+
+    log.length = 0;
+    runUserPlugins([running('acme.b', '1')], importCode);
+    expect(log).toEqual(['stop test:acme.a/2']);
+    expect(plugins.manifests().map(({ id }) => id)).not.toContain('acme.a');
+    await expect(plugins.runCommand('acme.b.run')).resolves.toBe('test:acme.b/1');
+  });
+
+  it('gives them HackDesk\'s packages before their code loads, but not what may still change', async () => {
+    const seen: unknown[] = [];
+    const packages: ProvidedPackage[] = ['react', '@hackdesk/plugin', '@codemirror/state'];
+    runUserPlugins([running('acme.a', '1', { packages })], async () => {
+      const provided = (globalThis as unknown as Record<string, Record<string, Record<string, unknown>>>)[PROVIDED_PACKAGES_KEY];
+      seen.push(...packages.map((name) => Object.keys(provided[name]).length > 0));
+      seen.push(provided.react.default === (await import('react')).default, provided['@codemirror/state'].EditorState === (await import('@codemirror/state')).EditorState);
+      return { default: (hd: PluginApi) => { void hd.proposed; } };
+    });
+    await vi.waitFor(() => expect(plugins.failures()).toEqual([{ plugin: 'acme.a', error: expect.stringContaining('hd.proposed') as string }]));
+    expect(seen).toEqual([true, true, true, true, true]);
+  });
+
+  it('has the styles of a plugin only while it runs', async () => {
+    const styles = () => [...document.querySelectorAll('link[rel=stylesheet]')].map((link) => link.getAttribute('href'));
+    const { log, importCode } = createCode();
+    runUserPlugins([running('acme.a', '1', { styleUrl: 'test:a.css' })], importCode);
+    await vi.waitFor(() => expect(log).toHaveLength(1));
+    expect(styles()).toEqual(['test:a.css']);
+    runUserPlugins([]);
+    expect(styles()).toEqual([]);
+  });
+});
+
+describe('useUserPlugins', () => {
+  let tell: (running: RunningPlugins) => void;
+  const stopListening = vi.fn();
+  const confirmStarted = vi.fn(async () => undefined);
+
+  function provide(opened: RunningPlugins) {
+    window.hackdeskAPI = {
+      getRuntimeEnvironment: () => 'electron',
+      plugins: {
+        open: async () => opened,
+        confirmStarted,
+        onDidChange: (callback: typeof tell) => { tell = callback; return stopListening; },
+      },
+    } as unknown as typeof window.hackdeskAPI;
+  }
+
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    delete window.hackdeskAPI;
+  });
+  const ids = () => plugins.manifests().map(({ id }) => id).filter((id) => id.startsWith('acme.'));
+
+  it('runs what is on, follows changes, and says when they have run for a while', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    provide({ plugins: [running('acme.a', '1')], safeMode: null });
+    const { unmount } = renderHook(() => useUserPlugins(() => undefined));
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(ids()).toEqual(['acme.a']);
+    act(() => tell({ plugins: [running('acme.b', '1')], safeMode: null }));
+    expect(ids()).toEqual(['acme.b']);
+    // The new one gets as long as the first.
+    await act(() => vi.advanceTimersByTimeAsync(4_000));
+    expect(confirmStarted).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(confirmStarted).toHaveBeenCalledOnce();
+    unmount();
+    expect(stopListening).toHaveBeenCalledOnce();
+  });
+
+  it('says why they are not running, and opens the page to do something about it', async () => {
+    provide({ plugins: [], safeMode: 'crashed' });
+    const openPage = vi.fn();
+    render(<Toaster />);
+    renderHook(() => useUserPlugins(openPage));
+    expect(await screen.findByText('Your plugins are not running')).toBeInTheDocument();
+    expect(screen.getByText(/crashed while starting your plugins/)).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Review' }).click());
+    expect(openPage).toHaveBeenCalledOnce();
+  });
+});
