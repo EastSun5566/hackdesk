@@ -103,6 +103,7 @@ export default defineConfig({
           { text: 'Quick Hack', link: '/quick-hack' },
           { text: 'Coding agents', link: '/agents' },
           { text: 'Plugins', link: '/plugins' },
+          { text: 'Write a plugin', link: '/plugin-api' },
           { text: 'Keyboard navigation', link: '/keyboard-navigation' },
           { text: 'Customize HackDesk', link: '/config' },
           { text: 'Code signing policy', link: '/code-signing-policy' },

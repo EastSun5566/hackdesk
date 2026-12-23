@@ -1,0 +1,241 @@
+---
+description: "Everything a HackDesk plugin can add, with examples: commands, sections in Note Details, views, code fences, and extensions of the editor."
+outline: deep
+---
+
+# Write a HackDesk plugin
+
+A plugin is a folder in `~/.hackdesk/plugins`. [Extend HackDesk with plugins](./plugins.md) says how people turn one on. This page is for whoever writes it, a person or a coding agent. `hackdesk plugin docs` prints it.
+
+## The loop
+
+With HackDesk open and [Agent access](./agents.md) on, a terminal is all you need:
+
+```bash
+hackdesk plugin new me.daily
+```
+
+This makes a small plugin that works, in `~/.hackdesk/plugins/me.daily`. Edit its files, then run them:
+
+```bash
+hackdesk plugin apply me.daily
+```
+
+`apply` checks the plugin's types, builds it, and starts it in the open window. It prints what is wrong, with the file and line, or that the plugin works. The first time, it waits until the user allows the plugin in HackDesk, and again when `permissions` lists more than they allowed. If your shell stops waiting, the question stays: run the same command again.
+
+| Command | What it does |
+| --- | --- |
+| `hackdesk plugin check <id>` | Finds errors without running anything. |
+| `hackdesk plugin list` | JSON of every plugin: whether it is `on`, whether its files `changed`, and its `error`. |
+| `hackdesk plugin on <id>`, `off <id>` | Turns it on or off. |
+| `hackdesk plugin remove <id>` | Moves it to the Trash. |
+
+You need no Node.js. For an npm package, install it in the plugin's folder. Don't install React, CodeMirror or `@hackdesk/plugin`: they come from HackDesk.
+
+## The files
+
+```text
+~/.hackdesk/plugins/me.daily/
+  plugin.json     what the plugin declares: its commands, their keys, its sections, its views, its fences
+  ui.tsx          what it does (or ui.ts); it can import other files in the folder, CSS included
+  tsconfig.json   for your code editor; HackDesk doesn't use it
+```
+
+`plugin.json` needs these fields. An unknown field is an error.
+
+| Field | Value |
+| --- | --- |
+| `id` | The folder's name: a name for you, a dot and a name for the plugin, in lowercase, like `me.daily`. |
+| `version` | Like `0.1.0`. |
+| `api` | `"1"`. |
+| `title` | What people see. |
+| `description` | Optional: what it does, in a sentence. |
+| `permissions` | What it uses, for the user to read before they turn it on: `notes.read`, `notes.write`, `network`, `files`, `secrets`, `shell`. |
+| `contributes` | What it adds; the rest of this page describes each part. |
+| `requires` | Other plugins it uses. |
+| `activation` | `["startup"]` runs `ui.tsx` as each window opens. Without it, that happens when something the plugin declares is first used. |
+
+`ui.tsx` exports a function that gets `hd`, which is everything HackDesk offers. Every id a plugin declares starts with the plugin's own id.
+
+The types describe all of `hd`: read `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-api.d.ts`.
+
+## Commands
+
+A command is in the command palette and in **Settings → Shortcuts**. Declare it:
+
+```json
+{
+  "contributes": {
+    "commands": [{ "id": "me.daily.hello", "title": "Say Hello", "description": "Greets the open note.", "keywords": ["greet"], "when": "note" }],
+    "keybindings": [{ "command": "me.daily.hello", "key": "mod+shift+h" }]
+  }
+}
+```
+
+`"when": "note"` dims it while no note is open. A key needs a modifier; `mod` is Command on macOS and Ctrl elsewhere. Then handle it:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.hello', () => {
+    const note = hd.documents.active();
+    hd.ui.notify(note ? `Hello from ${note.title}.` : 'Hello.');
+  });
+});
+```
+
+`hd.commands.run` runs any command: another plugin's or one of HackDesk's own.
+
+## Ask the user to pick
+
+`hd.ui.pick` shows a searchable list. It gives the item, or null when the user closes the list:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.greet', async () => {
+    const picked = await hd.ui.pick({
+      title: 'Greet',
+      items: [{ id: 'hi', title: 'Hi' }, { id: 'hello', title: 'Hello', detail: 'More formal' }],
+    });
+    if (picked) hd.ui.notify(`${picked.title}!`);
+  });
+});
+```
+
+HackDesk searches that list as the user types. To search it yourself, give `items` a function that gets what was typed.
+
+## A section in Note Details
+
+```json
+{ "contributes": { "slots": [{ "slot": "details", "id": "me.daily.section", "title": "Example" }] } }
+```
+
+Its React component gets the note's `uri`, and `setCount` to show a number after its title:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.slots.render('me.daily.section', ({ uri }) => <p>About {uri}</p>);
+});
+```
+
+## A view of a note
+
+A view shows a whole note in its tab, in place of the editor:
+
+```json
+{ "contributes": { "views": [{ "id": "me.daily.view", "title": "Length", "match": { "language": "markdown" } }] } }
+```
+
+HackDesk adds the command "Show Length", which also goes back to the editor. With `"noteType": "slide"`, notes with `type: slide` get a button for it, too; with `"noteType": "any"`, every note does.
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.views.register('me.daily.view', ({ document, setState }) => {
+    const task = document.text.indexOf('- [ ]');
+    return (
+      <div>
+        <button onClick={() => setState({ seen: true })}>{document.title}: {document.text.length} characters</button>
+        {task >= 0 && (
+          <button onClick={() => document.edit({ from: task + 3, to: task + 4, insert: 'x' })}>Finish the first task</button>
+        )}
+      </div>
+    );
+  });
+});
+```
+
+`document.text` includes unsaved changes and follows the typing in other panes. What a view gives `setState` stays with its tab, also after a restart. A view that fails shows a message in its place; the note and its tab keep working.
+
+A view edits its note with `document.edit`, one edit or a list. It works like typing: the note's other tabs show it at once, and HackDesk saves it. Positions are in `document.text`, also in a list of edits. When the note has changed since the view was drawn, HackDesk moves the edit to where that text is now. Undo and redo keys work in every view without code for it: each call of `document.edit` is one step.
+
+`document.reveal(position)` goes to that place in the note's editor: the one in another pane, or else the editor comes back in this tab.
+
+## A code fence that shows something else
+
+```json
+{ "contributes": { "fences": [{ "language": "chart", "title": "Chart" }] } }
+```
+
+Notes then show what the plugin draws in place of a ` ```chart ` fence, until the cursor enters it:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.markdown.fences.register('chart', ({ text }, element) => {
+    for (const line of text.split('\n')) {
+      const size = Number(line);
+      if (Number.isNaN(size)) throw new Error(`"${line}" is not a number.`);
+      const bar = document.createElement('div');
+      bar.style.cssText = `width: ${size}%; height: 1em; background: currentColor`;
+      element.append(bar);
+    }
+  });
+});
+```
+
+`text` is what is in the fence and `info` what follows the language on its first line. When the text is wrong, throw an error that says why: the note shows it in place of the chart. Never put note text in `innerHTML` unless a sanitizer has been over it. What shows `math` fences also shows `$x$` and `$$`. Each language has one plugin; a second one that declares it fails to load. Slides don't show plugins' fences yet.
+
+## The editor
+
+`hackdesk.editor` lets a plugin add a [CodeMirror](https://codemirror.net/docs/) extension to every note's editor, open ones included. The plugin has to require it, and to start with the window, since the user has no way to start it:
+
+```json
+{ "requires": ["hackdesk.editor"], "activation": ["startup"] }
+```
+
+This one makes tabs 2 wide:
+
+```tsx
+import { EditorState } from '@codemirror/state';
+import { definePlugin } from '@hackdesk/plugin';
+import type { EditorApi } from '@hackdesk/plugin/editor';
+
+export default definePlugin((hd) => {
+  hd.plugins.get<EditorApi>('hackdesk.editor').addExtension(EditorState.tabSize.of(2));
+});
+```
+
+## Offer something to other plugins
+
+Return a function. HackDesk calls it for each plugin that asks with `hd.plugins.get`, with that plugin's `onStop`:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin(() => {
+  const greetings = new Set<string>();
+  return (user) => ({
+    addGreeting(greeting: string) {
+      greetings.add(greeting);
+      user.onStop(() => greetings.delete(greeting));
+    },
+  });
+});
+```
+
+When a plugin it requires is missing, a plugin is turned off.
+
+## Clean up
+
+A plugin can be turned off or replaced while HackDesk runs. HackDesk takes away what it registered on `hd`. What it started itself, it stops itself:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  const timer = setInterval(() => hd.ui.notify('Time for a break.'), 3_600_000);
+  hd.onStop(() => clearInterval(timer));
+});
+```
+
+## What a plugin can't do yet
+
+A plugin runs in HackDesk's windows. It has no settings of its own, no storage except a view's `setState`, and no part that runs while every window is closed. It may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.

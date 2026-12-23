@@ -57,7 +57,7 @@ describe('SignPath builder bridge', () => {
     expect(config.win.signtoolOptions.signingHashAlgorithms).toEqual(['sha256']);
     expect(config.directories.output).toBe(test.session.output);
   });
-  it('is asked to sign every program of HackDesk, and not the esbuild it ships', async () => {
+  it('is asked to sign every program of HackDesk, and not the ones of others it ships', async () => {
     const builderRequire = createRequire(require.resolve('electron-builder'));
     builderRequire('app-builder-lib');
     const { WinPackager } = builderRequire('app-builder-lib/out/winPackager');
@@ -65,7 +65,8 @@ describe('SignPath builder bridge', () => {
     const { signExts } = require('../../package.json').build.win;
     const isSigned = (file: string) => WinPackager.prototype.shouldSignFile.call({ platformSpecificBuildOptions: { signExts } }, file);
     expect(test.paths.map(isSigned)).toEqual(test.paths.map(() => true));
-    expect(isSigned(join(test.session.output, 'win-unpacked', 'resources', 'esbuild', 'esbuild.exe'))).toBe(false);
+    const others = ['esbuild/esbuild.exe', 'typescript/tsc.exe'].map((name) => join(test.session.output, 'win-unpacked', 'resources', name));
+    expect(others.map(isSigned)).toEqual([false, false]);
   });
   it('formats parameters as the pinned action requires, with no parameters for the helper', () => {
     expect(signingParameters('app', { productVersion: '2.0.0.0', fileVersion: '2.0.0-beta.5' }))

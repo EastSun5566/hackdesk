@@ -26,15 +26,6 @@ function hash(contents: Uint8Array) {
   return createHash('sha256').update(contents).digest('hex');
 }
 
-/** Where the packaged app has esbuild's program, and a development build the copy `pnpm build` makes. */
-export function locateEsbuild(app: { isPackaged: boolean; getAppPath: () => string }) {
-  return join(
-    app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'build', 'native'),
-    'esbuild',
-    process.platform === 'win32' ? 'esbuild.exe' : 'esbuild',
-  );
-}
-
 /** The file a plugin's code starts in, in its folder. */
 export function findEntry(root: string) {
   const entry = ENTRIES.find((name) => existsSync(join(root, name)));
