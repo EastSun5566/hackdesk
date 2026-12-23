@@ -64,6 +64,7 @@ describe('plugin manifests', () => {
     const slot = (entry: object) => parse({ contributes: { commands: wordCount.contributes.commands, slots: [{ id: 'acme.word-count.status', title: 'Words', ...entry }] } });
     expect(slot({ slot: 'statusLine' })).not.toThrow();
     expect(slot({ slot: 'statusLine', command: 'acme.word-count.hide' })).toThrow("contributes.slots.0.command: acme.word-count.hide is not one of this plugin's commands.");
+    expect(slot({ slot: 'statusLine', command: '' })).toThrow(/contributes\.slots\.0\.command/);
     expect(slot({ slot: 'details', command: 'acme.word-count.show' })).toThrow(/command/);
   });
 

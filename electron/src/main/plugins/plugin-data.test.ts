@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -123,5 +123,53 @@ describe('what plugins keep', () => {
     await later;
     expect(renameOver).not.toHaveBeenCalled();
     expect(await readdir(folder)).toEqual([`${ID}.json`]);
+  });
+
+  it('forgets a plugin that is removed while its data is being read', async () => {
+    await start().set(store('done', 1));
+    const data = start();
+    const late = data.set(store('done', 2));
+    removed.add(ID);
+    await data.remove(ID);
+    expect(await late).toEqual({ value: undefined });
+    expect(await data.readAll()).toEqual({});
+    // One made again under the same id starts empty.
+    removed.clear();
+    await data.set(store('fresh', true));
+    expect(await onDisk()).toEqual({ settings: {}, storage: { fresh: true } });
+  });
+
+  it('tells a window that opens while a plugin is removed that its data is gone', async () => {
+    const data = start();
+    await data.set(store('done', 1));
+    trashItem.mockImplementationOnce(async (path) => {
+      await data.readAll();
+      told = [];
+      await rm(path);
+    });
+    removed.add(ID);
+    await data.remove(ID);
+    expect(told).toEqual([{ id: ID }]);
+    expect(await data.readAll()).toEqual({});
+  });
+
+  it('keeps the last change when HackDesk quits as an older one takes its place on disk', async () => {
+    const data = start();
+    let go = () => {};
+    const held = new Promise<void>((resolve) => { go = resolve; });
+    vi.mocked(renameOver).mockImplementationOnce(async (from, to) => {
+      await held;
+      await rename(from, to);
+    });
+    const older = data.set(store('done', 1));
+    await vi.waitFor(() => expect(renameOver).toHaveBeenCalled());
+    const last = data.set(store('done', 2));
+    while (told.length < 2) await Promise.resolve();
+    data.dispose();
+    go();
+    expect(await Promise.all([older, last])).toEqual([{ value: 2 }, { value: 2 }]);
+    expect(await onDisk()).toMatchObject({ storage: { done: 2 } });
+    expect(await readdir(folder)).toEqual([`${ID}.json`]);
+    expect(log).not.toHaveBeenCalled();
   });
 });
