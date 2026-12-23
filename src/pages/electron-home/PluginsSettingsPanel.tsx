@@ -17,10 +17,10 @@ import { SAFE_MODE_TEXT } from './user-plugins';
 /** What is wrong with a plugin: a sentence, and the lines someone fixing it needs. */
 function findProblem({ on, version, allowed, error }: UserPlugin, failure: string | undefined) {
   if (error) {
-    if (!allowed) return { summary: 'Its files have an error, so it can’t be turned on.', detail: error };
-    return { summary: `The files on disk have an error${on ? `, so ${version} keeps running` : ''}.`, detail: error };
+    if (!allowed) return { summary: 'Fix this error to turn it on.', detail: error };
+    return { summary: `The new files have an error.${on ? ` ${version} keeps running.` : ''}`, detail: error };
   }
-  return on && failure ? { summary: 'It is on, but it doesn’t work.', detail: failure } : null;
+  return on && failure ? { summary: 'It doesn’t work.', detail: failure } : null;
 }
 
 /** The Plugins page of Settings: the user's plugins, and what comes with HackDesk. */
@@ -93,7 +93,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
           <div className="min-w-0 flex-1">
             <p className="text-sm font-medium leading-5 text-text-default">Your plugins are not running</p>
             <p className="text-xs leading-5 text-text-subtle">
-              {SAFE_MODE_TEXT[list.safeMode]} Turn off the one you suspect, then start the rest.
+              {SAFE_MODE_TEXT[list.safeMode]} Turn off the one you suspect, then start the others.
             </p>
           </div>
           <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => { void run('', () => api.start()); }}>Start Plugins</Button>
@@ -132,8 +132,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
             <Blocks aria-hidden="true" className="size-6 text-icon-subtle" />
             <p className="text-sm font-medium leading-5 text-text-default">No plugins yet</p>
             <p className="max-w-sm text-xs leading-5 text-text-subtle">
-              Put a plugin’s folder in <code className="font-mono">~/.hackdesk/plugins</code>, then turn it on here.
-              A coding agent can write one for you.
+              Add one to <code className="font-mono">~/.hackdesk/plugins</code>, or ask a coding agent.
             </p>
           </div>
         ) : null}
@@ -141,7 +140,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
 
       <SettingsSection title="Comes with HackDesk">
         <p className="text-xs leading-5 text-text-subtle">
-          {new Intl.ListFormat('en-GB').format(builtIns)} are plugins too, always on.
+          {builtIns.join(', ')}
         </p>
       </SettingsSection>
 

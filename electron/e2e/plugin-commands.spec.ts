@@ -41,7 +41,7 @@ test('a coding agent writes a plugin, which runs once the user allows it', async
   await expect(question).toHaveCount(0);
 
   const refused = run('apply', 'me.daily');
-  await expect(question).toContainText('A coding agent asks for this.');
+  await expect(question).toContainText('A coding agent asked for this');
   await question.getByRole('button', { name: 'Cancel' }).click();
   expect(await refused).toMatchObject({ code: 1, error: 'hackdesk: The user did not allow Daily. Ask them before you try again.' });
 

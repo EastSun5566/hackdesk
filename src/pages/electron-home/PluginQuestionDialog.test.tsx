@@ -41,8 +41,7 @@ describe('a coding agent\'s question about a plugin', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     act(() => ask(question('1')));
     const dialog = screen.getByRole('alertdialog', { name: 'Turn on “Daily”?' });
-    expect(dialog).toHaveTextContent('A coding agent asks for this.');
-    expect(dialog).toHaveTextContent('The agent can change it later without asking again, unless it says it uses more.');
+    expect(dialog).toHaveTextContent('A plugin can do anything HackDesk can. Only turn on ones you trust. A coding agent asked for this and can update it later without asking.');
     expect(dialog).toHaveTextContent('The network');
     await click('Turn On');
     expect(answer).toHaveBeenCalledExactlyOnceWith('1', true);

@@ -143,7 +143,7 @@ describe('useUserPlugins', () => {
     render(<Toaster />);
     renderHook(() => useUserPlugins(openPage));
     expect(await screen.findByText('Your plugins are not running')).toBeInTheDocument();
-    expect(screen.getByText(/crashed while starting your plugins/)).toBeInTheDocument();
+    expect(screen.getByText(/crashed while starting them/)).toBeInTheDocument();
     act(() => screen.getByRole('button', { name: 'Review' }).click());
     expect(openPage).toHaveBeenCalledOnce();
   });

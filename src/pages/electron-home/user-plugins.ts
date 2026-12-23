@@ -62,7 +62,7 @@ export async function startUserPlugin(id: string) {
 
 /** Why the user's plugins are not running. */
 export const SAFE_MODE_TEXT: Record<SafeMode, string> = {
-  crashed: 'HackDesk crashed while starting your plugins, so this time it started without them.',
+  crashed: 'HackDesk crashed while starting them.',
   asked: 'HackDesk started in safe mode.',
 };
 

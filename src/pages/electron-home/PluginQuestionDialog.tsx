@@ -49,13 +49,12 @@ export function PluginQuestionDialog({ asked, fromAgent = false, onCancel, onCon
               {{ 'turn-on': 'Turn on', reload: 'Reload', remove: 'Remove' }[asked.about]} “{asked.plugin.title}”?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {fromAgent ? 'A coding agent asks for this. ' : ''}{describeQuestion(asked)}
-              {fromAgent ? ' The agent can change it later without asking again, unless it says it uses more.' : ''}
+              {describeQuestion(asked)}{fromAgent ? ' A coding agent asked for this and can update it later without asking.' : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {asked.about === 'remove' ? null : (
             <dl className="grid grid-cols-4 gap-x-4 gap-y-1 text-xs leading-5">
-              <dt className="text-text-subtle">{asked.about === 'reload' ? 'Now also uses' : 'Says it uses'}</dt>
+              <dt className="text-text-subtle">{asked.about === 'reload' ? 'Now also uses' : 'Uses'}</dt>
               <dd className="col-span-3 text-text-default">
                 {describePermissions(asked.about === 'reload' ? newPermissions(asked.plugin) : asked.plugin.files?.permissions ?? []).join(', ')}
               </dd>
@@ -75,12 +74,12 @@ export function PluginQuestionDialog({ asked, fromAgent = false, onCancel, onCon
   );
 }
 
-function describeQuestion({ plugin: { on, version, files }, about }: AskedAboutPlugin) {
+function describeQuestion({ plugin: { version, files }, about }: AskedAboutPlugin) {
   if (about === 'remove') return 'Its folder moves to the Trash.';
   if (about === 'reload') {
-    return `Version ${files?.version} says it uses more than ${version} did.${on ? ` Until you reload it, ${version} keeps running.` : ''}`;
+    return `Version ${files?.version} uses more than ${version}.`;
   }
-  return 'A plugin can do anything HackDesk can, such as read and change your notes. Turn it on only if you trust where it came from, as with an app you install.';
+  return 'A plugin can do anything HackDesk can. Only turn on ones you trust.';
 }
 
 /** Asks the user for the coding agent that ran `hackdesk plugin apply`, which waits for the answer. */
