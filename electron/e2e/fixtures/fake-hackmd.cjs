@@ -44,7 +44,7 @@ function defaultState() {
 const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : defaultState();
 
 // A spec can make writes fail or wait while the app runs, through <home>/fake-hackmd-faults.json:
-// { "failPatch": ["note-id"], "delayPatchMs": { "note-id": 2000 } }. It is read on every write.
+// see `FakeHackmdFaults` in hackdesk.ts. It is read on every write.
 const faultsPath = join(home, 'fake-hackmd-faults.json');
 function readFaults() {
   try {
@@ -75,7 +75,7 @@ function toDto(note) {
     publishLink: `https://hackmd.io/${note.id}`,
     lastChangeUser: null,
     userPath: state.user.userPath,
-    teamPath: null,
+    teamPath: note.teamPath ?? null,
     readPermission: 'owner',
     writePermission: 'owner',
     folderPaths: [],
@@ -99,6 +99,8 @@ function readBody(init) {
 
 globalThis.fetch = async (input, init = {}) => {
   const response = await handle(input, init);
+  const late = readFaults().delayAnswerMs?.[(init.method ?? 'GET').toUpperCase()];
+  if (late) await new Promise((resolve) => { setTimeout(resolve, late); });
   const url = new URL(typeof input === 'string' ? input : input.url);
   appendFileSync(responseLogPath, `${JSON.stringify({
     method: (init.method ?? 'GET').toUpperCase(),
@@ -125,14 +127,18 @@ async function handle(input, init) {
   if (url.origin !== 'https://api.hackmd.io') return error(404, `Unexpected host ${url.origin}`);
   if (headers.get('Authorization') !== `Bearer ${state.token}`) return error(401, 'Invalid token');
 
-  const path = url.pathname.replace(/^\/v1/, '');
+  const [, teamPath = null, path] = /^\/v1(?:\/teams\/([^/]+)(?=\/))?(.*)$/.exec(url.pathname) ?? [];
+  if (method === 'POST' || method === 'PATCH') {
+    while (readFaults().holdWrites?.includes(teamPath ?? 'personal')) await new Promise((resolve) => { setTimeout(resolve, 20); });
+  }
   const noteMatch = /^\/notes\/([^/]+)$/.exec(path);
   const note = noteMatch ? state.notes.find(item => item.id === decodeURIComponent(noteMatch[1])) : undefined;
 
-  if (method === 'GET' && path === '/me') return json({ ...state.user, teams: [] });
-  if (method === 'GET' && (path === '/teams' || path === '/folders' || path === '/history' || path === '/trash')) return json([]);
+  if (method === 'GET' && path === '/me') return json({ ...state.user, teams: state.teams ?? [] });
+  if (method === 'GET' && path === '/teams') return json(state.teams ?? []);
+  if (method === 'GET' && (path === '/folders' || path === '/history' || path === '/trash')) return json([]);
   if (method === 'GET' && path === '/folders/folder-order') return json({});
-  if (method === 'GET' && path === '/notes') return json(state.notes.map(toDto));
+  if (method === 'GET' && path === '/notes') return json(state.notes.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));
 
   if (method === 'POST' && path === '/notes') {
     const created = {
@@ -141,6 +147,7 @@ async function handle(input, init) {
       content: body?.content ?? '',
       tags: body?.tags ?? [],
       revision: 1,
+      teamPath,
     };
     state.notes.push(created);
     persist();
