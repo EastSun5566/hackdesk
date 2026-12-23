@@ -274,6 +274,9 @@ importers:
       electron-updater:
         specifier: ^6.8.9
         version: 6.8.9(supports-color@7.2.0)
+      esbuild:
+        specifier: 0.28.1
+        version: 0.28.1
       font-awesome:
         specifier: ^4.7.0
         version: 4.7.0
@@ -377,9 +380,6 @@ importers:
       electron-builder:
         specifier: ^26.15.3
         version: 26.15.3(electron-builder-squirrel-windows@26.15.3)(supports-color@7.2.0)
-      esbuild:
-        specifier: 0.28.1
-        version: 0.28.1
       eslint-plugin-playwright:
         specifier: ^2.12.2
         version: 2.12.2(eslint@10.16.0(jiti@2.7.0)(supports-color@7.2.0))

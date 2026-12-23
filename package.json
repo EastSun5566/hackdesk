@@ -88,6 +88,10 @@
       {
         "from": "build/app-icons",
         "to": "assets/app-icons"
+      },
+      {
+        "from": "build/native/esbuild",
+        "to": "esbuild"
       }
     ],
     "mac": {
@@ -228,6 +232,7 @@
     "codemirror-kakoune": "0.5.0",
     "dompurify": "^3.5.1",
     "electron-updater": "^6.8.9",
+    "esbuild": "^0.28.1",
     "font-awesome": "^4.7.0",
     "fuse.js": "^7.5.0",
     "gemoji": "^8.1.0",
@@ -264,7 +269,6 @@
     "@vitest/ui": "4.1.12",
     "electron": "^44.10.2",
     "electron-builder": "^26.15.3",
-    "esbuild": "^0.28.1",
     "eslint-plugin-playwright": "^2.12.2",
     "eslint-plugin-testing-library": "^7.16.3",
     "github-actionlint": "^1.7.12",

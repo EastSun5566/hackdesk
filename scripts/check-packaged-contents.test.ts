@@ -36,6 +36,8 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
   for (const name of PACKAGED_APP_ICON_FILES) await writeFile(join(resources, 'assets/app-icons', name), 'icon');
   await mkdir(join(resources, 'bin'));
   for (const name of packagedCommandFiles(process.platform)) await writeFile(join(resources, name), '#!/bin/sh\n', { mode: 0o755 });
+  await mkdir(join(resources, 'esbuild'));
+  await writeFile(join(resources, 'esbuild', process.platform === 'win32' ? 'esbuild.exe' : 'esbuild'), '', { mode: 0o755 });
   const archive = join(resources, 'app.asar');
   await createPackage(source, archive);
   // createPackage resolves before its write stream flushes, so wait for the whole archive.
@@ -65,6 +67,16 @@ it('requires the hackdesk command, executable where that means something', async
     await chmod(join(resources, 'bin/hackdesk'), 0o644);
     await expect(checkPackagedContents(resources, { platform: 'darwin' })).rejects.toThrow('Missing packaged command: bin/hackdesk');
   }
+});
+it('requires the program plugins are built with', async () => {
+  const resources = await fixture();
+  const name = process.platform === 'win32' ? 'esbuild.exe' : 'esbuild';
+  if (process.platform !== 'win32') {
+    await chmod(join(resources, 'esbuild', name), 0o644);
+    await expect(checkPackagedContents(resources)).rejects.toThrow(`Missing packaged plugin builder: esbuild/${name}`);
+  }
+  await rm(join(resources, 'esbuild', name));
+  await expect(checkPackagedContents(resources)).rejects.toThrow(`Missing packaged plugin builder: esbuild/${name}`);
 });
 it('requires an executable dictation helper when asked to', async () => {
   const resources = await fixture();
