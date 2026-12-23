@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useMutation, useMutationState, useQueryClient, type MutationState } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQueryClient, type MutationState, type QueryClient } from '@tanstack/react-query';
 import { toast } from '@/components/ui/toast';
 
 import type {
@@ -19,7 +19,7 @@ import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 
-import type { LocalDocumentSummary } from './local-vault-adapter';
+import { LOCAL_VAULT_TEAM_PATH, type LocalDocumentSummary } from './local-vault-adapter';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { getLocalVaultDocumentQueryKey, cacheLocalVaultSnapshot as cacheSnapshot } from './useElectronLocalVault';
 import {
@@ -214,6 +214,34 @@ function localDocumentFromSummary(
     revision: document.localRevision,
     content: document.content ?? current?.content ?? '',
   };
+}
+
+/**
+ * Puts a note that was just saved, here or in another window, where this window reads notes from. `scope` is
+ * the open workspace, or null when the note was saved in one that isn't open here.
+ */
+export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope | null, savedNote: NoteSummary, note: NoteIdentity) {
+  if (savedNote.teamPath === LOCAL_VAULT_TEAM_PATH || scope?.type === 'local') {
+    queryClient.setQueryData<LocalDocument | undefined>(
+      getLocalVaultDocumentQueryKey(savedNote.id, (savedNote as LocalDocumentSummary).localVaultId),
+      (current) => localDocumentFromSummary(current, savedNote as LocalDocumentSummary),
+    );
+    return;
+  }
+  if (scope) {
+    queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
+      getWorkspaceQueryKey(scope),
+      (current) => upsertNoteInRepositoryValue(current, savedNote),
+    );
+  }
+  queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
+    ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+    (current) => repositoryDocumentValue(current, savedNote as DocumentSummary),
+  );
+  // HackMD may save a version with each write. Refresh only version views that are open.
+  void queryClient.invalidateQueries({ queryKey: noteVersionsKeys.all(note.id), refetchType: 'active' });
+  // A write can move comment anchors too.
+  void queryClient.invalidateQueries({ queryKey: noteCommentsKeys.all(note.id), refetchType: 'active' });
 }
 
 function removeNoteFromRepositoryValue(
@@ -558,25 +586,7 @@ export function useElectronNoteMutations({
     },
     onSuccess: (updatedNote, variables) => {
       onNoteSaved(updatedNote, variables);
-      if (isLocalVaultNote(scope, updatedNote)) {
-        queryClient.setQueryData<LocalDocument | undefined>(
-          getLocalVaultDocumentQueryKey(updatedNote.id, (updatedNote as LocalDocumentSummary).localVaultId),
-          (current) => localDocumentFromSummary(current, updatedNote as LocalDocumentSummary),
-        );
-      } else {
-        queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
-          getWorkspaceQueryKey(scope),
-          (current) => upsertNoteInRepositoryValue(current, updatedNote),
-        );
-        queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
-          ['electron', 'hackmd', 'note', variables.note.teamPath ?? null, variables.note.id],
-          (current) => repositoryDocumentValue(current, updatedNote),
-        );
-        // HackMD may save a version with each write. Refresh only version views that are open.
-        void queryClient.invalidateQueries({ queryKey: noteVersionsKeys.all(variables.note.id), refetchType: 'active' });
-        // A write can move comment anchors too.
-        void queryClient.invalidateQueries({ queryKey: noteCommentsKeys.all(variables.note.id), refetchType: 'active' });
-      }
+      cacheSavedNote(queryClient, scope, updatedNote, variables.note);
       // Routine saves show in the tab and the editor header; only a named change gets a toast.
       if (variables.successMessage) toast.success(variables.successMessage);
     },
