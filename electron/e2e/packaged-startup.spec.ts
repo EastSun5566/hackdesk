@@ -105,6 +105,7 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     ...defaultSettings,
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
+    agentBridge: { enabled: true },
   }));
   const plugin = join(home, '.hackdesk', 'plugins', 'acme.hello');
   await mkdir(plugin, { recursive: true });
@@ -242,6 +243,17 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await page.getByRole('button', { name: 'Turn On' }).click();
     await expect(page.getByText('Hello from a plugin')).toBeVisible();
     await page.keyboard.press('Escape');
+
+    // The TypeScript it ships checks them for a coding agent.
+    const bridge = JSON.parse(await readFile(join(home, '.hackdesk', 'agent-bridge.json'), 'utf8')) as { port: number; token: string };
+    const apply = async () => (await fetch(`http://127.0.0.1:${bridge.port}/v1/plugins/acme.hello/apply`, {
+      method: 'POST', headers: { authorization: `Bearer ${bridge.token}` },
+    })).json();
+    await writeFile(join(plugin, 'ui.ts'), "import { definePlugin } from '@hackdesk/plugin';\nexport default definePlugin((hd) => hd.ui.notify(1));");
+    expect(await apply()).toEqual({ error: { code: 'plugin_failed', message: expect.stringMatching(/^ui\.ts:2:\d+ .*\(TS\d+\)$/) } });
+    await writeFile(join(plugin, 'ui.ts'), "import { definePlugin } from '@hackdesk/plugin';\nexport default definePlugin((hd) => { hd.ui.notify('Hello again'); });");
+    expect(await apply()).toEqual({ message: 'Hello 0.1.0 is on and works.' });
+    await expect(page.getByText('Hello again')).toBeVisible();
 
     // The first window must use the packaged renderer, not a dev-server URL.
     // `getProductionRendererUrl()` returns `hackdesk://renderer/index.html#/electron`
