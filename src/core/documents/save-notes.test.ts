@@ -241,4 +241,17 @@ describe('saving a file', () => {
     await expect(saver.save(VAULT)).rejects.toThrow('File changed on disk');
     expect(places.vault.write).not.toHaveBeenCalled();
   });
+
+  it('never puts the shared text over what a window on its own saved', async () => {
+    const own = { text: 'Own', details: BASE };
+    const { notes, saver, written } = setup([{ key: KEY, text: 'Shared' }]);
+    await saver.save({ ...HACKMD, own });
+    expect(await saver.save(HACKMD)).toMatchObject({ status: 'changed', latest: { content: 'Own' } });
+    expect(written()).toEqual(['Own']);
+    expect(notes.find(KEY)).toMatchObject({ text: 'Shared', details: { baseContent: 'Base' } });
+
+    const same = setup([{ key: KEY, text: 'Own' }]);
+    await same.saver.save({ ...HACKMD, own });
+    expect(same.notes.find(KEY)).toBeNull();
+  });
 });

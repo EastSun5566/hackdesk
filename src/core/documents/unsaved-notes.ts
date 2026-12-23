@@ -174,7 +174,8 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
       if (title === saved.title && entry.document.text.eq(toDocumentText(saved.text))) {
         entries.delete(entry.id);
       } else {
-        rest = { ...saved.details, title: title === saved.title ? saved.details.title : title };
+        // Text that wasn't read for this save has another base, so its own save finds that the note has changed.
+        rest = id === null ? entry.details : { ...saved.details, title: title === saved.title ? saved.details.title : title };
         entry.key = saved.nextKey;
         entry.details = rest;
       }
