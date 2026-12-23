@@ -144,15 +144,17 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     expect(await run(['plugin', 'list'])).toMatchObject({ code: 0, stdout: '{"plugins":[],"safeMode":null}\n' });
     expect(await run(['plugin', 'new', 'me.daily'])).toMatchObject({ code: 0, stdout: 'Made "it".\n' });
     expect(requests[1]).toMatchObject({ method: 'POST', url: '/v1/plugins', contentType: expect.stringContaining('application/json') as string, body: '{"id":"me.daily"}' });
+    expect(await run(['plugin', 'new', 'me.daily', '--with', 'main'])).toMatchObject({ code: 0 });
+    expect(requests[2]).toMatchObject({ url: '/v1/plugins', body: '{"id":"me.daily","with":"main"}' });
     expect(await run(['plugin', 'docs'])).toMatchObject({ code: 0, stdout: AWKWARD });
     expect(await run(['plugin', 'apply', 'me.daily'])).toMatchObject({ code: 0, stdout: 'Daily is on and works.\n' });
-    expect(requests[3]).toMatchObject({ method: 'POST', url: '/v1/plugins/me.daily/apply', body: '' });
+    expect(requests[4]).toMatchObject({ method: 'POST', url: '/v1/plugins/me.daily/apply', body: '' });
     expect(await run(['plugin', 'apply', 'me.daily'])).toMatchObject({ code: 1, stdout: '', stderr: 'hackdesk: ui.tsx:1:2 One "thing".\nui.tsx:3:4 Another.\n' });
     expect(await run(['plugin', 'logs', 'me.daily'])).toMatchObject({ code: 0, stdout: '10:00:00 log   "one"\n10:00:01 error two\n' });
     expect(requests.at(-1)).toMatchObject({ method: 'GET', url: '/v1/plugins/me.daily/logs' });
   });
 
-  it.each([[[], 'list, new, check, apply, logs'], [['explode'], 'unknown command explode'], [['apply'], 'give the plugin\'s id'], [['list', 'x'], 'nothing goes after it']])(
+  it.each([[[], 'list, new, check, apply, logs'], [['explode'], 'unknown command explode'], [['apply'], 'give the plugin\'s id'], [['new'], 'give the plugin\'s id'], [['new', 'me.daily', '--with', 'ui'], '--with main'], [['new', 'me.daily', 'more'], '--with main'], [['list', 'x'], 'nothing goes after it']])(
     'says how to use plugin %j', async (args, expected) => {
       const result = await run(['plugin', ...args]);
       expect(result.code).toBe(1);

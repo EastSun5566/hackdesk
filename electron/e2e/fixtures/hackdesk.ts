@@ -216,6 +216,18 @@ export const test = base.extend<{ hackdesk: Launch }>({
 
 export { expect };
 
+/** Opens Settings on its Plugins page. */
+export async function openPluginsPage({ page }: Pick<HackDesk, 'page'>) {
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  // Right after launch the window can take the key before its shortcuts are listening.
+  await expect(async () => {
+    if (!(await settings.isVisible())) await page.keyboard.press(`${primary}+,`);
+    await expect(settings).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
+  return settings;
+}
+
 /** Runs a command by name from the command palette. */
 export async function runCommand(page: Page, label: string) {
   // Only an open palette counts. The one closed by the previous command can still be in the page

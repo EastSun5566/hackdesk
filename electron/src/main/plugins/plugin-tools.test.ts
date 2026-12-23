@@ -57,18 +57,19 @@ it('has types for everything a plugin can import, complete and without the rest 
 /** The code blocks in a guide that are a whole `ui.tsx`. */
 async function readExamples(guide: string) {
   const text = (await readFile(join(root, guide), 'utf8')).replaceAll('\r\n', '\n');
-  return [...text.matchAll(/^```tsx\n([\s\S]*?)^```$/gm)].map(([, code]) => code);
+  return [...text.matchAll(/^```(tsx?)\n([\s\S]*?)^```$/gm)].map(([, language, code]) => ({ entry: language === 'tsx' ? 'ui.tsx' : 'main.ts', code }));
 }
 
 it('finds no errors in the examples of the guides', async () => {
   const examples = [...await readExamples('docs/plugin-api.md'), ...await readExamples('docs/plugins.md')];
   expect(examples.length).toBeGreaterThan(8);
-  await Promise.all(examples.map(async (code, index) => {
+  expect(examples.filter(({ entry }) => entry === 'main.ts')).toHaveLength(2);
+  await Promise.all(examples.map(async ({ entry, code }, index) => {
     const id = `test.example-${index}`;
     const folder = join(output, id);
     await mkdir(folder);
-    await writeFile(join(folder, 'plugin.json'), JSON.stringify({ id, version: '0.1.0', api: '1', title: 'Example' }));
-    await writeFile(join(folder, 'ui.tsx'), code);
+    await writeFile(join(folder, 'plugin.json'), JSON.stringify({ id, version: '0.1.0', api: '1', title: 'Example', permissions: ['background'] }));
+    await writeFile(join(folder, entry), code);
     await expect(checkPlugin(folder, id, tools()), code).resolves.toBeUndefined();
   }));
 });

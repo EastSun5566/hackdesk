@@ -41,6 +41,7 @@ Agent commands (HackDesk open, with Settings → AI → Agent access on):
 Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as above):
   hackdesk plugin list                  The plugins and what is wrong with them (JSON)
   hackdesk plugin new <id>              Make a small plugin to start from; <id> is like me.daily
+                                        --with main makes one that works without a window.
   hackdesk plugin check <id>            Find errors, without running the plugin
   hackdesk plugin apply <id>            Check the plugin, then run it as its files are now. The
                                         first time, and when it says it uses more than before,
@@ -394,7 +395,10 @@ cmd_plugin() {
   action=${1:-}
   case $action in
     list|docs) [ $# -eq 1 ] || fail "plugin $action: nothing goes after it." ;;
-    new|check|apply|logs|rollback|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
+    new)
+      case $#:${3:-}:${4:-} in 2::|4:--with:main) ;; *) fail "plugin new: give the plugin's id, like me.daily, and --with main if you want." ;; esac
+      [ -n "$2" ] || fail "plugin new: give the plugin's id, like me.daily." ;;
+    check|apply|logs|rollback|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
     '') fail "plugin: list, new, check, apply, logs, rollback, on, off, remove or docs? Run hackdesk --help." ;;
     *) fail "plugin: unknown command $action. Run hackdesk --help." ;;
   esac
@@ -403,7 +407,7 @@ cmd_plugin() {
     list) call /v1/plugins; return ;;
     docs) answer=$(call /v1/plugin-guide) || exit 1; printf '%s' "$answer" | json_get content; return ;;
     new)
-      body=$(printf '{"id":"'; printf '%s' "$2" | { cat; printf x; } | json_encode; printf '"}')
+      body=$(printf '{"id":"'; printf '%s' "$2" | { cat; printf x; } | json_encode; printf '"'; [ $# -eq 2 ] || printf ',"with":"main"'; printf '}')
       answer=$(printf '%s' "$body" | call /v1/plugins -H 'Content-Type: application/json' --data-binary @-) || exit 1
       ;;
     logs) answer=$(call "/v1/plugins/$(url_encode "$2")/logs") || exit 1 ;;

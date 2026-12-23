@@ -314,7 +314,10 @@ describe('agent bridge router: plugins', () => {
   it('makes a plugin', async () => {
     plugins.create.mockResolvedValue('Made it.');
     await expect(post('/v1/plugins', { id: 'me.daily' })).resolves.toEqual({ status: 201, body: { message: 'Made it.' } });
-    expect(plugins.create).toHaveBeenCalledWith('me.daily');
+    expect(plugins.create).toHaveBeenLastCalledWith('me.daily', { withMain: false });
+    expect((await post('/v1/plugins', { id: 'me.daily', with: 'main' })).status).toBe(201);
+    expect(plugins.create).toHaveBeenLastCalledWith('me.daily', { withMain: true });
+    expect((await post('/v1/plugins', { id: 'me.daily', with: 'ui' })).status).toBe(400);
     expect((await post('/v1/plugins', { id: 'me.daily', more: true })).status).toBe(400);
   });
 

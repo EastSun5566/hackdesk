@@ -1,4 +1,4 @@
-import { expect, primary, runCommand, test, type HackDesk } from './fixtures/hackdesk';
+import { expect, openPluginsPage, runCommand, test, type HackDesk } from './fixtures/hackdesk';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
@@ -46,17 +46,6 @@ const readingTime = (label = 'Reads in') => ({
   'minutes.ts': 'export const minutes = (words: number): number => Math.max(1, Math.round(words / 200));',
   'ui.css': '.reading-time { color: rgb(1, 2, 3); }',
 });
-
-async function openPluginsPage({ page }: Pick<HackDesk, 'page'>) {
-  const settings = page.getByRole('dialog', { name: 'Settings' });
-  // Right after launch the window can take the key before its shortcuts are listening.
-  await expect(async () => {
-    if (!(await settings.isVisible())) await page.keyboard.press(`${primary}+,`);
-    await expect(settings).toBeVisible({ timeout: 1000 });
-  }).toPass();
-  await settings.getByRole('tab', { name: 'Plugins', exact: true }).click();
-  return settings;
-}
 
 test('runs a plugin of the user once they allow it, and the new version once they reload it', async ({ hackdesk }) => {
   const app = await hackdesk({ vault: { 'Note.md': '# Note\n\nSome words' } });

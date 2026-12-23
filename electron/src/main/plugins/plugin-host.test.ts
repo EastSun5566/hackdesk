@@ -216,6 +216,22 @@ describe('the plugin host', () => {
     expect(await host.start('acme.timer')).toBeNull();
   });
 
+  it('ends a plugin that does not get to the end of its start, and tells who waits for it', async () => {
+    const host = create();
+    host.run([plugin('acme.timer'), plugin('acme.other')]);
+    await settle();
+    const [child] = processes;
+    child.say(2, { type: 'started' });
+    const waiting = host.runCommand('acme.timer.run', 1);
+    void waiting.catch(() => undefined);
+    child.take();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(child.take()).toEqual([{ key: 1, end: true }]);
+    await expect(waiting).rejects.toThrow('It did not start within 30 seconds.');
+    child.end(1);
+    expect([host.getProblem('acme.timer'), host.getProblem('acme.other')]).toEqual(['It did not start within 30 seconds.', null]);
+  });
+
   it('starts every plugin again after a crash, but not twice within a minute', async () => {
     const host = create();
     host.run([plugin('acme.timer'), plugin('acme.other')]);

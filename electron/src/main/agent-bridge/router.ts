@@ -80,7 +80,7 @@ const proposalBodySchema = z.strictObject({
   baseContent: z.string().max(MAX_AGENT_NOTE_LENGTH),
   content: z.string().max(MAX_AGENT_NOTE_LENGTH),
 }).refine(body => body.content !== body.baseContent, { message: 'The proposed text is the same as the current text.', path: ['content'] });
-const newPluginBodySchema = z.strictObject({ id: z.string().min(1).max(200) });
+const newPluginBodySchema = z.strictObject({ id: z.string().min(1).max(200), with: z.literal('main').optional() });
 const PLUGIN_PATH = /^\/v1\/plugins\/([^/]+)\/(check|apply|on|off|remove|rollback|logs)$/;
 const PLUGIN_COMMANDS = { check: 'check', apply: 'apply', on: 'turnOn', off: 'turnOff', remove: 'remove', rollback: 'rollback', logs: 'logs' } as const;
 const PROPOSAL_PATH = /^\/v1\/proposals\/([^/]+)$/;
@@ -177,7 +177,7 @@ async function routePlugins(request: AgentBridgeRequest, pathname: string, plugi
   if (pathname === '/v1/plugins') {
     if (request.method === 'GET') return { status: 200, body: await plugins.list() };
     const body = parseJsonBody(newPluginBodySchema, request);
-    return isResponse(body) ? body : runPluginCommand(() => plugins.create(body.id), 201);
+    return isResponse(body) ? body : runPluginCommand(() => plugins.create(body.id, { withMain: body.with === 'main' }), 201);
   }
   const [, id, command] = PLUGIN_PATH.exec(pathname) ?? [];
   if (!id) return null;

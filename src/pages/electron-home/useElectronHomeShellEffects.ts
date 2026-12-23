@@ -121,6 +121,8 @@ export function useElectronHomeShellEffects({
       }
 
       if (command.type === 'agent:run-command') {
+        // Past its expiry the plugin has already been told that it did not end.
+        if (command.expiresAt <= Date.now()) return;
         plugins.runAnyCommand(command.commandId, command.args).then(
           (value) => ({ value, error: null }),
           (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }),

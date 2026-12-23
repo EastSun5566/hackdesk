@@ -55,6 +55,7 @@ Agent commands (HackDesk open, with Settings > AI > Agent access on):
 Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as above):
   hackdesk plugin list                  The plugins and what is wrong with them (JSON)
   hackdesk plugin new <id>              Make a small plugin to start from; <id> is like me.daily
+                                        --with main makes one that works without a window.
   hackdesk plugin check <id>            Find errors, without running the plugin
   hackdesk plugin apply <id>            Check the plugin, then run it as its files are now. The
                                         first time, and when it says it uses more than before,
@@ -271,14 +272,21 @@ function Invoke-Plugin([object[]]$Rest) {
   if ($action -eq '') { Fail 'plugin: list, new, check, apply, logs, rollback, on, off, remove or docs? Run hackdesk --help.' }
   if ($action -cin 'list', 'docs') {
     if ($Rest.Count -ne 1) { Fail "plugin ${action}: nothing goes after it." }
-  } elseif ($action -cin 'new', 'check', 'apply', 'logs', 'rollback', 'on', 'off', 'remove') {
+  } elseif ($action -ceq 'new') {
+    $withMain = $Rest.Count -eq 4 -and $Rest[2] -ceq '--with' -and $Rest[3] -ceq 'main'
+    if (-not $Rest[1] -or -not ($withMain -or $Rest.Count -eq 2)) { Fail "plugin new: give the plugin's id, like me.daily, and --with main if you want." }
+  } elseif ($action -cin 'check', 'apply', 'logs', 'rollback', 'on', 'off', 'remove') {
     if ($Rest.Count -ne 2 -or -not $Rest[1]) { Fail "plugin ${action}: give the plugin's id, like me.daily." }
   } else { Fail "plugin: unknown command $action. Run hackdesk --help." }
   Initialize-Bridge
   if ($action -eq 'list') { Write-Line((Invoke-Bridge '/v1/plugins')); return }
   if ($action -eq 'docs') { Write-Out((Invoke-Bridge '/v1/plugin-guide' | ConvertFrom-Json).content); return }
   $id = [string]$Rest[1]
-  $answer = if ($action -eq 'new') { Invoke-Bridge '/v1/plugins' 'POST' (@{ id = $id } | ConvertTo-Json -Compress) }
+  $answer = if ($action -eq 'new') {
+    $body = [ordered]@{ id = $id }
+    if ($withMain) { $body.with = 'main' }
+    Invoke-Bridge '/v1/plugins' 'POST' ($body | ConvertTo-Json -Compress)
+  }
   elseif ($action -eq 'logs') { Invoke-Bridge "/v1/plugins/$([System.Uri]::EscapeDataString($id))/logs" }
   else { Invoke-Bridge "/v1/plugins/$([System.Uri]::EscapeDataString($id))/$action" 'POST' '' }
   Write-Line(($answer | ConvertFrom-Json).message)

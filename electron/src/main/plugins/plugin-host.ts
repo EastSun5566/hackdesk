@@ -3,6 +3,8 @@ import { pathToFileURL } from 'node:url';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
 import type { FromPluginHost, FromPluginThread, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
 
+/** How long a `main.ts` has to start. */
+const START_WITHIN_MS = 30_000;
 /** How long a plugin that is turned off has to clean up. */
 const STOP_WITHIN_MS = 2_000;
 /** A host that stops again this soon stays stopped. */
@@ -49,6 +51,7 @@ type Run = {
   commands: Map<number, ReturnType<typeof deferred<Answer>>>;
   /** Changes to its data from before it got the data. */
   early: PluginDataChange[] | null;
+  starting: NodeJS.Timeout | null;
   stopping: NodeJS.Timeout | null;
   /** Resolves when nothing of it runs any more. */
   gone: ReturnType<typeof deferred<void>>;
@@ -98,6 +101,7 @@ export function createPluginHost(options: PluginHostOptions) {
   function forget(run: Run, reason: string) {
     runsByKey.delete(run.key);
     if (runs.get(run.plugin.id) === run) runs.delete(run.plugin.id);
+    if (run.starting) clearTimeout(run.starting);
     if (run.stopping) clearTimeout(run.stopping);
     run.ready.reject(new Error(reason));
     for (const command of run.commands.values()) command.reject(new Error(reason));
@@ -111,6 +115,12 @@ export function createPluginHost(options: PluginHostOptions) {
     problems.set(id, problem);
     options.addToLog({ id, level: 'error', text: startLog ?? problem, ...(startLog === undefined ? {} : { failedBuild: build }) });
     options.onDidChange();
+  }
+
+  function failToStart(run: Run, problem: string, log = problem) {
+    fail(run, problem, log);
+    run.ready.reject(new Error(problem));
+    host?.postMessage({ key: run.key, end: true });
   }
 
   function hostCrashed(code: number) {
@@ -132,7 +142,7 @@ export function createPluginHost(options: PluginHostOptions) {
     const { id, manifest } = plugin;
     if (problems.delete(id)) options.onDidChange();
     lastKey += 1;
-    const run: Run = { key: lastKey, plugin, ready: deferred(), commands: new Map(), early: [], stopping: null, gone: deferred() };
+    const run: Run = { key: lastKey, plugin, ready: deferred(), commands: new Map(), early: [], starting: null, stopping: null, gone: deferred() };
     runs.set(id, run);
     runsByKey.set(run.key, run);
     void Promise.resolve(last?.gone.promise).then(options.readData).then((all) => {
@@ -141,6 +151,7 @@ export function createPluginHost(options: PluginHostOptions) {
         key: run.key,
         start: { id, manifest, url: pathToFileURL(options.getMainPath(plugin)).href, data: all[id] ?? { settings: {}, storage: {} } },
       });
+      run.starting = setTimeout(() => failToStart(run, 'It did not start within 30 seconds.'), START_WITHIN_MS);
       const early = run.early ?? [];
       run.early = null;
       for (const change of early) post(run, { type: 'data', change });
@@ -186,12 +197,11 @@ export function createPluginHost(options: PluginHostOptions) {
     const { id } = run.plugin;
     switch (message.type) {
       case 'started':
+        if (run.starting) clearTimeout(run.starting);
         run.ready.resolve();
         return;
       case 'failed':
-        fail(run, message.error, message.log);
-        run.ready.reject(new Error(message.error));
-        host?.postMessage({ key: run.key, end: true });
+        failToStart(run, message.error, message.log);
         return;
       case 'done': {
         const waiting = run.commands.get(message.request);

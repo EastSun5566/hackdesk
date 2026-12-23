@@ -17,7 +17,7 @@ A plugin can do anything HackDesk can, such as read and change your notes. Turn 
 2. Put the plugin's folder in it.
 3. Go back to **Settings → Plugins** and turn the plugin on. HackDesk shows what the plugin says it uses, and runs it once you choose **Turn On**.
 
-The list of what a plugin uses comes from the plugin itself. It helps you decide; HackDesk does not enforce it.
+The list of what a plugin uses comes from the plugin itself. It helps you decide; HackDesk does not enforce it. **Everything on this computer, in the background** means that the plugin also works while every window is closed, as long as HackDesk runs.
 
 Turn a plugin off with the same switch. A plugin's own settings are on the same page. **Remove** moves its folder and settings to the Trash.
 
