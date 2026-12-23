@@ -1,7 +1,7 @@
 import type { ElectronSafeSettings } from '../../../src/lib/electron-api';
 import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
 import type { QuickCaptureSettings } from '../../../src/lib/settings';
-import { app, dialog, Notification, type BrowserWindow } from 'electron';
+import { app, dialog, Notification, shell, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -11,12 +11,16 @@ import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { registerIpcHandlers } from './ipc-handlers';
+import { ELECTRON_CHANNELS } from '../shared/channels';
 import { refreshDesktopEntry } from './linux-desktop-entry';
 import { refreshLinuxAutostart, wasOpenedAtLogin } from './login-item';
 import { preferSecretService, allowSystemKeyringInE2E } from './linux-password-store';
 import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { createPathOpener } from './open-paths';
+import { getHackDeskRootPath } from './paths';
+import { locateEsbuild } from './plugins/build-plugin';
+import { createUserPlugins } from './plugins/user-plugins';
 import { registerRendererProtocol } from './renderer-protocol';
 import { readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
@@ -46,6 +50,24 @@ app.setName('HackDesk');
 app.setAppUserModelId(APP_ID);
 initLogging();
 initCrashReporter();
+
+const plugins = createUserPlugins({
+  root: getHackDeskRootPath(),
+  home: app.getPath('home'),
+  askedForSafeMode: app.commandLine.hasSwitch('safe-mode'),
+  esbuildPath: locateEsbuild(app),
+  trashItem: path => shell.trashItem(path),
+  onDidChange: running => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsChanged, running),
+  log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
+});
+app.on('render-process-gone', (_event, contents, { reason }) => {
+  if (reason !== 'clean-exit' && windowManager.getMainWindowForWebContents(contents)) plugins.windowFailed();
+});
+app.on('browser-window-created', (_event, window) => {
+  window.on('unresponsive', () => {
+    if (windowManager.getMainWindows().includes(window)) plugins.windowFailed();
+  });
+});
 
 const pathOpener = createPathOpener({
   readVaults: async () => (await readStoredSettings()).localVault.vaults,
@@ -197,8 +219,9 @@ function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
 }
 
 app.whenReady().then(async () => {
-  registerRendererProtocol();
+  registerRendererProtocol({ getPluginFile: plugins.getBuildFile });
   const ipcHandlers = registerIpcHandlers(windowManager, {
+    plugins,
     onSettingsUpdated: (settings) => {
       refreshMenus(settings);
       if (settings.quickCapture) applyQuickCaptureSettings(settings.quickCapture);
@@ -262,6 +285,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  plugins.dispose();
   disposeIpcHandlers?.();
   disposeIpcHandlers = null;
   unregisterQuickCaptureGlobalShortcut();

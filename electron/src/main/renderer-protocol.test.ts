@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resolvePreviewImageSource } from '../../../src/lib/local-image';
 
 const mocks = vi.hoisted(() => ({
@@ -12,12 +15,39 @@ vi.mock('electron', () => ({
   net: { fetch: mocks.fetch },
 }));
 vi.mock('./local-vault-service', () => ({ readLocalVaultImage: mocks.readImage }));
+import { getPluginFileUrl, parsePluginFileUrl } from './plugins/plugin-url';
 import { registerRendererProtocol } from './renderer-protocol';
 import { isTrustedRendererUrl } from './renderer-url';
 
-registerRendererProtocol();
+const plugins = mkdtempSync(join(tmpdir(), 'hackdesk-protocol-'));
+registerRendererProtocol({ getPluginFile: ({ id, build, file }) => join(plugins, `${id} ${build} ${file}`) });
 const handler = mocks.handle.mock.calls[0][1] as (request: Request) => Promise<Response>;
 const url = resolvePreviewImageSource('image.svg', { vaultId: 'vault', noteId: 'note', relativePath: 'Note.md' })!;
+
+afterAll(() => rmSync(plugins, { recursive: true, force: true }));
+
+describe('plugin code', () => {
+  const build = '0b7c1a52-7d0c-4a4b-9d6e-000000000000';
+
+  it('serves a plugin\'s build from the address of HackDesk\'s own scripts', async () => {
+    writeFileSync(join(plugins, `acme.a ${build} ui.js`), 'export default 1;');
+    writeFileSync(join(plugins, `acme.a ${build} ui.css`), '.a {}');
+    const code = await handler(new Request(getPluginFileUrl('acme.a', build, 'ui.js')));
+    expect(code.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+    expect(code.headers.get('access-control-allow-origin')).toBeNull();
+    expect(await code.text()).toBe('export default 1;');
+    expect((await handler(new Request(getPluginFileUrl('acme.a', build, 'ui.css')))).headers.get('content-type')).toBe('text/css; charset=utf-8');
+    expect(new URL(getPluginFileUrl('acme.a', build, 'ui.js')).host).toBe('renderer');
+  });
+
+  it('serves nothing else', async () => {
+    expect((await handler(new Request(getPluginFileUrl('acme.gone', build, 'ui.js')))).status).toBe(404);
+    for (const path of [`acme.a/${build}/build.json`, `acme.a/${build}/ui.js/more`, 'acme.a/..%2f..%2fsettings.json/ui.js', `ACME/${build}/ui.js`]) {
+      expect(parsePluginFileUrl(`hackdesk://renderer/plugins/${path}`)).toBeNull();
+    }
+    expect(parsePluginFileUrl(`hackdesk://vault-image/plugins/acme.a/${build}/ui.js`)).toBeNull();
+  });
+});
 
 describe('renderer and local image protocol', () => {
   beforeEach(() => {

@@ -1,3 +1,5 @@
+import type { PluginPermission } from '@/core/plugin-manifest';
+
 import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
 import type {
   ChooseLocalVaultResult,
@@ -45,6 +47,7 @@ import type {
   ResolveNoteLinkInput,
 } from './note-index';
 import type { AppSettings } from './settings';
+import type { RunningPlugins, UserPlugins } from './user-plugins';
 import type { WindowTranslucency } from './window-translucency';
 
 export type RuntimeEnvironment = 'electron' | 'web';
@@ -739,6 +742,24 @@ export type HackDeskElectronAPI = {
   shell: {
     openExternal: (url: string) => Promise<void>;
     openHackmdEditor: (note: OpenHackmdEditorInput) => Promise<void>;
+  };
+  /** The plugins in `~/.hackdesk/plugins`. Optional for renderer hot reloads against an older preload. */
+  plugins?: {
+    /** What this window should run. */
+    open: () => Promise<RunningPlugins>;
+    /** This window has run long enough to say that its plugins have started. */
+    confirmStarted: () => Promise<void>;
+    list: () => Promise<UserPlugins>;
+    /** `accepted` is what the user allowed the plugin, when HackDesk had to ask. */
+    turnOn: (id: string, accepted?: PluginPermission[]) => Promise<UserPlugins>;
+    turnOff: (id: string) => Promise<UserPlugins>;
+    reload: (id: string, accepted?: PluginPermission[]) => Promise<UserPlugins>;
+    /** Moves the plugin's folder to the Trash. */
+    remove: (id: string) => Promise<UserPlugins>;
+    /** Ends safe mode. */
+    start: () => Promise<UserPlugins>;
+    openFolder: () => Promise<void>;
+    onDidChange: (callback: (running: RunningPlugins) => void) => () => void;
   };
   app: {
     confirm: (options: ConfirmDialogOptions) => Promise<ConfirmDialogResult>;

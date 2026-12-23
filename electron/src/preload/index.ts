@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+import type { PluginPermission } from '../../../src/core/plugin-manifest';
 import type { AgentProposalDecision, AgentRequestAck } from '../../../src/lib/agent-bridge';
 import type {
   ConfirmDialogOptions,
@@ -58,6 +59,7 @@ import type {
   LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
+import type { RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
@@ -300,6 +302,27 @@ const api: HackDeskElectronAPI = {
     openHackmdEditor: (note: OpenHackmdEditorInput) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.shellOpenHackmdEditor, note)
     ),
+  },
+  plugins: {
+    open: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsOpen),
+    confirmStarted: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsConfirmStarted),
+    list: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsList),
+    turnOn: (id: string, accepted?: PluginPermission[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsTurnOn, id, accepted),
+    turnOff: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsTurnOff, id),
+    reload: (id: string, accepted?: PluginPermission[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsReload, id, accepted),
+    remove: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRemove, id),
+    start: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsStart),
+    openFolder: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsOpenFolder),
+    onDidChange: (callback: (running: RunningPlugins) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, running: RunningPlugins) => {
+        callback(running);
+      };
+
+      ipcRenderer.on(ELECTRON_CHANNELS.pluginsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsChanged, listener);
+      };
+    },
   },
   app: {
     confirm: (options: ConfirmDialogOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.appConfirm, options),

@@ -251,16 +251,26 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
       return app;
     }
 
-    /** The path the stand-in was started with, through any links or short names. */
-    async function opened() {
+    /** What the stand-in was started with. */
+    async function startedWith() {
       const path = join(home, 'opened.txt');
       for (let attempt = 0; attempt < 250; attempt += 1) {
         const text = await readFile(path, 'utf8').catch(() => '');
-        if (text.trim()) return realpathSync(text.trim());
+        if (text.trim()) return text.trim();
         await new Promise(done => setTimeout(done, 20));
       }
       throw new Error('The app was not started.');
     }
+
+    /** The path the stand-in was started with, through any links or short names. */
+    const opened = async () => realpathSync(await startedWith());
+
+    it('starts HackDesk in safe mode', async () => {
+      const app = await fakeApp();
+      expect((await run(['--safe-mode', 'notes'], { env: { HACKDESK_APP: app } })).stderr).toContain('goes alone');
+      expect((await run(['--safe-mode'], { env: { HACKDESK_APP: app } })).code).toBe(0);
+      expect(await startedWith()).toBe('--safe-mode');
+    });
 
     it('starts HackDesk with the absolute path of a relative folder', async () => {
       const app = await fakeApp();
