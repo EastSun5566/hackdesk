@@ -177,7 +177,8 @@ test('--safe-mode starts without the user\'s plugins', async ({ hackdesk }) => {
 });
 
 test('the plugin in the docs works as they say', async ({ hackdesk }) => {
-  const docs = await readFile(join(import.meta.dirname, '../../docs/plugins.md'), 'utf8');
+  // Git checks the file out with CRLF on Windows.
+  const docs = (await readFile(join(import.meta.dirname, '../../docs/plugins.md'), 'utf8')).replaceAll('\r\n', '\n');
   const example = (language: string) => docs.split(`\`\`\`${language}\n`)[1].split('```')[0];
   const app = await hackdesk({ vault: { 'Note.md': 'word '.repeat(300) } });
   const folder = join(app.home, '.hackdesk/plugins/me.reading-time');
