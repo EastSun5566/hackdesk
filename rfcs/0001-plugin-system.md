@@ -98,6 +98,8 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
   plugins. This is where providers, file and network access, and work that goes on without a window live.
 - **`ui.tsx`** runs in every window. This is where views, slot components and fence renderers live.
 - The two sides share `hd.settings` and `hd.storage`, and call each other through commands. There is no other channel.
+- HackMD and the Local Vault are built-in plugins like the others, but the main process runs their providers itself. The
+  host is shared, so a plugin that runs out of memory takes it down, and saving a note must not stop with it.
 - A plugin can have either file or both. A plugin that only adds a theme or key bindings has neither: its `plugin.json`
   is enough.
 
@@ -130,6 +132,9 @@ autosave and conflict handling. A view never writes a resource itself.
 `main.ts` can edit a note that no window shows. When the note has unsaved changes, the edit joins them. Otherwise the
 core saves it at once, so a plugin that edits many notes leaves nothing for the user to save.
 
+A provider never writes over a change it wasn't told of. Each write comes with the text it is based on and that copy's
+`revision`, which only the provider reads: HackMD uses the note's ETag, the Local Vault a hash of the file.
+
 The main process does the saving, for every window. A note is saved once at a time, so a slow save can't put an
 older text over a newer one. The text is read when the save's turn comes, right after `onWillSave` ran. A window can
 close before its save is done, and quitting waits for it, up to ten seconds.
@@ -145,6 +150,13 @@ its last tab closed, each window sends its edits there and gets the others'. A w
 The main process also writes that text to disk, one file for each note, at most half a second after it was typed. So it
 is there after a crash, and after a window with it closed. Windows store only their tabs. Unsaved text that has no tab
 gets one when its workspace opens.
+
+### Workspaces
+
+A workspace is a list of notes and folders that a provider gives: My Workspace, a team, a Local Vault folder. The sidebar
+shows every one in the same tree, which the core owns with its search, drag and drop, renaming and keys. So a provider
+draws nothing, and what it can't do, such as moving a note, isn't offered. The window asks what a workspace can do, never
+which one it is.
 
 ### Views and tabs
 
@@ -396,8 +408,8 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.markdown` | Fence renderers: math, Mermaid, CSV preview. |
 | `hackdesk.slides` | The slides view, with a button on `type: slide` notes. |
 | `hackdesk.outline` | The outline view: a note's headings, to jump to a section or move it. A button on every note. |
-| `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, the HackMD sidebar panel. |
-| `hackdesk.vault` | `vault://` provider, the file tree, attachments, trash. |
+| `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, comments, versions, sharing and HackMD's trash. |
+| `hackdesk.vault` | `vault://` provider, its folders, attachments, trash. |
 | `hackdesk.search` | The note index and quick open. |
 | `hackdesk.backlinks` | The Backlinks section in Note Details. |
 | `hackdesk.palette` | The command palette and the leader menu. |
@@ -550,7 +562,12 @@ describe its current behaviour and fail when the behaviour is removed.
       safe mode, `hackdesk plugin …`, rollback; then `hd.settings`, `hd.storage` and the `statusLine` slot.
    2. The plugin host, which runs `main.ts`: documents move to the main process, every command becomes an agent tool, and
       plugins can add to the tray's menu. We use the first phase for a while before settling the details of this one.
-5. **Workspaces as providers.** `hackdesk.hackmd` and `hackdesk.vault` as providers and sidebar panels.
+5. **Workspaces as providers.**
+   1. The core opens and saves notes through one provider interface, then lists and changes workspaces through it. The
+      window asks what a workspace can do.
+   2. A note is named by its workspace and id, with a migration for the tabs and unsaved text on the user's machine.
+   3. `hd.resources`, tried with a third provider before the built-in ones move.
+   4. `hackdesk.vault`, then `hackdesk.hackmd`, move to `plugins/`.
 6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
    outside plugins.
 
