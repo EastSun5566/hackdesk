@@ -373,6 +373,77 @@ describe('notes with unsaved text, in several windows', () => {
     expect(two.text).toBe('Two Saved one two now');
   });
 
+  it('keeps what is typed while it starts over', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    two.type(' sent');
+    two.sendOne();
+    two.type(' refused');
+    two.copy.restart();
+    two.type(' two');
+    two.draw();
+    one.type('One ', 0);
+    settle();
+    expect([one.text, two.text]).toEqual(['One Saved one sent refused two', 'One Saved one sent refused two']);
+    expect(two.state.drafts.note.content).toBe(two.text);
+    expect(unsaved()).toMatchObject([{ text: two.text, windows: 2 }]);
+  });
+
+  it('keeps what is typed before a window that opens has heard from the main process', async () => {
+    const { pages: [one], openWindow, pages, settle } = await openWindows(1);
+    one.open('note');
+    settle();
+    one.type(' one');
+    settle();
+    for (const [title, draft, text] of [
+      ['clean', undefined, 'Two Saved one'],
+      ['older', { title: 'Note', baseTitle: 'Note', baseContent: 'Saved', content: 'Saved o' }, 'Two Two Saved one'],
+    ] as const) {
+      const late = await openWindow(title);
+      pages.push(late);
+      late.open('note', draft);
+      late.draw();
+      late.type('Two ', 0);
+      late.draw();
+      settle();
+      expect(pages.map((page) => page.text)).toEqual(pages.map(() => text));
+    }
+  });
+
+  it('tells of a save and of a closed tab while it starts over', async () => {
+    const { one, two, settle, unsaved } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    two.copy.restart();
+    two.save()();
+    settle();
+    expect([one.state.drafts, two.state.drafts, unsaved()]).toEqual([{}, {}, []]);
+
+    one.type(' more');
+    settle();
+    two.copy.restart();
+    two.close('note');
+    two.draw();
+    settle();
+    expect(unsaved()).toMatchObject([{ windows: 1 }]);
+  });
+
+  it.each([0, 1, 2])('ends with one title when both windows change it, whichever is first (%i)', async (order) => {
+    const { one, two, settle } = await openOneNoteInTwo();
+    one.type(' one');
+    settle();
+    one.rename('note', 'One');
+    two.rename('note', 'Two');
+    one.draw();
+    two.draw();
+    if (order > 0) (order === 1 ? one : two).sendOne();
+    one.rename('note', 'One more');
+    one.draw();
+    settle(order === 1 ? [two, one] : [one, two]);
+    expect(one.state.drafts.note.title).toBe(two.state.drafts.note.title);
+  });
+
   it('ends with one text whatever comes in which order', async () => {
     let seed = 7;
     const pick = (max: number) => {
@@ -380,6 +451,8 @@ describe('notes with unsaved text, in several windows', () => {
       return seed % max;
     };
     const errors = vi.spyOn(console, 'error');
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => { now += 60_000; return now; });
     for (let run = 0; run < 200; run += 1) {
       const windows = await openWindows(3, 'One\nTwo 中文\nThree');
       const saves: (() => void)[] = [];
@@ -388,7 +461,7 @@ describe('notes with unsaved text, in several windows', () => {
       windows.settle();
       for (let step = 0; step < 80; step += 1) {
         const page = windows.pages[pick(3)];
-        const kind = pick(14);
+        const kind = pick(15);
         if (kind < 5 && page.text !== undefined) {
           const from = pick(page.text.length + 1);
           page.type(['a', 'BC', '\n', '中文', ''][pick(5)], from, pick(3) ? from : Math.min(page.text.length, from + pick(5)));
@@ -398,6 +471,7 @@ describe('notes with unsaved text, in several windows', () => {
         else if (kind < 11) page.draw();
         else if (kind === 11 && saves.length === 0) saves.push(page.save('note'));
         else if (kind === 12) saves.splice(0).forEach((done) => done());
+        else if (kind === 14) page.copy.restart();
         else if (kind === 13) (page.state.tabs.includes('note') ? page.close : page.open)('note');
       }
       saves.forEach((done) => done());
@@ -412,6 +486,45 @@ describe('notes with unsaved text, in several windows', () => {
       expect(windows.pages.map((page) => page.state.drafts.note?.content), `run ${run}`).toEqual([unsaved?.text, unsaved?.text, unsaved?.text]);
     }
     expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('loses nothing that was typed, whatever comes in which order', async () => {
+    let seed = 11;
+    const pick = (max: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % max;
+    };
+    let now = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => { now += 60_000; return now; });
+    for (let run = 0; run < 300; run += 1) {
+      const windows = await openWindows(2, '....');
+      for (const page of windows.pages) page.open('note');
+      if (pick(2)) windows.settle();
+      else for (const page of windows.pages) page.draw();
+      let typed = '';
+      for (let step = 0; step < 6 + (run % 30); step += 1) {
+        if (step === 12) {
+          const late = await windows.openWindow('late');
+          windows.pages.push(late);
+          late.open('note');
+          late.draw();
+        }
+        const page = windows.pages[pick(windows.pages.length)];
+        const kind = pick(12);
+        if (kind < 4) {
+          const character = String.fromCharCode(0x4e00 + step);
+          typed += character;
+          page.type(character, pick(page.text!.length + 1));
+        } else if (kind < 6) page.sendOne();
+        else if (kind < 8) page.hearOne();
+        else if (kind < 11) page.draw();
+        else page.copy.restart();
+      }
+      windows.settle();
+      const [text, ...others] = windows.pages.map((page) => page.text!);
+      expect(others, `run ${run}`).toEqual(others.map(() => text));
+      expect([...text.replaceAll('.', '')].sort().join(''), `run ${run}`).toBe(typed);
+    }
   });
 });
 

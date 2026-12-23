@@ -38,9 +38,9 @@ export function createReplica({ id, version: initialVersion, origin, send, apply
       return version;
     },
 
-    /** Edits the view has made that the document hasn't confirmed. */
+    /** What the view has changed that the document hasn't confirmed, or null. */
     get pending() {
-      return sent !== null || waiting !== null;
+      return sent && waiting ? sent.compose(waiting) : sent ?? waiting;
     },
 
     /** Call with each edit the view has just made to its own text. */
