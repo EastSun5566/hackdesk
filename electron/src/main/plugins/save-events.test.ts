@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SavedText } from '../../../../src/core/documents/unsaved-notes';
 import type { TextEdit } from '../../../../src/core/plugin-api';
 import type { NoteEventListener } from './plugin-host';
 import { createSaveEvents } from './save-events';
 
-const KEY = JSON.stringify(['personal', 'note:personal:1']);
-const REQUEST = { key: KEY, target: { kind: 'hackmd', note: { id: '1', teamPath: null } } } as const;
+const URI = 'hackmd://note/1';
 const after = <T>(ms: number, value: T) => new Promise<T>((resolve) => { setTimeout(resolve, ms, value); });
 
 const createListener = (key: number, pluginId: string, tell: NoteEventListener['tell'] = async () => []) => ({
@@ -17,10 +15,10 @@ const createListener = (key: number, pluginId: string, tell: NoteEventListener['
 function setup(...listeners: ReturnType<typeof createListener>[]) {
   let text = 'Text';
   const listenersOf = vi.fn(() => listeners.filter(({ stopListening }) => stopListening.mock.calls.length === 0));
-  const locateNote = vi.fn(async (noteId: string) => (noteId === 'local-1' ? { vaultId: 'v', relativePath: 'Plans/A b.md' } : null));
+  const getUri = vi.fn(async (): Promise<string | null> => URI);
   const look = () => ({ title: 'Note', text, edit: (edits: TextEdit[], origin: string) => { text += edits.map(({ insert }) => `${insert} by ${origin}`).join(); } });
-  const events = createSaveEvents({ listenersOf, locateNote });
-  return { events, listenersOf, locateNote, look, read: () => text, save: (request: Parameters<typeof events.willSave>[0] = REQUEST) => events.willSave(request, look) };
+  const events = createSaveEvents({ listenersOf });
+  return { events, listenersOf, getUri, read: () => text, save: () => events.willSave(getUri, look) };
 }
 
 beforeEach(() => { vi.useFakeTimers(); });
@@ -37,22 +35,19 @@ describe('before a note is saved', () => {
     expect(read()).toBe('Text A by acme.a B by acme.b');
   });
 
-  it('names each kind of note as the rest of the API does', async () => {
+  it('asks where the note is only for someone, and tells nobody of one that is gone', async () => {
     const a = createListener(1, 'acme.a');
-    const { save, listenersOf, locateNote } = setup(a);
-    const draft = JSON.stringify(['personal', 'draft:d1']);
-    await save({ key: KEY, target: { kind: 'hackmd', note: { id: '1', teamPath: 'core' } } });
-    await save({ key: KEY, target: { kind: 'vault', noteId: 'local-1' } });
-    await save({ key: draft, target: { kind: 'new-in-hackmd', teamPath: null } });
-    await save({ key: draft, target: { kind: 'new-in-vault', vaultId: 'v', parentPath: null } });
-    // The save itself says that this one is gone.
-    await save({ key: KEY, target: { kind: 'vault', noteId: 'gone' } });
-    expect(a.tell.mock.calls.map(([{ uri }]) => uri)).toEqual(['hackmd://team/core/note/1', 'vault://v/Plans/A%20b.md', 'draft://d1', 'draft://d1']);
+    const { save, listenersOf, getUri } = setup(a);
+    // The save itself says that it is gone.
+    getUri.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('No folder'));
+    await save();
+    await save();
+    expect(a.tell).not.toHaveBeenCalled();
 
     listenersOf.mockReturnValue([]);
-    locateNote.mockClear();
-    await save({ key: KEY, target: { kind: 'vault', noteId: 'local-1' } });
-    expect(locateNote).not.toHaveBeenCalled();
+    getUri.mockClear();
+    await save();
+    expect(getUri).not.toHaveBeenCalled();
   });
 
   it('waits 2 seconds at most for all of them, and takes nothing that comes later', async () => {
@@ -112,16 +107,12 @@ describe('before a note is saved', () => {
 });
 
 describe('after a note is saved', () => {
-  const saved = (note: unknown) => ({ title: 'Typed', text: 'Text', details: { title: 'Note' }, note }) as SavedText;
-
   it('tells every plugin what was saved and where', () => {
     const a = createListener(1, 'acme.a', async () => { throw new Error('No'); });
     const b = createListener(2, 'acme.b');
-    const { events } = setup(a, b);
-    events.didSave(saved({ kind: 'hackmd', document: { id: '1', teamPath: 'core' } }));
-    events.didSave(saved({ kind: 'vault', document: { id: 'local-1', relativePath: 'New.md' }, snapshot: { vaultId: 'v' } }));
-    const told = [{ uri: 'hackmd://team/core/note/1', title: 'Note', text: 'Text' }, { uri: 'vault://v/New.md', title: 'Note', text: 'Text' }];
-    expect(a.tell.mock.calls.map(([note]) => note)).toEqual(told);
-    expect(b.tell.mock.calls.map(([note]) => note)).toEqual(told);
+    const note = { uri: 'vault://v/New.md', title: 'Note', text: 'Text' };
+    setup(a, b).events.didSave(note);
+    expect(a.tell).toHaveBeenCalledExactlyOnceWith(note);
+    expect(b.tell).toHaveBeenCalledExactlyOnceWith(note);
   });
 });

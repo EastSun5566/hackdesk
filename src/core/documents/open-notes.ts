@@ -1,12 +1,11 @@
 import { ChangeSet } from '@codemirror/state';
 
-import { LOCAL_VAULT_TEAM_PATH, type LocalDocument } from '@/lib/local-vault';
-
 import type { TextEdit } from '../plugin-api';
+import { getUriScheme, type NoteProvider, type NoteProviders } from '../providers/note-provider';
 import { parseResourceUri } from '../resource-uri';
 import { toDocumentText } from './document';
-import { getNoteIdentityKey, toDocumentKey } from './document-key';
-import type { NotePlaces, SaveRequest, SaveResult, SaveTarget } from './save-notes';
+import { getNoteIdentityKey, toDocumentKey, type NoteIdentity } from './document-key';
+import type { SaveRequest, SaveResult } from './save-notes';
 import type { OpenUnsavedText } from './unsaved-notes';
 
 /**
@@ -22,15 +21,8 @@ export type OpenedText = {
   unsaved: { id: string; version: number } | null;
 };
 
-/** What this reads from the places notes are kept. */
-export type ReadablePlaces = {
-  hackmd: Pick<NotePlaces['hackmd'], 'read'>;
-  vault: {
-    /** The id of the note in a file, or null when there is none. */
-    find: (file: { vaultId: string; relativePath: string }) => Promise<string | null>;
-    read: (noteId: string) => Promise<LocalDocument>;
-  };
-};
+/** The note at a URI. A new note is kept nowhere yet. */
+type Found = { draftKey: string; kept: { scheme: string; provider: NoteProvider; note: NoteIdentity } | null };
 
 const CHANGED_MESSAGE = 'The note has changed since it was opened. Open it again.';
 /** No window has this workspace, so each one takes in the save as another's. */
@@ -39,62 +31,46 @@ const NO_WORKSPACE = 'plugins';
 /** Compares as documents do, whatever the lines end with. */
 const isSameText = (content: string, text: string) => toDocumentText(content).eq(toDocumentText(text));
 
-export function createNoteOpener({ notes, places: { hackmd, vault }, save }: {
+export function createNoteOpener({ notes, providers, save }: {
   notes: {
     peek: (draftKey: string) => OpenUnsavedText | null;
     edit: (id: string, version: number, edits: TextEdit[], origin: string) => void;
   };
-  places: ReadablePlaces;
+  providers: NoteProviders;
   save: (request: SaveRequest) => Promise<SaveResult>;
 }) {
-  async function find(uri: string): Promise<{ draftKey: string; target: SaveTarget | null }> {
+  async function find(uri: string): Promise<Found> {
     const ref = parseResourceUri(uri);
-    switch (ref?.scheme) {
-      case 'hackmd': {
-        const note = { id: ref.noteId, teamPath: ref.teamPath };
-        return { draftKey: `note:${getNoteIdentityKey(note)}`, target: { kind: 'hackmd', note } };
-      }
-      case 'vault': {
-        const noteId = await vault.find({ vaultId: ref.vaultId, relativePath: ref.path });
-        if (noteId === null) break;
-        return { draftKey: `note:${getNoteIdentityKey({ id: noteId, teamPath: LOCAL_VAULT_TEAM_PATH })}`, target: { kind: 'vault', noteId } };
-      }
-      case 'draft':
-        return { draftKey: `draft:${ref.draftId}`, target: null };
-      case undefined:
-    }
-    throw new Error(`There is no note at ${uri}.`);
+    if (ref?.scheme === 'draft') return { draftKey: `draft:${ref.draftId}`, kept: null };
+    const scheme = getUriScheme(uri);
+    const provider = providers.get(scheme);
+    const note = await provider?.find(uri);
+    if (!provider || !note) throw new Error(`There is no note at ${uri}.`);
+    return { draftKey: `note:${getNoteIdentityKey(note)}`, kept: { scheme, provider, note } };
   }
 
-  async function readSaved(uri: string, target: SaveTarget | null) {
-    if (target?.kind === 'vault') {
-      const { title, content, revision } = await vault.read(target.noteId);
-      return { title, content, target, baseRevision: revision };
-    }
-    if (target?.kind === 'hackmd') {
-      const result = await hackmd.read(target.note);
-      if (result.source === 'error') throw new Error(result.error);
-      const { title, content, etag } = result.data;
-      return { title, content, target: { ...target, ...(etag ? { etag } : {}) } };
-    }
+  async function readSaved(uri: string, kept: Found['kept']) {
     // A new note that was saved or discarded has another address or none.
-    throw new Error(`There is no note at ${uri}.`);
+    if (!kept) throw new Error(`There is no note at ${uri}.`);
+    const { scheme, provider, note } = kept;
+    const { title, content, revision } = await provider.read(note);
+    return { title, content, target: { scheme, note, ...(revision ? { revision } : {}) } };
   }
 
   const toOpenedText = ({ id, version, title, text }: OpenUnsavedText): OpenedText => ({ title, text, unsaved: { id, version } });
 
   return {
     async open(uri: string): Promise<OpenedText> {
-      const { draftKey, target } = await find(uri);
+      const { draftKey, kept } = await find(uri);
       const unsaved = notes.peek(draftKey);
       if (unsaved) return toOpenedText(unsaved);
-      const { title, content } = await readSaved(uri, target);
+      const { title, content } = await readSaved(uri, kept);
       return { title, text: toDocumentText(content).toString(), unsaved: null };
     },
 
     /** Edits a note as it was `opened`, and gives it as it is then. `origin` says who does it. */
     async edit(uri: string, opened: OpenedText, edits: TextEdit[], origin: string): Promise<OpenedText> {
-      const { draftKey, target } = await find(uri);
+      const { draftKey, kept } = await find(uri);
       const unsaved = notes.peek(draftKey);
       if (unsaved) {
         if (opened.unsaved?.id === unsaved.id) notes.edit(unsaved.id, opened.unsaved.version, edits, origin);
@@ -103,7 +79,7 @@ export function createNoteOpener({ notes, places: { hackmd, vault }, save }: {
         return toOpenedText(notes.peek(draftKey)!);
       }
 
-      const { title, content, target: savedTarget, ...base } = await readSaved(uri, target);
+      const { title, content, target } = await readSaved(uri, kept);
       if (!isSameText(content, opened.text)) throw new Error(CHANGED_MESSAGE);
       const before = toDocumentText(content);
       const after = ChangeSet.of(edits, before.length).apply(before);
@@ -111,8 +87,8 @@ export function createNoteOpener({ notes, places: { hackmd, vault }, save }: {
       if (after.eq(before)) return edited;
       const result = await save({
         key: toDocumentKey(NO_WORKSPACE, draftKey),
-        target: savedTarget,
-        own: { text: edited.text, details: { title, baseTitle: title, baseContent: content, ...base } },
+        target,
+        own: { text: edited.text, details: { title, baseTitle: title, baseContent: content } },
         byPlugin: true,
       });
       if (result.status === 'changed') throw new Error(CHANGED_MESSAGE);

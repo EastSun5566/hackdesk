@@ -107,6 +107,7 @@ const localVaultServiceMock = vi.hoisted(() => ({
   moveLocalFolder: vi.fn(),
   moveLocalNote: vi.fn(),
   findLocalNoteId: vi.fn(),
+  locateLocalNote: vi.fn(),
   readLocalNote: vi.fn(),
   renameLocalFolder: vi.fn(),
   renameLocalNote: vi.fn(),
@@ -1164,9 +1165,9 @@ describe('registerIpcHandlers', () => {
     await expect(ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesFlush)?.({ sender: one })).resolves.toBe(true);
 
     const save = (request: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesSave)?.({ sender: one }, request);
-    const target = { kind: 'hackmd', note: { id: '1', teamPath: null } };
+    const target = { scheme: 'hackmd', note: { id: '1', teamPath: null } };
     await expect(save({ key: '["personal","note:personal:gone"]', target })).resolves.toEqual({ status: 'saved', saved: null });
-    for (const wrong of [{ target: { kind: 'other' } }, { target: { kind: 'new-in-vault', parentPath: null } }, { target: { ...target, noteId: '1' } }, { key: '' }, { own: { text: 'x' } }]) {
+    for (const wrong of [{ target: { scheme: 'hackmd' } }, { target: { scheme: 'vault', folder: null } }, { target: { ...target, workspace: null } }, { target: { ...target, revision: 1 } }, { key: '' }, { own: { text: 'x' } }]) {
       expect(() => save({ key: 'gone', target, ...wrong })).toThrow(/Invalid unsaved-notes:save payload/);
     }
   });

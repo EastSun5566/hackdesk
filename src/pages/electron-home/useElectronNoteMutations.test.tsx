@@ -152,10 +152,10 @@ describe('useElectronNoteMutations saving text', () => {
   } });
 
   it.each<[WorkspaceScope, string | undefined, SaveTarget]>([
-    [personal, 'folder-1', { kind: 'new-in-hackmd', teamPath: null, parentFolderId: 'folder-1' }],
-    [{ type: 'team', label: 'Team A', teamPath: 'team-a' }, undefined, { kind: 'new-in-hackmd', teamPath: 'team-a' }],
-    [local, 'local-folder:Projects', { kind: 'new-in-vault', vaultId: 'vault-1', parentPath: 'Projects' }],
-    [local, undefined, { kind: 'new-in-vault', vaultId: 'vault-1', parentPath: null }],
+    [personal, 'folder-1', { scheme: 'hackmd', workspace: null, folder: 'folder-1' }],
+    [{ type: 'team', label: 'Team A', teamPath: 'team-a' }, undefined, { scheme: 'hackmd', workspace: 'team-a', folder: null }],
+    [local, 'local-folder:Projects', { scheme: 'vault', workspace: 'vault-1', folder: 'Projects' }],
+    [local, undefined, { scheme: 'vault', workspace: 'vault-1', folder: null }],
   ])('makes a new note in $type', async (scope, folderId, target) => {
     const document = createDocument({ id: 'made' });
     const { options, queryClient, save, saveText } = setup(scope, savedAs(document, 'draft:d1', 'note:personal:made'), folderId);
@@ -188,7 +188,7 @@ describe('useElectronNoteMutations saving text', () => {
     expect(saveText).toHaveBeenCalledWith(
       'note:team-a:note-1',
       { title: 'New title', content: 'Base', baseTitle: 'Title', baseContent: 'Base' },
-      { kind: 'hackmd', note: { id: 'note-1', teamPath: 'team-a' }, etag: 'W/"1"' },
+      { scheme: 'hackmd', note: { id: 'note-1', teamPath: 'team-a' }, revision: 'W/"1"' },
       'New title',
     );
     expect(toast.success).toHaveBeenCalledWith('Renamed.');
@@ -198,7 +198,7 @@ describe('useElectronNoteMutations saving text', () => {
     const note = createDocument({ content: 'Newer', etag: 'W/"2"' });
     const { save, saveText } = setup(personal, savedAs(note, 'note:personal:note-1'));
     await save({ note, draft: { title: 'Draft', content: 'Mine', baseTitle: 'Draft', baseContent: 'Base' } });
-    expect(saveText.mock.calls[0]?.[2]).toEqual({ kind: 'hackmd', note: { id: 'note-1', teamPath: null } });
+    expect(saveText.mock.calls[0]?.[2]).toEqual({ scheme: 'hackmd', note: { id: 'note-1', teamPath: null } });
   });
 
   it('keeps the revision the text started from, not the one loaded since', async () => {
@@ -208,7 +208,7 @@ describe('useElectronNoteMutations saving text', () => {
     await save({ note, draft: { title: 'Draft', content: 'Mine', baseRevision: original } });
     await save({ note, draft: { title: 'Draft', content: 'Mine' } });
     expect(saveText.mock.calls.map(([, { baseRevision }, target]) => [baseRevision, target])).toEqual([
-      [original, { kind: 'vault', noteId: 'note-1' }], [onDisk, { kind: 'vault', noteId: 'note-1' }],
+      [original, { scheme: 'vault', note: { id: 'note-1', teamPath: '__hackdesk_local_vault__' } }], [onDisk, { scheme: 'vault', note: { id: 'note-1', teamPath: '__hackdesk_local_vault__' } }],
     ]);
   });
 

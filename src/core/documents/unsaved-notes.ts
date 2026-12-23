@@ -5,7 +5,7 @@ import type { LocalRevision } from '@/lib/local-vault';
 import { createDocument, toDocumentText } from './document';
 import { parseDocumentKey } from './document-key';
 import type { TextEdit } from '../plugin-api';
-import type { SavedNote } from './save-notes';
+import type { SavedNote } from '../providers/note-provider';
 
 /**
  * The notes with unsaved text, which every window shares (RFC 0001, Documents). The main process has the

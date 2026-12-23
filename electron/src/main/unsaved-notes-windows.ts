@@ -1,18 +1,19 @@
 import type { Event, WebContents, WebContentsDidStartNavigationEventParams } from 'electron';
 
-import { createNoteOpener, type ReadablePlaces } from '../../../src/core/documents/open-notes';
-import { createNoteSaver, type NotePlaces, type SaveEvents } from '../../../src/core/documents/save-notes';
+import { createNoteOpener } from '../../../src/core/documents/open-notes';
+import { createNoteSaver, type SaveEvents } from '../../../src/core/documents/save-notes';
 import { createUnsavedNotes, type UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
+import type { NoteProviders } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesFiles } from './unsaved-notes-files';
 
 /**
- * Connects the windows to the notes with unsaved text, which are kept in `folder` until they are saved to
- * `places`. A window that closes, reloads or crashes has none open.
+ * Connects the windows to the notes with unsaved text, which are kept in `folder` until one of the
+ * `providers` saves them. A window that closes, reloads or crashes has none open.
  */
-export function createUnsavedNotesWindows({ folder, places, events, log }: {
+export function createUnsavedNotesWindows({ folder, providers, events, log }: {
   folder: string;
-  places: NotePlaces & ReadablePlaces;
+  providers: NoteProviders;
   events?: SaveEvents;
   log: (message: string, error?: unknown) => void;
 }) {
@@ -26,9 +27,9 @@ export function createUnsavedNotesWindows({ folder, places, events, log }: {
   }, (id) => files.change(id));
   const files = createUnsavedNotesFiles({ folder, read: notes.read, onFailed: notes.setNotKept, log });
   notes.restore(files.load());
-  const saver = createNoteSaver({ notes, places, events });
+  const saver = createNoteSaver({ notes, providers, events });
 
-  const opener = createNoteOpener({ notes, places, save: saver.save });
+  const opener = createNoteOpener({ notes, providers, save: saver.save });
 
   function close(contents: WebContents) {
     const windowId = idOf.get(contents);
