@@ -2,6 +2,7 @@ import { type CSSProperties, useEffect, useState } from 'react';
 
 import { editorAt } from '@/core/editors';
 import { getResolvedActionShortcut, type ElectronActionContext } from '@/lib/electron-actions';
+import type { ElectronActionId } from '@/lib/electron-api';
 import { useEditorStatus, type EditorStatusSnapshot } from '@/lib/editor-status-store';
 import { getKeyHints, type KeyHint, type KeyHintContext } from '@/lib/key-hints';
 import type { LeaderLevel } from '@/lib/leader-keys';
@@ -10,6 +11,8 @@ import { cn } from '@/lib/utils';
 
 import { FOCUS_RING_INSET_CLASS, HACK_MODE_HIDDEN_CLASS } from './ui';
 import { leaderSpacePreference } from './keyboard-feature-preferences';
+import { usePluginContributions } from './plugins';
+import { PluginStatusItems } from './PluginStatusItems';
 
 /** How long after the last keystroke the bar comes back. */
 const TYPING_PAUSE_MS = 1500;
@@ -94,8 +97,9 @@ function ShortcutsButton({
 const HALF_DIM_CLASS = 'opacity-50 transition-opacity duration-200 motion-reduce:transition-none';
 
 /**
- * A quiet line of the keys that matter where focus is, like a game's button prompts. It fades while
- * you type in a note and returns when you pause, move the pointer, or reach for a modifier.
+ * A quiet line of the keys that matter where focus is, like a game's button prompts. They fade while
+ * you type in a note and return when you pause, move the pointer, or reach for a modifier. What
+ * plugins show at its end stays.
  */
 export function KeyHintBar({
   actionContext,
@@ -104,6 +108,7 @@ export function KeyHintBar({
   characterShortcutsEnabled,
   leader,
   onOpenShortcuts,
+  onRunCommand,
   splitStatusLine = false,
   sidebarWidth: suppliedSidebarWidth,
   sidebarPanelId,
@@ -117,6 +122,8 @@ export function KeyHintBar({
   platform: string;
   characterShortcutsEnabled: boolean;
   onOpenShortcuts: () => void;
+  /** Runs the command of a plugin's item. */
+  onRunCommand: (commandId: ElectronActionId) => void;
   splitStatusLine?: boolean;
   sidebarWidth?: number;
   sidebarPanelId?: string;
@@ -124,6 +131,7 @@ export function KeyHintBar({
   keyHintsVisible?: boolean;
 }) {
   const editorStatus = useEditorStatus();
+  const { statusItems } = usePluginContributions();
   const [context, setContext] = useState<KeyHintContext>('navigator');
   const [typing, setTyping] = useState(false);
   const [measuredSidebarWidth, setMeasuredSidebarWidth] = useState(0);
@@ -184,6 +192,16 @@ export function KeyHintBar({
     ? ({ '--status-split': `${Math.max(0, Math.round(sidebarWidth) - 16)}px` } as CSSProperties)
     : undefined;
 
+  const showKeys = keyHintsVisible || splitStatusLine;
+  // Nothing to say.
+  if (!showKeys && statusItems.length === 0) return null;
+
+  // The split line holds still while typing: its text never changes, so it has nothing to hide.
+  const fade = cn(
+    'transition-opacity duration-300 motion-reduce:transition-none',
+    typing && !leader && !showSplit && 'opacity-0',
+  );
+
   return (
     <footer
       role="note"
@@ -196,10 +214,8 @@ export function KeyHintBar({
       className={cn(
         // The bar sits under the card's 6px gap, so 6px of bottom padding puts the keys midway
         // between the card and the window edge.
-        'flex h-8 shrink-0 items-center gap-4 overflow-hidden px-4 pb-1.5 text-2xs text-text-subtle transition-opacity duration-300 motion-reduce:transition-none',
+        'flex h-8 shrink-0 items-center gap-4 overflow-hidden px-4 pb-1.5 text-2xs text-text-subtle',
         HACK_MODE_HIDDEN_CLASS,
-        // The split line holds still while typing: its text never changes, so it has nothing to hide.
-        typing && !leader && !showSplit && 'opacity-0',
       )}
     >
       {showSplit ? (
@@ -226,22 +242,27 @@ export function KeyHintBar({
           >
             <EditorStatusText status={editorStatus} />
             <HintList hints={rightHints} />
-            <ShortcutsButton helpKeys={helpKeys} onOpenShortcuts={onOpenShortcuts} className="ml-auto" />
           </div>
         </div>
-      ) : (
-        <>
-          <ul className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden whitespace-nowrap">
-            {hints.map(hint => (
-              <li key={`${hint.keys}:${hint.label}`} className="flex shrink-0 items-center gap-1.5">
-                <kbd className="rounded-sm border border-border-default bg-background-default px-1 leading-4 text-text-default">{hint.keys}</kbd>
-                <span>{hint.label}</span>
-              </li>
-            ))}
-          </ul>
-          <ShortcutsButton helpKeys={helpKeys} onOpenShortcuts={onOpenShortcuts} />
-        </>
-      )}
+      ) : showKeys ? (
+        <ul data-testid="key-hints" className={cn('flex min-w-0 flex-1 items-center gap-4 overflow-hidden whitespace-nowrap', fade)}>
+          {hints.map(hint => (
+            <li key={`${hint.keys}:${hint.label}`} className="flex shrink-0 items-center gap-1.5">
+              <kbd className="rounded-sm border border-border-default bg-background-default px-1 leading-4 text-text-default">{hint.keys}</kbd>
+              <span>{hint.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {/* Always the same place among the children, so an item goes on when the line changes around it. */}
+      <PluginStatusItems items={statusItems} onRunCommand={onRunCommand} />
+      {showKeys ? (
+        <ShortcutsButton
+          helpKeys={helpKeys}
+          onOpenShortcuts={onOpenShortcuts}
+          className={showSplit ? cn(leftActive && HALF_DIM_CLASS) : fade}
+        />
+      ) : null}
     </footer>
   );
 }

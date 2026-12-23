@@ -54,12 +54,14 @@ const keybindingSchema = z.strictObject({
   }),
 });
 
-const slotEntrySchema = z.strictObject({
-  /** `details`: a section in Note Details, the panel beside the note. */
-  slot: z.literal('details'),
-  id: z.string(),
-  title: z.string().trim().min(1).max(80),
-});
+const slotEntry = { id: z.string(), title: z.string().trim().min(1).max(80) };
+
+const slotEntrySchema = z.discriminatedUnion('slot', [
+  /** A section in Note Details, the panel beside the note. */
+  z.strictObject({ slot: z.literal('details'), ...slotEntry }),
+  /** An item in the line at the bottom of the window. A click runs `command`, one of the plugin's own. */
+  z.strictObject({ slot: z.literal('statusLine'), ...slotEntry, command: z.string().optional() }),
+]);
 
 /** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
 const viewSchema = z.strictObject({
@@ -187,10 +189,14 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     if (!isSettingValue(setting, setting.default)) throw issue([...path, 'default'], 'It must be a value the setting can have.');
   }
 
-  manifest.contributes.keybindings.forEach((keybinding, index) => {
-    if (!manifest.contributes.commands.some((command) => command.id === keybinding.command)) {
-      throw issue(['contributes', 'keybindings', index, 'command'], `${keybinding.command} is not one of this plugin's commands.`);
+  const checkCommand = (command: string, path: (string | number)[]) => {
+    if (!manifest.contributes.commands.some(({ id }) => id === command)) {
+      throw issue([...path, 'command'], `${command} is not one of this plugin's commands.`);
     }
+  };
+  manifest.contributes.keybindings.forEach(({ command }, index) => checkCommand(command, ['contributes', 'keybindings', index]));
+  manifest.contributes.slots.forEach((entry, index) => {
+    if (entry.slot === 'statusLine' && entry.command) checkCommand(entry.command, ['contributes', 'slots', index]);
   });
 
   return manifest;

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, renameSync, writeFileSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -8,7 +8,7 @@ import { isPluginId } from '../../../../src/core/plugin-manifest';
 import type { PluginData, PluginDataChange, PluginDataKind, PluginDataUpdate, PluginDataUpdateResult } from '../../../../src/lib/user-plugins';
 import { renameOver } from '../rename-over';
 
-const MAX_STORAGE_BYTES = 1024 * 1024;
+const MAX_BYTES = 1024 * 1024;
 
 const dataSchema = z.object({
   settings: z.record(z.string(), z.unknown()).default({}),
@@ -84,8 +84,11 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
           file.changed = false;
           const path = temporaryPath(id);
           await writeFile(path, textOf(file), { mode: 0o600 });
-          // By then the file has what came later, too.
-          if (disposed) return;
+          if (disposed) {
+            // By then the file has what came later, too.
+            await rm(path, { force: true });
+            return;
+          }
           await renameOver(path, pathOf(id));
         }
       } finally {
@@ -108,11 +111,13 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
     async set({ id, kind, key, value }: PluginDataUpdate): Promise<PluginDataUpdateResult> {
       if (!exists(id)) return { value: undefined };
       const file = await open(id);
+      // It may have been removed meanwhile.
+      if (!exists(id)) return { value: undefined };
       const values = file[kind];
       const before = new Map(values);
       if (value === undefined) values.delete(key);
       else values.set(key, value);
-      if (Buffer.byteLength(JSON.stringify(Object.fromEntries(file.storage))) > MAX_STORAGE_BYTES) {
+      if (Buffer.byteLength(JSON.stringify(toData(file))) > MAX_BYTES) {
         file[kind] = before;
         return { value: before.get(key), error: 'A plugin can store 1 MB at most.' };
       }

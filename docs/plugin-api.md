@@ -177,6 +177,45 @@ export default definePlugin((hd) => {
 });
 ```
 
+## An item in the status line
+
+The status line is at the bottom of the window. An item shows a few words there, and `command`, which is optional, makes it a button:
+
+```json
+{
+  "contributes": {
+    "commands": [{ "id": "me.daily.toggle", "title": "Start or Stop Timer" }],
+    "slots": [{ "slot": "statusLine", "id": "me.daily.timer", "title": "Timer", "command": "me.daily.toggle" }]
+  }
+}
+```
+
+Its component gets nothing from HackDesk. This one keeps when the timer ends in `hd.storage`, so every window shows the same time, also after a restart:
+
+```tsx
+import { useEffect, useState } from 'react';
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  const secondsLeft = () => Math.max(0, Math.round(((hd.storage.get<number>('end') ?? 0) - Date.now()) / 1000));
+
+  hd.commands.handle('me.daily.toggle', () => hd.storage.set('end', secondsLeft() ? undefined : Date.now() + 25 * 60_000));
+
+  hd.slots.render('me.daily.timer', () => {
+    const [seconds, setSeconds] = useState(secondsLeft);
+    useEffect(() => {
+      const show = () => setSeconds(secondsLeft());
+      const timer = setInterval(show, 1000);
+      const stop = hd.storage.onDidChange(show);
+      return () => { clearInterval(timer); stop(); };
+    }, []);
+    return seconds ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'Start';
+  });
+});
+```
+
+HackDesk sets the size and color. An item that shows nothing takes no space.
+
 ## A view of a note
 
 A view shows a whole note in its tab, in place of the editor:
