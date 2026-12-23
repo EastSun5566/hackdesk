@@ -88,6 +88,21 @@ describe('loading plugins', () => {
     expect(early).toHaveBeenCalledOnce();
   });
 
+  it('tells the window when a plugin could not start, unless it is gone by then', async () => {
+    const plugins = load([source(manifest('acme.a', ['run']), () => { throw new Error('No luck'); })]);
+    const failures: unknown[] = [];
+    plugins.onDidChange(() => failures.push(plugins.failures()));
+    await expect(plugins.runCommand('acme.a.run')).rejects.toThrow('No luck');
+    expect(failures).toEqual([[{ plugin: 'acme.a', error: 'Could not start: No luck' }]]);
+
+    plugins.add([source(manifest('acme.a', ['run']), async () => { throw new Error('Too late'); })]);
+    const running = plugins.runCommand('acme.a.run');
+    plugins.remove('acme.a');
+    failures.length = 0;
+    await expect(running).rejects.toThrow('was turned off or reloaded');
+    expect(failures).toEqual([]);
+  });
+
   it('runs a command no plugin has through the app', async () => {
     const runAppCommand = vi.fn(async () => 'from the app');
     const { runCommand } = load([source(manifest('acme.a', ['run']), (hd) => {

@@ -174,13 +174,17 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     for (const run of before.values()) {
       if (runs.get(run.manifest.id) !== run) stop(run, before);
     }
-    for (const listener of listeners) listener();
+    tellListeners();
     for (const run of runs.values()) {
       if (run.started || !run.manifest.activation.includes('startup')) continue;
       start(run).catch(() => {
         console.error(`Plugin ${run.manifest.id} could not start: ${run.error}`);
       });
     }
+  }
+
+  function tellListeners() {
+    for (const listener of listeners) listener();
   }
 
   /** Those that need a plugin stop before it, while what it offers them still works. */
@@ -216,6 +220,7 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     run.started ??= activate(run).catch((error: unknown) => {
       run.error = message(error);
       cleanUp(run);
+      if (!run.stopped) tellListeners();
       throw error;
     });
     return run.started;
@@ -298,7 +303,7 @@ export function createPlugins({ runAppCommand, proposed, ...services }: PluginSe
     remove(folder: string) {
       if (added.delete(folder)) update();
     },
-    /** Calls `listener` after plugins came or went. */
+    /** Calls `listener` after plugins came or went, or after one could not start. */
     onDidChange(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

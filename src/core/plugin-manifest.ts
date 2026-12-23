@@ -19,6 +19,10 @@ const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lo
 const PLUGIN_ICONS = ['download', 'outline', 'slides'] as const;
 export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
+/** What a plugin can say it uses, as HackDesk shows it before the plugin first runs. */
+export const PLUGIN_PERMISSIONS = ['notes.read', 'notes.write', 'network', 'files', 'secrets', 'shell'] as const;
+export type PluginPermission = (typeof PLUGIN_PERMISSIONS)[number];
+
 /** What the palette and Settings show of a command or a view. */
 const listed = {
   id: z.string(),
@@ -96,7 +100,7 @@ const manifestSchema = z.strictObject({
     editors: z.array(editorSchema).max(1).default([]),
   }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [] }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
-  permissions: z.array(z.string()).default([]),
+  permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
 });
 
 export type PluginManifest = z.infer<typeof manifestSchema>;
