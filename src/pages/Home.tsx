@@ -1508,7 +1508,7 @@ export function Home() {
             />
           ) : null}
           {/* Appearance → Status line hides it outright; otherwise it shows while there's anything to say. */}
-          {statusLineVisible && ((settings?.keyboardNavigation?.keyHintsVisible ?? true) || splitStatusLine) ? (
+          {statusLineVisible ? (
             <KeyHintBar
               actionContext={actionContext}
               leader={leaderLevel}
@@ -1516,6 +1516,7 @@ export function Home() {
               platform={api.platform}
               characterShortcutsEnabled={settings?.keyboardNavigation?.characterShortcutsEnabled ?? true}
               onOpenShortcuts={openKeyboardShortcuts}
+              onRunCommand={runPaletteAction}
               splitStatusLine={splitStatusLine}
               sidebarPanelId={NOTE_NAVIGATOR_PANEL_ID}
               navigatorCollapsed={navigatorCollapsed}

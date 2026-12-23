@@ -41,6 +41,7 @@ function setup({ shortcuts, characterShortcutsEnabled = true, platform = 'darwin
         platform={platform}
         characterShortcutsEnabled={characterShortcutsEnabled}
         onOpenShortcuts={onOpenShortcuts}
+        onRunCommand={vi.fn()}
         splitStatusLine={splitStatusLine}
         {...rest}
       />
@@ -71,30 +72,33 @@ describe('KeyHintBar', () => {
 
   it('fades while typing in a note, and returns on a pause, the pointer, or a modifier', () => {
     vi.useFakeTimers();
-    const { bar } = setup();
+    setup();
+    const hints = screen.getByTestId('key-hints');
     const note = screen.getByRole('textbox', { name: 'Note' });
     act(() => note.focus());
 
     fireEvent.keyDown(note, { key: 'a' });
-    expect(bar).toHaveClass('opacity-0');
+    expect(hints).toHaveClass('opacity-0');
+    expect(screen.getByRole('button', { name: /Shortcuts/ })).toHaveClass('opacity-0');
     act(() => { vi.advanceTimersByTime(1500); });
-    expect(bar).not.toHaveClass('opacity-0');
+    expect(hints).not.toHaveClass('opacity-0');
 
     fireEvent.keyDown(note, { key: 'b' });
     fireEvent.pointerMove(document);
-    expect(bar).not.toHaveClass('opacity-0');
+    expect(hints).not.toHaveClass('opacity-0');
 
     fireEvent.keyDown(note, { key: 'c' });
     fireEvent.keyDown(note, { key: 'Meta', metaKey: true });
-    expect(bar).not.toHaveClass('opacity-0');
+    expect(hints).not.toHaveClass('opacity-0');
   });
 
   it('keeps showing while keys move around outside a note', () => {
-    const { bar } = setup();
+    setup();
+    const hints = screen.getByTestId('key-hints');
     const row = screen.getByRole('treeitem');
     act(() => row.focus());
     fireEvent.keyDown(row, { key: 'ArrowDown' });
-    expect(bar).not.toHaveClass('opacity-0');
+    expect(hints).not.toHaveClass('opacity-0');
   });
 
   it('shows the default ? shortcut and opens Keyboard Shortcuts', () => {
@@ -157,7 +161,7 @@ describe('KeyHintBar', () => {
     function Parent() {
       parentRenders++;
       return <KeyHintBar actionContext={actionContext} shortcuts={undefined} platform="darwin"
-        characterShortcutsEnabled onOpenShortcuts={() => {}} splitStatusLine sidebarPanelId={panel.id} />;
+        characterShortcutsEnabled onOpenShortcuts={() => {}} onRunCommand={() => {}} splitStatusLine sidebarPanelId={panel.id} />;
     }
     const view = render(<Parent />);
     expect(observe).toHaveBeenCalledWith(panel);

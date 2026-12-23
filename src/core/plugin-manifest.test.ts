@@ -19,7 +19,10 @@ const wordCount = {
       when: 'note',
     }],
     keybindings: [{ command: 'acme.word-count.show', key: 'mod+shift+w' }],
-    slots: [{ slot: 'details', id: 'acme.word-count.section', title: 'Word count' }],
+    slots: [
+      { slot: 'details', id: 'acme.word-count.section', title: 'Word count' },
+      { slot: 'statusLine', id: 'acme.word-count.status', title: 'Words', command: 'acme.word-count.show' },
+    ],
     views: [{
       id: 'acme.word-count.cloud',
       title: 'Word cloud',
@@ -55,6 +58,13 @@ describe('plugin manifests', () => {
         requires: [],
         permissions: [],
       });
+  });
+
+  it('takes a command of the plugin for an item in the status line, and only there', () => {
+    const slot = (entry: object) => parse({ contributes: { commands: wordCount.contributes.commands, slots: [{ id: 'acme.word-count.status', title: 'Words', ...entry }] } });
+    expect(slot({ slot: 'statusLine' })).not.toThrow();
+    expect(slot({ slot: 'statusLine', command: 'acme.word-count.hide' })).toThrow("contributes.slots.0.command: acme.word-count.hide is not one of this plugin's commands.");
+    expect(slot({ slot: 'details', command: 'acme.word-count.show' })).toThrow(/command/);
   });
 
   it('takes settings whose defaults they can have', () => {
@@ -157,7 +167,7 @@ describe('plugin manifests', () => {
     expect(parse({ contributes: { themes: [] } })).toThrow(/^contributes: Unrecognized key: "themes"/);
     expect(parse({ contributes: { views: [{ id: 'acme.word-count.table', title: 'Table', match: { extensions: ['csv'] } }] } }))
       .toThrow(/^contributes\.views\.0\.match/);
-    expect(parse({ contributes: { slots: [{ slot: 'statusBar', id: 'acme.word-count.status', title: 'Words' }] } }))
+    expect(parse({ contributes: { slots: [{ slot: 'titleBar', id: 'acme.word-count.status', title: 'Words' }] } }))
       .toThrow(/^contributes\.slots\.0\.slot: /);
     const command = { id: 'acme.word-count.show', title: 'Show' };
     expect(parse({ contributes: { commands: [{ ...command, args: {} }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "args"/);

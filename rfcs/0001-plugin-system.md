@@ -74,7 +74,7 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
 | **Document** | A text resource opened for editing: its text, version and unsaved state, kept by the core. |
 | **View** | A way to show and edit a document, such as the editor, slides or a board. A tab is a document shown in one view. |
 | **Command** | An id, a title, optional arguments (a JSON Schema) and a handler. |
-| **Slot** | A named place in the window where plugins add UI, such as `sidebar` or `statusBar`. |
+| **Slot** | A named place in the window where plugins add UI, such as `sidebar` or `statusLine`. |
 
 ## Architecture
 
@@ -182,7 +182,7 @@ word-count/
   "description": "Counts the words in the active note.",
   "contributes": {
     "commands": [{ "id": "acme.word-count.show", "title": "Show word count" }],
-    "slots": [{ "slot": "statusBar", "id": "acme.word-count.status", "title": "Word count" }],
+    "slots": [{ "slot": "statusLine", "id": "acme.word-count.status", "title": "Word count" }],
     "settings": {
       "ignoreCode": { "type": "boolean", "default": true, "title": "Ignore code blocks" }
     },
@@ -289,7 +289,7 @@ v1 slots:
 | --- | --- |
 | `sidebar` | A panel in the sidebar, with a title and an icon. The file trees of HackMD and Local Vault are entries here. |
 | `details` | A section in Note Details, the panel beside the note. Its title is one of the buttons at the top. |
-| `statusBar` | An item in the status bar. |
+| `statusLine` | An item at the end of the status line, the line at the bottom of the window. It can name a command, which a click runs. |
 | `titleBar` | An item in the window's title bar. |
 | `settings` | A custom page in Settings, for settings the generated form can't show. |
 | `menu.note`, `menu.tab`, `menu.editor` | A command in the note, tab or editor context menu. These take a command and a `when` condition, not a component. |
@@ -521,7 +521,7 @@ describe its current behaviour and fail when the behaviour is removed.
    board) proves the model.
 4. **User plugins and the agent loop.** In two phases:
    1. Plugins with a `ui.tsx`: plugins that come and go while HackDesk runs, the user plugin folder, the Plugins page,
-      safe mode, `hackdesk plugin …`, rollback; then `hd.settings`, `hd.storage` and the `statusBar` slot.
+      safe mode, `hackdesk plugin …`, rollback; then `hd.settings`, `hd.storage` and the `statusLine` slot.
    2. The plugin host, which runs `main.ts`: documents move to the main process, every command becomes an agent tool, and
       the tray becomes a plugin. We use the first phase for a while before settling the details of this one.
 5. **Workspaces as providers.** `hackdesk.hackmd` and `hackdesk.vault` as providers and sidebar panels.

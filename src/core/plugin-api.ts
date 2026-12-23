@@ -46,7 +46,12 @@ export type ViewDocument = PluginDocument & {
   reveal: (position: number) => void;
 };
 
-/** What a section in Note Details gets. It is mounted again for each note. */
+/**
+ * What a section in Note Details gets. It is mounted again for each note.
+ *
+ * An item in the status line gets no props. It shows a few words, in the style HackDesk gives it, and
+ * takes no space while it shows nothing.
+ */
 export type SlotComponent = ComponentType<{
   /** The note Note Details is about. */
   uri: string;

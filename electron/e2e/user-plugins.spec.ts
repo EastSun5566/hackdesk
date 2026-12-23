@@ -214,6 +214,59 @@ test('keeps a plugin\'s settings and what it stores, until it is removed', async
   await expect.poll(() => readdir(join(home, '.hackdesk/plugin-data'))).toEqual([]);
 });
 
+test('shows a plugin\'s item in the status line, which goes on while the user writes', async ({ hackdesk }) => {
+  const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
+  const { page, home } = app;
+  await writePlugin(home, {
+    'plugin.json': JSON.stringify({
+      id: 'me.timer', version: '0.1.0', api: '1', title: 'Timer',
+      contributes: {
+        commands: [{ id: 'me.timer.toggle', title: 'Start or Stop Timer' }],
+        slots: [{ slot: 'statusLine', id: 'me.timer.time', title: 'Time', command: 'me.timer.toggle' }],
+      },
+    }),
+    'ui.tsx': `import { useEffect, useState } from 'react';
+      import { definePlugin } from '@hackdesk/plugin';
+      export default definePlugin((hd) => {
+        hd.commands.handle('me.timer.toggle', () => hd.storage.set('on', !hd.storage.get('on')));
+        hd.slots.render('me.timer.time', () => {
+          const [on, setOn] = useState(hd.storage.get('on'));
+          useEffect(() => hd.storage.onDidChange(() => setOn(hd.storage.get('on'))), []);
+          return on ? 'Timer runs' : 'Start timer';
+        });
+      });`,
+  }, 'me.timer');
+  const settings = await openPluginsPage(app);
+  await settings.getByRole('switch', { name: 'Timer' }).click();
+  await page.getByRole('button', { name: 'Turn On' }).click();
+  await expect(settings.getByRole('switch', { name: 'Timer' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+
+  const bar = page.getByRole('note', { name: 'Keys you can press' });
+  await page.getByRole('treeitem', { name: 'Note', exact: true }).click();
+  const editor = page.locator('.cm-content');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  // A click doesn't take the focus from the note.
+  await bar.getByRole('button', { name: 'Start timer' }).click();
+  const item = bar.getByRole('button', { name: 'Timer runs' });
+  await expect(item).toBeVisible();
+  await expect(editor).toBeFocused();
+  await page.keyboard.type(' typed');
+  await expect(editor).toContainText('Note typed');
+  await expect(bar).toHaveAttribute('data-typing', 'true');
+  await expect(bar.getByTestId('key-hints')).toHaveCSS('opacity', '0');
+  expect(await item.evaluate((element) => element.checkVisibility({ opacityProperty: true }))).toBe(true);
+
+  await runCommand(page, 'Hide Key Hints');
+  await expect(bar.getByTestId('key-hints')).toHaveCount(0);
+  await expect(item).toBeVisible();
+  await openPluginsPage(app);
+  await settings.getByRole('switch', { name: 'Timer' }).click();
+  await expect(bar).toHaveCount(0);
+});
+
 test('--safe-mode starts without the user\'s plugins', async ({ hackdesk }) => {
   const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
   await writePlugin(app.home, readingTime());
