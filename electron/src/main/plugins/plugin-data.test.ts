@@ -66,6 +66,13 @@ describe('what plugins keep', () => {
     expect(await data.set(store('text', 'e'.repeat(600_000)))).not.toHaveProperty('error');
   });
 
+  it('counts settings in that, too', async () => {
+    const data = start();
+    const text = 'e'.repeat(600_000);
+    await data.set({ id: ID, kind: 'settings', key: 'label', value: text });
+    expect(await data.set(store('text', text))).toEqual({ value: undefined, error: 'A plugin can store 1 MB at most.' });
+  });
+
   it('starts empty when the file is damaged, and keeps that file', async () => {
     await mkdir(folder);
     await writeFile(join(folder, `${ID}.json`), '{"storage": {"done": 3');
@@ -92,6 +99,12 @@ describe('what plugins keep', () => {
     expect(told.at(-1)).toEqual({ id: ID });
     expect(await data.set(store('done', 4))).toEqual({ value: undefined });
     expect(await data.readAll()).toEqual({});
+    // One that was on its way brings nothing back either.
+    removed.clear();
+    const late = data.set(store('done', 5));
+    removed.add(ID);
+    expect(await late).toEqual({ value: undefined });
+    expect(await readdir(folder)).toEqual([]);
     await data.remove('acme.never-stored');
     expect(trashItem).toHaveBeenCalledOnce();
   });
@@ -109,5 +122,6 @@ describe('what plugins keep', () => {
     // The write that was going on would put an older file back.
     await later;
     expect(renameOver).not.toHaveBeenCalled();
+    expect(await readdir(folder)).toEqual([`${ID}.json`]);
   });
 });
