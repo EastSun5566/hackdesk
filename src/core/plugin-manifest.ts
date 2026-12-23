@@ -60,7 +60,7 @@ const slotEntrySchema = z.discriminatedUnion('slot', [
   /** A section in Note Details, the panel beside the note. */
   z.strictObject({ slot: z.literal('details'), ...slotEntry }),
   /** An item in the line at the bottom of the window. A click runs `command`, one of the plugin's own. */
-  z.strictObject({ slot: z.literal('statusLine'), ...slotEntry, command: z.string().optional() }),
+  z.strictObject({ slot: z.literal('statusLine'), ...slotEntry, command: z.string().min(1).optional() }),
 ]);
 
 /** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
