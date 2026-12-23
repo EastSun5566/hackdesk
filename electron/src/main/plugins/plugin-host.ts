@@ -118,6 +118,7 @@ export function createPluginHost(options: PluginHostOptions) {
   }
 
   function failToStart(run: Run, problem: string, log = problem) {
+    if (run.starting) clearTimeout(run.starting);
     fail(run, problem, log);
     run.ready.reject(new Error(problem));
     host?.postMessage({ key: run.key, end: true });
@@ -151,7 +152,7 @@ export function createPluginHost(options: PluginHostOptions) {
         key: run.key,
         start: { id, manifest, url: pathToFileURL(options.getMainPath(plugin)).href, data: all[id] ?? { settings: {}, storage: {} } },
       });
-      run.starting = setTimeout(() => failToStart(run, 'It did not start within 30 seconds.'), START_WITHIN_MS);
+      run.starting = setTimeout(() => failToStart(run, `It did not start within ${START_WITHIN_MS / 1000} seconds.`), START_WITHIN_MS);
       const early = run.early ?? [];
       run.early = null;
       for (const change of early) post(run, { type: 'data', change });
