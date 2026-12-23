@@ -306,6 +306,9 @@ describe('the plugin host', () => {
     a.stopListening('Too slow.');
     expect(host.listenersOf('will-save')).toEqual([]);
     expect(host.listenersOf('did-save')).toHaveLength(1);
+    // Also when it starts to listen to something else.
+    child.say(1, { type: 'listen', events: ['will-save', 'did-save'] });
+    expect(host.listenersOf('will-save').map(({ pluginId }) => pluginId)).not.toContain('acme.a');
     expect(host.getProblem('acme.a')).toBe('Too slow.');
     // It runs on, and starts afresh when it is reloaded.
     host.run([plugin('acme.a', '2'), plugin('acme.c')]);

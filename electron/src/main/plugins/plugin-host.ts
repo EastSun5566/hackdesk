@@ -65,7 +65,10 @@ type Run = {
   ready: ReturnType<typeof deferred<void>>;
   /** What it was asked to do: to run a command, or to hear of a note. */
   asked: Map<number, ReturnType<typeof deferred<Answer>>>;
+  /** What it listens to. */
   events: Set<NoteEvent>;
+  /** What it is told no more, whatever it listens to. */
+  muted: Set<NoteEvent>;
   /** Changes to its data from before it got the data. */
   early: PluginDataChange[] | null;
   starting: NodeJS.Timeout | null;
@@ -160,7 +163,7 @@ export function createPluginHost(options: PluginHostOptions) {
     const { id, manifest } = plugin;
     if (problems.delete(id)) options.onDidChange();
     lastKey += 1;
-    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
+    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), muted: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
     runs.set(id, run);
     runsByKey.set(run.key, run);
     void Promise.resolve(last?.gone.promise).then(options.readData).then((all) => {
@@ -326,14 +329,14 @@ export function createPluginHost(options: PluginHostOptions) {
     /** The plugins that want to hear of `event`, always in the same order. */
     listenersOf: (event: NoteEvent): NoteEventListener[] => [...plugins.keys()].flatMap((pluginId) => {
       const run = runs.get(pluginId);
-      if (!run?.events.has(event)) return [];
+      if (!run?.events.has(event) || run.muted.has(event)) return [];
       return [{
         key: run.key,
         pluginId,
         tell: async (note: PluginDocument) => (await ask(run, (request) => ({ type: 'note-event', request, event, note }))).value,
         log: (text: string) => options.addToLog({ id: pluginId, level: 'error' as const, text }),
         stopListening: (problem: string) => {
-          run.events.delete(event);
+          run.muted.add(event);
           fail(run, problem);
         },
       }];
