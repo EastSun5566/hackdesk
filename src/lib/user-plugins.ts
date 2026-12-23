@@ -1,0 +1,76 @@
+import type { PluginManifest, PluginPermission } from '@/core/plugin-manifest';
+
+/**
+ * The packages HackDesk gives a user plugin, so that it shares HackDesk's React and editor and does not
+ * bring its own. Any other package is bundled from the plugin's own `node_modules`.
+ */
+export const PROVIDED_PACKAGES = [
+  '@hackdesk/plugin',
+  'react',
+  'react/jsx-runtime',
+  'react-dom',
+  '@codemirror/autocomplete',
+  '@codemirror/commands',
+  '@codemirror/language',
+  '@codemirror/search',
+  '@codemirror/state',
+  '@codemirror/view',
+  '@lezer/highlight',
+] as const;
+export type ProvidedPackage = (typeof PROVIDED_PACKAGES)[number];
+
+/** Where a window puts those packages for the plugins it runs: `globalThis[PROVIDED_PACKAGES_KEY][name]`. */
+export const PROVIDED_PACKAGES_KEY = '__hackdeskPackages';
+
+/** A plugin's code as HackDesk last built it, which is what runs until the user reloads the plugin. */
+export type RunningPlugin = {
+  /** Its id, which is also its folder's name. */
+  id: string;
+  /** Another one each time it is built. */
+  build: string;
+  manifest: PluginManifest;
+  /** Where its code is. */
+  codeUrl: string;
+  styleUrl: string | null;
+  /** The packages of HackDesk its code uses. */
+  packages: ProvidedPackage[];
+};
+
+/** Why the user's plugins don't run: HackDesk crashed as it started, or was started with `--safe-mode`. */
+export type SafeMode = 'crashed' | 'asked';
+
+export type RunningPlugins = {
+  plugins: RunningPlugin[];
+  safeMode: SafeMode | null;
+};
+
+/** A plugin in the user's folder, as the Plugins page lists it. */
+export type UserPlugin = {
+  /** Its folder's name, which is its id unless its `plugin.json` is wrong. */
+  id: string;
+  title: string;
+  description: string;
+  /** The version that runs, or would when turned on. Null when `plugin.json` can't be read. */
+  version: string | null;
+  /** The folder as people write it: `~/.hackdesk/plugins/acme.daily-note`. */
+  path: string;
+  on: boolean;
+  /** What the user allowed it. Null until it is first turned on. */
+  allowed: PluginPermission[] | null;
+  /** What its files say it uses, and their version. They count once the plugin is built from them. */
+  files: { version: string; permissions: PluginPermission[] } | null;
+  /** Whether its files are no longer what the version that runs was built from. */
+  changed: boolean;
+  /** What is wrong with its files. A version built earlier keeps running. */
+  error: string | null;
+};
+
+export type UserPlugins = {
+  plugins: UserPlugin[];
+  safeMode: SafeMode | null;
+};
+
+/** What the files on disk use that the user has not allowed yet. */
+export function newPermissions({ allowed, files }: Pick<UserPlugin, 'allowed' | 'files'>) {
+  return (files?.permissions ?? []).filter((permission) => !allowed?.includes(permission));
+}

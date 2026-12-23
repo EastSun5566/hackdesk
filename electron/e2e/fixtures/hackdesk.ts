@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../../src/lib/settings';
 import { definedEnvironment } from './environment';
-import { killProcessTree } from './process';
+import { killApp, killProcessTree } from './process';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
 const fakeHackmdEntry = join(repoRoot, 'electron/e2e/fixtures/fake-hackmd.cjs');
@@ -60,7 +60,9 @@ export type HackDesk = {
   hackmdResponses: () => Promise<FakeHackmdResponse[]>;
   setHackmdFaults: (faults: FakeHackmdFaults) => Promise<void>;
   /** Quits like a user would and starts again with the same home, vault and fake HackMD state. */
-  restart: () => Promise<HackDesk>;
+  restart: (args?: string[]) => Promise<HackDesk>;
+  /** Ends HackDesk at once, as a crash would, and starts it again like `restart`. */
+  crash: () => Promise<HackDesk>;
 };
 
 /** A HackDesk started without waiting for a window, which it may never open. */
@@ -147,8 +149,12 @@ export const test = base.extend<{ hackdesk: Launch }>({
           return log.split('\n').filter(Boolean).map(line => JSON.parse(line) as FakeHackmdResponse);
         },
         setHackmdFaults: (faults) => writeFile(join(home, 'fake-hackmd-faults.json'), JSON.stringify(faults)),
-        restart: async () => {
+        restart: async (restartArgs) => {
           await quit(app, page);
+          return start(home, vault, fakeHackmd, restartArgs);
+        },
+        crash: async () => {
+          await killApp(app);
           return start(home, vault, fakeHackmd);
         },
       };

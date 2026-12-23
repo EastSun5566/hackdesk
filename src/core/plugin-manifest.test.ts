@@ -130,6 +130,12 @@ describe('plugin manifests', () => {
     }
   });
 
+  it('knows the permissions a plugin can say it uses, and refuses any other', () => {
+    const permissions = ['notes.read', 'notes.write', 'network', 'files', 'secrets', 'shell'];
+    expect(parse({ permissions })().permissions).toEqual(permissions);
+    expect(parse({ permissions: ['camera'] })).toThrow(/^permissions\.0: /);
+  });
+
   it('refuses a field HackDesk does not support yet, so nothing is declared that does nothing', () => {
     expect(parse({ contributes: { settings: [] } })).toThrow(/^contributes: Unrecognized key: "settings"/);
     expect(parse({ contributes: { views: [{ id: 'acme.word-count.table', title: 'Table', match: { extensions: ['csv'] } }] } }))

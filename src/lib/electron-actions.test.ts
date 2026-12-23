@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  APP_ACTIONS,
   getElectronActions,
   getActionDisabledReason,
   getActionLabel,
@@ -84,9 +85,9 @@ describe('electron action registry', () => {
     expect(getActionDisabledReason(about, { ...baseContext, selectedNoteId: null })).toBeNull();
   });
 
-  it('gives each default key to one command, plugins included', () => {
+  it('has no two commands that ask for the same default key, built-in plugins included', () => {
     for (const platform of ['darwin', 'win32']) {
-      const bound = getElectronActions().filter((action) => action.defaultKeybinding);
+      const bound = [...APP_ACTIONS, ...BUILT_IN_MANIFESTS.flatMap(getPluginActions)].filter((action) => action.defaultKeybinding);
       const clashes = bound.flatMap((action, index) => bound.slice(index + 1)
         .filter((other) => shortcutConfigsOverlap(action.defaultKeybinding!, other.defaultKeybinding!, platform))
         .map((other) => `${action.id} and ${other.id}`));

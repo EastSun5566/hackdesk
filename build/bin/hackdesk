@@ -18,6 +18,7 @@ usage() {
 Usage:
   hackdesk [<path>]       Open a folder as a vault, or a Markdown file, in HackDesk
   hackdesk open <path>    The same, for a path named like a command below
+  hackdesk --safe-mode    Start HackDesk without your plugins, if it is not open yet
 
 Agent commands (HackDesk open, with Settings → AI → Agent access on):
   hackdesk status                       HackDesk's version and agent API version (JSON)
@@ -443,10 +444,19 @@ open_path() {
     fi
     target=$(absolute_path "$1") || fail "can't open $1"
   fi
+  start_app "$target"
+}
+
+# start_app <path, option or nothing>
+start_app() {
   app=$(find_app) || fail "can't find HackDesk. Install the command again from Settings → AI → Agent access."
   case $app in
     *.app)
-      if [ -n "$target" ]; then exec open -a "$app" "$target"; else exec open -a "$app"; fi
+      case $1 in
+        '') exec open -a "$app" ;;
+        --*) exec open -a "$app" --args "$1" ;;
+        *) exec open -a "$app" "$1" ;;
+      esac
       ;;
     *)
       [ -x "$app" ] || fail "can't find HackDesk at $app. Install the command again from Settings → AI → Agent access."
@@ -455,17 +465,14 @@ open_path() {
       detach=nohup
       command -v setsid >/dev/null 2>&1 && detach=setsid
       # An AppImage's own launcher adds --no-sandbox only where user namespaces are unavailable.
-      if [ -n "$target" ]; then
-        "$detach" "$app" "$target" </dev/null >/dev/null 2>&1 &
-      else
-        "$detach" "$app" </dev/null >/dev/null 2>&1 &
-      fi
+      "$detach" "$app" ${1:+"$1"} </dev/null >/dev/null 2>&1 &
       ;;
   esac
 }
 
 case ${1:-} in
   -h | --help | help) usage ;;
+  --safe-mode) [ $# -eq 1 ] || fail "--safe-mode goes alone."; start_app --safe-mode ;;
   open) shift; [ $# -eq 1 ] || fail "open: give one folder or Markdown file."; open_path "$1" ;;
   status) load_bridge; call /v1/status ;;
   workspaces) load_bridge; call /v1/workspaces ;;

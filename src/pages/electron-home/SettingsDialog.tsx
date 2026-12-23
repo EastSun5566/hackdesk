@@ -42,6 +42,7 @@ import {
   SETTINGS_TABS,
   type SettingsTab,
 } from './SettingsDialogConfig';
+import { PluginsSettingsPanel } from './PluginsSettingsPanel';
 import { SettingsPage } from './SettingsPrimitives';
 import { SettingsTabs } from './SettingsTabs';
 import type { SettingsSearchResult } from './settings-search';
@@ -56,7 +57,10 @@ import { setEditorTranslucency, setSidebarTranslucency } from './sidebar-translu
 import { setTreeGuides } from './tree-guides-preference';
 
 /** What the header Reset button puts back to defaults, per page. */
-const TAB_RESET_COPY: Record<SettingsTab, { title: string; description: string; confirm: string }> = {
+/** The pages with settings to reset. Plugins are the user's own files. */
+type ResettableTab = Exclude<SettingsTab, 'plugins'>;
+
+const TAB_RESET_COPY: Record<ResettableTab, { title: string; description: string; confirm: string }> = {
   general: {
     title: 'Reset General settings?',
     description: 'Puts the window title back to its default.',
@@ -292,7 +296,7 @@ function SettingsDialogContent({
 
   // A section of a self-saving page resets through the page itself: the bump reaches only its panel.
   const [resetRequest, setResetRequest] = useState<{ tab: SettingsTab; nonce: number } | null>(null);
-  const [resetConfirmTab, setResetConfirmTab] = useState<SettingsTab | null>(null);
+  const [resetConfirmTab, setResetConfirmTab] = useState<ResettableTab | null>(null);
 
   const handleConfirmTabReset = () => {
     const tab = resetConfirmTab;
@@ -534,16 +538,18 @@ function SettingsDialogContent({
                         Saving…
                       </span>
                     ) : null}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setResetConfirmTab(activeTab)}
-                      aria-label={`Reset ${activeTabHeading} settings to defaults`}
-                    >
-                      <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-                      Reset
-                    </Button>
+                    {activeTab === 'plugins' ? null : (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setResetConfirmTab(activeTab)}
+                        aria-label={`Reset ${activeTabHeading} settings to defaults`}
+                      >
+                        <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+                        Reset
+                      </Button>
+                    )}
                     <DialogClose className="shrink-0" />
                   </div>
                 </header>
@@ -681,6 +687,10 @@ function SettingsDialogContent({
                     active={open && activeTab === 'dictation'}
                     resetSignal={resetRequest?.tab === 'dictation' ? resetRequest.nonce : 0}
                   />
+                </TabsContent>
+
+                <TabsContent data-settings-tab="plugins" value="plugins" keepMounted variant="page" className="scroll-edges-source">
+                  <PluginsSettingsPanel active={open && activeTab === 'plugins'} />
                 </TabsContent>
 
                 <TabsContent data-settings-tab="advanced" value="advanced" keepMounted variant="page" className="scroll-edges-source">

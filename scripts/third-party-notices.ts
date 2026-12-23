@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -6,6 +7,12 @@ interface Dependency {
   path?: string;
   dependencies?: Record<string, Dependency>;
   optionalDependencies?: Record<string, Dependency>;
+}
+
+async function isOptional({ path }: Dependency, name: string) {
+  if (!path) return false;
+  const { optionalDependencies = {} } = JSON.parse(await readFile(join(path, 'package.json'), 'utf8')) as { optionalDependencies?: Record<string, string> };
+  return name in optionalDependencies;
 }
 
 export async function collectNotices(roots: Dependency[]) {
@@ -42,7 +49,9 @@ export async function collectNotices(roots: Dependency[]) {
         packages.set(key, { name: pkg.name, version: pkg.version, license, files });
       }
     }
-    for (const child of Object.values({ ...dependency.dependencies, ...dependency.optionalDependencies })) {
+    for (const [name, child] of Object.entries({ ...dependency.dependencies, ...dependency.optionalDependencies })) {
+      // pnpm lists a package's optional ones for every platform, and installs those for this one.
+      if (child.path && !existsSync(child.path) && await isOptional(dependency, name)) continue;
       if (!child.path || !visited.has(child.path)) await visit(child, true);
     }
   }

@@ -1,9 +1,11 @@
 import { net, protocol } from 'electron';
+import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
-import { RENDERER_PROTOCOL, resolveRendererFile } from './renderer-url';
+import { getDevServerRendererUrl, RENDERER_PROTOCOL, resolveRendererFile } from './renderer-url';
 import { LOCAL_IMAGE_HOST, parseLocalImageRequest } from '../../../src/lib/local-image';
 import { readLocalVaultImage } from './local-vault-service';
+import { parsePluginFileUrl } from './plugins/plugin-url';
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -12,6 +14,8 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      // For plugins in a window that Vite's development server serves.
+      corsEnabled: true,
     },
   },
 ]);
@@ -35,7 +39,25 @@ async function serveLocalImage(request: Request) {
   }
 }
 
-export function registerRendererProtocol() {
+/** The code or styles of a plugin the user turned on. */
+async function servePluginFile(path: string) {
+  const devServerUrl = getDevServerRendererUrl();
+  try {
+    return new Response(await readFile(path), {
+      headers: {
+        'content-type': `${path.endsWith('.css') ? 'text/css' : 'text/javascript'}; charset=utf-8`,
+        'x-content-type-options': 'nosniff',
+        ...(devServerUrl ? { 'access-control-allow-origin': new URL(devServerUrl).origin } : {}),
+      },
+    });
+  } catch {
+    return new Response('Plugin unavailable.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+  }
+}
+
+type PluginFile = NonNullable<ReturnType<typeof parsePluginFileUrl>>;
+
+export function registerRendererProtocol({ getPluginFile }: { getPluginFile: (file: PluginFile) => string }) {
   if (protocolRegistered) {
     return;
   }
@@ -44,6 +66,8 @@ export function registerRendererProtocol() {
   protocol.handle(RENDERER_PROTOCOL, (request) => {
     try {
       if (new URL(request.url).hostname === LOCAL_IMAGE_HOST) return serveLocalImage(request);
+      const pluginFile = parsePluginFileUrl(request.url);
+      if (pluginFile) return servePluginFile(getPluginFile(pluginFile));
       const filePath = resolveRendererFile(request.url);
       return net.fetch(pathToFileURL(filePath).toString()).then(async (response) => {
         const headers = new Headers(response.headers);

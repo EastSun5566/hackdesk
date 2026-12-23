@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { build, context, type BuildOptions, type BuildResult, type PluginBuild } from 'esbuild';
 import { buildTargets } from './electron-build';
 
+vi.mock('./copy-esbuild.ts', () => ({ copyEsbuild: vi.fn() }));
 vi.mock('./third-party-notices.ts', () => ({ writeThirdPartyNotices: vi.fn() }));
 
 const watchers = vi.hoisted(() => [] as {

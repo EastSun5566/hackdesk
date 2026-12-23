@@ -144,6 +144,8 @@ function listContributions() {
     documentViews: listViews(plugins.views()),
     /** The code fences that are shown as something else, by language. */
     fences: new Map(listFences(plugins.fences())) as Fences,
+    /** Why plugins are off or could not start, by plugin. */
+    failures: new Map(plugins.failures().map(({ plugin, error }) => [plugin, error])),
   };
 }
 

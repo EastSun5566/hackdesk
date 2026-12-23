@@ -195,7 +195,8 @@ function requireOtherPane(context: ElectronActionContext) {
   return context.paneCount > 1 ? null : 'Split the editor before moving tabs between panes.';
 }
 
-const APP_ACTIONS: ElectronActionDefinition[] = [
+/** HackDesk's own commands, with the keys they ask for. */
+export const APP_ACTIONS: ElectronActionDefinition[] = [
   {
     id: 'show-keyboard-shortcuts',
     label: 'Keyboard Shortcuts',

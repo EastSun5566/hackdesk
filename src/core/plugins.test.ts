@@ -88,6 +88,21 @@ describe('loading plugins', () => {
     expect(early).toHaveBeenCalledOnce();
   });
 
+  it('tells the window when a plugin could not start, unless it is gone by then', async () => {
+    const plugins = load([source(manifest('acme.a', ['run']), () => { throw new Error('No luck'); })]);
+    const failures: unknown[] = [];
+    plugins.onDidChange(() => failures.push(plugins.failures()));
+    await expect(plugins.runCommand('acme.a.run')).rejects.toThrow('No luck');
+    expect(failures).toEqual([[{ plugin: 'acme.a', error: 'Could not start: No luck' }]]);
+
+    plugins.add([source(manifest('acme.a', ['run']), async () => { throw new Error('Too late'); })]);
+    const running = plugins.runCommand('acme.a.run');
+    plugins.remove('acme.a');
+    failures.length = 0;
+    await expect(running).rejects.toThrow('was turned off or reloaded');
+    expect(failures).toEqual([]);
+  });
+
   it('runs a command no plugin has through the app', async () => {
     const runAppCommand = vi.fn(async () => 'from the app');
     const { runCommand } = load([source(manifest('acme.a', ['run']), (hd) => {
@@ -309,6 +324,30 @@ describe('plugins that come and go', () => {
     expect(stopped).toHaveBeenCalledTimes(2);
   });
 
+  it('does not use a plugin that started and went just after it was asked for something', async () => {
+    const handler = vi.fn();
+    const plugins = load([source({
+      ...manifest('acme.a', ['run']),
+      contributes: {
+        commands: [{ id: 'acme.a.run', title: 'Run' }],
+        views: [{ id: 'acme.a.board', title: 'Board', match: { language: 'markdown' } }],
+      },
+    } as { id: string }, (hd) => {
+      hd.commands.handle('acme.a.run', handler);
+      hd.views.register('acme.a.board', () => null);
+    })]);
+    await plugins.runCommand('acme.a.run');
+    handler.mockClear();
+
+    const running = plugins.runCommand('acme.a.run');
+    const drawing = plugins.views()[0].load();
+    plugins.remove('acme.a');
+    const results = await Promise.allSettled([running, drawing]);
+    expect(results.map((result) => result.status === 'rejected' && String(result.reason)))
+      .toEqual(Array(2).fill('Error: acme.a was turned off or reloaded.'));
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('does not start the code of a plugin that went while it was loading', async () => {
     const setup = vi.fn();
     let loaded: (module: unknown) => void = () => undefined;
@@ -375,7 +414,7 @@ describe('plugins that need others', () => {
   it('turns off a plugin whose other one is missing, off or needs it back, and says why', async () => {
     const setup = vi.fn();
     const plugins = load([
-      needing('acme.last', ['acme.middle'], setup, ['startup']),
+      needing('acme.last', ['acme.middle'], () => setup(), ['startup']),
       needing('acme.middle', ['acme.gone']),
       needing('acme.loop-a', ['acme.loop-b']),
       needing('acme.loop-b', ['acme.loop-a']),
@@ -396,6 +435,7 @@ describe('plugins that need others', () => {
     plugins.add([needing('acme.gone', [])]);
     expect(commandsOf(plugins)).toEqual(['acme.last.run', 'acme.middle.run', 'acme.alone.run', 'acme.gone.run']);
     await vi.waitFor(() => expect(setup).toHaveBeenCalledOnce());
+    expect(plugins.failures().map(({ plugin }) => plugin)).toEqual(['acme.loop-a', 'acme.loop-b']);
   });
 
   it('turns off a plugin that comes before the one it needs, when that one is off for another reason', () => {

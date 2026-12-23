@@ -102,6 +102,7 @@ export default defineConfig({
           { text: 'Work with notes', link: '/features' },
           { text: 'Quick Hack', link: '/quick-hack' },
           { text: 'Coding agents', link: '/agents' },
+          { text: 'Plugins', link: '/plugins' },
           { text: 'Keyboard navigation', link: '/keyboard-navigation' },
           { text: 'Customize HackDesk', link: '/config' },
           { text: 'Code signing policy', link: '/code-signing-policy' },

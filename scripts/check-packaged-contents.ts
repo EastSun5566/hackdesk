@@ -77,6 +77,10 @@ export async function checkPackagedContents(resources: string, { requireSpeechHe
       throw new Error(`Missing packaged command: ${name}`);
     });
   }
+  const esbuild = platform === 'win32' ? 'esbuild/esbuild.exe' : 'esbuild/esbuild';
+  await access(join(resources, esbuild), constants.X_OK).catch(() => {
+    throw new Error(`Missing packaged plugin builder: ${esbuild}`);
+  });
   if (requireSpeechHelper) {
     await access(join(resources, 'native/hackdesk-speech'), constants.X_OK).catch(() => {
       throw new Error('Missing packaged dictation helper: native/hackdesk-speech');

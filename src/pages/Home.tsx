@@ -35,6 +35,7 @@ import { runPluginCommand } from './electron-home/plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { usePluginNotes } from './electron-home/usePluginNotes';
 import { usePluginWorkbench } from './electron-home/usePluginWorkbench';
+import { useUserPlugins } from './electron-home/user-plugins';
 import { getActionCommands, getChoiceCommands } from './electron-home/workbench-commands';
 import { ElectronHomeWorkspace, NOTE_NAVIGATOR_PANEL_ID } from './electron-home/ElectronHomeWorkspace';
 import { readNewTabOpens } from './electron-home/new-tab-preference';
@@ -1071,6 +1072,8 @@ export function Home() {
     openQuickOpen,
     showFinderResults: handleShowFinderResults,
   });
+
+  useUserPlugins(() => overlayControls.openSettings('plugins'));
 
   useWorkbenchClosePolicy({
     api,

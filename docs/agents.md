@@ -35,6 +35,7 @@ On Windows, choose **Copy Folder Path** in the same settings. In **Edit environm
 | `hackdesk .` or `hackdesk <folder>` | Opens the folder or its vault. Confirm before adding a new vault. HackDesk stores note IDs in a `.hackdesk` folder inside it. |
 | `hackdesk <file>.md` | Opens the note. For a file outside your vaults, HackDesk asks to add its folder first. |
 | `hackdesk open <path>` | Opens a path even if its name matches a command. |
+| `hackdesk --safe-mode` | Starts HackDesk [without your plugins](./plugins.md#start-without-plugins), if it is not open yet. |
 
 On macOS, open a Markdown file through Finder’s **Open With** menu, or drop it on the HackDesk Dock icon. You can also drop a folder on the icon.
 

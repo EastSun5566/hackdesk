@@ -128,6 +128,7 @@ import {
 import { openExternalUrl, openHackmdEditor } from './url-policy';
 import { createHackmdRequests } from './hackmd-requests';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
+import type { UserPluginsService } from './plugins/user-plugins';
 import type { WindowManager } from './window-manager';
 import { openTextFile, saveTextFile } from './app-file-dialog';
 import { checkForElectronUpdates } from './app-updater';
@@ -173,6 +174,7 @@ import {
   openHackmdEditorInputSchema,
   openTextFileInputSchema,
   popupMenuInputSchema,
+  pluginPermissionsSchema,
   presentationDeckSchema,
   quickCaptureContentSchema,
   quickCapturePinnedSchema,
@@ -213,7 +215,10 @@ export function registerIpcHandlers(
     | 'resolveQuickCaptureSubmission' | 'requestForAgent' | 'resolveAgentRequest' | 'setMenuShortcutsIgnored' | 'setThemeSurface' | 'setWindowTranslucency' | 'newMainWindow'
     | 'submitQuickCapture' | 'getQuickCaptureState' | 'setQuickCapturePinned' | 'showPresentationWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
   >,
-  options: { onSettingsUpdated?: (settings: Awaited<ReturnType<typeof updateStoredSettings>>) => void } = {},
+  options: {
+    onSettingsUpdated?: (settings: Awaited<ReturnType<typeof updateStoredSettings>>) => void;
+    plugins?: UserPluginsService;
+  } = {},
 ) {
   const ipcMain = {
     handle<T extends unknown[]>(
@@ -1010,6 +1015,33 @@ export function registerIpcHandlers(
 
     return { confirmed: result.response === 0 };
   });
+
+  const { plugins } = options;
+  if (plugins) {
+    const readPermissions = (channel: string, accepted: unknown) => validateIpcInput(channel, pluginPermissionsSchema, accepted);
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsOpen, () => plugins.open());
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsConfirmStarted, () => plugins.confirmStarted());
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsList, () => plugins.list());
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsTurnOn, (_event, id: unknown, accepted: unknown) => plugins.turnOn(
+      validateNonEmptyString(ELECTRON_CHANNELS.pluginsTurnOn, id),
+      readPermissions(ELECTRON_CHANNELS.pluginsTurnOn, accepted),
+    ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsTurnOff, (_event, id: unknown) => (
+      plugins.turnOff(validateNonEmptyString(ELECTRON_CHANNELS.pluginsTurnOff, id))
+    ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsReload, (_event, id: unknown, accepted: unknown) => plugins.reload(
+      validateNonEmptyString(ELECTRON_CHANNELS.pluginsReload, id),
+      readPermissions(ELECTRON_CHANNELS.pluginsReload, accepted),
+    ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsRemove, (_event, id: unknown) => (
+      plugins.remove(validateNonEmptyString(ELECTRON_CHANNELS.pluginsRemove, id))
+    ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsStart, () => plugins.startPlugins());
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsOpenFolder, async () => {
+      const problem = await shell.openPath(await plugins.ensureFolder());
+      if (problem) throw new Error(problem);
+    });
+  }
 
   return {
     /**

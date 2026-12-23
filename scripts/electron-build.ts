@@ -1,6 +1,7 @@
 import { build, context, type BuildContext, type BuildOptions } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { electronBundleOptions } from './electron-bundle.ts';
+import { copyEsbuild } from './copy-esbuild.ts';
 import { writeThirdPartyNotices } from './third-party-notices.ts';
 
 const isWatch = process.argv.includes('--watch');
@@ -8,6 +9,7 @@ const common = electronBundleOptions;
 
 export async function buildTargets(watch = false): Promise<void> {
   if (!watch) await writeThirdPartyNotices();
+  await copyEsbuild();
   const mainOptions: BuildOptions = {
     ...common,
     entryPoints: ['electron/src/main/index.ts'],

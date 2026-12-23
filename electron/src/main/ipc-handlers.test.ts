@@ -268,6 +268,7 @@ vi.mock('./global-shortcuts', () => ({
 import { registerIpcHandlers } from './ipc-handlers';
 import { clearHackmdCache } from './hackmd-service';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
+import type { UserPluginsService } from './plugins/user-plugins';
 
 const windowManager = {
   cancelClose: vi.fn(),
@@ -1112,6 +1113,21 @@ describe('registerIpcHandlers', () => {
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:propose-edit', shown: false, reason: 'busy', error: 'Busy.' } });
     await expect(editor.propose(proposal)).resolves.toEqual({ status: 'answered', value: { shown: false, reason: 'busy', error: 'Busy.' } });
     expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:propose-edit', proposal);
+  });
+
+  it('passes on what the user decides about plugins, validated', async () => {
+    const plugins = {
+      turnOn: vi.fn(async () => 'on'), reload: vi.fn(async () => 'reloaded'), ensureFolder: vi.fn(async () => '/plugins'),
+    } as unknown as UserPluginsService;
+    registerIpcHandlers(windowManager, { plugins });
+    const call = (channel: string, ...args: unknown[]) => ipcHandlers.get(channel)?.({}, ...args);
+
+    await expect(call(ELECTRON_CHANNELS.pluginsTurnOn, 'acme.a', ['network'])).resolves.toBe('on');
+    expect(plugins.turnOn).toHaveBeenCalledWith('acme.a', ['network']);
+    await expect(call(ELECTRON_CHANNELS.pluginsReload, 'acme.a')).resolves.toBe('reloaded');
+    expect(plugins.reload).toHaveBeenCalledWith('acme.a', undefined);
+    expect(() => call(ELECTRON_CHANNELS.pluginsTurnOn, 'acme.a', ['everything'])).toThrow(/Invalid plugins:turn-on payload/);
+    expect(() => call(ELECTRON_CHANNELS.pluginsReload, '')).toThrow(/Invalid plugins:reload payload/);
   });
 
   it('validates and forwards quick capture submission acknowledgements', () => {

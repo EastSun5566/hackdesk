@@ -56,6 +56,15 @@ it('collects the resolved transitive closure once, in stable order, preserving o
   expect(JSON.stringify(result)).not.toContain(a.path);
 });
 
+it('leaves out optional packages for other platforms, and fails for another package that is missing', async () => {
+  const parent = await fixture('parent', 'MIT');
+  await writeFile(join(parent.path, 'package.json'), JSON.stringify({ name: 'parent', version: '1.0.0', license: 'MIT', optionalDependencies: { 'for-aix': '1.0.0' } }));
+  const missing = { path: join(parent.path, 'not-installed') };
+
+  expect((await collectNotices([{ dependencies: { parent: { ...parent, dependencies: { 'for-aix': missing } } } }])).map(pkg => pkg.name)).toEqual(['parent']);
+  await expect(collectNotices([{ dependencies: { parent: { ...parent, dependencies: { needed: missing } } } }])).rejects.toThrow('ENOENT');
+});
+
 it('fails when a package explicitly declares a missing license file', async () => {
   const dependency = await fixture('missing', 'SEE LICENSE IN absent.txt');
   await expect(collectNotices([{ dependencies: { dependency } }])).rejects.toThrow('ENOENT');

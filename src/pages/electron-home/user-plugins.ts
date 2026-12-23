@@ -1,0 +1,95 @@
+import { useEffect, useLayoutEffect, useRef } from 'react';
+
+import { toast } from '@/components/ui/toast';
+import { providePackages } from '@/core/provided-packages';
+import type { PluginSource } from '@/core/plugins';
+import { getDesktopAPI } from '@/lib/desktop-api';
+import type { RunningPlugin, RunningPlugins, SafeMode } from '@/lib/user-plugins';
+
+import { plugins } from './plugins';
+
+/** Plugins that let a window run this long have started. */
+const STARTED_AFTER_MS = 5_000;
+
+/** The build of each of the user's plugins that this window runs. */
+let builds = new Map<string, string>();
+
+function addStyles(url: string) {
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.href = url;
+  document.head.append(link);
+  return () => link.remove();
+}
+
+function toSource({ id, manifest, codeUrl, styleUrl, packages }: RunningPlugin, importCode: (url: string) => Promise<unknown>): PluginSource {
+  return {
+    folder: id,
+    manifest,
+    builtIn: false,
+    load: async () => {
+      await providePackages(packages);
+      const { default: setup } = await importCode(codeUrl) as { default?: unknown };
+      if (typeof setup !== 'function' || !styleUrl) return { default: setup };
+      return {
+        default: (hd: { onStop: (callback: () => void) => void }) => {
+          hd.onStop(addStyles(styleUrl));
+          return setup(hd) as unknown;
+        },
+      };
+    },
+  };
+}
+
+/** Makes this window run these plugins of the user. One whose build is the same keeps running. */
+export function runUserPlugins(running: RunningPlugin[], importCode = (url: string): Promise<unknown> => import(/* @vite-ignore */ url)) {
+  const next = new Map(running.map(({ id, build }) => [id, build]));
+  for (const id of builds.keys()) {
+    if (!next.has(id)) plugins.remove(id);
+  }
+  const changed = running.filter(({ id, build }) => builds.get(id) !== build);
+  if (changed.length > 0) plugins.add(changed.map((plugin) => toSource(plugin, importCode)));
+  builds = next;
+}
+
+/** Why the user's plugins are not running. */
+export const SAFE_MODE_TEXT: Record<SafeMode, string> = {
+  crashed: 'HackDesk crashed while starting your plugins, so this time it started without them.',
+  asked: 'HackDesk started in safe mode.',
+};
+
+/** Runs the plugins the user turned on, and follows what they change on the Plugins page of any window. */
+export function useUserPlugins(openPluginsPage: () => void) {
+  const openPage = useRef(openPluginsPage);
+  useLayoutEffect(() => { openPage.current = openPluginsPage; });
+
+  useEffect(() => {
+    const api = getDesktopAPI()?.plugins;
+    if (!api) return;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = ({ plugins: running }: RunningPlugins) => {
+      if (closed) return;
+      runUserPlugins(running);
+      clearTimeout(timer);
+      timer = setTimeout(() => { void api.confirmStarted(); }, STARTED_AFTER_MS);
+    };
+    const stopListening = api.onDidChange(run);
+    api.open().then((opened) => {
+      run(opened);
+      if (closed || !opened.safeMode) return;
+      const notice = toast.info('Your plugins are not running', {
+        description: SAFE_MODE_TEXT[opened.safeMode],
+        duration: 15_000,
+        action: { label: 'Review', onClick: () => { toast.dismiss(notice); openPage.current(); } },
+      });
+    }).catch((error: unknown) => {
+      console.error('The plugins could not start.', error);
+    });
+    return () => {
+      closed = true;
+      clearTimeout(timer);
+      stopListening();
+    };
+  }, []);
+}

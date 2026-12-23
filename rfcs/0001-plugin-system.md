@@ -416,9 +416,12 @@ operations on notes, folders and teams, not `request`.
   old version registered, and loads the new one. HackDesk doesn't watch the files, so a half-written plugin never runs.
   Open views of the plugin mount again with their saved state. Documents and unsaved text are not touched. When the new
   version doesn't build, the old one stays.
+- **What runs is the build:** HackDesk keeps each plugin's build in `~/.hackdesk/plugin-builds` and runs that after a
+  restart, too, so changed files run only after a reload. `~/.hackdesk/plugins.json` says which plugins are on and what
+  the user allowed each one. When a plugin's folder goes away and comes back, HackDesk asks again.
 - **Failure:** a plugin that fails to load or start is listed with its error on the Plugins page, and what it declares says
   so in its place. Other plugins keep working. `hackdesk --safe-mode` starts with built-in plugins only, and so does the
-  next start after HackDesk crashed while it was starting.
+  next start after HackDesk crashed or hung while plugins were starting.
 - **Off and removed:** a plugin that is turned off keeps its settings, storage and secrets, so turning it on again
   restores it. Removing a plugin asks whether to delete them too.
 
