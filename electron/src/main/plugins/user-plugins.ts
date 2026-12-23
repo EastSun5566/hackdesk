@@ -173,8 +173,9 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       description: shown?.description ?? '',
       version: shown?.version ?? null,
       path: folder.startsWith(home + sep) ? `~${folder.slice(home.length)}` : folder,
-      on: saved?.on ?? false,
-      allowed: saved ? saved.allowed as PluginPermission[] : null,
+      // Without its build it can't run, so it is like a new one: turning it on asks, then builds it.
+      on: built !== null && saved!.on,
+      allowed: built && saved!.allowed as PluginPermission[],
       files: manifest && { version: manifest.version, permissions: manifest.permissions },
       changed: built !== null && await hasChanged(folder, built.inputs),
       error,

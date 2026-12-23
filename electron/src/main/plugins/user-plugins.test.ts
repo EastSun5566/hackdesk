@@ -154,6 +154,16 @@ describe('the user\'s plugins', () => {
     expect(await readdir(join(root, 'plugin-builds'))).toEqual([]);
   });
 
+  it('asks again about a plugin whose build is gone, as its files may use more by now', async () => {
+    await write();
+    const service = start();
+    await service.turnOn(ID, []);
+    await rm(join(root, 'plugin-builds'), { recursive: true });
+    await write({ manifest: { permissions: ['shell'] } });
+    expect(only(await service.list())).toMatchObject({ on: false, allowed: null });
+    expect(only(await service.turnOn(ID, ['shell']))).toMatchObject({ on: true, allowed: ['shell'], error: null });
+  });
+
   it('acts only on folders that are there', async () => {
     await write();
     const service = start();
