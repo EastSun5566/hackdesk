@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { BuildFailure, Message, Plugin } from 'esbuild';
+import type { BuildFailure, BuildOptions, Message, Plugin, SameShape } from 'esbuild';
 
 import { parsePluginManifest, type PluginManifest } from '../../../../src/core/plugin-manifest';
 import { PROVIDED_PACKAGES, PROVIDED_PACKAGES_KEY, type ProvidedPackage } from '../../../../src/lib/user-plugins';
@@ -35,6 +35,13 @@ export function locateEsbuild(app: { isPackaged: boolean; getAppPath: () => stri
   );
 }
 
+/** The file a plugin's code starts in, in its folder. */
+export function findEntry(root: string) {
+  const entry = ENTRIES.find((name) => existsSync(join(root, name)));
+  if (!entry) throw new Error('It has no ui.tsx or ui.ts.');
+  return entry;
+}
+
 /** esbuild's API is bundled with HackDesk, so it has to be told where its program is before it loads. */
 async function loadEsbuild(program?: string) {
   if (!program) return import('esbuild');
@@ -44,6 +51,21 @@ async function loadEsbuild(program?: string) {
   } finally {
     delete process.env.ESBUILD_BINARY_PATH;
   }
+}
+
+let lastBuild: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs one build at a time. esbuild's program would wait for the next one until HackDesk quits, so it is
+ * stopped after each, and that would end the others.
+ */
+function runAlone<Options extends BuildOptions>(program: string | undefined, options: SameShape<BuildOptions, Options>) {
+  const result = lastBuild.then(async () => {
+    const { build, stop } = await loadEsbuild(program);
+    return build<Options>(options).finally(() => { void stop(); });
+  });
+  lastBuild = result.catch(() => undefined);
+  return result;
 }
 
 /** Reads and checks the `plugin.json` in a plugin's folder. The error says what to fix. */
@@ -97,12 +119,10 @@ export async function buildPlugin(folder: string, id: string, { esbuildPath }: {
   const manifest = await readPluginManifest(folder, id);
   // A plugin's folder can be a link to where its author keeps it; esbuild names files by their real path.
   const root = await realpath(folder);
-  const entry = ENTRIES.find((name) => existsSync(join(root, name)));
-  if (!entry) throw new Error('It has no ui.tsx or ui.ts.');
+  const entry = findEntry(root);
 
-  const { build, stop } = await loadEsbuild(esbuildPath);
   const packages = new Set<ProvidedPackage>();
-  const result = await build({
+  const result = await runAlone(esbuildPath, {
     absWorkingDir: root,
     entryPoints: [entry],
     outfile: 'ui.js',
@@ -126,8 +146,7 @@ export async function buildPlugin(folder: string, id: string, { esbuildPath }: {
     const lines = error.errors.slice(0, MAX_MESSAGES).map(describe);
     if (error.errors.length > MAX_MESSAGES) lines.push(`…and ${error.errors.length - MAX_MESSAGES} more.`);
     throw new Error(lines.join('\n'));
-    // Its program would otherwise wait for the next build until HackDesk quits.
-  }).finally(() => { void stop(); });
+  });
 
   const output = (extension: string) => result.outputFiles.find(({ path }) => path.endsWith(extension))?.text ?? null;
   const inputs = await Promise.all([MANIFEST, ...Object.keys(result.metafile.inputs)].map(async (path) => {
