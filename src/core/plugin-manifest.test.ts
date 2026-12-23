@@ -31,6 +31,7 @@ const wordCount = {
     }],
     fences: [{ language: 'words', title: 'Word cloud' }],
     editors: [],
+    settings: { ignoreCode: { type: 'boolean', title: 'Ignore code', default: true } },
   },
   requires: ['acme.dictionary'],
   permissions: [],
@@ -50,10 +51,26 @@ describe('plugin manifests', () => {
         api: '1',
         title: 'Empty',
         activation: [],
-        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [] },
+        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], settings: {} },
         requires: [],
         permissions: [],
       });
+  });
+
+  it('takes settings whose defaults they can have', () => {
+    const settings = (declared: object, name = 'size') => parse({ contributes: { settings: { [name]: { title: 'Size', ...declared } } } });
+    const options = [{ value: 's', title: 'Small' }, { value: 'l', title: 'Large' }];
+    for (const good of [
+      { type: 'boolean', default: false }, { type: 'number', default: 2.5, min: 1, max: 3 }, { type: 'string', default: '' }, { type: 'select', default: 'l', options },
+    ]) expect(settings(good), good.type).not.toThrow();
+    expect(settings({ type: 'number', default: 4, max: 3 })).toThrow('contributes.settings.size.default: It must be a value the setting can have.');
+    expect(settings({ type: 'number', default: 0, min: 1 })).toThrow('It must be a value');
+    expect(settings({ type: 'select', default: 'm', options })).toThrow('It must be a value');
+    expect(settings({ type: 'select', default: 's', options: [options[0], options[0]] })).toThrow('contributes.settings.size.options: s is declared twice.');
+    expect(settings({ type: 'boolean', default: 'yes' })).toThrow(/^contributes\.settings\.size\.default/);
+    expect(settings({ type: 'color', default: '' })).toThrow(/^contributes\.settings\.size/);
+    expect(settings({ type: 'string', default: '', secret: true })).toThrow(/secret/);
+    expect(settings({ type: 'string', default: '' }, 'show-seconds')).toThrow('camelCase');
   });
 
   it('requires a <publisher>.<name> id in lowercase kebab-case', () => {
@@ -137,7 +154,7 @@ describe('plugin manifests', () => {
   });
 
   it('refuses a field HackDesk does not support yet, so nothing is declared that does nothing', () => {
-    expect(parse({ contributes: { settings: [] } })).toThrow(/^contributes: Unrecognized key: "settings"/);
+    expect(parse({ contributes: { themes: [] } })).toThrow(/^contributes: Unrecognized key: "themes"/);
     expect(parse({ contributes: { views: [{ id: 'acme.word-count.table', title: 'Table', match: { extensions: ['csv'] } }] } }))
       .toThrow(/^contributes\.views\.0\.match/);
     expect(parse({ contributes: { slots: [{ slot: 'statusBar', id: 'acme.word-count.status', title: 'Words' }] } }))

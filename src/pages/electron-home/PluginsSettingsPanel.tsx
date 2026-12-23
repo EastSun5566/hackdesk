@@ -10,6 +10,7 @@ import { mustAsk, type UserPlugin, type UserPlugins } from '@/lib/user-plugins';
 import { cn } from '@/lib/utils';
 
 import { PluginQuestionDialog, type AskedAboutPlugin } from './PluginQuestionDialog';
+import { PluginSettingsSection } from './PluginSettingsSection';
 import { plugins as windowPlugins, usePluginContributions } from './plugins';
 import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 import { SAFE_MODE_TEXT } from './user-plugins';
@@ -84,6 +85,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
     else void run(id, () => api.turnOn(id, files?.permissions));
   };
 
+  const withSettings = windowPlugins.manifests().filter(({ contributes }) => Object.keys(contributes.settings).length > 0);
   const builtIns = windowPlugins.manifests().filter(({ id }) => id.startsWith('hackdesk.')).map(({ title }) => title).sort();
 
   return (
@@ -138,6 +140,8 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
           </div>
         ) : null}
       </SettingsSection>
+
+      {withSettings.map((manifest) => <PluginSettingsSection key={manifest.id} plugin={manifest} />)}
 
       <SettingsSection title="Comes with HackDesk">
         <p className="text-xs leading-5 text-text-subtle">

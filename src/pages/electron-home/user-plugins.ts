@@ -6,6 +6,7 @@ import type { PluginSource } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import type { RunningPlugin, RunningPlugins, SafeMode } from '@/lib/user-plugins';
 
+import { loadPluginData, receivePluginData } from './plugin-data';
 import { startPluginLogs } from './plugin-log';
 import { plugins } from './plugins';
 
@@ -79,11 +80,18 @@ export function useUserPlugins(openPluginsPage: () => void) {
     const stopLogs = startPluginLogs();
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopData = api.onDidChangeData?.(receivePluginData);
+    // A plugin can read its settings as soon as it starts.
+    const ready = (api.readData?.() ?? Promise.resolve({})).then(loadPluginData, (error: unknown) => {
+      console.error('What plugins keep could not be read.', error);
+    });
     const run = ({ plugins: running }: RunningPlugins) => {
-      if (closed) return;
-      runUserPlugins(running);
-      clearTimeout(timer);
-      timer = setTimeout(() => { void api.confirmStarted(); }, STARTED_AFTER_MS);
+      void ready.then(() => {
+        if (closed) return;
+        runUserPlugins(running);
+        clearTimeout(timer);
+        timer = setTimeout(() => { void api.confirmStarted(); }, STARTED_AFTER_MS);
+      });
     };
     const stopListening = api.onDidChange(run);
     api.open().then((opened) => {
@@ -100,6 +108,7 @@ export function useUserPlugins(openPluginsPage: () => void) {
     return () => {
       closed = true;
       stopLogs();
+      stopData?.();
       clearTimeout(timer);
       stopListening();
     };

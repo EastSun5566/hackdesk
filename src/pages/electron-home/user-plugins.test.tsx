@@ -5,8 +5,9 @@ import { Toaster } from '@/components/ui/toast';
 import type { PluginApi } from '@/core/plugin-api';
 import type { BuiltInPluginApi } from '@/core/plugin-api-proposed';
 import { parsePluginManifest } from '@/core/plugin-manifest';
-import { PROVIDED_PACKAGES_KEY, type ProvidedPackage, type RunningPlugin, type RunningPlugins } from '@/lib/user-plugins';
+import { PROVIDED_PACKAGES_KEY, type PluginData, type ProvidedPackage, type RunningPlugin, type RunningPlugins } from '@/lib/user-plugins';
 
+import { pluginData } from './plugin-data';
 import { plugins } from './plugins';
 import { runUserPlugins, startUserPlugin, useUserPlugins } from './user-plugins';
 
@@ -126,7 +127,7 @@ describe('useUserPlugins', () => {
     const { unmount } = renderHook(() => useUserPlugins(() => undefined));
     await act(() => vi.advanceTimersByTimeAsync(4_000));
     expect(ids()).toEqual(['acme.a']);
-    act(() => tell({ plugins: [running('acme.b', '1')], safeMode: null }));
+    await act(async () => tell({ plugins: [running('acme.b', '1')], safeMode: null }));
     expect(ids()).toEqual(['acme.b']);
     // The new one gets as long as the first.
     await act(() => vi.advanceTimersByTimeAsync(4_000));
@@ -135,6 +136,18 @@ describe('useUserPlugins', () => {
     expect(confirmStarted).toHaveBeenCalledOnce();
     unmount();
     expect(stopListening).toHaveBeenCalledOnce();
+  });
+
+  it('lets a plugin read what is kept for it as soon as it starts', async () => {
+    let answer!: (data: Record<string, PluginData>) => void;
+    provide({ plugins: [running('acme.a', '1')], safeMode: null });
+    Object.assign(window.hackdeskAPI!.plugins!, { readData: () => new Promise((resolve) => { answer = resolve; }) });
+    renderHook(() => useUserPlugins(() => undefined));
+    await act(async () => undefined);
+    expect(ids()).toEqual([]);
+    await act(async () => answer({ 'acme.a': { settings: {}, storage: { done: 3 } } }));
+    expect(ids()).toEqual(['acme.a']);
+    expect(pluginData.get('acme.a', 'storage', 'done')).toBe(3);
   });
 
   it('says why they are not running, and opens the page to do something about it', async () => {

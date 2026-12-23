@@ -30,7 +30,7 @@ hackdesk plugin apply me.daily
 | `hackdesk plugin logs <id>` | Prints what the plugin wrote to its console, and its errors. |
 | `hackdesk plugin rollback <id>` | Goes back to the version from before the last change, and prints where its files are. Yours stay as they are. |
 | `hackdesk plugin on <id>`, `off <id>` | Turns it on or off. |
-| `hackdesk plugin remove <id>` | Moves it to the Trash. |
+| `hackdesk plugin remove <id>` | Moves it, its settings and what it stored to the Trash. |
 
 You need no Node.js. For an npm package, install it in the plugin's folder. Don't install React, CodeMirror or `@hackdesk/plugin`: they come from HackDesk.
 
@@ -38,7 +38,7 @@ You need no Node.js. For an npm package, install it in the plugin's folder. Don'
 
 ```text
 ~/.hackdesk/plugins/me.daily/
-  plugin.json     what the plugin declares: its commands, their keys, its sections, its views, its fences
+  plugin.json     what the plugin declares: its commands, their keys, its sections, its views, its fences, its settings
   ui.tsx          what it does (or ui.ts); it can import other files in the folder, CSS included
   tsconfig.json   for your code editor; HackDesk doesn't use it
 ```
@@ -88,6 +88,58 @@ export default definePlugin((hd) => {
 ```
 
 `hd.commands.run` runs any command: another plugin's or one of HackDesk's own.
+
+## Settings
+
+HackDesk shows a plugin's settings in **Settings → Plugins** and keeps what the user chooses. Declare them:
+
+```json
+{
+  "contributes": {
+    "settings": {
+      "minutes": { "type": "number", "title": "Minutes", "default": 25, "min": 5, "max": 90 },
+      "sound": { "type": "boolean", "title": "Play a sound", "default": true },
+      "label": { "type": "string", "title": "Label", "description": "Shown beside the time.", "default": "" },
+      "end": {
+        "type": "select", "title": "At the end", "default": "stop",
+        "options": [{ "value": "stop", "title": "Stop" }, { "value": "again", "title": "Start again" }]
+      }
+    }
+  }
+}
+```
+
+`description`, `min` and `max` are optional. Then read them:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  const show = () => hd.ui.notify(`${hd.settings.get<number>('minutes')} minutes`);
+  hd.commands.handle('me.daily.show', show);
+  hd.settings.onDidChange(show);
+});
+```
+
+`get` always gives a value that fits `plugin.json`: the default, when what was kept doesn't.
+
+## Store something
+
+`hd.storage` keeps JSON values, also after a restart and in every window:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.count', async () => {
+    const count = (hd.storage.get<number>('count') ?? 0) + 1;
+    await hd.storage.set('count', count);
+    hd.ui.notify(`${count} times`);
+  });
+});
+```
+
+Store `undefined` to remove a value. `hd.storage.onDidChange` tells when another window changed one. A plugin can store 1 MB, in `~/.hackdesk/plugin-data`, which anyone who can read your files can read: don't put a password there.
 
 ## Ask the user to pick
 
@@ -252,8 +304,8 @@ hackdesk plugin logs me.daily
 10:32:09 error helper.ts:3:8 Cannot read properties of null (reading 'title')
 ```
 
-Errors nobody caught are there too, with their place in your files. HackDesk keeps the last 200 lines of each plugin until it quits, and writes them to no file.
+Errors nobody caught are there too, with their place in your files. Don't replace `console`: only what goes through HackDesk's is in the log. HackDesk keeps the last 200 lines of each plugin until it quits, and writes them to no file.
 
 ## What a plugin can't do yet
 
-A plugin runs in HackDesk's windows. It has no settings of its own, no storage except a view's `setState`, and no part that runs while every window is closed. It may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.
+A plugin runs in HackDesk's windows. It has no place for passwords, and no part that runs while every window is closed. It may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.

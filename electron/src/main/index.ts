@@ -59,6 +59,7 @@ const plugins = createUserPlugins({
   esbuildPath: pluginTools.esbuild,
   trashItem: path => shell.trashItem(path),
   onDidChange: running => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsChanged, running),
+  onDidChangeData: change => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change),
   log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
 });
 app.on('render-process-gone', (_event, contents, { reason }) => {

@@ -163,7 +163,7 @@ describe('the Plugins page', () => {
     await open([plugin()]);
     await click(button('Remove Daily Note'));
     const dialog = screen.getByRole('alertdialog', { name: 'Remove “Daily Note”?' });
-    expect(dialog).toHaveTextContent('Its folder moves to the Trash.');
+    expect(dialog).toHaveTextContent('Its folder and settings move to the Trash.');
     expect(dialog).not.toHaveTextContent('Says it uses');
     await click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(calls).toEqual([['remove', 'acme.daily']]);

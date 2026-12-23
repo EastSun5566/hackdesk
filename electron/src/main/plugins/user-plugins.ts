@@ -7,9 +7,10 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import type { PluginManifest, PluginPermission } from '../../../../src/core/plugin-manifest';
-import type { PluginLogEntry, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
+import type { PluginDataChange, PluginLogEntry, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
 import { renameOver } from '../rename-over';
 import { buildPlugin, hasChanged, readPluginManifest, type BuiltPlugin } from './build-plugin';
+import { createPluginData } from './plugin-data';
 import { createPluginLogs } from './plugin-logs';
 import { getPluginFileUrl } from './plugin-url';
 
@@ -41,6 +42,8 @@ type UserPluginsOptions = {
   trashItem: (path: string) => Promise<void>;
   /** Calls the windows when what they should run has changed. */
   onDidChange: (running: RunningPlugins) => void;
+  /** Calls the windows when a plugin's settings or what it stored changed. */
+  onDidChangeData: (change: PluginDataChange) => void;
   log: (message: string, error?: unknown) => void;
   home?: string;
 };
@@ -56,14 +59,22 @@ function message(error: unknown) {
  * - `plugins/<id>/`: the plugin's files, which belong to the user.
  * - `plugins.json`: which plugins are on, and what the user allowed them.
  * - `plugin-builds/<id>/<build>/`: what runs, and a few that ran before. `source/` has the plugin's files as they were.
+ * - `plugin-data/<id>.json`: its settings and what it stored.
  * - `plugins-starting`: is there while plugins start, so also after HackDesk crashed doing that.
  */
-export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, log, home = homedir() }: UserPluginsOptions) {
+export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, onDidChangeData, log, home = homedir() }: UserPluginsOptions) {
   const pluginsFolder = join(root, 'plugins');
   const buildsFolder = join(root, 'plugin-builds');
   const statePath = join(root, 'plugins.json');
   const startingPath = join(root, 'plugins-starting');
 
+  const data = createPluginData({
+    folder: join(root, 'plugin-data'),
+    exists: (id) => id.startsWith('hackdesk.') || existsSync(join(pluginsFolder, id)),
+    trashItem,
+    onDidChange: onDidChangeData,
+    log,
+  });
   let safeMode: SafeMode | null = askedForSafeMode ? 'asked' : null;
   /** `failed`: a window crashed or hung as the plugins started, and has not come back. */
   let start: 'before' | 'starting' | 'failed' | 'done' = 'before';
@@ -318,6 +329,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   }
 
   return {
+    data,
     /** Where the plugins are, whether or not there are any. */
     folder: pluginsFolder,
     open: () => enqueue(open),
@@ -342,9 +354,10 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       const folder = saved && join(buildsFolder, id, saved.build, 'source');
       return folder && existsSync(folder) ? folder : null;
     },
-    /** Moves its folder to the Trash. */
+    /** Moves its folder and its data to the Trash. */
     remove: (id: string) => change(id, async (state) => {
       await trashItem(join(pluginsFolder, id));
+      await data.remove(id).catch((error: unknown) => log(`the data of plugin ${id} could not be moved to the Trash`, error));
       delete state[id];
       buildErrors.delete(id);
       logs.remove(id);
@@ -381,6 +394,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     },
     /** HackDesk quits as it should, so the next start is a normal one, unless a window failed. */
     dispose: () => {
+      data.dispose();
       if (start === 'starting') markStarted();
     },
     /** The file a plugin's address stands for. */

@@ -1,10 +1,21 @@
+import type { PluginDataKind } from '@/lib/user-plugins';
+
 import type { EditorComponent } from './editor-host';
 import type { CommandHandler, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
 import type { BuiltInPluginApi, ProposedApi } from './plugin-api-proposed';
 import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
+import { readSetting } from './plugin-settings';
+
+/** Keeps the values of plugins' settings and what they store, by the plugin's id. */
+export type PluginDataStore = {
+  get: (pluginId: string, kind: PluginDataKind, key: string) => unknown;
+  set: (pluginId: string, kind: PluginDataKind, key: string, value: unknown) => Promise<void>;
+  onDidChange: (pluginId: string, kind: PluginDataKind, listener: () => void) => () => void;
+};
 
 /** What the app gives plugins besides what they register. */
-type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'onStop' | 'plugins' | 'slots' | 'views'> & {
+type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'onStop' | 'plugins' | 'settings' | 'slots' | 'storage' | 'views'> & {
+  data: PluginDataStore;
   proposed: Omit<ProposedApi, 'editors'>;
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
@@ -75,7 +86,7 @@ function message(error: unknown) {
  * plugin's code runs when something it declares is first used. Plugins can come, go and be replaced at
  * any time, and one that fails leaves the others alone.
  */
-export function createPlugins({ runAppCommand, proposed, onError, ...services }: PluginServices) {
+export function createPlugins({ runAppCommand, proposed, data, onError, ...services }: PluginServices) {
   /** Every plugin by folder, in order, with what is wrong with its `plugin.json`. */
   const added = new Map<string, { source: PluginSource; manifest: PluginManifest | null; error: string | null }>();
   /** The ones that can run, by id, in the same order. */
@@ -251,11 +262,21 @@ export function createPlugins({ runAppCommand, proposed, onError, ...services }:
   }
 
   function createApi(run: Run): BuiltInPluginApi {
-    const { id: pluginId, requires } = run.manifest;
+    const { id: pluginId, requires, contributes } = run.manifest;
     /** A plugin draws only what its own `plugin.json` declares. */
     const registerIn = (declared: { id: string }[]) => (id: string, component: unknown) => {
       if (!declared.some((entry) => entry.id === id)) throw new Error(`${id} is not declared in ${pluginId}'s plugin.json.`);
       run.components.set(id, component);
+    };
+    const watchData = (kind: PluginDataKind) => (listener: () => void) => {
+      const stopWatching = data.onDidChange(pluginId, kind, () => listener());
+      const stop = () => {
+        stopWatching();
+        // A component watches and stops often.
+        if (run.onStop.includes(stop)) run.onStop.splice(run.onStop.indexOf(stop), 1);
+      };
+      onStopOf(run)(stop);
+      return stop;
     };
     return {
       ...services,
@@ -285,7 +306,20 @@ export function createPlugins({ runAppCommand, proposed, onError, ...services }:
           return needed.offer({ onStop: onStopOf(run) }) as Exports;
         },
       },
+      settings: {
+        get: <Value,>(name: string) => {
+          const setting = Object.hasOwn(contributes.settings, name) ? contributes.settings[name] : null;
+          if (!setting) throw new Error(`${name} is not a setting in ${pluginId}'s plugin.json.`);
+          return readSetting(setting, data.get(pluginId, 'settings', name)) as Value;
+        },
+        onDidChange: watchData('settings'),
+      },
       slots: { render: registerIn(run.slots) },
+      storage: {
+        get: <Value,>(key: string) => data.get(pluginId, 'storage', key) as Value | undefined,
+        set: (key, value) => data.set(pluginId, 'storage', key, value),
+        onDidChange: watchData('storage'),
+      },
       views: { register: registerIn(run.views) },
     };
   }

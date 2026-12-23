@@ -47,7 +47,7 @@ import type {
   ResolveNoteLinkInput,
 } from './note-index';
 import type { AppSettings } from './settings';
-import type { PluginLogEntry, PluginQuestion, RunningPlugins, UserPlugins } from './user-plugins';
+import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, PluginQuestion, RunningPlugins, UserPlugins } from './user-plugins';
 import type { WindowTranslucency } from './window-translucency';
 
 export type RuntimeEnvironment = 'electron' | 'web';
@@ -769,6 +769,10 @@ export type HackDeskElectronAPI = {
     onDidAsk?: (callback: (question: PluginQuestion | null) => void) => () => void;
     answer?: (key: string, allowed: boolean) => Promise<void>;
     log?: (entry: PluginLogEntry) => Promise<void>;
+    /** What is kept for each plugin: its settings and what it stored. */
+    readData?: () => Promise<Record<string, PluginData>>;
+    setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
+    onDidChangeData?: (callback: (change: PluginDataChange) => void) => () => void;
   };
   app: {
     confirm: (options: ConfirmDialogOptions) => Promise<ConfirmDialogResult>;
