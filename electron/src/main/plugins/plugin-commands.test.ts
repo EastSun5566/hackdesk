@@ -159,6 +159,17 @@ describe('hackdesk plugin', () => {
     expect(await commands.apply(ID)).toContain('It starts with the next HackDesk window.');
   });
 
+  it('makes a plugin that works without a window', async () => {
+    const { commands, answer } = start();
+    await commands.create(ID, { withMain: true });
+    expect((await readdir(join(root, 'plugins', ID))).sort()).toEqual(['main.ts', 'plugin.json', 'tsconfig.json']);
+    expect(await commands.check(ID)).toBe('Daily Note has no errors.');
+    startInBackground.mockResolvedValue({ problem: null });
+    const applied = commands.apply(ID);
+    expect(await answer(true)).toMatchObject({ plugin: { files: { permissions: ['background'] } } });
+    expect(await applied).toBe('Daily Note 0.1.0 is on and works.');
+  });
+
   it('also starts main.ts, which works without a window', async () => {
     const { commands, answer } = start();
     await commands.create(ID);

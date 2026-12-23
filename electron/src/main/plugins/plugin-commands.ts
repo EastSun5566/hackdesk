@@ -22,8 +22,8 @@ type PluginCommandsOptions = {
   startInWindow: (id: string) => Promise<AgentBridgeWindowResult<string | null>>;
 };
 
-/** The files `hackdesk plugin new` makes: the smallest plugin that does something. */
-function draftPlugin(id: string) {
+/** The files `hackdesk plugin new` makes: the smallest plugin that does something, in a window or without one. */
+function draftPlugin(id: string, withMain: boolean) {
   const title = id.slice(id.lastIndexOf('.') + 1).split('-').filter(Boolean)
     .map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
   const command = `${id}.hello`;
@@ -33,13 +33,13 @@ function draftPlugin(id: string) {
     api: '1',
     title,
     description: 'Says hello.',
-    permissions: [],
+    permissions: withMain ? ['background'] : [],
     contributes: { commands: [{ id: command, title: `Say Hello from ${title}` }] },
   };
   parsePluginManifest(manifest, { builtIn: false });
   return {
     'plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
-    'ui.tsx': `import { definePlugin } from '@hackdesk/plugin';
+    [withMain ? 'main.ts' : 'ui.tsx']: `import { definePlugin } from '@hackdesk/plugin${withMain ? '/main' : ''}';
 
 export default definePlugin((hd) => {
   hd.commands.handle('${command}', () => {
@@ -95,8 +95,8 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
 
   return {
     list: plugins.list,
-    async create(id: string) {
-      const files = draftPlugin(id);
+    async create(id: string, { withMain = false } = {}) {
+      const files = draftPlugin(id, withMain);
       const folder = join(await plugins.ensureFolder(), id);
       await copyPluginTypes(tools.types, typesFolder);
       await mkdir(folder).catch((error: NodeJS.ErrnoException) => {
