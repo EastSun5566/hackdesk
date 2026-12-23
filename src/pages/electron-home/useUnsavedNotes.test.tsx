@@ -1,10 +1,16 @@
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createUnsavedNotes, type UnsavedNotesMessage, type UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
-import type { HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
+import type { KeptNote } from '@/core/documents/unsaved-notes';
+import type { NoteSummary } from '@/lib/electron-api';
 
+import { migrateAccountWorkspaceStorage } from './account-workspace-storage';
 import { INITIAL_DRAFT_SCOPE_KEY } from './initial-draft-workspace';
+import { seedLocalWorkspaceStorage } from './local-workspace-storage';
+import { createEmptyNoteWorkspaceState, getActiveTab, openNoteTab, type PersistedNoteWorkspaceLayout } from './note-workspace';
+import { storeWorkspace } from './note-workspace.test-utils';
+import { connectUnsavedNotes, type UnsavedNotesConnection } from './unsaved-notes-connection';
+import { createMainProcess } from './unsaved-notes.test-utils';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { type SavedInWindow } from './useUnsavedNotes';
 
@@ -12,46 +18,50 @@ const note = { id: 'n1', title: 'Note', teamPath: null, content: 'Saved', tags: 
 const base = { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' };
 const key = (scopeKey: string, draftKey = 'note:personal:n1') => JSON.stringify([scopeKey, draftKey]);
 
-/** This window on a real main process, next to another window that is only the messages it would send. */
-function openWindow(scopeKey = 'home') {
-  let hear: (message: UnsavedNotesMessage) => void = () => undefined;
-  let windowId = '';
-  const heardByOther: UnsavedNotesMessage[] = [];
-  const main = createUnsavedNotes((id, message) => {
-    if (id !== 'other') act(() => hear(message));
-    if (id !== windowId) heardByOther.push(message);
-  });
-  const api = {
-    unsavedNotes: {
-      send: vi.fn(async (request: UnsavedNotesRequest) => {
-        if (request.type === 'start') windowId = request.windowId;
-        main.receive(windowId, request);
-      }),
-      onMessage: (callback: typeof hear) => {
-        hear = callback;
-        return () => { hear = () => undefined; };
-      },
-    },
-  } as unknown as HackDeskElectronAPI;
+/** This window on a real main process. */
+function openWindow(scopeKey = 'home', kept: KeptNote[] = []) {
+  const main = createMainProcess(kept);
   const onSavedElsewhere = vi.fn();
   const onDiscardedElsewhere = vi.fn();
-  const rendered = renderHook(({ scope }) => useNoteWorkspaceTabs(scope, false, { api, onSavedElsewhere, onDiscardedElsewhere }), { initialProps: { scope: scopeKey } });
+  const notes = connect(main);
+  const rendered = renderHook(({ scope }) => useNoteWorkspaceTabs(scope, false, { notes, onSavedElsewhere, onDiscardedElsewhere }), { initialProps: { scope: scopeKey } });
   return {
     ...rendered,
+    ...main,
     onSavedElsewhere,
     onDiscardedElsewhere,
     get workspace() { return rendered.result.current; },
-    other: (request: UnsavedNotesRequest) => main.receive('other', request),
-    unsaved() {
-      heardByOther.length = 0;
-      main.receive('other', { type: 'start', windowId: 'other' });
-      const all = heardByOther.pop();
-      return all?.type === 'all' ? all.notes : [];
+    close() {
+      rendered.unmount();
+      notes.copy.stop();
+      main.closeWindow();
     },
   };
 }
 
+const stored = (scopeKey = 'home') => JSON.parse(window.localStorage.getItem(`hackdesk_note_workspace:${scopeKey}`)!) as PersistedNoteWorkspaceLayout;
+const storedText = (scopeKey?: string) => Object.values(stored(scopeKey).drafts).map(({ content }) => content);
+/** The tabs of a workspace as earlier versions stored them, with the unsaved text. */
+function storeOldWorkspace(content: string, scopeKey = 'home') {
+  const { tabs, tabId } = openTab(scopeKey);
+  storeWorkspace({ ...tabs, drafts: { 'note:personal:n1': { ...base, content } } });
+  return tabId;
+}
+function openTab(scopeKey: string) {
+  const tabs = openNoteTab(createEmptyNoteWorkspaceState(scopeKey), note);
+  return { tabs, tabId: getActiveTab(tabs)!.tabId };
+}
+
+const connections: UnsavedNotesConnection[] = [];
+/** A page has one connection until it is gone. */
+function connect({ api }: Pick<ReturnType<typeof createMainProcess>, 'api'>) {
+  const notes = connectUnsavedNotes(api)!;
+  connections.push(notes);
+  return notes;
+}
+
 beforeEach(() => window.localStorage.clear());
+afterEach(() => { for (const { copy } of connections.splice(0)) copy.stop(); });
 
 describe('unsaved notes shared with other windows', () => {
   it('sends what is typed here, and that it was discarded', () => {
@@ -119,17 +129,149 @@ describe('unsaved notes shared with other windows', () => {
     expect([page.workspace.state.drafts, page.unsaved()]).toEqual([{}, []]);
   });
 
-  it('leaves the drafts from before HackDesk is set up alone', () => {
+  it('keeps the drafts from before HackDesk is set up, and moves them to the first workspace', () => {
     const page = openWindow(INITIAL_DRAFT_SCOPE_KEY);
     act(() => page.workspace.openDraftNote({ content: 'One' }));
-    expect(page.unsaved()).toEqual([]);
+    expect(page.unsaved()).toMatchObject([{ text: 'One', windows: 1 }]);
+    act(() => page.workspace.transferInitialDrafts('home'));
+    page.rerender({ scope: 'home' });
+    const [{ key: documentKey, text }, ...others] = page.unsaved();
+    expect([JSON.parse(documentKey)[0], text, others]).toEqual(['home', 'One', []]);
   });
 
-  it('has no note open once the workspace is gone', () => {
+  it('keeps unsaved text out of the stored tabs, and opens it with them again', () => {
     const page = openWindow();
-    act(() => page.workspace.openDraftNote({ content: 'One' }));
-    expect(page.unsaved()).toHaveLength(1);
-    page.unmount();
-    expect(page.unsaved()).toEqual([]);
+    act(() => page.workspace.openNote(note));
+    act(() => page.workspace.updateDraft(page.workspace.activeTab!.tabId, { ...base, content: 'Saved here' }));
+    act(() => page.workspace.openDraftNote({ title: 'Plan', content: 'One' }));
+    const { panes, drafts } = page.workspace.state;
+    page.close();
+    expect(storedText()).toEqual([]);
+    const kept = page.unsaved();
+    expect(kept).toMatchObject([{ text: 'Saved here', windows: 0 }, { text: 'One', windows: 0 }]);
+
+    const next = openWindow('home', kept);
+    expect(next.workspace.state).toMatchObject({ panes, drafts });
+    expect(next.unsaved()).toMatchObject([{ windows: 1 }, { windows: 1 }]);
+  });
+
+  it('gives unsaved text without a tab one, unless another window has it open', () => {
+    const revision = { contentHash: 'abc', mtimeMs: 1 };
+    const page = openWindow('away', [
+      { id: 'a', key: key('home'), text: 'Saved here', details: { ...base, title: 'Renamed', baseRevision: revision } },
+      { id: 'b', key: key('home', 'draft:d1'), text: 'One', details: { title: 'Plan' } },
+      { id: 'c', key: key('home', 'draft:d2'), text: 'Two', details: { title: 'Open there' } },
+      { id: 'd', key: key('home', 'note:team:a:b'), text: 'Three', details: base },
+      { id: 'e', key: key('other'), text: 'Four', details: base },
+    ]);
+    page.other({ type: 'hold', id: 'c' });
+    page.rerender({ scope: 'home' });
+    const { state, activeTab } = page.workspace;
+    expect(Object.values(state.tabs)).toMatchObject([
+      { kind: 'note', noteId: 'n1', teamPath: null, title: 'Note', localRevision: revision },
+      { kind: 'draft', draftId: 'd1', title: 'Plan' },
+      { kind: 'note', noteId: 'a:b', teamPath: 'team', title: 'Note' },
+    ]);
+    expect(activeTab).toMatchObject({ noteId: 'n1' });
+    expect(Object.keys(state.drafts)).toEqual(['note:personal:n1', 'draft:d1', 'note:team:a:b']);
+  });
+
+  it('moves text that was stored with the tabs, which keep it until it is on disk', async () => {
+    const tabId = storeOldWorkspace('Saved before');
+    const before = stored();
+    const main = createMainProcess();
+    main.flush.mockResolvedValue(false);
+    const notes = connect(main);
+    const page = renderHook(() => useNoteWorkspaceTabs('home', false, { notes }));
+    await act(async () => {});
+    expect(page.result.current.activeTab).toMatchObject({ tabId });
+    expect(main.unsaved()).toMatchObject([{ key: key('home'), text: 'Saved before', details: base }]);
+    act(() => { page.result.current.flush(); });
+    expect(storedText()).toEqual(['Saved before']);
+
+    main.flush.mockResolvedValue(true);
+    await act(async () => { expect(await page.result.current.retryBackup()).toBe(true); });
+    expect(storedText()).toEqual([]);
+    expect(JSON.parse(window.localStorage.getItem('hackdesk_note_workspace_before_move_v1:home')!)).toEqual(before);
+    expect(Object.keys(stored().tabs)).toEqual([tabId]);
+  });
+
+  it('keeps both texts when the stored tabs have another one than the main process', async () => {
+    storeOldWorkspace('Saved before');
+    const page = openWindow('home', [{ id: 'a', key: key('home'), text: 'Saved since', details: base }]);
+    await act(async () => {});
+    expect(Object.values(page.workspace.state.drafts).map(({ content }) => content).sort()).toEqual(['Saved before', 'Saved since']);
+    expect(page.unsaved().map(({ text }) => text).sort()).toEqual(['Saved before', 'Saved since']);
+    expect(page.workspace.state.drafts['note:personal:n1'].content).toBe('Saved since');
+    expect(storedText()).toEqual([]);
+    page.close();
+    const next = openWindow('home', page.unsaved());
+    expect(Object.values(next.workspace.state.tabs)).toHaveLength(2);
+  });
+
+  it('takes a Quick Hack draft only once it is on disk', async () => {
+    const page = openWindow();
+    page.flush.mockResolvedValueOnce(false);
+    await act(() => expect(page.workspace.openRecoverableDraftNote({ content: 'Popup' })).rejects.toThrow('Your text is still here'));
+    expect([page.unsaved(), page.workspace.state.tabs]).toEqual([[], {}]);
+
+    page.flush.mockImplementationOnce(async () => {
+      expect(page.unsaved()).toMatchObject([{ text: 'Popup' }]);
+      expect(page.workspace.state.tabs).toEqual({});
+      return true;
+    });
+    await act(() => page.workspace.openRecoverableDraftNote({ content: 'Popup' }));
+    expect(Object.values(page.workspace.state.drafts)).toMatchObject([{ content: 'Popup' }]);
+    expect(page.unsaved()).toMatchObject([{ text: 'Popup', windows: 1 }]);
+  });
+
+  it('tells in which workspace text could not be written', () => {
+    const page = openWindow();
+    act(() => page.workspace.openNote(note));
+    act(() => page.workspace.updateDraft(page.workspace.activeTab!.tabId, { ...base, content: 'Saved here' }));
+    const failed = () => [page.workspace.backupFailed, page.workspace.backupFailedInCurrentWorkspace, page.workspace.backupFailedInOtherWorkspace];
+    expect(failed()).toEqual([false, false, false]);
+    act(() => page.setNotKept(page.unsaved().map(({ id }) => id)));
+    expect(failed()).toEqual([true, true, false]);
+    page.rerender({ scope: 'away' });
+    expect(failed()).toEqual([true, false, true]);
+    act(() => page.setNotKept([]));
+    expect(failed()).toEqual([false, false, false]);
+  });
+
+  it('needs no room for the tabs to keep the text, and keeps both without a main process', async () => {
+    const main = createMainProcess();
+    vi.mocked(main.api.unsavedNotes!.send).mockRejectedValue(new Error('No handler'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const notes = connect(main);
+    expect(notes.getState().isReady).toBe(false);
+    await act(async () => {});
+    expect(notes.getState().isReady).toBe(true);
+    const alone = renderHook(() => useNoteWorkspaceTabs('home', false, { notes }));
+    act(() => alone.result.current.openDraftNote({ content: 'One' }));
+    alone.unmount();
+    expect(storedText()).toEqual(['One']);
+    error.mockRestore();
+
+    window.localStorage.clear();
+    const page = openWindow();
+    act(() => page.workspace.openDraftNote({ content: 'Two' }));
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Full', 'QuotaExceededError'); });
+    act(() => { expect(page.workspace.flush()).toBe(true); });
+    expect(page.workspace.backupFailed).toBe(false);
+    full.mockRestore();
+  });
+
+  it('copies the unsaved text along when the tabs of a workspace become those of another one', () => {
+    const { tabs, tabId } = openTab('personal');
+    storeWorkspace(tabs);
+    const main = createMainProcess([{ id: 'a', key: key('personal'), text: 'Saved here', details: base }]);
+    const notes = connect(main);
+    migrateAccountWorkspaceStorage(window.localStorage, 'acct', notes);
+    expect(stored('personal@acct').drafts).toEqual({ [tabId]: { ...base, content: 'Saved here' } });
+    storeWorkspace({ ...tabs, scopeKey: 'local:a' });
+    main.other({ type: 'open', id: 'b', key: key('local:a'), text: 'Saved there', details: base });
+    seedLocalWorkspaceStorage(window.localStorage, 'local-workspace:set', 'local:a', notes);
+    expect(stored('local-workspace:set').drafts).toEqual({ [tabId]: { ...base, content: 'Saved there' } });
   });
 });

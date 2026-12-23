@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
-import type { HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
+import type { NoteSummary } from '@/lib/electron-api';
 
 import type { PaneDirection } from './pane-layout';
 
@@ -33,7 +33,6 @@ import {
   openNoteTab,
   openNoteAtDropTarget,
   type NoteDropTarget,
-  readNoteWorkspaceLayoutStorage,
   reopenLastClosedTab,
   reorderNoteTab,
   resizeNoteSplit,
@@ -53,8 +52,6 @@ import {
   syncNoteTabSummary,
   updateNoteTabDraft,
   updateWorkspaceState,
-  writeNoteWorkspaceLayoutStorage,
-  hasNoteWorkspaceLayoutStorage,
   type NoteDocumentDraft,
   type NoteIdentity,
   type NoteWorkspaceState,
@@ -63,36 +60,39 @@ import {
   type SavedNoteDocument,
 } from './note-workspace';
 import { INITIAL_DRAFT_SCOPE_KEY, mergeInitialDrafts } from './initial-draft-workspace';
-import { useUnsavedNotes, type SavedInWindow } from './useUnsavedNotes';
+import type { UnsavedNotesConnection } from './unsaved-notes-connection';
+import { getDocumentKey, useUnsavedNotes, type SavedInWindow } from './useUnsavedNotes';
+import { finishMove, parseDocumentKey, readWorkspace, writeWorkspace } from './workspace-storage';
 
 /** A save can answer without the text it wrote. */
 function withContent(note: NoteSummary, { content }: NoteDocumentDraft): NoteSummary {
   return { ...note, content: (note as { content?: string }).content ?? content } as NoteSummary;
 }
 
-function readInitialState(scopeKey: string | null, initializeDraft = false) {
-  const state = !scopeKey || typeof window === 'undefined'
-    ? createEmptyNoteWorkspaceState(scopeKey ?? '')
-    : readNoteWorkspaceLayoutStorage(window.localStorage, scopeKey);
-  return scopeKey && initializeDraft && typeof window !== 'undefined' && !hasNoteWorkspaceLayoutStorage(window.localStorage, scopeKey)
-    ? openDraftNoteTab(state) : state;
+function readInitialState(notes: UnsavedNotesConnection | null, scopeKey: string | null, initializeDraft = false) {
+  const empty = createEmptyNoteWorkspaceState(scopeKey ?? '');
+  if (!scopeKey) return empty;
+  return readWorkspace(notes, scopeKey) ?? (initializeDraft ? openDraftNoteTab(empty) : empty);
 }
 
-export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = false, { api, onSavedElsewhere, onDiscardedElsewhere }: {
-  /** Shares unsaved text with the other windows. */
-  api?: HackDeskElectronAPI;
+const NONE: readonly string[] = [];
+const noSubscription = () => () => undefined;
+
+export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = false, { notes = null, onSavedElsewhere, onDiscardedElsewhere }: {
+  /** Keeps unsaved text in the main process, which shares it with the other windows. */
+  notes?: UnsavedNotesConnection | null;
   onSavedElsewhere?: (saved: SavedInWindow) => void;
   onDiscardedElsewhere?: (note: NoteIdentity, content: string) => void;
 } = {}) {
-  const [state, updateState] = useReducer(updateWorkspaceState, null, () => readInitialState(scopeKey, initializeDraft));
+  const [state, updateState] = useReducer(updateWorkspaceState, null, () => readInitialState(notes, scopeKey, initializeDraft));
   const stateRef = useRef(state);
   const [statesByScope, setStatesByScope] = useState<Record<string, NoteWorkspaceState>>({});
   // Scopes whose latest in-memory state could not be written. Their drafts stay
   // in memory only, so the UI must not claim they are backed up.
   const [backupFailedScopes, setBackupFailedScopes] = useState<ReadonlySet<string>>(() => new Set());
   const persist = useCallback((next: NoteWorkspaceState, { reportFailure = true } = {}) => {
-    if (!next.scopeKey || typeof window === 'undefined') return true;
-    const saved = writeNoteWorkspaceLayoutStorage(window.localStorage, next);
+    if (!next.scopeKey) return true;
+    const saved = writeWorkspace(notes, next);
     if (!saved && !reportFailure) return false;
     setBackupFailedScopes((current) => {
       if (saved !== current.has(next.scopeKey)) return current;
@@ -102,13 +102,13 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
       return updated;
     });
     return saved;
-  }, []);
+  }, [notes]);
   const flush = useCallback(() => persist(stateRef.current), [persist]);
 
   // Update this hook's state before children commit, without mutating refs during render.
   if (state.scopeKey !== (scopeKey ?? '')) {
     if (state.scopeKey) setStatesByScope({ ...statesByScope, [state.scopeKey]: state });
-    updateState(() => (scopeKey && statesByScope[scopeKey]) || readInitialState(scopeKey, initializeDraft));
+    updateState(() => (scopeKey && statesByScope[scopeKey]) || readInitialState(notes, scopeKey, initializeDraft));
   }
   // Draft tabs transferInitialDrafts moved out. A commit can still show them: React renders an update
   // queued before the move, such as focusing the editor, on its own and ahead of the move.
@@ -123,7 +123,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   }, [state]);
 
   useEffect(() => {
-    if (!scopeKey || typeof window === 'undefined') return;
+    if (!scopeKey) return;
     const timeout = window.setTimeout(flush, 250);
     window.addEventListener('pagehide', flush);
     return () => {
@@ -132,15 +132,6 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     };
   }, [state, scopeKey, flush]);
 
-  const retryBackup = useCallback(() => {
-    let saved = flush();
-    for (const key of backupFailedScopes) {
-      const savedState = key === stateRef.current.scopeKey ? undefined : statesByScope[key];
-      if (savedState) saved = persist(savedState) && saved;
-    }
-    return saved;
-  }, [backupFailedScopes, flush, persist, statesByScope]);
-
   const statesByScopeRef = useRef(statesByScope);
   useLayoutEffect(() => { statesByScopeRef.current = statesByScope; }, [statesByScope]);
   // Latest committed state of any workspace, for work that finishes after switching.
@@ -148,10 +139,33 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     stateRef.current.scopeKey === key ? stateRef.current : statesByScopeRef.current[key] ?? null
   ), []);
 
+  // Unsaved text that was stored with the tabs of a workspace has just been given to the main process.
+  const moveStoredDrafts = useCallback(async () => {
+    if (!notes) return;
+    for (const key of await finishMove(notes)) {
+      const workspace = getWorkspaceSnapshot(key);
+      if (workspace) persist(workspace);
+    }
+  }, [getWorkspaceSnapshot, notes, persist]);
+  useEffect(() => { void moveStoredDrafts(); }, [moveStoredDrafts, scopeKey, statesByScope]);
+
+  const notKept = useSyncExternalStore(notes?.subscribe ?? noSubscription, () => notes?.getState().notKept ?? NONE);
+  const failedScopes = useMemo(() => new Set([...backupFailedScopes, ...notKept.map((key) => parseDocumentKey(key)[0])]), [backupFailedScopes, notKept]);
+  const retryBackup = useCallback(async () => {
+    let saved = flush();
+    for (const key of backupFailedScopes) {
+      const savedState = key === stateRef.current.scopeKey ? undefined : statesByScope[key];
+      if (savedState) saved = persist(savedState) && saved;
+    }
+    if (notes && !(await notes.flush())) return false;
+    await moveStoredDrafts();
+    return saved;
+  }, [backupFailedScopes, flush, moveStoredDrafts, notes, persist, statesByScope]);
+
   const transferInitialDrafts = useCallback((targetKey: string, selectedTabId?: string | null) => {
     const source = stateRef.current;
     if (source.scopeKey !== INITIAL_DRAFT_SCOPE_KEY) return;
-    const target = getWorkspaceSnapshot(targetKey) ?? readInitialState(targetKey);
+    const target = getWorkspaceSnapshot(targetKey) ?? readInitialState(notes, targetKey);
     const next = mergeInitialDrafts(source, target, selectedTabId);
     const empty = createEmptyNoteWorkspaceState(INITIAL_DRAFT_SCOPE_KEY);
     // Preserve the last input before copying; never clear the source before the target is backed up.
@@ -163,7 +177,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     updateState(() => empty);
     statesByScopeRef.current = { ...statesByScopeRef.current, [targetKey]: next };
     setStatesByScope(statesByScopeRef.current);
-  }, [getWorkspaceSnapshot, persist]);
+  }, [getWorkspaceSnapshot, notes, persist]);
 
   const updateWorkspace = useCallback((key: string | null, update: (current: NoteWorkspaceState) => NoteWorkspaceState) => {
     if (!key) return;
@@ -173,16 +187,16 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     }
     // An operation finished while another workspace is visible: keep its result and back it up now,
     // so returning or restarting sees it. The ref moves at once, so updates in one tick chain.
-    const next = update(statesByScopeRef.current[key] ?? readInitialState(key));
+    const next = update(statesByScopeRef.current[key] ?? readInitialState(notes, key));
     statesByScopeRef.current = { ...statesByScopeRef.current, [key]: next };
     setStatesByScope(statesByScopeRef.current);
     persist(next);
-  }, [persist]);
+  }, [notes, persist]);
 
   const workspaces = useMemo(() => [
     ...Object.entries(statesByScope).filter(([key]) => key !== state.scopeKey).map(([, workspace]) => workspace), state,
   ], [state, statesByScope]);
-  const { shareSave, shareDiscard, isOpenElsewhere } = useUnsavedNotes({ api, workspaces, updateWorkspace, onSavedElsewhere, onDiscardedElsewhere });
+  const { shareSave, shareDiscard, isOpenElsewhere } = useUnsavedNotes({ notes, workspaces, updateWorkspace, onSavedElsewhere, onDiscardedElsewhere });
 
   const activeTab = useMemo(() => getActiveTab(state), [state]);
   const visibleActiveTabs = useMemo(() => getVisibleActiveTabs(state), [state]);
@@ -227,15 +241,30 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     updateState((current) => openDraftNoteTab(current, options));
   }, []);
 
-  const openRecoverableDraftNote = useCallback((options: OpenDraftNoteOptions) => {
-    if (!stateRef.current.scopeKey) throw new Error('Local Vault is still loading. Your text is still here.');
-    const next = openDraftNoteTab(stateRef.current, options);
+  const openRecoverableDraftNote = useCallback(async (options: OpenDraftNoteOptions) => {
+    const { scopeKey: key } = stateRef.current;
+    if (!key) throw new Error('Local Vault is still loading. Your text is still here.');
     // Quick Hack text is accepted only after it is backed up. On failure the
     // popup keeps it and the workspace, including its existing backup, is unchanged.
-    if (!persist(next, { reportFailure: false })) throw new Error('HackDesk could not back up this capture. Your text is still here.');
-    stateRef.current = next;
-    updateState(() => next);
-  }, [persist]);
+    const failure = 'HackDesk could not back up this capture. Your text is still here.';
+    // Runs once more when the text is on disk, and then makes the same tab.
+    const open = (current: NoteWorkspaceState) => openDraftNoteTab(current, options);
+    const next = updateWorkspaceState(stateRef.current, open);
+    if (!notes?.copy.isSharing) {
+      if (!persist(next, { reportFailure: false })) throw new Error(failure);
+      stateRef.current = next;
+      updateState(() => next);
+      return;
+    }
+    const tab = getActiveTab(next);
+    const documentKey = getDocumentKey(key, tab)!;
+    notes.copy.open(documentKey, getTabDraft(next, tab)!);
+    if (!(await notes.flush())) {
+      notes.copy.discard(documentKey);
+      throw new Error(failure);
+    }
+    updateWorkspace(key, (current) => updateWorkspaceState(current, open));
+  }, [notes, persist, updateWorkspace]);
 
   const materializeDraftNote = useCallback((draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) => {
     updateWorkspace(scopeKey, (current) => materializeDraftNoteTab(current, draftId, note, submittedDraft));
@@ -420,9 +449,9 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   return {
     state,
     flush,
-    backupFailed: backupFailedScopes.size > 0,
-    backupFailedInCurrentWorkspace: backupFailedScopes.has(state.scopeKey),
-    backupFailedInOtherWorkspace: [...backupFailedScopes].some((key) => key !== state.scopeKey),
+    backupFailed: failedScopes.size > 0,
+    backupFailedInCurrentWorkspace: failedScopes.has(state.scopeKey),
+    backupFailedInOtherWorkspace: [...failedScopes].some((key) => key !== state.scopeKey),
     retryBackup,
     activeTab,
     visibleActiveTabs,

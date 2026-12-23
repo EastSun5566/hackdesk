@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
+import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import {
   useHomeTestLifecycle,
   note,
@@ -124,6 +125,32 @@ describe('Home startup, onboarding and accounts', () => {
     expect(await screen.findByRole('dialog', { name: 'Save note' })).toBeInTheDocument();
     expect(api.hackmd.createNote).not.toHaveBeenCalled();
     expect(JSON.parse(localStorage.getItem('hackdesk_note_workspace:initial-drafts') ?? '{}').drafts).not.toEqual({});
+  });
+
+  it('waits for the unsaved notes, and starts with the draft that was kept', async () => {
+    const { api: { unsavedNotes } } = createMainProcess([
+      { id: 'a', key: JSON.stringify(['initial-drafts', 'draft:d1']), text: 'Kept draft', details: { title: 'Untitled' } },
+    ]);
+    let answer = () => {};
+    const ready = new Promise<void>((resolve) => { answer = resolve; });
+    const api = createApi({
+      unsavedNotes: { ...unsavedNotes!, send: vi.fn(async (request) => { await ready; await unsavedNotes!.send(request); }) },
+      settings: {
+        get: vi.fn(async () => createSafeSettings({
+          hasHackmdApiToken: false,
+          hackmdAccounts: { accounts: [], activeAccountId: null },
+          onboarding: { hackmdTokenSetupDeferred: false },
+          shouldShowHackmdOnboarding: true,
+        })),
+      },
+    });
+
+    renderHome(api);
+    expect(screen.getByTestId('home-loading')).toBeInTheDocument();
+    expect(api.settings.get).not.toHaveBeenCalled();
+    answer();
+    expect(await screen.findByTestId('hackmd-markdown-editor', {}, { timeout: 3000 })).toHaveTextContent('Kept draft');
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
   });
 
   it('connects the configured HackMD account on startup without leaving the local vault workspace', async () => {

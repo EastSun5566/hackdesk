@@ -6,6 +6,7 @@ import { defaultSettings } from '../../src/lib/settings';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
 import { definedEnvironment } from './fixtures/environment';
 import { killApp } from './fixtures/process';
+import { readUnsavedTexts } from './fixtures/unsaved-notes';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -63,7 +64,7 @@ test('retries a transient read and cancels a real upload request without losing 
     await expect(editor).not.toContainText('Uploading image');
     await expect(editor).toContainText('Unsaved edit');
     await expect(editor).toContainText('Later edit');
-    await expect.poll(() => page.evaluate(() => JSON.stringify(localStorage))).toContain('Later edit');
+    await expect.poll(async () => (await readUnsavedTexts(home)).some((text) => text.includes('Later edit'))).toBe(true);
     expect((await fixture()).note.content).toBe('Alpha body');
     expect((await fixture()).uploads).toBe(2);
 

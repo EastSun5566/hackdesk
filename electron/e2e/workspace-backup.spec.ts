@@ -1,10 +1,11 @@
 import { _electron as electron, expect, test } from '@playwright/test';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { killApp } from './fixtures/process';
+import { readUnsavedTexts, unsavedNotesFolder } from './fixtures/unsaved-notes';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -36,25 +37,17 @@ test('keeps drafts when workspace backup fails, rejects Quick Hack and clears af
     await quickCapture.getByLabel('Quick Hack note').fill('Backed up capture');
     await quickCapture.getByRole('button', { name: 'Capture' }).click();
     await expect(main.locator('.cm-content')).toContainText('Backed up capture');
-    const storageKey = await main.evaluate(async () => {
-      const snapshot = await window.hackdeskAPI!.localVault.getSnapshot();
-      return `hackdesk_note_workspace:local:${snapshot!.vaultId}`;
-    });
-    const readBackup = () => main.evaluate((key) => localStorage.getItem(key) ?? '', storageKey);
-    await expect.poll(readBackup).toContain('Backed up capture');
+    await expect.poll(() => readUnsavedTexts(home)).toEqual(['Backed up capture']);
 
-    // Simulate a full storage quota in the main window only.
-    await main.evaluate(() => {
-      const original = Storage.prototype.setItem;
-      (window as unknown as { restoreStorage: () => void }).restoreStorage = () => { Storage.prototype.setItem = original; };
-      Storage.prototype.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
-    });
+    // As when the disk is full: a file where the folder belongs refuses every write.
+    const folder = unsavedNotesFolder(home);
+    await rename(folder, `${folder}-aside`);
+    await writeFile(folder, '');
     await main.locator('.cm-content').click();
     await main.keyboard.press('End');
     await main.keyboard.type(' plus memory-only edit');
     const notice = main.getByRole('alert').filter({ hasText: 'Workspace backup failed' });
     await expect(notice).toBeVisible();
-    expect(await readBackup()).not.toContain('memory-only edit');
 
     await app.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/quick-capture'))?.show();
@@ -70,10 +63,10 @@ test('keeps drafts when workspace backup fails, rejects Quick Hack and clears af
 
     await notice.getByRole('button', { name: 'Retry backup' }).click();
     await expect(notice).toBeVisible();
-    await main.evaluate(() => (window as unknown as { restoreStorage: () => void }).restoreStorage());
+    await rm(folder);
     await notice.getByRole('button', { name: 'Retry backup' }).click();
     await expect(notice).toBeHidden();
-    await expect.poll(readBackup).toContain('memory-only edit');
+    expect(await readUnsavedTexts(home)).toEqual(['Backed up capture plus memory-only edit']);
   } finally {
     await killApp(app);
   }

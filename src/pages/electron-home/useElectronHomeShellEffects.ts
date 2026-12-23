@@ -43,7 +43,7 @@ export function getQuickCaptureDraftError(input: {
 export type ElectronHomeShellEffectsOptions = {
   api?: HackDeskElectronAPI;
   expandedFolderIds: Set<string>;
-  openQuickCaptureDraft: (content: string) => QuickCaptureDraftResult;
+  openQuickCaptureDraft: (content: string) => Promise<QuickCaptureDraftResult>;
   /** What the window shows, for a coding agent that asks through the agent bridge. */
   getAgentEditorSnapshot: () => AgentEditorSnapshot;
   /** Offers a coding agent's proposed text for an open tab to the user. */
@@ -81,9 +81,9 @@ export function useElectronHomeShellEffects({
 
   const heldCapturesRef = useRef<QuickCaptureCommand[]>([]);
   const loadedOnceRef = useRef(false);
-  const answerQuickCapture = useCallback((command: QuickCaptureCommand) => {
+  const answerQuickCapture = useCallback(async (command: QuickCaptureCommand) => {
     const result = command.expiresAt > Date.now()
-      ? openQuickCaptureDraft(command.content)
+      ? await openQuickCaptureDraft(command.content)
       : {
         accepted: false as const,
         error: 'Quick Hack did not reach HackDesk. Your text is still here.',
@@ -97,13 +97,13 @@ export function useElectronHomeShellEffects({
   useEffect(() => {
     if (!captureReady) return;
     loadedOnceRef.current = true;
-    for (const command of heldCapturesRef.current.splice(0)) answerQuickCapture(command);
+    for (const command of heldCapturesRef.current.splice(0)) void answerQuickCapture(command);
   }, [answerQuickCapture, captureReady]);
 
   useEffect(() => {
     return api?.app.onCommand((command) => {
       if (command.type === 'quick-capture:create-draft') {
-        if (captureReady || loadedOnceRef.current) answerQuickCapture(command);
+        if (captureReady || loadedOnceRef.current) void answerQuickCapture(command);
         else heldCapturesRef.current.push(command);
         return;
       }
@@ -152,9 +152,10 @@ export function useElectronHomeShellEffects({
           void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...shown });
           return;
         }
-        const result = openQuickCaptureDraft(command.content);
-        if (result.accepted) toast.info('A coding agent opened a new draft.');
-        void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...result });
+        void openQuickCaptureDraft(command.content).then((result) => {
+          if (result.accepted) toast.info('A coding agent opened a new draft.');
+          return api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...result });
+        });
         return;
       }
 

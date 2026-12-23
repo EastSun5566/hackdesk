@@ -109,8 +109,9 @@ test('a new note saved in one window becomes that note in the other', async ({ h
   await expect(page.getByRole('treeitem', { name: /^Alpha\b/ })).toBeVisible();
   await runCommand(page, 'New Note');
   await editor(page).fill('# Plan\n\nPlan body');
-  // The new window opens the tabs as they were last kept.
-  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...localStorage }))).toContain('Plan body');
+  // The new window opens the tabs as they were last stored.
+  await expect.poll(() => page.evaluate(() => Object.entries(localStorage)
+    .some(([key, value]) => key.startsWith('hackdesk_note_workspace:') && value.includes('"kind":"draft"')))).toBe(true);
   const second = await openSecondWindow(app, page);
   await expect(editor(second)).toContainText('Plan body');
   await typeAtEnd(second, ' two');

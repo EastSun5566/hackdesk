@@ -119,7 +119,7 @@ describe('Local Vault session', () => {
   it('flushes immediately, cancels old requests and ignores late responses and watcher events', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    act(() => { f.result.current.tabs.openRecoverableDraftNote({ content: 'Last A input' }); });
+    act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Last A input' }); });
     const delayed = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['readNote']>>>();
     vi.mocked(f.api.localVault.readNote).mockReturnValueOnce(delayed.promise);
     const oldApi = f.result.current.session.api!;
@@ -318,7 +318,7 @@ describe('Local Vault session', () => {
   it('keeps the workspace on cancel; blocks Quick Hack-style submission while choosing', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    act(() => { f.result.current.tabs.openRecoverableDraftNote({ content: 'Keep A' }); });
+    act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Keep A' }); });
     const state = f.result.current.tabs.state;
     const pending = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['choose']>>>();
     vi.mocked(f.api.localVault.choose).mockReturnValueOnce(pending.promise);
@@ -335,7 +335,7 @@ describe('Local Vault session', () => {
   it('preserves saved workspace after Forget and reconnecting to the same vault', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    act(() => { f.result.current.tabs.openRecoverableDraftNote({ content: 'Return to A' }); });
+    act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Return to A' }); });
     await act(async () => { await f.result.current.session.api!.localVault.disconnect(); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBeNull());
     vi.mocked(f.api.localVault.choose).mockResolvedValueOnce({ canceled: false, settings: settings('/tmp/A'), snapshot: snapshot('A') });

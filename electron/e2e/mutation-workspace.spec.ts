@@ -6,6 +6,7 @@ import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 import { killApp } from './fixtures/process';
+import { readUnsavedNotes } from './fixtures/unsaved-notes';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -108,7 +109,7 @@ for (const origin of ['personal', 'team-a']) {
       await app.evaluate(({ ipcMain }) => { ipcMain.emit('fixture:complete:team-b'); });
       await expect.poll(() => page.evaluate(() => localStorage.getItem('hackdesk_note_workspace:team:team-b'))).toContain('B untouched');
       await expect(page.getByRole('tab', { name: /^B untouched(?:, .+)?$/ })).toHaveCount(1);
-      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('hackdesk_note_workspace:team:team-b') ?? '{}').drafts)).toEqual({});
+      await expect.poll(async () => (await readUnsavedNotes(home)).filter(({ scopeKey }) => scopeKey === 'team:team-b')).toEqual([]);
       const destination = await page.evaluate(() => localStorage.getItem('hackdesk_note_workspace:team:team-b'));
       await app.evaluate(({ ipcMain }, owner) => { ipcMain.emit(`fixture:complete:${owner}`); }, origin);
       await expect.poll(() => page.evaluate((key) => localStorage.getItem(`hackdesk_note_workspace:${key}`), scopeKey)).toContain('origin-note');
@@ -122,10 +123,7 @@ for (const origin of ['personal', 'team-a']) {
       await editor.fill('# Origin even later');
       await switchWorkspace(page, 'Team B, private');
       await app.evaluate(({ ipcMain }, owner) => { ipcMain.emit(`fixture:complete:${owner}`); }, origin);
-      await expect.poll(() => page.evaluate((key) => {
-        const layout = JSON.parse(localStorage.getItem(`hackdesk_note_workspace:${key}`) ?? '{}');
-        return Object.values(layout.drafts ?? {}).map((draft) => (draft as { baseContent: string }).baseContent);
-      }, scopeKey)).toEqual(['# Origin later']);
+      await expect.poll(async () => (await readUnsavedNotes(home)).filter((note) => note.scopeKey === scopeKey).map(({ details }) => details.baseContent)).toEqual(['# Origin later']);
       await expect(editor).toContainText('B untouched');
       await page.reload();
       await switchWorkspace(page, originButton);

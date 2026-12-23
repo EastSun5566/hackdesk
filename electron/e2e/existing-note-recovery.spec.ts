@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 import { killApp } from './fixtures/process';
+import { readUnsavedNotes, readUnsavedTexts } from './fixtures/unsaved-notes';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
@@ -35,12 +36,8 @@ async function crash(app: ElectronApplication) {
   await killApp(app);
 }
 
-async function waitForDraft(page: Page, text: string) {
-  await expect.poll(() => page.evaluate((text) => {
-    return Object.keys(localStorage).filter((key) => key.startsWith('hackdesk_note_workspace:local:'))
-      .some((key) => Object.values(JSON.parse(localStorage.getItem(key) ?? '{}').drafts ?? {})
-        .some((draft) => (draft as { content: string }).content === text));
-  }, text)).toBe(true);
+async function waitForDraft(home: string, text: string) {
+  await expect.poll(() => readUnsavedTexts(home)).toContain(text);
 }
 
 async function readLocalLayout(page: Page) {
@@ -51,6 +48,9 @@ async function readLocalLayout(page: Page) {
 }
 
 async function flushDiskStorage(app: ElectronApplication, home: string, page: Page) {
+  // The window stores its tabs 250 ms after they change, later than the text is on disk.
+  const panes = await page.locator('[data-active-pane]').count();
+  await expect.poll(async () => (await readLocalLayout(page))?.panes.length).toBe(panes);
   // Flush Chromium's already-written DOM storage before simulating a process crash.
   await app.evaluate(({ BrowserWindow }) => {
     for (const window of BrowserWindow.getAllWindows()) window.webContents.session.flushStorageData();
@@ -75,7 +75,7 @@ test('restores an existing note edit, then removes recovery only after saving', 
   try {
     await expect(page.locator('.cm-content')).toContainText('Saved body');
     await page.locator('.cm-content').fill('Recovered body');
-    await waitForDraft(page, 'Recovered body');
+    await waitForDraft(home, 'Recovered body');
     await flushDiskStorage(app, home, page);
     await crash(app);
     ({ app, page } = await launch(home));
@@ -83,9 +83,7 @@ test('restores an existing note edit, then removes recovery only after saving', 
     await expect(page.getByText('File changed on disk. Your draft is still open.')).toHaveCount(0);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => readFile(join(vault, 'Original.md'), 'utf8').catch(() => null)).toBe('Recovered body');
-    await expect.poll(() => page.evaluate(() => Object.keys(localStorage)
-      .filter((key) => key.startsWith('hackdesk_note_workspace:local:'))
-      .flatMap((key) => Object.keys(JSON.parse(localStorage.getItem(key) ?? '{}').drafts ?? {})).length)).toBe(0);
+    await expect.poll(() => readUnsavedTexts(home)).toEqual([]);
     await flushDiskStorage(app, home, page);
     await crash(app);
     ({ app, page } = await launch(home));
@@ -100,7 +98,7 @@ test('keeps both versions after a disk change, rejects overwrite through both Sa
   try {
     await expect(page.locator('.cm-content')).toContainText('Saved body');
     await page.locator('.cm-content').fill('Recovered draft');
-    await waitForDraft(page, 'Recovered draft');
+    await waitForDraft(home, 'Recovered draft');
     await flushDiskStorage(app, home, page);
     await crash(app);
     await writeFile(join(vault, 'Original.md'), '# Original\n\nExternal edit');
@@ -123,7 +121,7 @@ test('keeps both versions after a disk change, rejects overwrite through both Sa
     await page.getByRole('button', { name: 'Save as copy', exact: true }).click();
     await expect.poll(() => readFile(join(vault, 'Original copy.md'), 'utf8').catch(() => null)).toBe('Recovered draft');
     expect(await readFile(join(vault, 'Original.md'), 'utf8')).toContain('External edit');
-    await waitForDraft(page, 'Recovered draft');
+    await waitForDraft(home, 'Recovered draft');
   } finally { await crash(app); }
 });
 
@@ -133,15 +131,13 @@ test('removes recovery when disk matches the draft and does not resurrect it on 
   try {
     await expect(page.locator('.cm-content')).toContainText('Saved body');
     await page.locator('.cm-content').fill('Matching body');
-    await waitForDraft(page, 'Matching body');
+    await waitForDraft(home, 'Matching body');
     await flushDiskStorage(app, home, page);
     await crash(app);
     await writeFile(join(vault, 'Original.md'), 'Matching body');
     ({ app, page } = await launch(home));
     await expect(page.locator('.cm-content')).toContainText('Matching body');
-    await expect.poll(() => page.evaluate(() => Object.keys(localStorage)
-      .filter((key) => key.startsWith('hackdesk_note_workspace:local:'))
-      .flatMap((key) => Object.keys(JSON.parse(localStorage.getItem(key) ?? '{}').drafts ?? {})).length)).toBe(0);
+    await expect.poll(() => readUnsavedTexts(home)).toEqual([]);
     await flushDiskStorage(app, home, page);
     await crash(app);
     await writeFile(join(vault, 'Original.md'), 'Later disk edit');
@@ -170,8 +166,8 @@ test('restores independent edits to two saved notes in dual panes', async () => 
     await page.getByRole('treeitem', { name: 'Second', exact: true }).click();
     await expect(page.locator('.cm-content').last()).toContainText('Second saved body');
     await page.locator('.cm-content').last().fill('Right draft');
-    await waitForDraft(page, 'Left draft');
-    await waitForDraft(page, 'Right draft');
+    await waitForDraft(home, 'Left draft');
+    await waitForDraft(home, 'Right draft');
     await flushDiskStorage(app, home, page);
     await crash(app);
     ({ app, page } = await launch(home));
@@ -202,7 +198,7 @@ test('shares one text between two panes of a note, through typing, a crash, clos
     await editors.last().focus();
     await page.keyboard.type(' again');
     const text = 'Left # Original\n\nSaved body right again';
-    await waitForDraft(page, text);
+    await waitForDraft(home, text);
     await expect(editors.first()).toContainText('Saved body right again');
     await expect(editors.last()).toContainText('Left # Original');
 
@@ -222,7 +218,7 @@ test('shares one text between two panes of a note, through typing, a crash, clos
 
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => readFile(join(vault, 'Original.md'), 'utf8')).toBe(text);
-    await expect.poll(async () => Object.keys((await readLocalLayout(page))?.drafts ?? {}).length).toBe(0);
+    await expect.poll(() => readUnsavedTexts(home)).toEqual([]);
   } finally { await crash(app); }
 });
 
@@ -234,11 +230,11 @@ test('keeps an edited tab through external rename, move, save and restart withou
     await page.getByRole('treeitem', { name: 'Original', exact: true }).click();
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('hackdesk_electron_recent_notes') ?? '[]')[0]?.shortId)).toBe('Original.md');
     await page.locator('.cm-content').fill('Draft after move');
-    await waitForDraft(page, 'Draft after move');
+    await waitForDraft(home, 'Draft after move');
     const original = await readLocalLayout(page);
     const [tabId] = Object.keys(original.tabs);
     const noteId = original.tabs[tabId].noteId;
-    const revision = original.drafts[tabId].baseRevision;
+    const [{ details: { baseRevision } }] = await readUnsavedNotes(home);
     await rename(join(vault, 'Original.md'), join(vault, 'Renamed.md'));
     await expect(page.getByRole('tab', { name: /^Renamed(?:, .+)?$/ })).toBeVisible();
     await expect(page.locator('.cm-content')).toContainText('Draft after move');
@@ -248,11 +244,11 @@ test('keeps an edited tab through external rename, move, save and restart withou
     const moved = await readLocalLayout(page);
     expect(Object.keys(moved.tabs)).toEqual([tabId]);
     expect(moved.tabs[tabId].noteId).toBe(noteId);
-    expect(moved.drafts[tabId]).toMatchObject({ title: 'Renamed', baseTitle: 'Renamed', content: 'Draft after move', baseRevision: revision });
+    await expect.poll(() => readUnsavedNotes(home)).toMatchObject([{ text: 'Draft after move', details: { title: 'Renamed', baseTitle: 'Renamed', baseRevision } }]);
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('hackdesk_electron_recent_notes') ?? '[]')[0]?.shortId)).toBe('Folder/Renamed.md');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect.poll(() => readFile(join(vault, 'Folder', 'Renamed.md'), 'utf8')).toBe('Draft after move');
-    await expect.poll(async () => Object.keys((await readLocalLayout(page))?.drafts ?? {}).length).toBe(0);
+    await expect.poll(() => readUnsavedTexts(home)).toEqual([]);
     expect(JSON.parse(await readFile(join(vault, '.hackdesk', 'manifest.json'), 'utf8')).notes['Folder/Renamed.md'].id).toBe(noteId);
     await expect(readFile(join(vault, 'Original.md'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(readFile(join(vault, 'Renamed.md'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -275,7 +271,7 @@ test('recovers a draft after offline rename and old-path reuse without overwriti
   try {
     await expect(page.locator('.cm-content')).toContainText('Saved body');
     await page.locator('.cm-content').fill('My draft');
-    await waitForDraft(page, 'My draft');
+    await waitForDraft(home, 'My draft');
     const original = await readLocalLayout(page);
     const [tabId] = Object.keys(original.tabs);
     await flushDiskStorage(app, home, page);
@@ -285,7 +281,7 @@ test('recovers a draft after offline rename and old-path reuse without overwriti
     ({ app, page } = await launch(home));
     await expect(page.getByRole('tab', { name: /^External(?:, .+)?$/ })).toBeVisible();
     await expect(page.locator('.cm-content')).toContainText('My draft');
-    await expect.poll(async () => (await readLocalLayout(page))?.drafts[tabId]?.baseTitle).toBe('External');
+    await expect.poll(() => readUnsavedNotes(home)).toMatchObject([{ details: { baseTitle: 'External' } }]);
     expect((await readLocalLayout(page)).tabs[tabId].noteId).toBe(original.tabs[tabId].noteId);
     await expect(page.getByText('File changed on disk. Your draft is still open.')).toHaveCount(0);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
@@ -300,7 +296,7 @@ test('keeps a draft reachable after its original file is deleted, across restart
   try {
     await expect(page.locator('.cm-content')).toContainText('Saved body');
     await page.locator('.cm-content').fill('Unsaved edit');
-    await waitForDraft(page, 'Unsaved edit');
+    await waitForDraft(home, 'Unsaved edit');
     await rm(join(vault, 'Original.md'));
     const draft = page.getByRole('region', { name: 'Unsaved draft' });
     await expect(page.getByRole('alert').filter({ hasText: 'The original note is no longer available.' })).toBeVisible();
@@ -318,10 +314,7 @@ test('keeps a draft reachable after its original file is deleted, across restart
       const files = (await readdir(vault)).filter((file) => file.endsWith('.md'));
       return Promise.all(files.map((file) => readFile(join(vault, file), 'utf8')));
     }).toEqual(['Unsaved edit']);
-    // Layout persistence is debounced separately from writing the note file.
-    await expect.poll(async () => {
-      const layout = await readLocalLayout(page);
-      return Object.values(layout.drafts).map((draft) => (draft as { content: string }).content);
-    }).toEqual(['Unsaved edit']);
+    // The original note's tab still has its text.
+    await expect.poll(() => readUnsavedTexts(home)).toEqual(['Unsaved edit']);
   } finally { await crash(app); }
 });

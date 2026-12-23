@@ -14,6 +14,7 @@ import { getFolderStateStorageKey, getScopeStorageKey } from './repository';
 import { seedLocalWorkspaceStorage } from './local-workspace-storage';
 import { getLastWorkspaceScopeKey, migrateAccountWorkspaceStorage } from './account-workspace-storage';
 import { INITIAL_DRAFT_SCOPE_KEY } from './initial-draft-workspace';
+import type { UnsavedNotesConnection } from './unsaved-notes-connection';
 
 export const DEFAULT_WORKSPACE_SCOPE: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
 
@@ -27,6 +28,7 @@ export type WorkbenchWorkspaceStateOptions = {
   initialDrafts?: boolean;
   settingsReady?: boolean;
   manualEmptyWorkspaceRef: MutableRefObject<boolean>;
+  unsavedNotes?: UnsavedNotesConnection | null;
 };
 
 export type WorkbenchWorkspaceState = {
@@ -74,6 +76,7 @@ export function useWorkbenchWorkspaceState({
   initialDrafts = false,
   settingsReady = true,
   manualEmptyWorkspaceRef,
+  unsavedNotes = null,
 }: WorkbenchWorkspaceStateOptions): WorkbenchWorkspaceState {
   const [storedScope, setScopeState] = useState<WorkspaceScope>(() => initialWorkspaceScope);
   // Each account reopens the HackMD workspace it last showed. `undefined` until settings load; the
@@ -83,7 +86,7 @@ export function useWorkbenchWorkspaceState({
   if (settingsReady && scopeAccountId !== hackmdAccountId) {
     setScopeAccountId(hackmdAccountId);
     if (hackmdAccountId && typeof window !== 'undefined') {
-      migrateAccountWorkspaceStorage(window.localStorage, hackmdAccountId);
+      migrateAccountWorkspaceStorage(window.localStorage, hackmdAccountId, unsavedNotes);
       const keepWindowScope = scopeAccountId === undefined && hasWindowWorkspaceScope();
       if (storedScope.type !== 'local' && !keepWindowScope) {
         const remembered = readWorkspaceScopeStorage(
@@ -110,7 +113,7 @@ export function useWorkbenchWorkspaceState({
   const folderStateKey = !settingsReady ? null : initialDrafts ? INITIAL_DRAFT_SCOPE_KEY : getFolderStateStorageKey(scope, hackmdAccountId);
   // Seeded before the tabs read their scope, in the same render.
   if (scopeStorageKey && folderStateKey && scopeStorageKey !== folderStateKey && typeof window !== 'undefined') {
-    seedLocalWorkspaceStorage(window.localStorage, scopeStorageKey, folderStateKey);
+    seedLocalWorkspaceStorage(window.localStorage, scopeStorageKey, folderStateKey, unsavedNotes);
   }
   // Opening another folder of a set changes only this key: the tree state follows the folder,
   // while tabs and search stay with the set.

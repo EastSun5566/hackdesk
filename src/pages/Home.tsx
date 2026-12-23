@@ -18,7 +18,7 @@ import { useAskNotes } from './electron-home/useAskNotes';
 import { AskNotesDialog } from './electron-home/AskNotesDialog';
 import { toRecentNote, type InPlaceTarget } from './electron-home/useNoteLinkOpener';
 import { toast } from '@/components/ui/toast';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/components/theme-provider';
@@ -68,6 +68,9 @@ import { useDocumentCommands } from './electron-home/useDocumentCommands';
 import { useLocalDocumentRecovery } from './electron-home/useLocalDocumentRecovery';
 import { useRemoteDocumentRecovery } from './electron-home/useRemoteDocumentRecovery';
 import { useNoteWorkspaceTabs } from './electron-home/useNoteWorkspaceTabs';
+import { connectUnsavedNotes, type UnsavedNotesConnection } from './electron-home/unsaved-notes-connection';
+import { peekWorkspace } from './electron-home/workspace-storage';
+import { HomeFallback } from './HomeFallback';
 import { createClosedFolderDialogState, createClosedRenameFolderDialogState } from './electron-home/workbench-overlays';
 import { useWorkbenchOverlays } from './electron-home/useWorkbenchOverlays';
 import { OverlayStoreProvider } from './electron-home/WorkbenchOverlaysContext';
@@ -100,7 +103,7 @@ import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
-import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, readNoteWorkspaceLayoutStorage, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
+import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
 import { closedSyncKeys, draftSyncKey, EMPTY_SYNC_ACTIVITY, isSyncSaving, noteSyncKey, syncActivityReducer } from './electron-home/note-sync-activity';
 import { EMPTY_FOLDERS, EMPTY_NOTES, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
 import {
@@ -116,7 +119,16 @@ const EMPTY_VAULT_IDS: string[] = [];
 
 const showCommandPalette = () => runPluginCommand('hackdesk.palette.show');
 
+/** The workbench, once the main process has told which notes have unsaved text. */
 export function Home() {
+  const notes = connectUnsavedNotes(getDesktopAPI());
+  const isReady = useSyncExternalStore(notes?.subscribe ?? noSubscription, () => notes?.getState().isReady ?? true);
+  return isReady ? <Workbench unsavedNotes={notes} /> : <HomeFallback />;
+}
+
+const noSubscription = () => () => undefined;
+
+function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | null }) {
   const { presets, presetId, resolvedMode, setPresetId, setTheme, theme } = useTheme();
   const queryClient = useQueryClient();
   const rawApi = getDesktopAPI();
@@ -126,7 +138,7 @@ export function Home() {
   // command's own update can render first (TanStack Query's mutation state renders synchronously),
   // running the driver again before a dispatched step reaches React, which would repeat the step.
   const [startupStore] = useState(() => createStartupStore(createStartupState(
-    Object.keys(readNoteWorkspaceLayoutStorage(window.localStorage, INITIAL_DRAFT_SCOPE_KEY).tabs).length > 0,
+    Object.keys(peekWorkspace(unsavedNotes, INITIAL_DRAFT_SCOPE_KEY)?.tabs ?? {}).length > 0,
   )));
   // React state follows the store, so a step renders together with the state updates it comes with
   // (moving the drafts also switches the scope). A useSyncExternalStore read would render the step on
@@ -169,6 +181,7 @@ export function Home() {
     initialDrafts: usingInitialDrafts,
     settingsReady,
     manualEmptyWorkspaceRef: selectionRefs.manualEmptyWorkspaceRef,
+    unsavedNotes,
   });
   const {
     expandedFolderIds,
@@ -206,7 +219,7 @@ export function Home() {
     toggleNavigatorCollapsed();
   }, [expandNavigator, hackMode, overlayControls, toggleNavigatorCollapsed]);
   const noteWorkspace = useNoteWorkspaceTabs(scopeStorageKey, usingInitialDrafts && settingsQuery.data?.shouldShowHackmdOnboarding === true, {
-    api: rawApi,
+    notes: unsavedNotes,
     onSavedElsewhere: ({ scopeKey, note, identity = note }) => {
       cacheSavedNote(queryClient, scopeKey === scopeStorageKey ? scope : null, note, identity);
       clearSaveFailure(identity);
@@ -1107,7 +1120,7 @@ export function Home() {
     openTabs: noteWorkspace.state.tabs,
   });
 
-  const openQuickCaptureDraft = useCallback((content: string): QuickCaptureDraftResult => {
+  const openQuickCaptureDraft = useCallback(async (content: string): Promise<QuickCaptureDraftResult> => {
     if (!content.trim()) {
       return { accepted: false, error: 'Write something before capturing.' };
     }
@@ -1123,7 +1136,7 @@ export function Home() {
     }
 
     try {
-      noteWorkspace.openRecoverableDraftNote({ content });
+      await noteWorkspace.openRecoverableDraftNote({ content });
     } catch (error) {
       return { accepted: false, error: error instanceof Error ? error.message : 'HackDesk could not save this capture. Your text is still here.' };
     }
