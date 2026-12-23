@@ -1,7 +1,7 @@
 import type { ElectronSafeSettings } from '../../../src/lib/electron-api';
 import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
 import type { QuickCaptureSettings } from '../../../src/lib/settings';
-import { app, dialog, Notification, shell, type BrowserWindow } from 'electron';
+import { app, dialog, shell, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -17,6 +17,7 @@ import { refreshLinuxAutostart, wasOpenedAtLogin } from './login-item';
 import { preferSecretService, allowSystemKeyringInE2E } from './linux-password-store';
 import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
+import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
 import { getHackDeskRootPath } from './paths';
 import { locatePluginTools } from './plugins/plugin-tools';
@@ -181,25 +182,11 @@ const trayActions = {
   showQuickCaptureWindow: () => windowManager.showQuickCaptureWindow(),
 };
 
-// Held until clicked or closed: on Windows a notification nobody references can lose its click.
-let trayHintNotification: Notification | null = null;
-
 const showTrayHintOnce = createTrayHint({
   readSettings: async () => (await readStoredSettings()).quickCapture,
   markShown: () => updateStoredSettings({ quickCapture: { trayHintShown: true } }),
   notify: (title, body) => {
-    if (!Notification.isSupported()) return;
-    const notification = new Notification({ title, body });
-    const release = () => {
-      if (trayHintNotification === notification) trayHintNotification = null;
-    };
-    notification.on('click', () => {
-      release();
-      windowManager.showAndFocusMainWindow();
-    });
-    notification.on('close', release);
-    trayHintNotification = notification;
-    notification.show();
+    showNotification({ title, body, onClick: () => windowManager.showAndFocusMainWindow() });
   },
 });
 

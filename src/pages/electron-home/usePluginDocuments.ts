@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 import type { PluginDocument } from '@/core/plugin-api';
 import { parseResourceUri } from '@/core/resource-uri';
@@ -6,13 +6,13 @@ import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { getNoteResourceUri, getTabResourceUri, type LocalNoteLocation } from './agent-editor-snapshot';
-import { providePluginDocuments } from './plugins';
+import { providePluginDocuments, tellPluginsDocumentChanged } from './plugins';
 import { isDraftNoteTab, type NoteIdentity, type OpenNoteTab } from './note-workspace';
 import type { useWorkbenchDocuments } from './useWorkbenchDocuments';
 
 /**
- * Gives plugins the window's notes as `hd.documents` (RFC 0001, API v1). Returns a function that
- * names a note for them, or null when nothing says where it is.
+ * Gives plugins the window's notes as `hd.documents` (RFC 0001, API v1). Returns how they name a note
+ * or a tab, or null when nothing says where it is, and how they read one.
  */
 export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localSnapshots, workbenchDocuments }: {
   api?: HackDeskElectronAPI;
@@ -75,8 +75,25 @@ export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localS
     throw new Error(`There is no note at ${uri}.`);
   }
 
-  // Every render, so a plugin always reads what the window shows now.
-  useLayoutEffect(() => providePluginDocuments({ active: () => activeTab && readTab(activeTab), open }));
+  /** The same object while nothing in it changes, so a component can use it as `useSyncExternalStore` needs. */
+  const lastActive = useRef<PluginDocument | null>(null);
+  function active() {
+    const last = lastActive.current;
+    const now = activeTab && readTab(activeTab);
+    if (now?.uri !== last?.uri || now?.title !== last?.title || now?.text !== last?.text) lastActive.current = now;
+    return lastActive.current;
+  }
 
-  return getNoteUri;
+  // Every render, so a plugin always reads what the window shows now.
+  useLayoutEffect(() => providePluginDocuments({ active, open }));
+
+  const told = useRef<PluginDocument | null>(null);
+  useEffect(() => {
+    const now = active();
+    if (now === told.current) return;
+    told.current = now;
+    tellPluginsDocumentChanged();
+  });
+
+  return { getNoteUri, getTabUri: (tab: OpenNoteTab) => getTabResourceUri(tab, locateNote), readNote: open };
 }

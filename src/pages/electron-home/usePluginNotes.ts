@@ -1,56 +1,115 @@
-import { useLayoutEffect } from 'react';
+import { useEffect, useLayoutEffect, useMemo } from 'react';
 
-import type { LinkingNote } from '@/core/plugin-api-proposed';
-import { formatResourceUri } from '@/core/resource-uri';
-import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
+import type { PluginDocument, PluginNote } from '@/core/plugin-api';
+import { formatResourceUri, parseResourceUri } from '@/core/resource-uri';
+import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
+import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { NoteBacklinksInput, NoteLinkTarget } from '@/lib/note-index';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { providePluginNotes } from './plugins';
+import { providePluginNotes, tellPluginsNotesChanged } from './plugins';
 import { getLocalImageContext, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
-import type { OpenNoteTab } from './note-workspace';
-import { toRecentNote, type OpenNoteTarget } from './useNoteLinkOpener';
+import type { NoteIdentity, NoteWorkspaceState, OpenNoteTab } from './note-workspace';
+import type { OpenNoteTarget } from './useNoteLinkOpener';
 
-/** The resource URI of a loaded note; null for a Local Vault note that doesn't say where it is. */
-export function getDocumentUri(document: DocumentSummary) {
-  if (document.teamPath !== LOCAL_VAULT_TEAM_PATH) {
-    return formatResourceUri({ scheme: 'hackmd', noteId: document.id, teamPath: document.teamPath });
+/** The resource URI of a listed or loaded note; null for a Local Vault note that doesn't say where it is. */
+export function getDocumentUri(note: NoteSummary | DocumentSummary) {
+  if (note.teamPath !== LOCAL_VAULT_TEAM_PATH) {
+    return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.teamPath });
   }
-  const local = getLocalImageContext(document);
+  const local = getLocalImageContext(note);
   return local && formatResourceUri({ scheme: 'vault', vaultId: local.vaultId, path: local.relativePath });
 }
 
-/** What other notes' links to `document` are matched against. */
-function getBacklinksTarget(document: DocumentSummary): NoteBacklinksInput['target'] {
-  const local = getLocalImageContext(document);
-  if (local) return { source: 'local', vaultId: local.vaultId, noteId: document.id };
-  const { id, shortId, permalink, userPath, teamPath } = document;
+/** What other notes' links to `note` are matched against. */
+function getBacklinksTarget(note: NoteSummary | DocumentSummary): NoteBacklinksInput['target'] {
+  const local = getLocalImageContext(note);
+  if (local) return { source: 'local', vaultId: local.vaultId, noteId: note.id };
+  const { id, shortId, permalink, userPath, teamPath } = note;
   return { source: 'hackmd', id, shortId, permalink, userPath, teamPath };
 }
 
-function toLinkingNote(note: NoteLinkTarget, openNoteTarget: OpenNoteTarget): LinkingNote {
-  const place = note.kind === 'local' ? note.vaultId : note.teamPath;
-  return {
-    id: JSON.stringify([note.kind, place, note.noteId]),
-    title: note.title,
-    workspace: note.kind === 'local' ? 'Local Vault' : note.teamPath ? `Team: ${note.teamPath}` : 'My Workspace',
-    open: () => openNoteTarget(toRecentNote(note)),
+const nameWorkspace = (teamPath: string | null) => (
+  teamPath === LOCAL_VAULT_TEAM_PATH ? 'Local Vault' : teamPath ? `Team: ${teamPath}` : 'My Workspace'
+);
+
+const toRecent = (noteId: string, teamPath: string | null, title: string): ElectronRecentNote => (
+  { noteId, teamPath, title, shortId: noteId, lastOpenedAtMillis: Date.now() }
+);
+
+/** Names the notes on the first use, as most windows have no plugin that asks. */
+function listLater(listed: readonly NoteSummary[]) {
+  let made: { byUri: Map<string, NoteSummary>; notes: PluginNote[] } | null = null;
+  return () => {
+    if (made) return made;
+    const byUri = new Map<string, NoteSummary>();
+    for (const note of listed) {
+      const uri = getDocumentUri(note);
+      if (uri) byUri.set(uri, note);
+    }
+    made = {
+      byUri,
+      notes: [...byUri].map(([uri, { title, teamPath }]) => ({ uri, title, workspace: nameWorkspace(teamPath) })),
+    };
+    return made;
   };
 }
 
-/** Gives plugins what HackDesk knows about how the window's notes link, as `hd.proposed.notes`. */
-export function usePluginNotes({ api, tabs, getTabDocument, openNoteTarget }: {
+/** Gives plugins the notes of the window's workspace and how they link, as `hd.notes` (RFC 0001, API v1). */
+export function usePluginNotes({ api, listed, localSnapshots, workspace, getNoteUri, getTabUri, getTabDocument, readNote, openNoteTarget, selectTab }: {
   api?: HackDeskElectronAPI;
-  tabs: Record<string, OpenNoteTab>;
+  /** The notes of the workspace on screen. */
+  listed: readonly NoteSummary[];
+  /** The Local Vault folders HackDesk has read. */
+  localSnapshots: readonly Pick<LocalVaultSnapshot, 'vaultId' | 'notes'>[];
+  workspace: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'>;
+  getNoteUri: (note: NoteIdentity) => string | null;
+  getTabUri: (tab: OpenNoteTab) => string | null;
+  readNote: (uri: string) => Promise<PluginDocument>;
   getTabDocument: (tab: OpenNoteTab) => DocumentSummary | undefined;
   openNoteTarget: OpenNoteTarget;
+  selectTab: (paneId: string, tabId: string) => void;
 }) {
+  const list = useMemo(() => listLater(listed), [listed]);
+
+  /** Local Vault notes that are gone, or in a folder that isn't open, have no URI and can't be shown. */
+  function toPluginNote(target: NoteLinkTarget): PluginNote[] {
+    const teamPath = target.kind === 'local' ? LOCAL_VAULT_TEAM_PATH : target.teamPath;
+    const uri = getNoteUri({ id: target.noteId, teamPath });
+    return uri ? [{ uri, title: target.title, workspace: nameWorkspace(teamPath) }] : [];
+  }
+
+  async function backlinks(uri: string) {
+    const open = Object.values(workspace.tabs).map(getTabDocument).find((document) => document && getDocumentUri(document) === uri);
+    const note = open ?? list().byUri.get(uri);
+    if (!api?.noteIndex || !note) throw new Error(`No open or listed note is at ${uri}.`);
+    const { notes } = await api.noteIndex.backlinks({ target: getBacklinksTarget(note) });
+    return notes.flatMap(toPluginNote);
+  }
+
+  async function show(uri: string) {
+    const note = list().byUri.get(uri);
+    if (note) {
+      openNoteTarget({ ...toRecent(note.id, note.teamPath, note.title), shortId: note.shortId, vaultId: getLocalImageContext(note)?.vaultId });
+      return;
+    }
+    // Such as a new note, or one whose file is gone.
+    const { activePaneId, panes, tabs } = workspace;
+    const shown = panes.flatMap(({ paneId, tabIds }) => tabIds.filter((tabId) => getTabUri(tabs[tabId]) === uri).map((tabId) => ({ paneId, tabId })));
+    const tab = shown.find(({ paneId }) => paneId === activePaneId) ?? shown[0];
+    if (tab) {
+      selectTab(tab.paneId, tab.tabId);
+      return;
+    }
+    // Reading it says whether there is one, and what it is called.
+    const { title } = await readNote(uri);
+    const ref = parseResourceUri(uri);
+    if (ref?.scheme === 'hackmd') openNoteTarget(toRecent(ref.noteId, ref.teamPath, title));
+    const file = ref?.scheme === 'vault' && localSnapshots.find(({ vaultId }) => vaultId === ref.vaultId)?.notes.find(({ relativePath }) => relativePath === ref.path);
+    if (file) openNoteTarget({ ...toRecent(file.id, LOCAL_VAULT_TEAM_PATH, title), vaultId: ref.vaultId });
+  }
+
   // Every render, so a plugin always reads what the window shows now.
-  useLayoutEffect(() => providePluginNotes({
-    backlinks: async (uri) => {
-      const document = Object.values(tabs).map(getTabDocument).find((candidate) => candidate && getDocumentUri(candidate) === uri);
-      if (!api?.noteIndex || !document) throw new Error(`No open note is at ${uri}.`);
-      const { notes } = await api.noteIndex.backlinks({ target: getBacklinksTarget(document) });
-      return notes.map((note) => toLinkingNote(note, openNoteTarget));
-    },
-  }));
+  useLayoutEffect(() => providePluginNotes({ list: () => list().notes, backlinks, show }));
+  useEffect(() => tellPluginsNotesChanged(), [list]);
 }

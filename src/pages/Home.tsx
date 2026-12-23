@@ -404,6 +404,8 @@ export function Home() {
     setWorkspaceScope,
   });
   const currentNotes = usingInitialDrafts ? EMPTY_NOTES : scope.type === 'local' ? localVault.currentNotes : remoteNotes;
+  /** The notes of every folder in the sidebar; `currentNotes` has the open folder's. */
+  const listedNotes = scope.type === 'local' && !usingInitialDrafts ? workspaceLocalNotes : currentNotes;
   const currentFolders = usingInitialDrafts ? EMPTY_FOLDERS : scope.type === 'local' ? localVault.currentFolders : remoteFolders;
   const currentFolderOrder = scope.type === 'local' ? undefined : remoteFolderOrder;
   const documentsByKey = scope.type === 'local' ? localVault.documentsByKey : remoteDocumentsByKey;
@@ -790,15 +792,16 @@ export function Home() {
     const found = owner?.notes.find((candidate) => candidate.id === noteId);
     return owner && found ? { vaultId: owner.vaultId, relativePath: found.relativePath } : null;
   }, [snapshotForLocalNote]);
-  const getNoteUri = usePluginDocuments({
+  const localSnapshots = useMemo(
+    () => (vaultSession.snapshot ? [vaultSession.snapshot, ...workspaceSnapshots] : workspaceSnapshots),
+    [vaultSession.snapshot, workspaceSnapshots],
+  );
+  const { getNoteUri, getTabUri, readNote } = usePluginDocuments({
     api,
     activeTab,
     tabs: noteWorkspace.state.tabs,
     findLocalNote,
-    localSnapshots: useMemo(
-      () => (vaultSession.snapshot ? [vaultSession.snapshot, ...workspaceSnapshots] : workspaceSnapshots),
-      [vaultSession.snapshot, workspaceSnapshots],
-    ),
+    localSnapshots,
     workbenchDocuments,
   });
   const handleExportNoteMarkdown = useCallback((target: NoteSummary) => {
@@ -836,6 +839,7 @@ export function Home() {
     switchWorkspaceScope,
   } = useHomeQuickOpen({
     localVaultId: vaultSession.vaultId,
+    listedNotes,
     displayScope,
     expandNavigator,
     focusNavigator: () => focusZone('navigator'),
@@ -857,9 +861,15 @@ export function Home() {
   });
   usePluginNotes({
     api,
-    tabs: noteWorkspace.state.tabs,
+    listed: listedNotes,
+    localSnapshots,
+    workspace: noteWorkspace.state,
+    getNoteUri,
+    getTabUri,
     getTabDocument: workbenchDocuments.getTabDocument,
+    readNote,
     openNoteTarget,
+    selectTab: noteWorkspace.selectTab,
   });
   const bookSession = useBookSession({
     document: selectedDocument,

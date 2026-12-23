@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { FolderSummary, NoteSummary } from '@/lib/electron-api';
@@ -7,6 +7,7 @@ import * as quickOpen from '@/lib/electron-quick-open';
 import * as noteFinder from '@/lib/electron-note-finder';
 
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { plugins } from './plugins';
 import { WorkbenchPicker, type WorkbenchPickerProps } from './WorkbenchPicker';
 
 const folder: FolderSummary = {
@@ -281,6 +282,19 @@ describe('WorkbenchPicker', () => {
   it('preselects the clicked folder when choosing a new note location', async () => {
     renderPicker({ selectedFolderId: 'folder-alpha', state: { mode: 'choose-note-folder', search: '' } });
     await waitFor(() => expect(screen.getByRole('option', { name: /Alpha Folder/ })).toHaveAttribute('aria-selected', 'true'));
+  });
+
+  it('shows the commands of a plugin that starts while the command palette is open', () => {
+    const items = () => plugins.manifests().flatMap(({ contributes }) => contributes.commands).filter(({ id }) => id.startsWith('acme.'));
+    renderPicker({
+      state: { mode: 'plugin', search: '', request: { id: 1, title: 'Command Palette', label: 'Search commands', empty: 'None', picked: false, items, pick: vi.fn() } },
+    });
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
+    const manifest = { id: 'acme.a', version: '1.0.0', api: '1', title: 'A', contributes: { commands: [{ id: 'acme.a.run', title: 'Run A' }] } };
+    act(() => plugins.add([{ folder: 'acme.a', builtIn: false, manifest }]));
+    expect(screen.getByRole('option', { name: 'Run A' })).toBeInTheDocument();
+    act(() => plugins.remove('acme.a'));
+    expect(screen.queryByRole('option')).not.toBeInTheDocument();
   });
 
   it('opens the picked note and closes', () => {

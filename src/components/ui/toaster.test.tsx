@@ -10,12 +10,12 @@ afterEach(() => {
 });
 
 describe('Toaster', () => {
-  it('places toast notifications in the bottom right corner', () => {
+  it('places toast notifications in the bottom right corner, above the status line', () => {
     render(<Toaster />);
 
     expect(screen.getByLabelText('Notifications')).toHaveClass(
       'right-4',
-      'bottom-[calc(env(safe-area-inset-bottom)+1rem)]',
+      'bottom-[calc(env(safe-area-inset-bottom)+3rem)]',
       'z-[70]',
     );
   });

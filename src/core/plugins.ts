@@ -268,8 +268,15 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
       if (!declared.some((entry) => entry.id === id)) throw new Error(`${id} is not declared in ${pluginId}'s plugin.json.`);
       run.components.set(id, component);
     };
-    const watchData = (kind: PluginDataKind) => (listener: () => void) => {
-      const stopWatching = data.onDidChange(pluginId, kind, () => listener());
+    /** Gives `watch` the plugin's listener, until the plugin stops. */
+    const listenTo = (watch: (listener: () => void) => () => void) => (listener: () => void) => {
+      const stopWatching = watch(() => {
+        try {
+          listener();
+        } catch (error) {
+          onError?.(run.source, error, false);
+        }
+      });
       const stop = () => {
         stopWatching();
         // A component watches and stops often.
@@ -278,8 +285,11 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
       onStopOf(run)(stop);
       return stop;
     };
+    const watchData = (kind: PluginDataKind) => listenTo((listener) => data.onDidChange(pluginId, kind, listener));
     return {
       ...services,
+      documents: { ...services.documents, onDidChange: listenTo(services.documents.onDidChange) },
+      notes: { ...services.notes, onDidChange: listenTo(services.notes.onDidChange) },
       get proposed() {
         if (!run.source.builtIn) throw new Error('hd.proposed may still change, so only built-in plugins can use it.');
         return { ...proposed, editors: { register: registerIn(run.editors) } };

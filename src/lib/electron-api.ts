@@ -779,6 +779,11 @@ export type HackDeskElectronAPI = {
     exportDebugLogs: () => Promise<string>;
     recordFatalRendererError: (error: FatalRendererError) => Promise<void>;
     writeClipboardText?: (text: string) => Promise<void>;
+    /**
+     * Tells the user something with a notification of the system. Resolves to false when a window of HackDesk
+     * is in front, or the system can't show one: the window then shows it itself.
+     */
+    notify?: (input: { title: string; body?: string }) => Promise<boolean>;
     saveTextFile: (input: SaveTextFileInput) => Promise<string | null>;
     openTextFile: (input: OpenTextFileInput) => Promise<OpenTextFileResult | null>;
     onCommand: (callback: (command: HackDeskCommandPaletteCommand) => void) => () => void;

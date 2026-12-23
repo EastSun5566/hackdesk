@@ -135,6 +135,7 @@ import { copyPluginTypes, type PluginTools } from './plugins/plugin-tools';
 import type { UserPluginsService } from './plugins/user-plugins';
 import type { WindowManager } from './window-manager';
 import { openTextFile, saveTextFile } from './app-file-dialog';
+import { createWindowNotifier, showNotification } from './notifications';
 import { checkForElectronUpdates } from './app-updater';
 import { getQuickCaptureShortcutStatus } from './global-shortcuts';
 import { getDesktopEntryStatus, setDesktopEntryInstalled } from './linux-desktop-entry';
@@ -187,6 +188,7 @@ import {
   quickCaptureSubmissionAckSchema,
   agentRequestAckSchema,
   agentProposalDecisionSchema,
+  notifyInputSchema,
   saveTextFileInputSchema,
   settingsUpdateSchema,
   themeSurfaceInputSchema,
@@ -219,7 +221,7 @@ export function registerIpcHandlers(
     | 'getMainWindow' | 'getMainWindows' | 'getMainWindowForWebContents' | 'getTargetWindow' | 'sendToAllMainWindows'
     | 'getWindowPresentationState' | 'getWindowPresentationStateForSender' | 'controlWindowForSender' | 'hideQuickCaptureWindow' | 'isTrustedIpcSender'
     | 'resolveQuickCaptureSubmission' | 'requestForAgent' | 'resolveAgentRequest' | 'setMenuShortcutsIgnored' | 'setThemeSurface' | 'setWindowTranslucency' | 'newMainWindow'
-    | 'submitQuickCapture' | 'getQuickCaptureState' | 'setQuickCapturePinned' | 'showPresentationWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
+    | 'submitQuickCapture' | 'getQuickCaptureState' | 'setQuickCapturePinned' | 'showPresentationWindow' | 'isMainWindowFocused' | 'showAndFocusMainWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
   >,
   options: {
     onSettingsUpdated?: (settings: Awaited<ReturnType<typeof updateStoredSettings>>) => void;
@@ -927,6 +929,13 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.appWriteClipboardText, (_event, text: string) => (
     clipboard.writeText(validateString(ELECTRON_CHANNELS.appWriteClipboardText, text))
+  ));
+  const notifyUser = createWindowNotifier({
+    isInFront: () => windowManager.isMainWindowFocused(),
+    show: (windowId, message) => showNotification({ ...message, onClick: () => windowManager.showAndFocusMainWindow(windowId) }),
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.appNotify, (event, input: unknown) => (
+    notifyUser(event.sender.id, validateIpcInput(ELECTRON_CHANNELS.appNotify, notifyInputSchema, input))
   ));
   ipcMain.handle(ELECTRON_CHANNELS.appSaveTextFile, (_event, input: SaveTextFileInput) => (
     saveTextFile(validateIpcInput(ELECTRON_CHANNELS.appSaveTextFile, saveTextFileInputSchema, input), windowManager.getTargetWindow())

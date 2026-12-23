@@ -61,7 +61,8 @@ export function Toaster() {
         <ToastPrimitive.Viewport
           aria-label="Notifications"
           className={cn(
-            'fixed bottom-[calc(env(safe-area-inset-bottom)+1rem)] right-4 flex w-[min(360px,calc(100vw-2rem))] max-w-full flex-col gap-2 outline-none',
+            // Above the status line, so a notification never covers what is clicked there.
+            'fixed bottom-[calc(env(safe-area-inset-bottom)+3rem)] right-4 flex w-[min(360px,calc(100vw-2rem))] max-w-full flex-col gap-2 outline-none',
             TOAST_LAYER_CLASS,
           )}
         >

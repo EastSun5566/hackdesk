@@ -4,8 +4,7 @@ import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
-import type { PluginApi, SlotComponent } from '@/core/plugin-api';
-import type { LinkingNote } from '@/core/plugin-api-proposed';
+import type { PluginApi, PluginNote, SlotComponent } from '@/core/plugin-api';
 import type { DocumentSummary } from '@/lib/electron-api';
 import { expectToolbarRovingFocus } from '@/test/accessibility-contracts';
 
@@ -16,9 +15,11 @@ import { NoteDetails } from './NoteDetails';
 let stopProviding: (() => void) | undefined;
 afterEach(() => stopProviding?.());
 
-function provideBacklinks(notes: LinkingNote[]) {
+const roadmap = (workspace: string): PluginNote => ({ uri: 'hackmd://note/a', title: 'Roadmap', workspace });
+
+function provideBacklinks(notes: PluginNote[], show = vi.fn(async (_uri: string) => undefined)) {
   const backlinks = vi.fn(async (_uri: string) => notes);
-  stopProviding = providePluginNotes({ backlinks });
+  stopProviding = providePluginNotes({ list: () => [], backlinks, show });
   return backlinks;
 }
 
@@ -174,13 +175,13 @@ describe('NoteDetails', () => {
 
 describe('Backlinks in Note Details', () => {
   it('lists the notes that link here, with their number, and opens them', async () => {
-    const open = vi.fn();
-    const backlinks = provideBacklinks([{ id: 'a', title: 'Roadmap', workspace: 'Team: team-a', open }]);
+    const show = vi.fn(async (_uri: string) => undefined);
+    const backlinks = provideBacklinks([roadmap('Team: team-a')], show);
     renderNoteDetails({ actions: { onRevealComment: vi.fn() } });
 
     const section = await screen.findByRole('region', { name: 'Backlinks' });
     fireEvent.click(await within(section).findByRole('button', { name: /^Roadmap\s*Team: team-a/ }));
-    expect(open).toHaveBeenCalledOnce();
+    expect(show).toHaveBeenCalledExactlyOnceWith('hackmd://note/a');
     expect(within(section).getByRole('heading', { name: 'Linked from · 1' })).toBeVisible();
     expect(sectionButtons()).toEqual([expect.stringMatching(/^Comments/), 'Backlinks (1)']);
     // Once: reporting the number must not start the search again.
@@ -188,7 +189,7 @@ describe('Backlinks in Note Details', () => {
   });
 
   it('searches again for another note, without the last one\'s number', async () => {
-    const backlinks = provideBacklinks([{ id: 'a', title: 'Roadmap', workspace: 'My Workspace', open: vi.fn() }]);
+    const backlinks = provideBacklinks([roadmap('My Workspace')]);
     const { rerenderWith } = renderNoteDetails();
     await screen.findByRole('button', { name: 'Backlinks (1)' });
 

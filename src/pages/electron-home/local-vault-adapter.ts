@@ -147,7 +147,7 @@ export function getLocalRevision(value: unknown): LocalRevision | null {
     : null;
 }
 
-export function getLocalImageContext(document: DocumentSummary | undefined): LocalImageContext | null {
+export function getLocalImageContext(document: Pick<NoteSummary, 'id' | 'teamPath'> | undefined): LocalImageContext | null {
   if (document?.teamPath !== LOCAL_VAULT_TEAM_PATH) return null;
   const local = document as Partial<LocalDocumentSummary>;
   return local.localVaultId && local.localRelativePath

@@ -23,6 +23,15 @@ export type PluginDocument = {
   text: string;
 };
 
+/** A note HackDesk knows of. Read its text with `hd.documents.open`. */
+export type PluginNote = {
+  /** Its resource URI, such as `hackmd://note/<id>`. */
+  uri: string;
+  title: string;
+  /** Where it is, for people: "My Workspace", "Team: design" or "Local Vault". */
+  workspace: string;
+};
+
 /** Puts `insert` where the text from `from` up to `to` is. Without `to` it only inserts, and without `insert` it only deletes. */
 export type TextEdit = { from: number; to?: number; insert?: string };
 
@@ -150,8 +159,13 @@ export type PluginApi = {
     run: (commandId: string, args?: unknown) => Promise<unknown>;
   };
   documents: {
-    /** The note in the active pane, or null when it shows none. */
+    /** The note in the active pane, or null when it shows none. The same object until something in it changes. */
     active: () => PluginDocument | null;
+    /**
+     * Calls `listener` when `active` gives something else: another note, or a new title or text, so on every
+     * key the user types. Returns a function that stops that.
+     */
+    onDidChange: (listener: () => void) => () => void;
     /** Reads a note by its URI, open or not. Fails when it can't be read. */
     open: (uri: string) => Promise<PluginDocument>;
   };
@@ -160,6 +174,19 @@ export type PluginApi = {
       /** Shows code fences of a language this plugin's `plugin.json` declares, while the cursor is not in them. */
       register: (language: string, render: FenceRenderer) => void;
     };
+  };
+  notes: {
+    /** The notes in the workspace the window shows. The same array until something in it changes. */
+    list: () => readonly PluginNote[];
+    /** Calls `listener` when `list` gives something else, such as after a note is deleted. Returns a function that stops that. */
+    onDidChange: (listener: () => void) => () => void;
+    /**
+     * The notes that link to a note that is open or in `list`. HackDesk finds them in the Local Vault and in
+     * the HackMD notes opened before.
+     */
+    backlinks: (uri: string) => Promise<PluginNote[]>;
+    /** Shows a note in a tab. Fails when there is none at `uri`. */
+    show: (uri: string) => Promise<void>;
   };
   /**
    * Calls `callback` when the plugin is turned off or reloaded. HackDesk takes away all that was
@@ -203,7 +230,10 @@ export type PluginApi = {
     register: (viewId: string, component: ViewComponent) => void;
   };
   ui: {
-    /** Tells the user about something that is done. For a failure, throw: HackDesk shows the error. */
+    /**
+     * Tells the user about something that is done, with a notification of the system when HackDesk is not in
+     * front. For a failure, throw: HackDesk shows the error.
+     */
     notify: (message: string, options?: { description?: string }) => void;
     /**
      * Lets the user pick from a searchable list. Resolves to the item, or null when they close the

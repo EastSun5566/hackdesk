@@ -1,8 +1,8 @@
-import { definePlugin, type LinkingNote } from '@hackdesk/plugin/proposed';
+import { definePlugin, type PluginNote } from '@hackdesk/plugin';
 import { ArrowUpRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-type Links = LinkingNote[] | 'finding' | 'failed';
+type Links = PluginNote[] | 'finding' | 'failed';
 
 /** Notes that link to or embed the note, from the local index only. */
 export default definePlugin((hd) => {
@@ -11,7 +11,7 @@ export default definePlugin((hd) => {
 
     useEffect(() => {
       let current = true;
-      hd.proposed.notes.backlinks(uri).then(
+      hd.notes.backlinks(uri).then(
         (notes) => {
           if (!current) return;
           setLinks(notes);
@@ -40,11 +40,11 @@ export default definePlugin((hd) => {
         ) : (
           <ul className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-default bg-background-default">
             {links.map((note) => (
-              <li key={note.id} className="min-w-0">
+              <li key={note.uri} className="min-w-0">
                 <button
                   type="button"
                   className="group flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition-colors hover:bg-background-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring"
-                  onClick={note.open}
+                  onClick={() => void hd.notes.show(note.uri)}
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-menu font-medium text-text-default">{note.title || 'Untitled'}</span>

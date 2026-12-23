@@ -229,12 +229,13 @@ This is the whole list. Anything not here is not public.
 | API | Where | What |
 | --- | --- | --- |
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
-| `hd.documents` | both | `open(uri)`, `active()`, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `uri`, `title`, `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
+| `hd.documents` | both | `open(uri)`, `active()` and `onDidChange` for it, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `uri`, `title`, `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
+| `hd.notes` | both | `list()`, the notes of the workspace on screen; `backlinks(uri)`; `show(uri)` in a tab; `onDidChange` for the list. |
 | `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document, which can also `reveal(position)` in the note's editor, its saved `state` and `setState`. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
 | `hd.markdown` | ui | `fences.register(language, render)` for fences in `plugin.json`: a code fence shown as a widget in every view that renders Markdown. |
-| `hd.ui` | both | `notify`, `confirm`, `pick` (a list to choose from), `input`. |
+| `hd.ui` | both | `notify` (a system notification while HackDesk isn't in front), `confirm`, `pick` (a list to choose from), `input`. |
 | `hd.settings` | both | `get(key)`, `onDidChange`, for the plugin's own settings. |
 | `hd.storage` | both | JSON values that belong to the plugin and survive restarts and reloads. |
 | `hd.secrets` | main | `get`, `set`, `delete` for the plugin's own secrets, kept in the system keychain. It never reaches another plugin's secrets or the core's. |
@@ -393,14 +394,13 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:
 operations on notes, folders and teams, not `request`.
 
-`hackdesk.editor`, `hackdesk.palette`, `hackdesk.export` and `hackdesk.backlinks` need these:
+`hackdesk.editor`, `hackdesk.palette` and `hackdesk.export` need these:
 
 | Proposed API | Where | What |
 | --- | --- | --- |
 | `hd.proposed.editors` | ui | `register(editorId, Component)` for an editor in `plugin.json`. An editor is a view that HackDesk also drives, for find, comments and image uploads, and that has more to ask of it: the mode, the theme, the note's document as changes. It gets that as one object, `host`. |
 | `hd.proposed.commands` | ui | `list()` returns everything the window can do now: HackDesk's commands and the plugins', each with its title, keys and, when it can't run, why. |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
-| `hd.proposed.notes` | ui | `backlinks(uri)` lists the notes that link to an open note, each with a title, the workspace it is in and `open()`. Until `hackdesk.search` owns the note index and exports this. |
 
 ## Loading and reloading
 

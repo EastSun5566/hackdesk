@@ -2,7 +2,7 @@ import { lazy, useSyncExternalStore } from 'react';
 
 import { toast } from '@/components/ui/toast';
 import type { EditorHost } from '@/core/editor-host';
-import type { PluginApi, SlotComponent, ViewComponent } from '@/core/plugin-api';
+import type { PluginApi, PluginNote, SlotComponent, ViewComponent } from '@/core/plugin-api';
 import type { ProposedApi } from '@/core/plugin-api-proposed';
 import { createPlugins, type PluginFence, type PluginSlot, type PluginViewEntry } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
@@ -15,8 +15,22 @@ import { reportPluginError } from './plugin-log';
 /** Something the workspace on screen provides, until the function `provide` returns is called. */
 function fromWorkspace<T>() {
   let current: T | null = null;
+  const listeners = new Set<() => void>();
   return {
     get: () => current,
+    /** For what fails without a workspace. */
+    need: () => {
+      if (!current) throw new Error('No workspace is open.');
+      return current;
+    },
+    /** Tells plugins that what it gives has changed. */
+    tell: () => {
+      for (const listener of [...listeners]) listener();
+    },
+    onDidChange: (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     provide: (source: T) => {
       current = source;
       return () => {
@@ -26,8 +40,8 @@ function fromWorkspace<T>() {
   };
 }
 
-const documents = fromWorkspace<PluginApi['documents']>();
-const notes = fromWorkspace<ProposedApi['notes']>();
+const documents = fromWorkspace<Omit<PluginApi['documents'], 'onDidChange'>>();
+const notes = fromWorkspace<Omit<PluginApi['notes'], 'onDidChange'>>();
 const workbench = fromWorkspace<{
   pick: PluginApi['ui']['pick'];
   listCommands: ProposedApi['commands']['list'];
@@ -35,36 +49,40 @@ const workbench = fromWorkspace<{
   runCommand: (commandId: string, args?: unknown) => void;
 }>();
 export const providePluginDocuments = documents.provide;
+export const tellPluginsDocumentChanged = documents.tell;
 export const providePluginNotes = notes.provide;
+export const tellPluginsNotesChanged = notes.tell;
 export const providePluginWorkbench = workbench.provide;
+
+const NO_NOTES: readonly PluginNote[] = [];
+
+/** Shows a message in this window, or with the system's notifications when no window of HackDesk is in front. */
+async function notify(message: string, description?: string) {
+  const shown = !document.hasFocus()
+    && await getDesktopAPI()?.app.notify?.({ title: message, body: description }).catch(() => false);
+  if (!shown) toast.success(message, { description });
+}
 
 /** This window's plugins. */
 export const plugins = createPlugins({
   documents: {
     active: () => documents.get()?.active() ?? null,
-    open: async (uri) => {
-      const source = documents.get();
-      if (!source) throw new Error('No workspace is open.');
-      return source.open(uri);
-    },
+    open: async (uri) => documents.need().open(uri),
+    onDidChange: documents.onDidChange,
+  },
+  notes: {
+    list: () => notes.get()?.list() ?? NO_NOTES,
+    backlinks: async (uri) => notes.need().backlinks(uri),
+    show: async (uri) => notes.need().show(uri),
+    onDidChange: notes.onDidChange,
   },
   ui: {
-    notify: (message, options) => {
-      toast.success(message, options);
-    },
-    pick: async (options) => {
-      const source = workbench.get();
-      if (!source) throw new Error('No workspace is open.');
-      return source.pick(options);
-    },
+    notify: (message, options) => { void notify(message, options?.description); },
+    pick: async (options) => workbench.need().pick(options),
   },
   data: pluginData,
   onError: ({ folder, build }, error, whileStarting) => reportPluginError(folder, error, whileStarting ? build : undefined),
-  runAppCommand: async (commandId, args) => {
-    const source = workbench.get();
-    if (!source) throw new Error('No workspace is open.');
-    source.runCommand(commandId, args);
-  },
+  runAppCommand: async (commandId, args) => workbench.need().runCommand(commandId, args),
   proposed: {
     commands: {
       list: () => workbench.get()?.listCommands() ?? [],
@@ -80,13 +98,6 @@ export const plugins = createPlugins({
           content: text,
           filters,
         });
-      },
-    },
-    notes: {
-      backlinks: async (uri) => {
-        const source = notes.get();
-        if (!source) throw new Error('No workspace is open.');
-        return source.backlinks(uri);
       },
     },
   },

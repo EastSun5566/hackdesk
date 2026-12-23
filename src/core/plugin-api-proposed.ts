@@ -13,17 +13,6 @@ export type { Editor } from './editors';
  * Versioning). It is apart from `@hackdesk/plugin` so that the types user plugins get don't have it.
  */
 
-/** A note that links to another one. */
-export type LinkingNote = {
-  /** Different for each note in a list. */
-  id: string;
-  title: string;
-  /** Where it is, for people: "My Workspace", "Team: design" or "Local Vault". */
-  workspace: string;
-  /** Shows it in a tab. */
-  open: () => void;
-};
-
 /** Something HackDesk can do now: one of its own commands or a plugin's. */
 export type AppCommand = {
   id: string;
@@ -60,10 +49,6 @@ export type ProposedApi = {
      * when the user cancels.
      */
     save: (file: { name: string; text: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
-  };
-  notes: {
-    /** The notes HackDesk has indexed that link to an open note. Fails when no open note is at `uri`. */
-    backlinks: (uri: string) => Promise<LinkingNote[]>;
   };
 };
 
