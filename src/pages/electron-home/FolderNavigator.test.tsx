@@ -13,6 +13,7 @@ import {
 
 import { FolderNavigator, type FolderNavigatorProps } from './FolderNavigator';
 import { NoteSummaryCard } from './FolderNavigatorRows';
+import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { createOverlayWrapper } from './test-overlays';
 import { WorkspaceNavigationProvider, type WorkspaceNavigation } from './WorkspaceNavigationContext';
 import type { WorkbenchOverlays } from './workbench-overlays';
@@ -744,6 +745,8 @@ describe('FolderNavigator', () => {
     expect(menu).toHaveTextContent('Sort');
     expect(menu).not.toHaveTextContent('Read Permission');
     expect(menu).not.toHaveTextContent('Write Permission');
+    expect(menu).not.toHaveTextContent('Group by Tag');
+    expect(menu).toHaveTextContent('Show hidden files and folders');
   });
 
   it('holds scope, sort, permissions and tags in View options, and counts what differs from the default', async () => {
@@ -758,6 +761,7 @@ describe('FolderNavigator', () => {
     fireEvent.pointerDown(trigger);
     const menu = await screen.findByRole('menu');
     for (const section of ['Search In', 'Sort', 'Read Permission', 'Write Permission', 'Tags']) expect(menu).toHaveTextContent(section);
+    expect(menu).not.toHaveTextContent('Show hidden files and folders');
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /^work/ }));
 
     expect(onFinderStateChange).toHaveBeenCalledWith({
@@ -1188,6 +1192,15 @@ describe('FolderNavigator', () => {
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Loose note' }));
     fireEvent.click(await screen.findByText('Move to…'));
     await waitFor(() => expect(onMoveNoteRequest).toHaveBeenCalledWith(expect.objectContaining({ id: 'loose-note' })));
+  });
+
+  it.each([['HackMD', null, true], ['Local Vault', LOCAL_VAULT_TEAM_PATH, false]])('offers in its row menu what a %s note has', async (_, teamPath, onHackmd) => {
+    const tree = buildHackmdFolderTree([note({ id: 'loose-note', title: 'Loose note', teamPath })], []);
+    renderFolderNavigator({ tree, entries: tree.allNotes });
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Loose note' }));
+    const menu = await screen.findByRole('menu');
+    for (const label of ['Open in HackMD', 'Copy HackMD Link', 'Copy Markdown Link']) expect(within(menu).queryAllByText(label)).toHaveLength(onHackmd ? 1 : 0);
+    expect(within(menu).queryAllByText('Reveal in Finder')).toHaveLength(onHackmd ? 0 : 1);
   });
 
   it('does not show folder reveal actions for notes already rendered in the folder tree', async () => {
