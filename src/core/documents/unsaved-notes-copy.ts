@@ -353,6 +353,11 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
       return state !== 'off';
     },
 
+    /** Whether it has it now. Not so while starting over after something went wrong. */
+    get isInSync() {
+      return state === 'on';
+    },
+
     /** The notes with unsaved text, and how many windows have each one open. */
     list: () => [...entries.values()].map((entry) => ({ key: entry.key, draft: { ...entry.details, content: textOf(entry) }, windows: entry.windows })),
 

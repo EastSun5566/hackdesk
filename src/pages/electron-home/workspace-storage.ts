@@ -40,14 +40,20 @@ function getKeptDrafts(notes: UnsavedNotesConnection | null, scopeKey: string) {
   }));
 }
 
+function readLayout(scopeKey: string): unknown {
+  try {
+    return JSON.parse(readStorage(scopeKey) ?? 'null');
+  } catch {
+    // Tabs that can't be read are none.
+    return null;
+  }
+}
+
 /** Reads a workspace with its unsaved text. Null when nothing was stored of it. */
 export function peekWorkspace(notes: UnsavedNotesConnection | null, scopeKey: string): NoteWorkspaceState | null {
   const kept = getKeptDrafts(notes, scopeKey);
-  const stored = readStorage(scopeKey);
-  if (stored === null && kept.size === 0) return null;
-  let layout: unknown = null;
-  try { layout = JSON.parse(stored ?? 'null'); } catch { /* Tabs that can't be read are none. */ }
-  return hydrateNoteWorkspaceLayout(scopeKey, layout, kept);
+  if (readStorage(scopeKey) === null && kept.size === 0) return null;
+  return hydrateNoteWorkspaceLayout(scopeKey, readLayout(scopeKey), kept);
 }
 
 /** Opens a workspace. Unsaved text that was stored with its tabs moves to the main process from here on. */
@@ -55,7 +61,13 @@ export function readWorkspace(notes: UnsavedNotesConnection | null, scopeKey: st
   const workspace = peekWorkspace(notes, scopeKey);
   if (workspace && isSharing(notes)) {
     const kept = getKeptDrafts(notes, scopeKey);
-    for (const draftKey of Object.keys(workspace.drafts)) if (!kept.has(draftKey)) notes!.toMove.add(toDocumentKey(scopeKey, draftKey));
+    // The main process can have a text already that is not on disk yet, from another window that moves it.
+    const layout = readLayout(scopeKey) as { tabs?: Record<string, OpenNoteTab>; drafts?: object } | null;
+    const stored = new Set(Object.keys(layout?.drafts ?? {}).map((tabId) => {
+      const tab = layout?.tabs?.[tabId];
+      return tab && getDraftKey(tab);
+    }));
+    for (const draftKey of Object.keys(workspace.drafts)) if (stored.has(draftKey) || !kept.has(draftKey)) notes!.toMove.add(toDocumentKey(scopeKey, draftKey));
   }
   return workspace;
 }
@@ -72,8 +84,9 @@ export function writeWorkspace(notes: UnsavedNotesConnection | null, state: Note
  * once under another name. Gives the workspaces to store again.
  */
 export async function finishMove(notes: UnsavedNotesConnection): Promise<string[]> {
-  const keys = [...notes.toMove];
-  if (keys.length === 0 || !(await notes.flush()) || !isSharing(notes)) return [];
+  if (!notes.copy.isInSync) return [];
+  const keys = notes.copy.list().map(({ key }) => key).filter((key) => notes.toMove.has(key));
+  if (keys.length === 0 || !(await notes.flush()) || !notes.copy.isInSync) return [];
   const scopeKeys = [...new Set(keys.map((key) => parseDocumentKey(key)[0]))];
   for (const scopeKey of scopeKeys) {
     const stored = readStorage(scopeKey);

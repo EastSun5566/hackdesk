@@ -13,6 +13,7 @@ import { connectUnsavedNotes, type UnsavedNotesConnection } from './unsaved-note
 import { createMainProcess } from './unsaved-notes.test-utils';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { type SavedInWindow } from './useUnsavedNotes';
+import { finishMove } from './workspace-storage';
 
 const note = { id: 'n1', title: 'Note', teamPath: null, content: 'Saved', tags: [], updatedAtMillis: 1 } as unknown as NoteSummary;
 const base = { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' };
@@ -194,6 +195,72 @@ describe('unsaved notes shared with other windows', () => {
     expect(storedText()).toEqual([]);
     expect(JSON.parse(window.localStorage.getItem('hackdesk_note_workspace_before_move_v1:home')!)).toEqual(before);
     expect(Object.keys(stored().tabs)).toEqual([tabId]);
+  });
+
+  it('keeps text with the tabs while the main process may not have it', async () => {
+    storeOldWorkspace('Saved before');
+    const main = createMainProcess();
+    const notes = connect(main);
+    // Starting over, with an answer that never comes.
+    vi.mocked(main.api.unsavedNotes!.send).mockResolvedValueOnce(undefined);
+    notes.copy.restart();
+    const page = renderHook(() => useNoteWorkspaceTabs('home', false, { notes }));
+    await act(async () => {});
+    act(() => { page.result.current.flush(); });
+    expect([main.unsaved(), storedText()]).toEqual([[], ['Saved before']]);
+
+    act(() => notes.copy.start());
+    await act(async () => { await page.result.current.retryBackup(); });
+    expect(main.unsaved()).toMatchObject([{ text: 'Saved before' }]);
+    expect(storedText()).toEqual([]);
+  });
+
+  it('keeps text with the tabs that starts over before it is on disk', async () => {
+    storeOldWorkspace('Saved before');
+    const main = createMainProcess();
+    const notes = connect(main);
+    main.flush.mockImplementationOnce(async () => {
+      vi.mocked(main.api.unsavedNotes!.send).mockResolvedValueOnce(undefined);
+      notes.copy.restart();
+      return true;
+    });
+    const page = renderHook(() => useNoteWorkspaceTabs('home', false, { notes }));
+    await act(async () => {});
+    act(() => { page.result.current.flush(); });
+    expect(storedText()).toEqual(['Saved before']);
+  });
+
+  it('keeps text with the tabs that the main process gets only after it wrote to disk', async () => {
+    storeOldWorkspace('Saved before');
+    const main = createMainProcess();
+    main.flush.mockResolvedValue(false);
+    const notes = connect(main);
+    renderHook(() => useNoteWorkspaceTabs('home', false, { notes }));
+    await act(async () => {});
+    vi.mocked(main.api.unsavedNotes!.send).mockResolvedValueOnce(undefined);
+    notes.copy.restart();
+    main.flush.mockImplementation(async () => { notes.copy.start(); return true; });
+    await act(async () => { expect(await finishMove(notes)).toEqual([]); });
+  });
+
+  it.each(['null', '{', '{"drafts":null}', '{"drafts":{"t":{}}}'])('opens unsaved text next to stored tabs that make no sense: %s', (layout) => {
+    window.localStorage.setItem('hackdesk_note_workspace:home', layout);
+    const page = openWindow('home', [{ id: 'a', key: key('home'), text: 'Saved here', details: base }]);
+    expect(Object.values(page.workspace.state.drafts)).toMatchObject([{ content: 'Saved here' }]);
+  });
+
+  it('keeps text with the tabs that another window is still moving', async () => {
+    storeOldWorkspace('Saved before');
+    const main = createMainProcess([{ id: 'a', key: key('home'), text: 'Saved before', details: base }]);
+    main.flush.mockResolvedValue(false);
+    const page = renderHook(() => useNoteWorkspaceTabs('home', false, { notes: connect(main) }));
+    await act(async () => {});
+    act(() => { page.result.current.flush(); });
+    expect(main.unsaved()).toHaveLength(1);
+    expect(storedText()).toEqual(['Saved before']);
+    main.flush.mockResolvedValue(true);
+    await act(async () => { await page.result.current.retryBackup(); });
+    expect(storedText()).toEqual([]);
   });
 
   it('keeps both texts when the stored tabs have another one than the main process', async () => {
