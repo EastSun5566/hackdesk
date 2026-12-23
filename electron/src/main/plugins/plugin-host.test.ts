@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
 import type { PluginData, RunningPlugin } from '../../../../src/lib/user-plugins';
 import type { FromPluginHost, FromPluginThread, ToPluginHost } from '../../shared/plugin-host';
@@ -37,13 +38,14 @@ const notify = vi.fn();
 const runInWindow = vi.fn(async (commandId: string): Promise<unknown> => `window ran ${commandId}`);
 const addToLog = vi.fn();
 const onDidChange = vi.fn();
+const opener = { open: vi.fn<NoteOpener['open']>(), edit: vi.fn<NoteOpener['edit']>() };
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 const create = () => createPluginHost({
   fork: () => { const made = createProcess(); processes.push(made); return made as never; },
   getMainPath: ({ id, build }) => `/builds/${id}/${build}/main.mjs`,
   readData: async () => data,
-  setData, notify, runInWindow, addToLog, onDidChange, log: () => undefined,
+  setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, log: () => undefined,
 });
 
 beforeEach(() => {
@@ -141,7 +143,7 @@ describe('the plugin host', () => {
     const reading = createPluginHost({
       fork: () => { const made = createProcess(); processes.push(made); return made as never; },
       getMainPath: () => '/main.mjs', readData: () => new Promise((resolve) => { read = resolve; }),
-      setData, notify, runInWindow, addToLog, onDidChange, log: () => undefined,
+      setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, log: () => undefined,
     });
     reading.run([plugin('acme.timer')]);
     await settle();
@@ -304,6 +306,9 @@ describe('the plugin host', () => {
     a.stopListening('Too slow.');
     expect(host.listenersOf('will-save')).toEqual([]);
     expect(host.listenersOf('did-save')).toHaveLength(1);
+    // Also when it starts to listen to something else.
+    child.say(1, { type: 'listen', events: ['will-save', 'did-save'] });
+    expect(host.listenersOf('will-save').map(({ pluginId }) => pluginId)).not.toContain('acme.a');
     expect(host.getProblem('acme.a')).toBe('Too slow.');
     // It runs on, and starts afresh when it is reloaded.
     host.run([plugin('acme.a', '2'), plugin('acme.c')]);
@@ -312,5 +317,24 @@ describe('the plugin host', () => {
     child.say(4, { type: 'listen', events: ['will-save'] });
     expect(host.getProblem('acme.a')).toBeNull();
     expect(host.listenersOf('will-save')).toHaveLength(1);
+  });
+
+  it('opens and edits notes for a plugin, in its name', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    const [child] = processes;
+    child.take();
+    const opened = { title: 'Note', text: 'Text', unsaved: null };
+    opener.open.mockResolvedValue(opened);
+    opener.edit.mockRejectedValue(new Error('The note has changed.'));
+    child.say(1, { type: 'open-note', request: 1, uri: 'hackmd://note/1' });
+    child.say(1, { type: 'edit-note', request: 2, uri: 'hackmd://note/1', opened, edits: [{ from: 0, to: 4 }] });
+    await settle();
+    expect(child.take()).toEqual([
+      { key: 1, message: { type: 'answer', request: 1, value: opened } },
+      { key: 1, message: { type: 'answer', request: 2, error: 'The note has changed.' } },
+    ]);
+    expect(opener.edit).toHaveBeenCalledExactlyOnceWith('hackmd://note/1', opened, [{ from: 0, to: 4 }], 'acme.timer');
   });
 });

@@ -114,7 +114,7 @@ send edits. This follows the model of `@codemirror/collab`:
 ```ts
 const doc = await hd.documents.open("vault://notes/plan.md");
 doc.text;     // string
-doc.edit([{ from: 0, to: 0, insert: "# Plan\n" }]);
+await doc.edit([{ from: 0, to: 0, insert: "# Plan\n" }]);
 ```
 
 `edit` takes positions in `doc.text`, for every edit in the list. A view that was drawn before someone else's change still
@@ -126,6 +126,9 @@ stays while a tab shows the note, so going to the editor and back doesn't lose i
 
 Saving belongs to the core: it asks the resource's provider to write the text and owns the "unsaved changes" state,
 autosave and conflict handling. A view never writes a resource itself.
+
+`main.ts` can edit a note that no window shows. When the note has unsaved changes, the edit joins them. Otherwise the
+core saves it at once, so a plugin that edits many notes leaves nothing for the user to save.
 
 The main process does the saving, for every window. A note is saved once at a time, so a slow save can't put an
 older text over a newer one. The text is read when the save's turn comes, right after `onWillSave` ran. A window can

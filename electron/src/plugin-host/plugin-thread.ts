@@ -1,3 +1,4 @@
+import type { OpenedText } from '../../../src/core/documents/open-notes';
 import { readTextEdits } from '../../../src/core/documents/text-edits';
 import type { CommandHandler, PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import { createPluginDataCopy } from '../../../src/core/plugin-data-copy';
@@ -56,6 +57,16 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
     };
   };
 
+  const toOpenedNote = (uri: string, opened: OpenedText): mainApi.OpenedNote => ({
+    uri,
+    title: opened.title,
+    text: opened.text,
+    edit: async (edits) => {
+      const checked = readTextEdits(edits, opened.text.length);
+      return toOpenedNote(uri, await ask((request) => ({ type: 'edit-note', request, uri, opened, edits: checked })) as OpenedText);
+    },
+  });
+
   const hd: mainApi.PluginMainApi = {
     commands: {
       handle: (commandId, handler) => {
@@ -73,6 +84,7 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       },
     },
     documents: {
+      open: async (uri) => toOpenedNote(uri, await ask((request) => ({ type: 'open-note', request, uri: String(uri) })) as OpenedText),
       onWillSave: listenTo('will-save'),
       onDidSave: listenTo('did-save'),
     },

@@ -584,6 +584,19 @@ export async function locateLocalNote(noteId: string): Promise<{ vaultId: string
   return location;
 }
 
+/** The id of the note in a file, or null when its folder has no such note. */
+export async function findLocalNoteId({ vaultId, relativePath }: { vaultId: string; relativePath: string }): Promise<string | null> {
+  let noteId: string | undefined;
+  const root = await findConfiguredVaultRoot((manifest) => {
+    if (manifest.vaultId !== vaultId) return false;
+    noteId = Object.hasOwn(manifest.notes, relativePath) ? manifest.notes[relativePath].id : undefined;
+    return true;
+  });
+  if (!root || noteId !== undefined) return noteId ?? null;
+  // The file may be newer than the last scan.
+  return (await scanLocalVault(root)).notes.find((note) => note.relativePath === relativePath)?.id ?? null;
+}
+
 /** The configured folder whose manifest has `vaultId`, the id every snapshot and note carries. */
 async function requireVaultRootByManifestId(vaultId: string) {
   const root = await findConfiguredVaultRoot((manifest) => manifest.vaultId === vaultId);

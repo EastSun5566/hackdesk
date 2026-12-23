@@ -155,4 +155,27 @@ describe('the thread of a plugin\'s main.ts', () => {
     ]);
     expect(heard).toHaveBeenCalledOnce();
   });
+
+  it('opens a note and edits it, as it was each time', async () => {
+    let hd!: PluginMainApi;
+    const { receive, take } = await start((given) => { hd = given; });
+    take();
+    const first = { title: 'Note', text: 'Text', unsaved: { id: 'a', version: 1 } };
+    const second = { title: 'Note', text: 'Text!', unsaved: { id: 'a', version: 2 } };
+    const opening = hd.documents.open('hackmd://note/1');
+    expect(take()).toEqual([{ type: 'open-note', request: 1, uri: 'hackmd://note/1' }]);
+    await receive({ type: 'answer', request: 1, value: first });
+    const note = await opening;
+    expect(note).toMatchObject({ uri: 'hackmd://note/1', title: 'Note', text: 'Text' });
+
+    await expect(note.edit({ from: 9 })).rejects.toThrow('outside the note');
+    expect(take()).toEqual([]);
+    const editing = note.edit({ from: 4, insert: '!' });
+    expect(take()).toEqual([{ type: 'edit-note', request: 2, uri: 'hackmd://note/1', opened: first, edits: [{ from: 4, to: 4, insert: '!' }] }]);
+    await receive({ type: 'answer', request: 2, value: second });
+    const edited = await editing;
+    expect([note.text, edited.text]).toEqual(['Text', 'Text!']);
+    void edited.edit([]);
+    expect(take()).toEqual([{ type: 'edit-note', request: 3, uri: 'hackmd://note/1', opened: second, edits: [] }]);
+  });
 });

@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
+import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { PluginDocument } from '../../../../src/core/plugin-api';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
 import type { FromPluginHost, FromPluginThread, NoteEvent, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
@@ -25,6 +26,7 @@ type PluginHostOptions = {
   readData: () => Promise<Record<string, PluginData>>;
   setData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
   notify: (message: string, description?: string) => void;
+  getNoteOpener: () => NoteOpener;
   /** Runs a command in a window. Fails when none is open. */
   runInWindow: (commandId: string, args: unknown) => Promise<unknown>;
   addToLog: (entry: PluginLogEntry) => void;
@@ -63,7 +65,10 @@ type Run = {
   ready: ReturnType<typeof deferred<void>>;
   /** What it was asked to do: to run a command, or to hear of a note. */
   asked: Map<number, ReturnType<typeof deferred<Answer>>>;
+  /** What it listens to. */
   events: Set<NoteEvent>;
+  /** What it is told no more, whatever it listens to. */
+  muted: Set<NoteEvent>;
   /** Changes to its data from before it got the data. */
   early: PluginDataChange[] | null;
   starting: NodeJS.Timeout | null;
@@ -158,7 +163,7 @@ export function createPluginHost(options: PluginHostOptions) {
     const { id, manifest } = plugin;
     if (problems.delete(id)) options.onDidChange();
     lastKey += 1;
-    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
+    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), muted: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
     runs.set(id, run);
     runsByKey.set(run.key, run);
     void Promise.resolve(last?.gone.promise).then(options.readData).then((all) => {
@@ -241,6 +246,12 @@ export function createPluginHost(options: PluginHostOptions) {
           ? options.runInWindow(message.commandId, message.args)
           : runCommand(message.commandId, message.args));
         return;
+      case 'open-note':
+        answer(run, message.request, options.getNoteOpener().open(message.uri));
+        return;
+      case 'edit-note':
+        answer(run, message.request, options.getNoteOpener().edit(message.uri, message.opened, message.edits, id));
+        return;
       case 'set-data':
         // Its own data, whatever it says.
         answer(run, message.request, options.setData({ ...message.update, id }));
@@ -318,14 +329,14 @@ export function createPluginHost(options: PluginHostOptions) {
     /** The plugins that want to hear of `event`, always in the same order. */
     listenersOf: (event: NoteEvent): NoteEventListener[] => [...plugins.keys()].flatMap((pluginId) => {
       const run = runs.get(pluginId);
-      if (!run?.events.has(event)) return [];
+      if (!run?.events.has(event) || run.muted.has(event)) return [];
       return [{
         key: run.key,
         pluginId,
         tell: async (note: PluginDocument) => (await ask(run, (request) => ({ type: 'note-event', request, event, note }))).value,
         log: (text: string) => options.addToLog({ id: pluginId, level: 'error' as const, text }),
         stopListening: (problem: string) => {
-          run.events.delete(event);
+          run.muted.add(event);
           fail(run, problem);
         },
       }];
