@@ -1,3 +1,4 @@
+import { parseDocumentKey, toDocumentKey } from '@/core/documents/document-key';
 import { trySetStorageItem } from '@/lib/storage';
 
 import type { UnsavedNotesConnection } from './unsaved-notes-connection';
@@ -19,9 +20,6 @@ import {
 
 /** What the tabs were stored as before their unsaved text moved to the main process. */
 const MOVED_PREFIX = 'hackdesk_note_workspace_before_move_v1:';
-
-export const toDocumentKey = (scopeKey: string, draftKey: string) => JSON.stringify([scopeKey, draftKey]);
-export const parseDocumentKey = (key: string) => JSON.parse(key) as [scopeKey: string, draftKey: string];
 
 const isSharing = (notes: UnsavedNotesConnection | null) => notes?.copy.isSharing === true;
 

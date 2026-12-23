@@ -1,9 +1,9 @@
 import type { DocumentSummary, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
-import type { LocalDocument, LocalFolder, LocalNoteSummary, LocalRevision, LocalVaultSnapshot } from '@/lib/local-vault';
+import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalFolder, type LocalNoteSummary, type LocalRevision, type LocalVaultSnapshot } from '@/lib/local-vault';
 import type { LocalImageContext } from '@/lib/local-image';
 import { isHiddenLocalPath } from './hidden-files-preference';
 
-export const LOCAL_VAULT_TEAM_PATH = '__hackdesk_local_vault__';
+export { LOCAL_VAULT_TEAM_PATH };
 
 export type LocalNoteListSummary = NoteSummary & {
   localVaultId: string;

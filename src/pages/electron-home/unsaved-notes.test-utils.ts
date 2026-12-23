@@ -1,11 +1,16 @@
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
 
+import { toSavedNoteKey } from '@/core/documents/document-key';
+import { createNoteSaver } from '@/core/documents/save-notes';
 import { createUnsavedNotes, type KeptNote, type UnsavedNotesMessage, type UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
-import type { HackDeskElectronAPI } from '@/lib/electron-api';
+import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 
-/** A main process for one window, next to another window that is only the messages it would send. */
-export function createMainProcess(kept: KeptNote[] = []) {
+/**
+ * A main process for one window, next to another window that is only the messages it would send. It saves to
+ * `places`, a function because a test can replace them.
+ */
+export function createMainProcess(kept: KeptNote[] = [], places: () => Partial<Pick<HackDeskElectronAPI, 'hackmd' | 'localVault'>> = () => ({})) {
   let hear: (message: UnsavedNotesMessage) => void = () => undefined;
   let windowId = '';
   const heardByOther: UnsavedNotesMessage[] = [];
@@ -14,6 +19,23 @@ export function createMainProcess(kept: KeptNote[] = []) {
     if (id !== windowId) heardByOther.push(message);
   });
   main.restore(kept);
+  const [hackmd, vault] = [() => places().hackmd!, () => places().localVault!];
+  const saver = createNoteSaver({
+    notes: main,
+    places: {
+      hackmd: {
+        read: ({ id, teamPath }) => hackmd().getNote(id, teamPath),
+        readIfChanged: ({ id, teamPath }, etag) => hackmd().getNoteIfChanged(id, teamPath, etag),
+        write: ({ id, teamPath }, input) => (teamPath ? hackmd().updateTeamNote(teamPath, id, input) : hackmd().updateNote(id, input)),
+        create: (teamPath, input) => (teamPath ? hackmd().createTeamNote(teamPath, input) : hackmd().createNote(input)),
+      },
+      vault: { write: (input) => vault().writeNote(input), create: (input) => vault().createNote(input) },
+    },
+  });
+  const submittedOf = (key: string) => {
+    const { text, details: { title } } = main.find(key)!;
+    return { title, text };
+  };
   const flush = vi.fn(async () => true);
   const api = {
     unsavedNotes: {
@@ -21,6 +43,7 @@ export function createMainProcess(kept: KeptNote[] = []) {
         if (request.type === 'start') windowId = request.windowId;
         main.receive(windowId, request);
       }),
+      save: vi.fn(saver.save),
       flush,
       onMessage: (callback: typeof hear) => {
         hear = callback;
@@ -32,6 +55,14 @@ export function createMainProcess(kept: KeptNote[] = []) {
     api,
     flush,
     setNotKept: main.setNotKept,
+    /** A save that wrote `submitted`, or else all there is, is done, and the note is now `note`. */
+    saved(key: string, note: NoteSummary, submitted = submittedOf(key)) {
+      main.saved(main.find(key)?.id ?? null, {
+        key, nextKey: toSavedNoteKey(key, note), ...submitted,
+        details: { title: note.title, baseTitle: note.title, baseContent: submitted.text },
+        note: { kind: 'hackmd', document: { ...note, content: submitted.text } as DocumentSummary },
+      });
+    },
     other: (request: UnsavedNotesRequest) => main.receive('other', request),
     closeWindow: () => main.closeWindow(windowId),
     /** The notes the main process has. */

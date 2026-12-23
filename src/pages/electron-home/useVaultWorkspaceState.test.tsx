@@ -1,6 +1,9 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
+import { toDocumentKey } from '@/core/documents/document-key';
+import { connectUnsavedNotes } from './unsaved-notes-connection';
+import { createMainProcess } from './unsaved-notes.test-utils';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { useWorkbenchWorkspaceState } from './useWorkbenchWorkspaceState';
 import { useWorkbenchFinder } from './useWorkbenchFinder';
@@ -21,38 +24,35 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); });
 
 describe('vault workspace isolation', () => {
   it.each(['personal', 'team:design'])('applies captured completions to inactive %s, preserving later edits and restart state', (scopeKey) => {
-    const { result, rerender, unmount } = renderHook(useNoteWorkspaceTabs, { initialProps: scopeKey });
+    const main = createMainProcess();
+    const notes = connectUnsavedNotes(main.api);
+    const useTabs = (scope: string) => useNoteWorkspaceTabs(scope, false, { notes });
+    const { result, rerender, unmount } = renderHook(useTabs, { initialProps: scopeKey });
     act(() => { result.current.openDraftNote({ title: 'Submitted', content: 'Submitted body' }); });
     const tabId = result.current.activeTab!.tabId;
     const { draftId } = result.current.activeTab as DraftOpenNoteTab;
-    const origin = result.current;
-    const submittedDraft = { title: 'Submitted', content: 'Submitted body' };
     act(() => { result.current.updateDraft(tabId, { title: 'Later title', content: 'Later input' }); });
     const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Submitted body', teamPath: null, updatedAtMillis: 2 } as NoteSummary;
     rerender('team:other');
     act(() => { void result.current.openRecoverableDraftNote({ title: 'B', content: 'B body' }); });
     const destination = result.current.state;
-    act(() => {
-      origin.materializeDraftNote(draftId, note, submittedDraft);
-      origin.syncNoteSummary(note);
-    });
+    main.saved(toDocumentKey(scopeKey, `draft:${draftId}`), note, { title: 'Submitted', text: 'Submitted body' });
     expect(result.current.state).toEqual(destination);
-    expect(draftOf(readStoredWorkspace(scopeKey), tabId)).toMatchObject({
-      title: 'Later title', content: 'Later input', baseTitle: 'Submitted', baseContent: 'Submitted body',
+    expect(main.unsaved().find(({ key }) => key === toDocumentKey(scopeKey, 'note:personal:saved'))).toMatchObject({
+      text: 'Later input', details: { title: 'Later title', baseTitle: 'Submitted', baseContent: 'Submitted body' },
     });
     rerender(scopeKey);
     expect(result.current.state.tabs[tabId]).toMatchObject({ noteId: 'saved' });
     act(() => { result.current.splitActiveTab(); });
-    const source = result.current;
-    const stateBeforeSave = source.state;
+    const stateBeforeSave = result.current.state;
     rerender('team:other');
-    act(() => { source.reconcileSavedNote({ identity: note, note, submittedDraft: { title: 'Later title', content: 'Later input' } }); });
+    main.saved(toDocumentKey(scopeKey, 'note:personal:saved'), note);
     expect(result.current.state).toEqual(destination);
     rerender(scopeKey);
     expect(result.current.state.backStack).toEqual(stateBeforeSave.backStack);
     expect(result.current.state.activePaneId).toBe(stateBeforeSave.activePaneId);
     unmount();
-    const restarted = renderHook(useNoteWorkspaceTabs, { initialProps: scopeKey });
+    const restarted = renderHook(useTabs, { initialProps: scopeKey });
     expect(draftOf(restarted.result.current.state, tabId)).toBeUndefined();
     expect(restarted.result.current.state.panes).toEqual(stateBeforeSave.panes);
   });

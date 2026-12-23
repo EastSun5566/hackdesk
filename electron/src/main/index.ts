@@ -24,6 +24,7 @@ import { getHackDeskRootPath } from './paths';
 import { createPluginHost } from './plugins/plugin-host';
 import { locatePluginTools } from './plugins/plugin-tools';
 import { createUserPlugins } from './plugins/user-plugins';
+import { createQuitWait } from './quit-wait';
 import { registerRendererProtocol } from './renderer-protocol';
 import { readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
@@ -38,6 +39,7 @@ keepE2EWindowsInBackground();
 const windowManager = new WindowManager();
 let tray: Electron.Tray | null = null;
 let disposeIpcHandlers: (() => void) | null = null;
+let finishSaves: () => Promise<unknown> | null = () => null;
 // Windows must not open before settings are readable; the renderer depends on them.
 let startupComplete = false;
 let windowRequestedDuringStartup = false;
@@ -250,6 +252,7 @@ app.whenReady().then(async () => {
     },
   });
   disposeIpcHandlers = ipcHandlers.dispose;
+  finishSaves = ipcHandlers.finishSaves;
   windowManager.onMenuStateChanged(rebuildMenus);
   if (!await ensureReadableSettings()) {
     writeLog('main', 'quit from settings recovery; settings file left unchanged');
@@ -305,7 +308,10 @@ app.on('before-quit', (event) => {
   windowManager.handleBeforeQuit(event);
 });
 
-app.on('will-quit', () => {
+const waitForSaves = createQuitWait({ getWork: () => finishSaves(), quit: () => app.quit() });
+
+app.on('will-quit', (event) => {
+  if (waitForSaves(event)) return;
   pluginHost.dispose();
   plugins.dispose();
   disposeIpcHandlers?.();

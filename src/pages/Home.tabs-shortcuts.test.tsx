@@ -587,6 +587,18 @@ describe('Home command palette, tabs and shortcuts', () => {
     expect(await findRenderedNoteTitle('Renamed title')).toBeInTheDocument();
   });
 
+  it('renames a note with unsaved text and saves both', async () => {
+    const api = createApi({
+      hackmd: { ...createApi().hackmd, updateNote: vi.fn(async (_noteId, input) => ({ ...document, ...input })) },
+    });
+    renderHome(api);
+    await findRenderedNoteTitle();
+    await editNote();
+    await renameNote('Renamed title');
+    await waitFor(() => expect(api.hackmd.updateNote).toHaveBeenCalledWith('note-1', { title: 'Renamed title', content: '# Test note edited' }));
+    expect(await findRenderedNoteTitle('Renamed title')).toBeInTheDocument();
+  });
+
   it('closes tabs to the right and reopens the last closed tab', async () => {
     let commandHandler: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
     const notes = [

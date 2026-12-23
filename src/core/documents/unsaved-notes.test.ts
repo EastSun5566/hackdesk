@@ -1,15 +1,21 @@
+import { ChangeSet } from '@codemirror/state';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { toDocumentText } from './document';
+import type { SavedNote } from './save-notes';
 import { createUnsavedNotes, type SavedText, type UnsavedNotesMessage, type UnsavedNotesRequest } from './unsaved-notes';
-import type { Draft } from './unsaved-notes-copy';
+import { createUnsavedNotesCopy, type Draft } from './unsaved-notes-copy';
 
-type Save = { key: string; nextKey: string; title: string; text: string };
+type Save = Pick<SavedText, 'key' | 'nextKey' | 'title' | 'text'>;
+/** What a window sends, with a save in its place among it. */
+type Sent = UnsavedNotesRequest | { type: 'save'; start: () => void };
+
+const note = { kind: 'hackmd', document: {} } as SavedNote;
 
 /** Each main window with what it does in the app: its own modules, and a workspace that draws a little later. */
 async function openWindows(count: number, file = 'Saved') {
   const disk = new Map([['note', file]]);
   const inbox = new Map<string, UnsavedNotesMessage[]>();
-  const outbox = new Map<string, UnsavedNotesRequest[]>();
   const main = createUnsavedNotes((windowId, message) => {
     for (const [id, messages] of inbox) if (windowId === null || windowId === id) messages.push(structuredClone(message));
   });
@@ -18,9 +24,8 @@ async function openWindows(count: number, file = 'Saved') {
     vi.resetModules();
     const { createUnsavedNotesCopy } = await import('./unsaved-notes-copy');
     const { openDocument } = await import('./open-documents');
-    const requests: UnsavedNotesRequest[] = [];
+    const requests: Sent[] = [];
     inbox.set(windowId, []);
-    outbox.set(windowId, requests);
 
     /** What this window knows of each saved note, which is what a tab without unsaved text shows. */
     const files = new Map(disk);
@@ -105,15 +110,26 @@ async function openWindows(count: number, file = 'Saved') {
         shownTab!.opened.document.edit({ from, to, insert }, 'editor');
       },
       rename: (key: string, title: string) => setDraft(key, (current) => ({ ...current!, title })),
-      /** Writes what the workspace has now, and says so when that is done. */
+      /** Asks for a save. The main process reads the text when that arrives, and is done writing it when told. */
       save(key = shownTab!.key, nextKey = key) {
         const draft = state.drafts[key];
-        if (!draft) return () => undefined;
-        const { title, content: text } = draft;
+        if (!draft) return () => true;
+        let finish: (() => void) | null = null;
+        const start = () => {
+          const unsaved = main.find(key);
+          finish = () => undefined;
+          if (!unsaved) return;
+          const { id, text, details: { title } } = unsaved;
+          finish = () => {
+            disk.set(nextKey, text);
+            main.saved(id, { key, nextKey, title, text, details: { title, baseTitle: title, baseContent: text }, note });
+          };
+        };
+        copy.sendAll(key, draft, undefined, () => { requests.push({ type: 'save', start }); });
+        /** Gives false when the main process has not started on it. */
         return () => {
-          disk.set(nextKey, text);
-          reconcile({ key, nextKey, title, text });
-          copy.saved({ key, nextKey, title, text, details: { title, baseTitle: title, baseContent: text }, note: null });
+          finish?.();
+          return finish !== null;
         };
       },
       discard(key = shownTab!.key) {
@@ -123,7 +139,8 @@ async function openWindows(count: number, file = 'Saved') {
       /** Main hears the next thing this window sent. */
       sendOne() {
         const request = requests.shift();
-        if (request) main.receive(windowId, request);
+        if (request?.type === 'save') request.start();
+        else if (request) main.receive(windowId, request);
         return request !== undefined;
       },
       hearOne() {
@@ -133,7 +150,6 @@ async function openWindows(count: number, file = 'Saved') {
       },
       leave() {
         inbox.delete(windowId);
-        outbox.delete(windowId);
         main.closeWindow(windowId);
       },
     };
@@ -210,7 +226,9 @@ describe('notes with unsaved text, in several windows', () => {
     const { one, two, settle, unsaved } = await openOneNoteInTwo();
     one.type(' one');
     settle();
-    one.save()();
+    const done = one.save();
+    settle();
+    done();
     settle();
     expect([one.state.drafts, two.state.drafts, unsaved()]).toEqual([{}, {}, []]);
     expect(two.text).toBe('Saved one');
@@ -225,6 +243,7 @@ describe('notes with unsaved text, in several windows', () => {
     one.type(' one');
     settle();
     const done = one.save();
+    one.sendOne();
     two.type(' two');
     done();
     settle();
@@ -338,10 +357,10 @@ describe('notes with unsaved text, in several windows', () => {
     main.receive('one', { type: 'open', id: 'a', key: 'note', text: 'One two', details });
     main.receive('one', { type: 'details', id: 'a', details: { ...details, title: 'New' } });
     expect([changed.mock.calls.length, main.read('a')?.details.title]).toEqual([2, 'New']);
-    const saved = { key: 'note', nextKey: 'note', title: 'New', details: { title: 'New', baseTitle: 'New', baseContent: 'One' }, note: null };
-    main.receive('one', { type: 'saved', id: 'a', saved: { ...saved, text: 'One' } });
+    const saved = { key: 'note', nextKey: 'note', title: 'New', details: { title: 'New', baseTitle: 'New', baseContent: 'One' }, note };
+    main.saved('a', { ...saved, text: 'One' });
     expect([changed.mock.calls.length, main.read('a')]).toEqual([3, { key: 'note', text: 'One two', details: saved.details }]);
-    main.receive('one', { type: 'saved', id: 'a', saved: { ...saved, text: 'One two' } });
+    main.saved('a', { ...saved, text: 'One two' });
     expect([changed.mock.calls.length, main.read('a')]).toEqual([4, null]);
   });
 
@@ -470,7 +489,9 @@ describe('notes with unsaved text, in several windows', () => {
     one.type(' one');
     settle();
     two.copy.restart();
-    two.save()();
+    const done = two.save();
+    settle();
+    done();
     settle();
     expect([one.state.drafts, two.state.drafts, unsaved()]).toEqual([{}, {}, []]);
 
@@ -509,7 +530,7 @@ describe('notes with unsaved text, in several windows', () => {
     vi.spyOn(Date, 'now').mockImplementation(() => { now += 60_000; return now; });
     for (let run = 0; run < 200; run += 1) {
       const windows = await openWindows(3, 'One\nTwo 中文\nThree');
-      const saves: (() => void)[] = [];
+      let saves: (() => boolean)[] = [];
       let typed = 0;
       for (const page of windows.pages) page.open('note');
       windows.settle();
@@ -524,10 +545,11 @@ describe('notes with unsaved text, in several windows', () => {
         else if (kind < 9) page.hearOne();
         else if (kind < 11) page.draw();
         else if (kind === 11 && saves.length === 0) saves.push(page.save('note'));
-        else if (kind === 12) saves.splice(0).forEach((done) => done());
+        else if (kind === 12) saves = saves.filter((done) => !done());
         else if (kind === 14) page.copy.restart();
         else if (kind === 13) (page.state.tabs.includes('note') ? page.close : page.open)('note');
       }
+      windows.settle();
       saves.forEach((done) => done());
       windows.settle();
       for (const page of windows.pages) page.open('note');
@@ -582,13 +604,135 @@ describe('notes with unsaved text, in several windows', () => {
   });
 });
 
+describe('a window that wants a note saved', () => {
+  const details = { title: 'Note', baseTitle: 'Note', baseContent: '' };
+  const draft = (content: string) => ({ ...details, content });
+  const stop: (() => void)[] = [];
+  afterEach(() => { for (const end of stop.splice(0)) end(); });
+
+  /** One window whose requests arrive when told. */
+  function setup() {
+    const arriving: UnsavedNotesRequest[] = [];
+    const main = createUnsavedNotes((_id, message) => copy.receive(message));
+    const host = { show: vi.fn(), clear: vi.fn(), saved: vi.fn() };
+    const copy = createUnsavedNotesCopy({ windowId: 'one', send: (request) => arriving.push(request), host });
+    stop.push(copy.stop);
+    copy.start();
+    const deliver = (count = Infinity) => { for (let i = 0; i < count && arriving.length > 0; i += 1) main.receive('one', arriving.shift()!); };
+    const write = (content: string, key = 'note') => copy.update(new Map([[key, draft(content)]]));
+    /** Gives what the main process would save by then. */
+    const save = (content: string, key = 'note') => {
+      const done = vi.fn();
+      copy.sendAll(key, draft(content), undefined, () => {
+        // What was sent before the request arrives before it.
+        done(arriving.reduce((text, request) => (request.type === 'edit' ? ChangeSet.fromJSON(request.changes).apply(toDocumentText(text)).toString()
+          : request.type === 'open' ? request.text : text), main.find(key)?.text ?? ''));
+      });
+      return done;
+    };
+    return { arriving, copy, deliver, main, save, write };
+  }
+
+  it('waits for the text that waits for an earlier edit to come back', () => {
+    const { deliver, save, write } = setup();
+    deliver();
+    write('1');
+    deliver();
+    write('12');
+    write('123');
+    write('1234');
+    // The tab can be a moment behind.
+    const done = save('123');
+    expect(done).not.toHaveBeenCalled();
+    deliver();
+    expect(done).toHaveBeenCalledExactlyOnceWith('1234');
+  });
+
+  it('needs not wait when everything has been sent', () => {
+    const { deliver, save, write } = setup();
+    deliver();
+    write('1');
+    write('12');
+    expect(save('1')).toHaveBeenCalledExactlyOnceWith('12');
+  });
+
+  it('does not bring back text that has just been saved', () => {
+    const { arriving, deliver, main, save, write } = setup();
+    deliver();
+    write('1');
+    deliver();
+    main.saved(main.find('note')!.id, { key: 'note', nextKey: 'note', title: 'Note', text: '1', details: { ...details, baseContent: '1' }, note });
+    // The tab still has it until it draws again.
+    expect(save('1')).toHaveBeenCalledOnce();
+    expect([arriving, main.find('note')]).toEqual([[], null]);
+  });
+
+  it('waits until the main process has told of the notes', () => {
+    const { deliver, save } = setup();
+    const done = save('1');
+    expect(done).not.toHaveBeenCalled();
+    deliver();
+    expect(done).toHaveBeenCalledExactlyOnceWith('1');
+  });
+
+  it('goes on when it has to start over', () => {
+    const { arriving, copy, deliver, save, write } = setup();
+    deliver();
+    write('1');
+    deliver();
+    write('12');
+    write('123');
+    const done = save('123');
+    // The first edit is lost.
+    arriving.length = 0;
+    copy.restart();
+    expect(done).not.toHaveBeenCalled();
+    deliver();
+    expect(done).toHaveBeenCalledExactlyOnceWith('123');
+  });
+
+  it('goes on when it no longer shares', () => {
+    const { copy, deliver, save, write } = setup();
+    deliver();
+    write('1');
+    deliver();
+    write('12');
+    write('123');
+    const done = save('123');
+    copy.stop();
+    expect(done).toHaveBeenCalledOnce();
+  });
+
+  it('goes on when another window was first with the note', () => {
+    const { arriving, copy, deliver, save, write } = setup();
+    deliver();
+    write('1');
+    write('12');
+    write('123');
+    const done = save('123');
+    expect(done).not.toHaveBeenCalled();
+    arriving.length = 0;
+    copy.receive({ type: 'opened', note: { id: 'theirs', key: 'note', text: '', version: 0, details, windows: 1 } });
+    expect(done).toHaveBeenCalledExactlyOnceWith('123');
+  });
+});
+
 describe('the main process', () => {
+  it('has nothing to save of a note that is the saved one again', () => {
+    const main = createUnsavedNotes(vi.fn());
+    const details = { title: 'Note', baseTitle: 'Note', baseContent: 'One\r\nTwo' };
+    main.restore([{ id: 'a', key: 'same', text: 'One\nTwo', details }, { id: 'b', key: 'renamed', text: 'One\nTwo', details: { ...details, title: 'New' } }]);
+    expect(main.find('same')).toBeNull();
+    expect(main.find('gone')).toBeNull();
+    expect(main.find('renamed')).toEqual({ id: 'b', text: 'One\r\nTwo', details: { ...details, title: 'New' } });
+  });
+
   it('answers a save of a note it knows nothing of, so the other windows hear of it', () => {
     const send = vi.fn();
     const main = createUnsavedNotes(send);
-    const saved: SavedText = { key: 'note', nextKey: 'note', title: 'Note', text: 'Text', details: { title: 'Note' }, note: { id: '1' } };
-    main.receive('one', { type: 'saved', id: null, saved });
-    expect(send.mock.calls).toEqual([[null, { type: 'saved', id: null, saved, rest: null, windowId: 'one' }]]);
+    const saved: SavedText = { key: 'note', nextKey: 'note', title: 'Note', text: 'Text', details: { title: 'Note' }, note };
+    main.saved(null, saved);
+    expect(send.mock.calls).toEqual([[null, { type: 'saved', id: null, saved, rest: null }]]);
   });
 
   it('refuses an edit that does not fit the text', () => {

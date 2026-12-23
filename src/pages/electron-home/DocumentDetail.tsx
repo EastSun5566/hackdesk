@@ -65,6 +65,7 @@ import { EmptyState, PanelHeader, PanelShell, ToolbarDropdownMoreTrigger, Toolba
 import { copyNoteContentText } from './useDocumentCommands';
 import { usePluginContributions, type DocumentViewEntry } from './plugins';
 import { DocumentView } from './DocumentView';
+import type { SaveOptions } from './useElectronNoteMutations';
 import type { NoteLine } from './useViewDocument';
 import { PluginIcon } from './PluginIcon';
 import { NoteDetails } from './NoteDetails';
@@ -160,7 +161,7 @@ export type DocumentDetailActions = {
   /** Opens the draft as a new unsaved note; the original note is left untouched. */
   onOpenAsNewDraft: (title: string, content: string) => void;
   /** `successMessage` confirms a deliberate change (Rename); routine saves show only in the tab. */
-  onSave: (input: UpdateNoteInput, options?: { successMessage?: string }) => void;
+  onSave: (input: UpdateNoteInput, options?: SaveOptions) => void;
   onSaveAsCopy: (document: DocumentSummary, input: UpdateNoteInput) => void;
   onSaveMetadata: (document: DocumentSummary, input: UpdateNoteInput) => void;
   onSaveSharing: (document: DocumentSummary, input: UpdateNoteInput) => void;
@@ -781,7 +782,7 @@ function ActiveDocumentDetail({
         onOpenChange={setRenameOpen}
         onRename={(title) => {
           actions.onTitleChange(title);
-          actions.onSave({ title, content: documentState.content }, { successMessage: `Renamed to “${title.trim() || 'Untitled'}”.` });
+          actions.onSave({ title, content: documentState.content }, { newTitle: title, successMessage: `Renamed to “${title.trim() || 'Untitled'}”.` });
           setRenameOpen(false);
         }}
       />

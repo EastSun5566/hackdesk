@@ -552,6 +552,14 @@ describe('LocalVaultService', () => {
     })).rejects.toThrow('File changed on disk');
   });
 
+  it('takes a file that already has the very text as written', async () => {
+    const { document: note } = await createLocalNote({ title: 'Draft', content: 'base' });
+    await writeFile(join(vaultPath, note.relativePath), 'mine');
+    const { document } = await writeLocalNote({ noteId: note.id, content: 'mine', expectedRevision: note.revision });
+    expect(document.content).toBe('mine');
+    await expect(writeLocalNote({ noteId: note.id, content: 'next', expectedRevision: document.revision })).resolves.toMatchObject({ document: { content: 'next' } });
+  });
+
   it('writes atomically when the expected revision matches', async () => {
     const { document: note } = await createLocalNote({ title: 'Draft', content: 'base' });
     const { document: updated } = await writeLocalNote({

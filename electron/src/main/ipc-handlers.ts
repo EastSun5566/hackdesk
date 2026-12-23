@@ -210,6 +210,7 @@ import {
   newWindowInputSchema,
   hackmdRequestOptionsSchema,
   unsavedNotesRequestSchema,
+  saveRequestSchema,
   validateIpcInput,
   validateBoolean,
   validateNonEmptyString,
@@ -1053,11 +1054,26 @@ export function registerIpcHandlers(
 
   const unsavedNotes = createUnsavedNotesWindows({
     folder: join(app.getPath('userData'), 'unsaved-notes'),
+    places: {
+      hackmd: {
+        read: ({ id, teamPath }) => getNote(id, teamPath),
+        readIfChanged: ({ id, teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
+        write: ({ id, teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
+        create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
+      },
+      vault: {
+        write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
+        create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
+      },
+    },
     log: (message, error) => writeLog('main', message, error, 'error'),
   });
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSend, (event, request: unknown) => {
     unsavedNotes.receive(event.sender, validateIpcInput(ELECTRON_CHANNELS.unsavedNotesSend, unsavedNotesRequestSchema, request));
   });
+  ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSave, (_event, request: unknown) => (
+    unsavedNotes.save(validateIpcInput(ELECTRON_CHANNELS.unsavedNotesSave, saveRequestSchema, request))
+  ));
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesFlush, () => unsavedNotes.flush());
 
   if (plugins) {
@@ -1120,6 +1136,7 @@ export function registerIpcHandlers(
       void agentBridge.setEnabled(settings.agentBridge.enabled);
       updateInstalledFiles().catch(error => writeLog('main', 'could not update the installed skills and plugin types', error, 'warn'));
     },
+    finishSaves: unsavedNotes.finishSaves,
     dispose: () => {
       unsavedNotes.dispose();
       agentBridge.dispose();

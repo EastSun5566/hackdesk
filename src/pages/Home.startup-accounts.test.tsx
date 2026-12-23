@@ -104,7 +104,9 @@ describe('Home startup, onboarding and accounts', () => {
   });
 
   it('starts a recoverable draft without opening setup when no destination is configured', async () => {
+    const { api: { unsavedNotes }, unsaved } = createMainProcess();
     const api = createApi({
+      unsavedNotes,
       settings: {
         get: vi.fn(async () => createSafeSettings({
           hasHackmdApiToken: false,
@@ -124,7 +126,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('dialog', { name: 'Save note' })).toBeInTheDocument();
     expect(api.hackmd.createNote).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem('hackdesk_note_workspace:initial-drafts') ?? '{}').drafts).not.toEqual({});
+    expect(unsaved()).toMatchObject([{ text: 'First draft' }]);
   });
 
   it('waits for the unsaved notes, and starts with the draft that was kept', async () => {

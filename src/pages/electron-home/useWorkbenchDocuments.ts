@@ -5,7 +5,7 @@ import type {
   RepositoryValue,
 } from '@/lib/electron-api';
 import type { LocalRevision } from '@/lib/local-vault';
-import { isNoteNotFoundError, isRemoteNoteChangedError } from '@/lib/note-errors';
+import { isNoteNotFoundError, isRemoteNoteChangedError, LOCAL_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
 import type { DocumentSyncState } from './DocumentDetail';
 import type { DocumentPaneView } from './DocumentWorkspace';
@@ -320,7 +320,7 @@ export function useWorkbenchDocuments({
       return { kind: 'remote_changed', message };
     }
 
-    if (failure && message.toLowerCase().includes('file changed on disk')) {
+    if (failure && message.includes(LOCAL_NOTE_CHANGED_MESSAGE)) {
       return {
         kind: 'disk_changed',
         message,
@@ -330,7 +330,7 @@ export function useWorkbenchDocuments({
     if (isTabDirty(tab) && getTabDiskChanged(tab)) {
       return {
         kind: 'disk_changed',
-        message: 'File changed on disk. Reload it or save a copy before writing.',
+        message: LOCAL_NOTE_CHANGED_MESSAGE,
       };
     }
 

@@ -6,10 +6,13 @@ import { join } from 'node:path';
 import type { WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { NotePlaces } from '../../../src/core/documents/save-notes';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesWindows } from './unsaved-notes-windows';
 
 let folder: string;
+const create = vi.fn();
+const places = { hackmd: { create }, vault: {} } as unknown as NotePlaces;
 beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'hackdesk-unsaved-notes-')); });
 afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 3 }));
 
@@ -36,7 +39,7 @@ function createWindow() {
 }
 
 function openTwoWindows() {
-  const windows = createUnsavedNotesWindows({ folder, log: vi.fn() });
+  const windows = createUnsavedNotesWindows({ folder, places, log: vi.fn() });
   const [one, two] = [createWindow(), createWindow()];
   windows.receive(one.contents, { type: 'start', windowId: 'one' });
   windows.receive(two.contents, { type: 'start', windowId: 'two' });
@@ -79,10 +82,26 @@ describe('unsaved notes of the windows', () => {
     expect(await windows.flush()).toBe(true);
     windows.receive(one.contents, { type: 'edit', id: 'a', replicaId: 'r', version: 1, changes: [5, [0, '?']], origin: 'editor' });
     windows.dispose();
-    const next = createUnsavedNotesWindows({ folder, log: vi.fn() });
+    const next = createUnsavedNotesWindows({ folder, places, log: vi.fn() });
     const page = createWindow();
     next.receive(page.contents, { type: 'start', windowId: 'next' });
     expect(page.heard()).toEqual([{ type: 'all', notes: [{ id: 'a', key: 'note', text: 'Text!?', version: 0, details: { title: 'Note' }, windows: 0 }] }]);
+  });
+
+  it('saves a note for a window that closed meanwhile, and tells the others', async () => {
+    const { windows, one, two } = openTwoWindows();
+    const key = JSON.stringify(['personal', 'draft:d1']);
+    const written = Promise.withResolvers<object>();
+    create.mockReturnValue(written.promise);
+    windows.receive(one.contents, { type: 'open', id: 'b', key, text: 'Text', details: { title: 'Note' } });
+    const save = windows.save({ key, target: { kind: 'new-in-hackmd', teamPath: null } });
+    one.destroy();
+    two.heard();
+    expect(windows.finishSaves()).not.toBeNull();
+    written.resolve({ id: '1', teamPath: null, title: 'Note', content: 'Text' });
+    await save;
+    expect(two.heard()).toMatchObject([{ type: 'saved', id: 'b', rest: null, saved: { nextKey: JSON.stringify(['personal', 'note:personal:1']) } }]);
+    await vi.waitFor(() => expect(windows.finishSaves()).toBeNull());
   });
 
   it('goes on when a window moves within its page', () => {

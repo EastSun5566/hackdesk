@@ -16,6 +16,8 @@ export function stripIpcErrorPrefix(message: string) {
 // with the draft's base just before writing. A change made between that read
 // and the write can still be overwritten.
 export const HACKMD_NOTE_CHANGED_MESSAGE = 'This note changed on HackMD after you started editing, so your draft was not saved.';
+export const HACKMD_NOTE_UNCHECKED_MESSAGE = 'Could not check HackMD for newer changes, so your draft was not saved.';
+export const LOCAL_NOTE_CHANGED_MESSAGE = 'File changed on disk. Reload it or save a copy before writing.';
 
 // HackMD answers 403 or 404 when a note's versions can't be read, for example
 // a team note the API does not expose versions for.

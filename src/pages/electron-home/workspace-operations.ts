@@ -1,3 +1,4 @@
+import type { SaveTarget } from '@/core/documents/save-notes';
 import type {
   CreateFolderInput,
   CreateNoteInput,
@@ -12,7 +13,7 @@ import type {
 } from '@/lib/electron-api';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
-import type { LocalRevision, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 
 import {
@@ -36,8 +37,6 @@ import type { WorkspaceScope } from './types';
 export type WorkspaceOperations = {
   /** A quick note, from the new-note command. */
   createNote(input: NewNoteInput): Promise<DocumentSummary>;
-  /** The first save of an unsaved draft. */
-  createNoteFromDraft(input: NewNoteInput): Promise<DocumentSummary>;
   duplicateNote(note: NoteSummary): Promise<DocumentSummary>;
   /** Saves into the Templates folder, creating it when `templatesFolderId` is null. */
   saveTemplate(input: { title: string; content: string; templatesFolderId: string | null }): Promise<DocumentSummary>;
@@ -50,11 +49,10 @@ export type WorkspaceOperations = {
 };
 
 export type NoteOperations = {
-  /** Remote saves of content check HackMD for newer changes first; local ones check the file revision. */
-  readonly checksRemoteChanges: boolean;
   /** Deleted notes can come back from HackMD's trash. Only personal notes can; teams have no restore. */
   readonly restoresFromTrash: boolean;
-  saveNote(note: NoteSummary, payload: UpdateNoteInput, draft?: SaveDraftBase): Promise<DocumentSummary>;
+  /** Changes a note's title, tags or sharing. The main process saves its text (`save-notes.ts`). */
+  updateNote(note: NoteSummary, payload: Omit<UpdateNoteInput, 'content'>): Promise<DocumentSummary>;
   uploadImage(note: NoteSummary, input: UploadNoteImageInput, signal?: AbortSignal): Promise<UploadNoteImageResult>;
   deleteNote(note: NoteSummary): Promise<void>;
 };
@@ -63,18 +61,14 @@ export type NewNoteInput = Omit<CreateNoteInput, 'parentFolderId'> & { parentFol
 
 export type NewFolderInput = Omit<CreateFolderInput, 'parentFolderId'> & { parentFolderId?: string | null };
 
-/** What the save was based on, when it came from an editor draft. */
-export type SaveDraftBase = { baseTitle?: string; baseRevision?: LocalRevision };
-
 /** Called with each snapshot a Local Vault change returns, so the sidebar shows it at once. */
 export type LocalSnapshotSink = (snapshot: LocalVaultSnapshot) => void;
 
-type Backend = Omit<WorkspaceOperations, 'createNoteFromDraft' | 'importNote' | 'saveTemplate'>;
+type Backend = Omit<WorkspaceOperations, 'importNote' | 'saveTemplate'>;
 
 function localVaultBackend(localVault: HackDeskElectronAPI['localVault'], cacheSnapshot: LocalSnapshotSink): Backend & NoteOperations {
   const folderPath = (folderId: string) => getLocalFolderPathFromFolderId(folderId) ?? folderId;
   return {
-    checksRemoteChanges: false,
     restoresFromTrash: false,
     async createNote({ title, content, parentFolderId }) {
       const { document, snapshot } = await localVault.createNote({
@@ -127,15 +121,14 @@ function localVaultBackend(localVault: HackDeskElectronAPI['localVault'], cacheS
       cacheSnapshot(snapshot);
       return toNoteSummary(document, snapshot);
     },
-    async saveNote(note, payload, draft) {
+    async updateNote(note, { title }) {
       const local = note as LocalDocumentSummary;
-      const titleChanged = payload.title !== undefined && payload.title !== (draft?.baseTitle ?? note.title);
-      if (!titleChanged && payload.content === undefined) return local;
+      if (title === undefined || title === note.title) return local;
       const { document, snapshot } = await localVault.writeNote({
         noteId: note.id,
-        ...(titleChanged ? { title: payload.title } : {}),
-        content: payload.content ?? local.content,
-        expectedRevision: draft?.baseRevision ?? local.localRevision,
+        title,
+        content: local.content,
+        expectedRevision: local.localRevision,
       });
       cacheSnapshot(snapshot);
       return toDocumentSummary(document, snapshot);
@@ -161,7 +154,6 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
     teamPath ? hackmd.updateTeamFolder(teamPath, folderId, input) : hackmd.updateFolder(folderId, input)
   );
   return {
-    checksRemoteChanges: true,
     restoresFromTrash: !teamPath,
     createNote({ parentFolderId, ...input }) {
       return createNote({ ...input, ...(parentFolderId ? { parentFolderId } : {}) });
@@ -202,7 +194,7 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
     moveNote(note, targetFolderId) {
       return updateNote(note.id, { parentFolderId: targetFolderId });
     },
-    saveNote(note, payload) {
+    updateNote(note, payload) {
       return updateNote(note.id, payload);
     },
     uploadImage(note, input, signal) {
@@ -217,7 +209,6 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
 function withComposedOperations(backend: Backend): WorkspaceOperations {
   return {
     ...backend,
-    createNoteFromDraft: backend.createNote,
     importNote: backend.createNote,
     async saveTemplate({ title, content, templatesFolderId }) {
       const parentFolderId = templatesFolderId ?? (await backend.createFolder({ name: TEMPLATES_FOLDER_NAME, parentFolderId: null })).id;
@@ -239,7 +230,6 @@ function refuse(action: string) {
 function historyOperations(hackmd: HackDeskElectronAPI['hackmd']): WorkspaceOperations {
   return {
     createNote: hackmdBackend(hackmd, null).createNote,
-    createNoteFromDraft: refuse('creating notes'),
     duplicateNote: refuse('duplicating notes'),
     saveTemplate: refuse('saving templates'),
     importNote: refuse('importing notes'),
@@ -287,6 +277,16 @@ export function getWorkspaceOperations(
     case 'history':
       return historyOperations(api.hackmd);
   }
+}
+
+/** Where the workspace on screen puts a new note. `localVaultId` is the folder this window shows, null while it changes. */
+export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string | undefined, localVaultId: string | null): SaveTarget {
+  if (scope.type === 'local') {
+    if (!localVaultId) throw new Error('Local Vault is still loading. Try again when it is ready.');
+    return { kind: 'new-in-vault', vaultId: localVaultId, parentPath: getLocalFolderPathFromFolderId(parentFolderId) };
+  }
+  if (scope.type === 'history') throw new Error('Choose My Workspace or a team before creating notes.');
+  return { kind: 'new-in-hackmd', teamPath: scope.type === 'team' ? scope.teamPath : null, ...(parentFolderId ? { parentFolderId } : {}) };
 }
 
 export function isLocalVaultNote(scope: WorkspaceScope, note: Pick<NoteSummary, 'teamPath'>) {

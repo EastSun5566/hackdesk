@@ -1,3 +1,4 @@
+import { getNoteIdentityKey, type NoteIdentity } from '@/core/documents/document-key';
 import type { NoteSummary } from '@/lib/electron-api';
 import type { LocalRevision } from '@/lib/local-vault';
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
@@ -17,7 +18,7 @@ import {
   type PaneLayoutNode,
 } from './pane-layout';
 
-export type NoteIdentity = Pick<NoteSummary, 'id' | 'teamPath'>;
+export { getNoteIdentityKey, type NoteIdentity };
 
 /** How a tab shows its note, saved with the layout (RFC 0001, Views and tabs). */
 type NoteTabView = {
@@ -187,10 +188,6 @@ export function getSavedTabNoteIdentity(tab: OpenNoteTab | undefined | null): No
   return tab && !isDraftNoteTab(tab) && !isBlankNoteTab(tab)
     ? { id: tab.noteId, teamPath: tab.teamPath }
     : null;
-}
-
-export function getNoteIdentityKey(note: NoteIdentity) {
-  return `${note.teamPath ?? 'personal'}:${note.id}`;
 }
 
 /** The note a draft key names, or null for a new note. */
@@ -738,6 +735,12 @@ export function setNoteTabViewState(state: NoteWorkspaceState, tabId: string, vi
 }
 
 /** Turns every tab showing a new draft into a tab of the note it was saved as. */
+/** The editor joins lines with \n, and a note keeps the line endings it had. */
+function isSameDraft(one: NoteDocumentDraft, other: NoteDocumentDraft) {
+  const linesOf = ({ content }: NoteDocumentDraft) => content.replace(/\r\n?/g, '\n');
+  return one.title === other.title && linesOf(one) === linesOf(other);
+}
+
 export function materializeDraftNoteTab(state: NoteWorkspaceState, draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) {
   const draftTabs = Object.values(state.tabs).filter((tab): tab is DraftOpenNoteTab => isDraftNoteTab(tab) && tab.draftId === draftId);
   if (draftTabs.length === 0) {
@@ -751,8 +754,7 @@ export function materializeDraftNoteTab(state: NoteWorkspaceState, draftId: stri
 
   const drafts = { ...state.drafts };
   const currentDraft = getTabDraft(state, draftTabs[0]);
-  if (submittedDraft && currentDraft
-    && (currentDraft.title !== submittedDraft.title || currentDraft.content !== submittedDraft.content)) {
+  if (submittedDraft && currentDraft && !isSameDraft(currentDraft, submittedDraft)) {
     drafts[`note:${getNoteIdentityKey(note)}`] = {
       ...currentDraft,
       title: currentDraft.title === submittedDraft.title ? getTabTitle(note) : currentDraft.title,
@@ -1407,13 +1409,6 @@ export function clearSharedDraft(state: NoteWorkspaceState, draftKey: string) {
   return tab ? clearNoteTabDraft(state, tab.tabId) : state;
 }
 
-/** What text typed after a save is based on. A new note takes its title from the note it became. */
-export function getSavedDraftBase(note: NoteSummary, submittedDraft: NoteDocumentDraft, wasNew: boolean): Omit<NoteDocumentDraft, 'content'> {
-  const title = wasNew ? getTabTitle(note) : submittedDraft.title;
-  const baseRevision = getNoteLocalRevision(note);
-  return { title, baseTitle: title, baseContent: submittedDraft.content, ...(baseRevision ? { baseRevision } : {}) };
-}
-
 export function clearNoteTabDraft(state: NoteWorkspaceState, tabId: string) {
   const key = getDraftKey(state.tabs[tabId]);
   if (key === null || !state.drafts[key]) {
@@ -1441,7 +1436,7 @@ export function reconcileSavedNote(
   const key = `note:${getNoteIdentityKey(identity)}`;
   const drafts = { ...state.drafts };
   const currentDraft = drafts[key];
-  if (currentDraft?.title === submittedDraft.title && currentDraft.content === submittedDraft.content) {
+  if (currentDraft && isSameDraft(currentDraft, submittedDraft)) {
     delete drafts[key];
   } else if (currentDraft) {
     drafts[key] = {

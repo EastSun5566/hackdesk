@@ -32,6 +32,9 @@ export type LocalVaultSkippedFile = {
   reason: string;
 };
 
+/** The `teamPath` of a note in a Local Vault, which has no team. */
+export const LOCAL_VAULT_TEAM_PATH = '__hackdesk_local_vault__';
+
 export type LocalVaultSnapshot = {
   vaultId: string;
   rootPath: string;

@@ -1161,6 +1161,13 @@ describe('registerIpcHandlers', () => {
     expect(() => send(one, { type: 'open', id: '../a', key: 'other', text: '', details })).toThrow(/Invalid unsaved-notes:send payload/);
     send(one, { type: 'discard', id: 'a', replicaId: 'r', version: 1 });
     await expect(ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesFlush)?.({ sender: one })).resolves.toBe(true);
+
+    const save = (request: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesSave)?.({ sender: one }, request);
+    const target = { kind: 'hackmd', note: { id: '1', teamPath: null } };
+    await expect(save({ key: 'gone', target })).resolves.toEqual({ status: 'saved', saved: null });
+    for (const wrong of [{ target: { kind: 'other' } }, { target: { kind: 'new-in-vault', parentPath: null } }, { target: { ...target, noteId: '1' } }, { key: '' }, { own: { text: 'x' } }]) {
+      expect(() => save({ key: 'gone', target, ...wrong })).toThrow(/Invalid unsaved-notes:save payload/);
+    }
   });
 
   it('validates and forwards quick capture submission acknowledgements', () => {

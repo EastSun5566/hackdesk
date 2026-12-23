@@ -72,12 +72,6 @@ describe('getNoteOperations', () => {
     expect(cacheSnapshot).toHaveBeenCalledWith(snapshot);
   });
 
-  it('says which saves check HackMD for newer changes first', () => {
-    const { api } = createApi();
-    expect(getNoteOperations(api, scopes.personal, localNote, vi.fn()).checksRemoteChanges).toBe(false);
-    expect(getNoteOperations(api, scopes.personal, { teamPath: null }, vi.fn()).checksRemoteChanges).toBe(true);
-  });
-
   it('offers Undo only for personal HackMD notes, which go to a trash they can come back from', () => {
     const { api } = createApi();
     const restores = (scope: WorkspaceScope, note: { teamPath: string | null }) => (
@@ -90,11 +84,11 @@ describe('getNoteOperations', () => {
     expect(restores(scopes.local, { teamPath: null })).toBe(false);
   });
 
-  it('does not write a local note when neither its title nor its content changed', async () => {
+  it('does not write a local note when its title did not change', async () => {
     const { api, calls } = createApi();
     const operations = getNoteOperations(api, scopes.local, localNote, vi.fn());
-    await expect(operations.saveNote(localNote, { title: 'Note' })).resolves.toBe(localNote);
-    await expect(operations.saveNote(localNote, { title: 'Renamed' }, { baseTitle: 'Renamed' })).resolves.toBe(localNote);
+    await expect(operations.updateNote(localNote, { title: 'Note' })).resolves.toBe(localNote);
+    await expect(operations.updateNote(localNote, { tags: ['a'] })).resolves.toBe(localNote);
     expect(calls).toEqual([]);
   });
 });
