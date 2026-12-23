@@ -81,8 +81,8 @@ const proposalBodySchema = z.strictObject({
   content: z.string().max(MAX_AGENT_NOTE_LENGTH),
 }).refine(body => body.content !== body.baseContent, { message: 'The proposed text is the same as the current text.', path: ['content'] });
 const newPluginBodySchema = z.strictObject({ id: z.string().min(1).max(200) });
-const PLUGIN_PATH = /^\/v1\/plugins\/([^/]+)\/(check|apply|on|off|remove)$/;
-const PLUGIN_COMMANDS = { check: 'check', apply: 'apply', on: 'turnOn', off: 'turnOff', remove: 'remove' } as const;
+const PLUGIN_PATH = /^\/v1\/plugins\/([^/]+)\/(check|apply|on|off|remove|logs)$/;
+const PLUGIN_COMMANDS = { check: 'check', apply: 'apply', on: 'turnOn', off: 'turnOff', remove: 'remove', logs: 'logs' } as const;
 const PROPOSAL_PATH = /^\/v1\/proposals\/([^/]+)$/;
 const PROPOSAL_REFUSALS: Record<AgentProposalRefusal, { status: number; code: string }> = {
   missing: { status: 404, code: 'tab_not_found' },
@@ -161,7 +161,7 @@ function windowUnavailable(result: { status: 'no-window' | 'timed-out' }) {
 }
 
 const METHODS: Record<string, string> = { '/v1/drafts': 'POST', '/v1/proposals': 'POST', '/v1/plugins': 'GET or POST' };
-const methodFor = (pathname: string) => METHODS[pathname] ?? (PLUGIN_PATH.test(pathname) ? 'POST' : 'GET');
+const methodFor = (pathname: string) => METHODS[pathname] ?? (PLUGIN_PATH.test(pathname) && !pathname.endsWith('/logs') ? 'POST' : 'GET');
 
 /** Runs a command about plugins. What it fails with is for the agent: what to fix, or what the user said. */
 async function runPluginCommand(work: () => Promise<string>, status = 200): Promise<AgentBridgeResponse> {

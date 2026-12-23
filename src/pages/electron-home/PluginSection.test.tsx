@@ -6,7 +6,7 @@ import type { SlotComponent } from '@/core/plugin-api';
 
 import { PluginSection } from './PluginSection';
 
-const props = { countKey: 'acme.a.section 1', domId: 'a', uri: 'hackmd://note/n', onCount: vi.fn() };
+const props = { pluginId: 'acme.a', countKey: 'acme.a.section 1', domId: 'a', uri: 'hackmd://note/n', onCount: vi.fn() };
 
 it('shows a section that fails to start or draw as stopped, and keeps the others', async () => {
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);

@@ -9,6 +9,8 @@ import { getDesktopAPI } from '@/lib/desktop-api';
 import { getElectronActions, setPluginsWithActions } from '@/lib/electron-actions';
 import { sanitizeFileName } from '@/lib/electron-note-portability';
 
+import { reportPluginError } from './plugin-log';
+
 /** Something the workspace on screen provides, until the function `provide` returns is called. */
 function fromWorkspace<T>() {
   let current: T | null = null;
@@ -55,6 +57,7 @@ export const plugins = createPlugins({
       return source.pick(options);
     },
   },
+  onError: ({ folder, build }, error, whileStarting) => reportPluginError(folder, error, whileStarting ? build : undefined),
   runAppCommand: async (commandId, args) => {
     const source = workbench.get();
     if (!source) throw new Error('No workspace is open.');
@@ -125,11 +128,16 @@ const listViews = forEachEntry((view: PluginViewEntry): DocumentViewEntry => ({
   ...view,
   Component: lazy(async () => ({ default: await view.load() })),
 }));
-const listFences = forEachEntry(({ id, title, load }: PluginFence): [string, NonNullable<ReturnType<Fences['get']>>] => [id, {
+const listFences = forEachEntry(({ id, pluginId, title, load }: PluginFence): [string, NonNullable<ReturnType<Fences['get']>>] => [id, {
   title,
   render: async (fence, element) => {
-    const render = await load();
-    await render(fence, element);
+    try {
+      const render = await load();
+      await render(fence, element);
+    } catch (error) {
+      reportPluginError(pluginId, error);
+      throw error;
+    }
   },
 }]);
 

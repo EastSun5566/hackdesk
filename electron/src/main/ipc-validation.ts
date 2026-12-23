@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
 import { PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
+import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
 import { parseResourceUri } from '../../../src/core/resource-uri';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
@@ -517,6 +518,13 @@ export const agentProposalDecisionSchema = z.strictObject({
 
 /** What the user allowed a plugin. */
 export const pluginPermissionsSchema = z.array(z.enum(PLUGIN_PERMISSIONS)).optional();
+
+export const pluginLogEntrySchema = z.strictObject({
+  id: nonEmptyStringSchema,
+  level: z.enum(['log', 'warn', 'error']),
+  text: z.string().max(MAX_PLUGIN_LOG_TEXT),
+  failedBuild: nonEmptyStringSchema.optional(),
+});
 
 export const quickCapturePinnedSchema = z.boolean();
 

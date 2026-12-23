@@ -26,6 +26,7 @@ const plugins = {
   turnOn: vi.fn<PluginCommands['turnOn']>(),
   turnOff: vi.fn<PluginCommands['turnOff']>(),
   remove: vi.fn<PluginCommands['remove']>(),
+  logs: vi.fn<PluginCommands['logs']>(),
   readGuide: vi.fn<PluginCommands['readGuide']>(),
 };
 let proposals = createAgentProposals();
@@ -299,6 +300,14 @@ describe('agent bridge router: plugins', () => {
     plugins.readGuide.mockResolvedValue('# Guide');
     await expect(get('/v1/plugins')).resolves.toEqual({ status: 200, body: { plugins: [], safeMode: null } });
     await expect(get('/v1/plugin-guide')).resolves.toEqual({ status: 200, body: { content: '# Guide' } });
+  });
+
+  it('gives what a plugin logged', async () => {
+    plugins.logs.mockResolvedValueOnce('10:00:00 log   hi').mockRejectedValueOnce(new Error('There is none.'));
+    await expect(get('/v1/plugins/me.daily/logs')).resolves.toEqual({ status: 200, body: { message: '10:00:00 log   hi' } });
+    expect(plugins.logs).toHaveBeenCalledWith('me.daily');
+    expect((await get('/v1/plugins/me.daily/logs')).status).toBe(422);
+    expect((await post('/v1/plugins/me.daily/logs')).status).toBe(405);
   });
 
   it('makes a plugin', async () => {

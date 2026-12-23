@@ -59,7 +59,7 @@ import type {
   LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
-import type { PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
+import type { PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
@@ -334,6 +334,7 @@ const api: HackDeskElectronAPI = {
       };
     },
     answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
+    log: (entry: PluginLogEntry) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsLog, entry),
   },
   app: {
     confirm: (options: ConfirmDialogOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.appConfirm, options),

@@ -295,6 +295,28 @@ describe('plugins that come and go', () => {
     await expect(plugins.runCommand('acme.a.run')).resolves.toBe('fixed');
   });
 
+  it('tells the app what went wrong, and whether the plugin could not start', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const told: unknown[] = [];
+    const plugins = load([
+      source({ ...manifest('acme.start', []), activation: ['startup'] } as never, () => { throw new Error('No start'); }, { build: 'b1' }),
+      source(manifest('acme.run', ['fail', 'forgotten']), (hd) => {
+        hd.commands.handle('acme.run.fail', async () => { throw new Error('No run'); });
+        hd.onStop(() => { throw new Error('No end'); });
+      }),
+    ], { ...services, onError: ({ folder, build }, error, whileStarting) => told.push([folder, build, (error as Error).message, whileStarting]) });
+    await vi.waitFor(() => expect(told).toEqual([['acme.start', 'b1', 'No start', true]]));
+    told.length = 0;
+    await expect(plugins.runCommand('acme.run.fail')).rejects.toThrow('No run');
+    await expect(plugins.runCommand('acme.run.forgotten')).rejects.toThrow('did not handle');
+    plugins.remove('acme.run');
+    expect(told).toEqual([
+      ['acme.run', undefined, 'No run', false],
+      ['acme.run', undefined, 'acme.run did not handle acme.run.forgotten.', false],
+      ['acme.run', undefined, 'No end', false],
+    ]);
+  });
+
   it('calls onStop once when a plugin goes, last first, and goes on when one fails', async () => {
     const reported = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const stopped: string[] = [];

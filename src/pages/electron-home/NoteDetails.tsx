@@ -177,12 +177,13 @@ function NoteDetailsPanel({
             onRevealComment={actions.onRevealComment}
           />
         ) : null}
-        {uri ? pluginSections.map(({ key, id, title, Component }) => (
+        {uri ? pluginSections.map(({ key, id, pluginId, title, Component }) => (
           <PluginSection
             // Another note, the same one after its file moved, or a reloaded plugin starts the section again.
             key={`${key} ${uri}`}
             countKey={key}
             domId={`${idPrefix}${id}`}
+            pluginId={pluginId}
             title={title}
             Component={Component}
             uri={uri}

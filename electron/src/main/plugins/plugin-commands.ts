@@ -79,7 +79,7 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
     const result = await startInWindow(id);
     if (result.status === 'no-window') return `${name} is on. It starts with the next HackDesk window.`;
     const problem = result.status === 'timed-out' ? 'It did not start in time.' : result.value;
-    if (problem) throw new Error(`${name} is on, but it doesn’t work. ${problem}`);
+    if (problem) throw new Error(`${name} is on, but it doesn’t work. ${problem}\nMore: hackdesk plugin logs ${id}`);
     return `${name} is on and works.`;
   }
 
@@ -129,6 +129,10 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
       const { title } = await find(id);
       await plugins.remove(id);
       return `${title} is in the Trash.`;
+    },
+    async logs(id: string) {
+      const { title } = await find(id);
+      return plugins.readLog(id).join('\n') || `${title} has logged nothing since HackDesk started.`;
     },
     readGuide: () => readFile(join(tools.types, 'README.md'), 'utf8'),
   };

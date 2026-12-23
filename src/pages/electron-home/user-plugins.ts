@@ -6,6 +6,7 @@ import type { PluginSource } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import type { RunningPlugin, RunningPlugins, SafeMode } from '@/lib/user-plugins';
 
+import { startPluginLogs } from './plugin-log';
 import { plugins } from './plugins';
 
 /** Plugins that let a window run this long have started. */
@@ -22,11 +23,12 @@ function addStyles(url: string) {
   return () => link.remove();
 }
 
-function toSource({ id, manifest, codeUrl, styleUrl, packages }: RunningPlugin, importCode: (url: string) => Promise<unknown>): PluginSource {
+function toSource({ id, build, manifest, codeUrl, styleUrl, packages }: RunningPlugin, importCode: (url: string) => Promise<unknown>): PluginSource {
   return {
     folder: id,
     manifest,
     builtIn: false,
+    build,
     load: async () => {
       await providePackages(packages);
       const { default: setup } = await importCode(codeUrl) as { default?: unknown };
@@ -74,6 +76,7 @@ export function useUserPlugins(openPluginsPage: () => void) {
   useEffect(() => {
     const api = getDesktopAPI()?.plugins;
     if (!api) return;
+    const stopLogs = startPluginLogs();
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const run = ({ plugins: running }: RunningPlugins) => {
@@ -96,6 +99,7 @@ export function useUserPlugins(openPluginsPage: () => void) {
     });
     return () => {
       closed = true;
+      stopLogs();
       clearTimeout(timer);
       stopListening();
     };

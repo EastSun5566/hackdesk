@@ -45,6 +45,7 @@ Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as
   hackdesk plugin apply <id>            Check the plugin, then run it as its files are now. The
                                         first time, and when it says it uses more than before,
                                         this waits until the user allows it in HackDesk.
+  hackdesk plugin logs <id>             What the plugin wrote to its console, and its errors
   hackdesk plugin on|off <id>           Turn a plugin on or off
   hackdesk plugin remove <id>           Move a plugin to the Trash
   hackdesk plugin docs                  Print the guide to writing plugins (Markdown)
@@ -392,8 +393,8 @@ cmd_plugin() {
   action=${1:-}
   case $action in
     list|docs) [ $# -eq 1 ] || fail "plugin $action: nothing goes after it." ;;
-    new|check|apply|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
-    '') fail "plugin: list, new, check, apply, on, off, remove or docs? Run hackdesk --help." ;;
+    new|check|apply|logs|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
+    '') fail "plugin: list, new, check, apply, logs, on, off, remove or docs? Run hackdesk --help." ;;
     *) fail "plugin: unknown command $action. Run hackdesk --help." ;;
   esac
   load_bridge
@@ -404,6 +405,7 @@ cmd_plugin() {
       body=$(printf '{"id":"'; printf '%s' "$2" | { cat; printf x; } | json_encode; printf '"}')
       answer=$(printf '%s' "$body" | call /v1/plugins -H 'Content-Type: application/json' --data-binary @-) || exit 1
       ;;
+    logs) answer=$(call "/v1/plugins/$(url_encode "$2")/logs") || exit 1 ;;
     *) answer=$(call "/v1/plugins/$(url_encode "$2")/$action" -X POST) || exit 1 ;;
   esac
   printf '%s' "$answer" | json_get message

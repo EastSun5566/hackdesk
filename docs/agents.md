@@ -51,7 +51,7 @@ These need HackDesk open with agent access on. Each prints JSON or Markdown, and
 | `hackdesk read <note id>` | Prints the note's Markdown; `--json` prints every field. |
 | `hackdesk editor` | The open tabs; `--content` prints the active tab's text, unsaved edits included. |
 | `hackdesk draft [<file>]` | Opens a new, unsaved draft with the file's text, or the text piped in. |
-| `hackdesk plugin new\|check\|apply <id>` | Makes, checks and runs [a plugin](./plugin-api.md#the-loop). `apply` waits for you to allow the plugin the first time. `list`, `on`, `off`, `remove` and `docs` manage plugins and print the guide. |
+| `hackdesk plugin new\|check\|apply <id>` | Makes, checks and runs [a plugin](./plugin-api.md#the-loop). `apply` waits for you to allow the plugin the first time. `logs` prints what went wrong while it ran. `list`, `on`, `off`, `remove` and `docs` manage plugins and print the guide. |
 | `hackdesk propose --base <file> [<file>]` | Proposes new text for the active tab (`--tab <id>` for another); `--base` holds the text the change started from. It waits until you accept or discard the change and prints the outcome; `--no-wait` prints an id for `hackdesk proposal <id>` instead. |
 
 ## What agents can do

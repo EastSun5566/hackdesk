@@ -47,6 +47,7 @@ function start({ askedForSafeMode = false } = {}) {
   const questions = createPluginQuestions((question) => asked.push(question));
   return {
     questions,
+    plugins,
     commands: createPluginCommands({ plugins, questions, tools, typesFolder: join(root, 'plugin-types'), hasWindow, startInWindow }),
     /** Answers the next question. */
     answer: async (allowed: boolean) => {
@@ -149,11 +150,27 @@ describe('hackdesk plugin', () => {
     const applied = commands.apply(ID);
     void applied.catch(() => undefined);
     await answer(true);
-    await expect(applied).rejects.toThrow('Daily Note 0.1.0 is on, but it doesn’t work. timer is not defined');
+    await expect(applied).rejects.toThrow('Daily Note 0.1.0 is on, but it doesn’t work. timer is not defined\nMore: hackdesk plugin logs me.daily-note');
     startInWindow.mockResolvedValueOnce({ status: 'timed-out' });
     await expect(commands.apply(ID)).rejects.toThrow('It did not start in time.');
     startInWindow.mockResolvedValueOnce({ status: 'no-window' });
     expect(await commands.apply(ID)).toContain('It starts with the next HackDesk window.');
+  });
+
+  it('gives what a plugin logged, with why it could not be built', async () => {
+    const { commands, plugins, answer } = start();
+    await commands.create(ID);
+    expect(await commands.logs(ID)).toBe('Daily Note has logged nothing since HackDesk started.');
+    const applied = commands.apply(ID);
+    await answer(true);
+    await applied;
+    plugins.log({ id: ID, level: 'warn', text: 'late' });
+    await edit('ui.tsx', () => 'broken (');
+    await plugins.reload(ID);
+    expect((await commands.logs(ID)).split('\n').map((line) => line.replace(/^\S+ /, ''))).toEqual([
+      'log   HackDesk built 0.1.0.', 'warn  late', expect.stringMatching(/^error ui\.tsx:1:\d+ /),
+    ]);
+    await expect(commands.logs('me.none')).rejects.toThrow('There is no plugin me.none');
   });
 
   it('says that it needs a window to ask, and that nothing runs in safe mode', async () => {

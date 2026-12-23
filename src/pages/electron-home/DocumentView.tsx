@@ -23,9 +23,9 @@ function Loaded({ onLoaded }: { onLoaded: () => void }) {
 }
 
 /** A note shown in a plugin's view, where the editor would be. */
-export function DocumentView({ frameRef, view: { id, title, Component }, note, documentKey, state, onContentChange, onReveal, onStateChange }: {
+export function DocumentView({ frameRef, view: { id, pluginId, title, Component }, note, documentKey, state, onContentChange, onReveal, onStateChange }: {
   frameRef: RefObject<HTMLDivElement>;
-  view: Pick<DocumentViewEntry, 'id' | 'title' | 'Component'>;
+  view: Pick<DocumentViewEntry, 'id' | 'pluginId' | 'title' | 'Component'>;
   /** The note as the workspace holds it. */
   note: PluginDocument;
   /** Names the note, so the view and the note's editors work on one document. */
@@ -66,7 +66,7 @@ export function DocumentView({ frameRef, view: { id, title, Component }, note, d
       // Whatever a view draws, even at a fixed position, stays inside it.
       className="relative isolate flex min-h-0 min-w-0 flex-1 outline-none contain-strict"
     >
-      <PluginBoundary title={title} className="m-auto p-4 text-sm text-text-subtle">
+      <PluginBoundary pluginId={pluginId} title={title} className="m-auto p-4 text-sm text-text-subtle">
         {document ? (
           <Suspense fallback={null}>
             <Component document={document} state={state} setState={setState} />

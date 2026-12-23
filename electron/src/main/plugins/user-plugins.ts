@@ -6,9 +6,10 @@ import { join, sep } from 'node:path';
 import { z } from 'zod';
 
 import type { PluginManifest, PluginPermission } from '../../../../src/core/plugin-manifest';
-import type { RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
+import type { PluginLogEntry, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
 import { renameOver } from '../rename-over';
 import { buildPlugin, hasChanged, readPluginManifest, type BuiltPlugin } from './build-plugin';
+import { createPluginLogs } from './plugin-logs';
 import { getPluginFileUrl } from './plugin-url';
 
 const stateSchema = z.record(z.string(), z.object({
@@ -60,6 +61,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   let start: 'before' | 'starting' | 'failed' | 'done' = 'before';
   /** Why a plugin's files could not be built when the user last tried, by folder. */
   const buildErrors = new Map<string, string>();
+  const logs = createPluginLogs({ getCodePath: (id, build) => join(buildsFolder, id, build, 'ui.js') });
   let queue: Promise<unknown> = Promise.resolve();
 
   /** One change at a time: each reads the state, changes it and writes it back. */
@@ -223,11 +225,13 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     } catch (error) {
       log(`plugin ${id} could not be built`, error);
       buildErrors.set(id, message(error));
+      logs.add({ id, level: 'error', text: message(error) });
       return;
     }
     buildErrors.delete(id);
     state[id] = { on, allowed: built.manifest.permissions, build: await writeBuild(id, built) };
     log(`built plugin ${id} ${built.manifest.version}`);
+    logs.add({ id, level: 'log', text: `HackDesk built ${built.manifest.version}.` });
   }
 
   function markStarting() {
@@ -280,8 +284,13 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       await trashItem(join(pluginsFolder, id));
       delete state[id];
       buildErrors.delete(id);
+      logs.remove(id);
       await rm(join(buildsFolder, id), { recursive: true, force: true });
     }),
+    /** Adds a line a window has for a plugin's log. */
+    log: (entry: PluginLogEntry) => logs.add(entry),
+    /** The last lines of a plugin's log, the newest at the end. */
+    readLog: logs.read,
     /** Makes the folder if needed, so there is something to open. */
     ensureFolder: async () => {
       await mkdir(pluginsFolder, { recursive: true, mode: 0o700 });

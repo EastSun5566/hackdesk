@@ -22,6 +22,23 @@ export type ProvidedPackage = (typeof PROVIDED_PACKAGES)[number];
 /** Where a window puts those packages for the plugins it runs: `globalThis[PROVIDED_PACKAGES_KEY][name]`. */
 export const PROVIDED_PACKAGES_KEY = '__hackdeskPackages';
 
+/** Where a window has what makes a plugin's console, by the plugin's id. */
+export const PLUGIN_CONSOLES_KEY = '__hackdeskConsole';
+
+/** A place in the code of a plugin's build, as a stack has it: the plugin's id, the build, the line and the column. */
+export const PLUGIN_POSITION = /[a-z]+:\/\/[^\s/]+\/plugins\/([a-z0-9-]+\.[a-z0-9-]+)\/([0-9a-f-]{36})\/ui\.js:(\d+):(\d+)/;
+
+export const MAX_PLUGIN_LOG_TEXT = 2_000;
+
+/** A line in a plugin's log. */
+export type PluginLogEntry = {
+  id: string;
+  level: 'log' | 'warn' | 'error';
+  text: string;
+  /** The build that could not start because of this error. */
+  failedBuild?: string;
+};
+
 /** A plugin's code as HackDesk last built it, which is what runs until the user reloads the plugin. */
 export type RunningPlugin = {
   /** Its id, which is also its folder's name. */

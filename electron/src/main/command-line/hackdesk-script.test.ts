@@ -137,6 +137,7 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     await startBridge();
     routes.set('/v1/plugins', [{ body: { plugins: [], safeMode: null } }, { status: 201, body: { message: 'Made "it".' } }]);
     routes.set('/v1/plugin-guide', { body: { content: AWKWARD } });
+    routes.set('/v1/plugins/me.daily/logs', { body: { message: '10:00:00 log   "one"\n10:00:01 error two' } });
     routes.set('/v1/plugins/me.daily/apply', [{ body: { message: 'Daily is on and works.' } }, {
       status: 422, body: { error: { code: 'plugin_failed', message: 'ui.tsx:1:2 One "thing".\nui.tsx:3:4 Another.' } },
     }]);
@@ -147,9 +148,11 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     expect(await run(['plugin', 'apply', 'me.daily'])).toMatchObject({ code: 0, stdout: 'Daily is on and works.\n' });
     expect(requests[3]).toMatchObject({ method: 'POST', url: '/v1/plugins/me.daily/apply', body: '' });
     expect(await run(['plugin', 'apply', 'me.daily'])).toMatchObject({ code: 1, stdout: '', stderr: 'hackdesk: ui.tsx:1:2 One "thing".\nui.tsx:3:4 Another.\n' });
+    expect(await run(['plugin', 'logs', 'me.daily'])).toMatchObject({ code: 0, stdout: '10:00:00 log   "one"\n10:00:01 error two\n' });
+    expect(requests.at(-1)).toMatchObject({ method: 'GET', url: '/v1/plugins/me.daily/logs' });
   });
 
-  it.each([[[], 'list, new, check'], [['explode'], 'unknown command explode'], [['apply'], 'give the plugin\'s id'], [['list', 'x'], 'nothing goes after it']])(
+  it.each([[[], 'list, new, check, apply, logs'], [['explode'], 'unknown command explode'], [['apply'], 'give the plugin\'s id'], [['list', 'x'], 'nothing goes after it']])(
     'says how to use plugin %j', async (args, expected) => {
       const result = await run(['plugin', ...args]);
       expect(result.code).toBe(1);

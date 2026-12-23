@@ -178,6 +178,7 @@ import {
   openHackmdEditorInputSchema,
   openTextFileInputSchema,
   popupMenuInputSchema,
+  pluginLogEntrySchema,
   pluginPermissionsSchema,
   presentationDeckSchema,
   quickCaptureContentSchema,
@@ -1059,6 +1060,9 @@ export function registerIpcHandlers(
       const problem = await shell.openPath(await plugins.ensureFolder());
       if (problem) throw new Error(problem);
     });
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsLog, (_event, entry: unknown) => (
+      plugins.log(validateIpcInput(ELECTRON_CHANNELS.pluginsLog, pluginLogEntrySchema, entry))
+    ));
     ipcMain.handle(ELECTRON_CHANNELS.pluginsGetQuestion, () => pluginQuestions.current());
     ipcMain.handle(ELECTRON_CHANNELS.pluginsAnswer, (_event, key: unknown, allowed: unknown) => {
       pluginQuestions.answer(validateNonEmptyString(ELECTRON_CHANNELS.pluginsAnswer, key), allowed === true);

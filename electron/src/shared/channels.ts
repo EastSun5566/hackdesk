@@ -107,6 +107,7 @@ export const ELECTRON_CHANNELS = {
   pluginsGetQuestion: 'plugins:get-question',
   pluginsAsked: 'plugins:asked',
   pluginsAnswer: 'plugins:answer',
+  pluginsLog: 'plugins:log',
   shellOpenExternal: 'shell:open-external',
   shellOpenHackmdEditor: 'shell:open-hackmd-editor',
   appConfirm: 'app:confirm',

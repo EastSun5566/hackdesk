@@ -56,6 +56,18 @@ test('a coding agent writes a plugin, which runs once the user allows it', async
   expect((await run('apply', 'me.daily')).out).toBe('Daily 0.1.0 is on and works.');
   await runCommand(page, 'Say Hello from Daily');
   await expect(page.getByText('Good morning.')).toBeVisible();
+
+  // An error after the start is in the log, at its place in the plugin's files.
+  await edit('    hd.ui.notify(', "    console.log('greeting', { count: 1 });\n    JSON.parse('null').title;\n    hd.ui.notify(");
+  expect((await run('apply', 'me.daily')).out).toBe('Daily 0.1.0 is on and works.');
+  await runCommand(page, 'Say Hello from Daily');
+  await expect(page.getByText('Cannot read properties of null')).toBeVisible();
+  expect((await run('logs', 'me.daily')).out.split('\n').slice(-3)).toEqual([
+    expect.stringMatching(/^\d\d:\d\d:\d\d log {3}HackDesk built 0\.1\.0\.$/),
+    expect.stringMatching(/ log {3}greeting \{"count":1\}$/),
+    expect.stringMatching(/ error ui\.tsx:6:\d+ Cannot read properties of null \(reading 'title'\)$/),
+  ]);
+
   await edit('  hd.commands', '  throw new Error("No luck");\n  hd.commands');
   expect((await run('apply', 'me.daily')).error).toContain('is on, but it doesn’t work. Could not start: No luck');
 
