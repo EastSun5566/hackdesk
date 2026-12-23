@@ -1,5 +1,4 @@
 import { act, renderHook } from '@testing-library/react';
-import { toast } from '@/components/ui/toast';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FolderSummary } from '@/lib/electron-api';
@@ -64,21 +63,6 @@ describe('useWorkbenchFolderCommands', () => {
 
     expect(options.overlayControls.openSettings).toHaveBeenCalledTimes(2);
     expect(options.overlayControls.openSettings).toHaveBeenCalled();
-    expect(options.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
-    expect(options.overlayControls.set).not.toHaveBeenCalledWith('createFolder', expect.anything());
-  });
-
-  it('shows the existing history-scope toast copy for create commands', () => {
-    const options = createOptions({ scopeType: 'history' });
-    const { result } = renderHook(() => useWorkbenchFolderCommands(options));
-
-    act(() => {
-      result.current.handleCreateNote();
-      result.current.handleCreateFolder();
-    });
-
-    expect(toast.info).toHaveBeenCalledWith('Choose My Workspace or a team before creating a note.');
-    expect(toast.info).toHaveBeenCalledWith('Choose My Workspace or a team before creating a folder.');
     expect(options.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
     expect(options.overlayControls.set).not.toHaveBeenCalledWith('createFolder', expect.anything());
   });
@@ -149,16 +133,6 @@ describe('useWorkbenchFolderCommands', () => {
 
     expect(missingTokenOptions.overlayControls.openSettings).toHaveBeenCalled();
     expect(missingTokenOptions.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
-
-    const historyOptions = createOptions({ scopeType: 'history' });
-    const history = renderHook(() => useWorkbenchFolderCommands(historyOptions));
-
-    act(() => {
-      history.result.current.handleCreateNoteInside('folder-a');
-    });
-
-    expect(toast.info).toHaveBeenCalledWith('Choose My Workspace or a team before creating a note.');
-    expect(historyOptions.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
   });
 
   it('opens the local vault picker before creating local notes or folders when no vault is configured', () => {

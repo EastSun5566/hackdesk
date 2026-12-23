@@ -5,7 +5,7 @@
  * activates it on boot. Without either, a local scope means the active vault.
  */
 export type WindowWorkspaceScope = {
-  type: 'local' | 'personal' | 'history' | 'team';
+  type: 'local' | 'personal' | 'team';
   label: string;
   teamPath?: string;
   vaultId?: string;
@@ -14,7 +14,7 @@ export type WindowWorkspaceScope = {
 
 export const WINDOW_WORKSPACE_PARAM = 'workspace';
 
-const SCOPE_TYPES = new Set(['local', 'personal', 'history', 'team']);
+const SCOPE_TYPES = new Set(['local', 'personal', 'team']);
 
 function cleanScope(value: unknown): WindowWorkspaceScope | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {

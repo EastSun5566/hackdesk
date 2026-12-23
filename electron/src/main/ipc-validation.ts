@@ -639,7 +639,7 @@ export const listTrashTeamPathSchema = z.string().min(1).max(200).nullable();
 /** A workspace a new window boots into; a team scope must name its team, and only a local scope may name a vault. */
 export const newWindowInputSchema = z.strictObject({
   workspace: z.strictObject({
-    type: z.enum(['local', 'personal', 'history', 'team']),
+    type: z.enum(['local', 'personal', 'team']),
     label: z.string().trim().min(1).max(200),
     teamPath: z.string().trim().min(1).max(500).optional(),
     vaultId: z.string().trim().min(1).max(200).optional(),

@@ -15,7 +15,7 @@ export type QuickCaptureDraftResult =
   | { accepted: false; error: string };
 
 export function getQuickCaptureDraftError(input: {
-  scopeType: 'history' | 'local' | 'personal' | 'team';
+  scopeType: 'local' | 'personal' | 'team';
   hasToken: boolean;
   hasConfiguredLocalVault: boolean;
   isLocalVaultReady?: boolean;
@@ -26,10 +26,6 @@ export function getQuickCaptureDraftError(input: {
 
   if (input.scopeType === 'local' && input.isLocalVaultReady === false) {
     return 'Local Vault is still loading. Your text is still here.';
-  }
-
-  if (input.scopeType === 'history') {
-    return 'Choose My Workspace or a team before capturing here.';
   }
 
   if (!input.hasToken && input.scopeType !== 'local') {

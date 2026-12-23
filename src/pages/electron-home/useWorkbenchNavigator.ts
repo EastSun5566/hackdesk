@@ -10,7 +10,6 @@ import type { NoteDropOperation } from '@/lib/hackmd-note-dnd';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 
-import type { WorkspaceScope } from './types';
 import { readFocusEditorOnOpen } from './note-focus-preference';
 import type { NoteTextSearch } from './useNoteTextSearch';
 import {
@@ -30,14 +29,12 @@ export type RevealNoteOptions = {
 };
 
 export type WorkbenchNavigatorOptions = {
-  canUseHackmd: boolean;
   deferredFinderState: NoteFinderState;
   expandNavigator: () => void;
   finderActive: boolean;
   focusNavigator: () => void;
   moveNote: (operation: Pick<NoteDropOperation, 'note' | 'targetFolderId'>) => void;
   requestSelectNote: (note: FolderTreeNote['note'], options?: { focusEditor?: boolean; trackRecent?: boolean; inPlace?: InPlaceTarget }) => Promise<boolean>;
-  scopeType: WorkspaceScope['type'];
   selectedFolderId: string | null;
   setCollapsedFolderIds: Dispatch<SetStateAction<Set<string>>>;
   setFinderState: Dispatch<SetStateAction<NoteFinderState>>;
@@ -47,14 +44,12 @@ export type WorkbenchNavigatorOptions = {
 };
 
 export function useWorkbenchNavigator({
-  canUseHackmd,
   deferredFinderState,
   expandNavigator,
   finderActive,
   focusNavigator,
   moveNote,
   requestSelectNote,
-  scopeType,
   selectedFolderId,
   setCollapsedFolderIds,
   setFinderState,
@@ -87,7 +82,6 @@ export function useWorkbenchNavigator({
     : selectedFolderId ? tree.nodesById.get(selectedFolderId) ?? null : null;
   const selectedFolderLabel = selectedFolder ? getFolderPathLabel(selectedFolder.folderPath) : null;
   const selectedParentFolderId = selectedFolderId && selectedFolderId !== UNFILED_FOLDER_ID ? selectedFolderId : undefined;
-  const canCreate = canUseHackmd && scopeType !== 'history';
   const canModifySelectedFolder = Boolean(selectedFolder?.id && selectedFolder.id !== UNFILED_FOLDER_ID);
 
   const revealFolderIds = useCallback((folderIds: string[]) => {
@@ -173,7 +167,6 @@ export function useWorkbenchNavigator({
   }, [moveNote, requestSelectNote, setSelectedFolderId]);
 
   return {
-    canCreate,
     canModifySelectedFolder,
     handleFolderSelect,
     handleNoteMove,

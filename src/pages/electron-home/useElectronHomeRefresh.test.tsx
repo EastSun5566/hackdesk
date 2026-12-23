@@ -29,20 +29,4 @@ describe('useElectronHomeRefresh', () => {
     expect(queries.foldersQuery.refetch).toHaveBeenCalledOnce();
     expect(queries.folderOrderQuery.refetch).toHaveBeenCalledOnce();
   });
-
-  it('skips folder refresh for history scope', () => {
-    const queries = createQueries();
-    const { result } = renderHook(() => useElectronHomeRefresh({
-      queries,
-      scopeType: 'history',
-    }));
-
-    result.current();
-
-    expect(queries.userQuery.refetch).toHaveBeenCalledOnce();
-    expect(queries.teamsQuery.refetch).toHaveBeenCalledOnce();
-    expect(queries.notesQuery.refetch).toHaveBeenCalledOnce();
-    expect(queries.foldersQuery.refetch).not.toHaveBeenCalled();
-    expect(queries.folderOrderQuery.refetch).not.toHaveBeenCalled();
-  });
 });

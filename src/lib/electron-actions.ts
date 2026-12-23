@@ -19,7 +19,7 @@ export type ElectronActionContext = {
   hasToken: boolean;
   canCreate: boolean;
   canStartDraft?: boolean;
-  scopeType: 'local' | 'personal' | 'team' | 'history';
+  scopeType: 'local' | 'personal' | 'team';
   selectedFolderId: string | null;
   canModifySelectedFolder: boolean;
   selectedNoteId: string | null;
@@ -80,11 +80,7 @@ function requireWritableWorkspace(context: ElectronActionContext) {
     return 'Connect HackMD in Settings first.';
   }
 
-  if (!context.canCreate || context.scopeType === 'history') {
-    return 'Choose My Workspace or a team first.';
-  }
-
-  return null;
+  return context.canCreate ? null : 'Local Vault is not open.';
 }
 
 function requireSelectedFolder(context: ElectronActionContext) {
@@ -1005,7 +1001,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     id: 'focus-workspace',
     label: 'Switch Workspace…',
     description: 'Open the workspace switcher at the top of the sidebar.',
-    keywords: ['workspace', 'workspaces', 'team', 'switch', 'local vault', 'history'],
+    keywords: ['workspace', 'workspaces', 'team', 'switch', 'local vault'],
     category: 'navigation',
     scope: 'global',
     defaultKeybinding: 'mod+shift+o',

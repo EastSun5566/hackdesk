@@ -433,7 +433,6 @@ export function useHomeWorkspaceProps({
         onOpenNote: actions.openTrashNote,
         scope: displayScope,
       } : undefined,
-      history: true,
       actions: {
         onFolderSelect: navigator.handleFolderSelect,
         onFolderToggle: navigator.toggleFolderCollapsed,

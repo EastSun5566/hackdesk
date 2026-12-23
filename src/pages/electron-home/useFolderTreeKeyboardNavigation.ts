@@ -46,7 +46,6 @@ export type UseFolderTreeKeyboardNavigationOptions = {
   collapsedFolderIds: Set<string>;
   tree: FolderTree;
   treeRef: RefObject<HTMLDivElement | null>;
-  showRoot: boolean;
   rootSectionExpanded: boolean;
   rootLabel: string;
   onRootSectionToggle?: () => void;
@@ -64,7 +63,6 @@ export function useFolderTreeKeyboardNavigation({
   collapsedFolderIds,
   tree,
   treeRef,
-  showRoot,
   rootSectionExpanded,
   rootLabel,
   onRootSectionToggle,
@@ -82,12 +80,11 @@ export function useFolderTreeKeyboardNavigation({
     () => buildFolderNavigatorFocusItems({
       tree,
       collapsedFolderIds,
-      showRoot,
       rootSectionExpanded,
       rootLabel,
       grouping: groupingOption,
     }),
-    [collapsedFolderIds, groupingOption, rootLabel, rootSectionExpanded, showRoot, tree],
+    [collapsedFolderIds, groupingOption, rootLabel, rootSectionExpanded, tree],
   );
   const [focusedId, setFocusedId] = useState(selectedRowId);
   // The tree's tab stop follows the selection: opening a note elsewhere (a tab, the palette) makes
@@ -104,13 +101,12 @@ export function useFolderTreeKeyboardNavigation({
     () => buildFolderNavigatorFocusItems({
       tree,
       collapsedFolderIds: NO_COLLAPSED_FOLDERS,
-      showRoot,
       rootSectionExpanded: true,
       rootLabel,
       // Row data assumes every group open, like every folder open: collapsing hides rows.
       grouping: groupingOption ? { collapsed: NO_COLLAPSED_TAG_GROUPS, groups: groupingOption.groups } : null,
     }),
-    [groupingOption, rootLabel, showRoot, tree],
+    [groupingOption, rootLabel, tree],
   );
   const itemsById = useMemo(() => new Map(rowItems.map(item => [item.id, item])), [rowItems]);
   // What the keyboard can reach: rows under a collapsed root are skipped.
@@ -405,7 +401,7 @@ export function useFolderTreeKeyboardNavigation({
         return;
       }
 
-      if (showRoot && currentItem.depth === 1) {
+      if (currentItem.depth === 1) {
         focusTreeItem(WORKSPACE_ROOT_FOCUS_ID);
       }
       return;
@@ -423,7 +419,7 @@ export function useFolderTreeKeyboardNavigation({
         return;
       }
 
-      if (showRoot && currentItem.depth === 1) {
+      if (currentItem.depth === 1) {
         focusTreeItem(WORKSPACE_ROOT_FOCUS_ID);
       }
       return;
@@ -471,7 +467,6 @@ export function useFolderTreeKeyboardNavigation({
     onRootSectionToggle,
     rootSectionExpanded,
     runTypeahead,
-    showRoot,
     tagGrouping,
   ]);
 

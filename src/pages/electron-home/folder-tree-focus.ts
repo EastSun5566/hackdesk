@@ -123,36 +123,27 @@ export function getFolderTreeFocusItems(
 export function buildFolderNavigatorFocusItems({
   tree,
   collapsedFolderIds,
-  showRoot,
   rootSectionExpanded,
   rootLabel,
   grouping = null,
 }: {
   tree: FolderTree;
   collapsedFolderIds: Set<string>;
-  showRoot: boolean;
   rootSectionExpanded: boolean;
   rootLabel: string;
   grouping?: FolderTreeGrouping;
 }): TreeFocusItem[] {
-  const items: TreeFocusItem[] = [];
-
-  if (showRoot) {
-    items.push({
+  return [
+    {
       depth: 0,
       hasChildren: true,
       id: WORKSPACE_ROOT_FOCUS_ID,
       kind: 'root',
       label: rootLabel,
       parentFolderId: null,
-    });
-  }
-
-  if (!showRoot || rootSectionExpanded) {
-    items.push(...getFolderTreeFocusItems(tree, collapsedFolderIds, showRoot ? 1 : 0, grouping));
-  }
-
-  return items;
+    },
+    ...(rootSectionExpanded ? getFolderTreeFocusItems(tree, collapsedFolderIds, 1, grouping) : []),
+  ];
 }
 
 export function getKeyboardFocusRowId(target: EventTarget | null) {

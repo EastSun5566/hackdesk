@@ -23,7 +23,6 @@ import {
   FolderOpen,
   FolderPlus,
   GripVertical,
-  History,
   Layers,
   Lock,
   Pin,
@@ -471,7 +470,6 @@ function ScopeIcon({ scope, teams, user, isLocalWorkspace }: { scope: WorkspaceS
     if (team) return <TeamWorkspaceIcon team={team} className="size-5" testId="workspace-switcher-current-logo" />;
   }
   if (scope.type === 'local') return <IconBox>{isLocalWorkspace ? <Layers className="size-4" /> : <FolderOpen className="size-4" />}</IconBox>;
-  if (scope.type === 'history') return <IconBox><History className="size-4" /></IconBox>;
   return <PersonalWorkspaceIcon user={user} className="size-5" testId="workspace-switcher-current-avatar" />;
 }
 

@@ -55,11 +55,6 @@ export function useWorkbenchFolderCommands({
       return false;
     }
 
-    if (scopeType === 'history') {
-      toast.info('Choose My Workspace or a team before creating a note.');
-      return false;
-    }
-
     return true;
   }, [hasLocalVault, hasToken, onChooseLocalVault, scopeType, overlayControls]);
 
@@ -82,11 +77,6 @@ export function useWorkbenchFolderCommands({
       return;
     }
 
-    if (scopeType === 'history') {
-      toast.info('Choose My Workspace or a team before creating a folder.');
-      return;
-    }
-
     overlayControls.set('createFolder', { ...createClosedFolderDialogState(), open: true });
   }, [hasLocalVault, hasToken, onChooseLocalVault, scopeType, overlayControls]);
 
@@ -105,11 +95,6 @@ export function useWorkbenchFolderCommands({
 
     if (!hasToken && scopeType !== 'local') {
       overlayControls.openSettings();
-      return;
-    }
-
-    if (scopeType === 'history') {
-      toast.info('Choose My Workspace or a team before creating a note.');
       return;
     }
 

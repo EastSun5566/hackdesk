@@ -638,13 +638,12 @@ describe('FolderNavigator', () => {
   });
 
   it('places History beside Trash and opens the history view', () => {
-    const onScopeChange = vi.fn();
-    renderFolderNavigator({ navigation: { onScopeChange }, trash: { onOpenNote: vi.fn(), scope: { type: 'personal', label: 'My Workspace' } } });
+    const { overlayStore } = renderFolderNavigator({ trash: { onOpenNote: vi.fn(), scope: { type: 'personal', label: 'My Workspace' } } });
     const history = screen.getByRole('button', { name: 'History' });
     expect(screen.getByTestId('sidebar-destinations')).toContainElement(history);
     expect(screen.getByTestId('sidebar-destinations')).toContainElement(screen.getByTestId('sidebar-trash-row'));
     fireEvent.click(history);
-    expect(onScopeChange).toHaveBeenCalledWith({ type: 'history', label: 'History' });
+    expect(overlayStore.getState().history).toBe(true);
   });
 
   it('does not show History in a local vault', () => {
@@ -654,7 +653,7 @@ describe('FolderNavigator', () => {
 
   it('shows History as a sidebar view with Back while keeping the workspace', async () => {
     window.hackdeskAPI = { hackmd: { listHistory: vi.fn(async () => ({ source: 'remote', data: [note({ id: 'recent', title: 'Recent note' }), note({ id: 'alpha', title: 'Alpha' })] })) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
-    const { navigation, overlayStore } = renderFolderNavigator({ history: true, overlays: { history: true } });
+    const { navigation, overlayStore } = renderFolderNavigator({ overlays: { history: true } });
     expect(screen.getByRole('button', { name: 'Switch workspace, current: My Workspace' })).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Recent note' })).toBeVisible();
     fireEvent.pointerDown(screen.getByRole('button', { name: 'View options' }));
@@ -1303,18 +1302,6 @@ describe('FolderNavigator', () => {
     expect(screen.queryByRole('treeitem', { name: 'Projects' })).not.toBeInTheDocument();
     fireEvent.keyDown(root, { key: 'ArrowRight' });
     expect(screen.getByRole('treeitem', { name: 'Projects' })).toBeInTheDocument();
-  });
-
-  it('omits the workspace root on the history scope', () => {
-    const historyTree = buildHackmdFolderTree([note({ id: 'h1', title: 'Recent' })], []);
-    renderFolderNavigator({
-      scope: { type: 'history', label: 'History' },
-      tree: historyTree,
-      entries: historyTree.allNotes,
-    });
-    expect(screen.queryByRole('treeitem', { name: 'My Notes' })).not.toBeInTheDocument();
-    expect(screen.getByText('Recent notes')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-current', 'page');
   });
 });
 

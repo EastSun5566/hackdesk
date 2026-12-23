@@ -105,7 +105,6 @@ describe('folder tree focus model', () => {
     const ids = buildFolderNavigatorFocusItems({
       tree: createTree(),
       collapsedFolderIds: new Set(),
-      showRoot: true,
       rootSectionExpanded: true,
       rootLabel: 'My Notes',
     }).map((item) => item.id);
@@ -117,7 +116,6 @@ describe('folder tree focus model', () => {
     const ids = buildFolderNavigatorFocusItems({
       tree: createTree(),
       collapsedFolderIds: new Set(),
-      showRoot: true,
       rootSectionExpanded: false,
       rootLabel: 'My Notes',
     }).map((item) => item.id);
@@ -168,7 +166,6 @@ describe('folder tree focus model', () => {
       const ids = buildFolderNavigatorFocusItems({
         tree: createTree(),
         collapsedFolderIds: new Set(),
-        showRoot: true,
         rootSectionExpanded: false,
         rootLabel: 'My Notes',
         grouping: { collapsed: new Set(), groups: groupNotesByFirstTag(createTree().unfiled.notes, 'a-z') },

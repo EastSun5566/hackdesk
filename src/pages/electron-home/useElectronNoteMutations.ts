@@ -338,9 +338,9 @@ export function useElectronNoteMutations({
   };
   const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, cacheLocalVaultSnapshot);
   const noteOperations = (note: Pick<NoteSummary, 'teamPath'>) => getNoteOperations(requireApi(), scope, note, cacheLocalVaultSnapshot);
-  const { listsFromSnapshot, hasFolders } = getWorkspaceCapabilities(scope);
+  const { listsFromSnapshot } = getWorkspaceCapabilities(scope);
   /** HackMD folder lists are queries to refresh after a change; Local Vault ones arrive in its snapshot. */
-  const refreshesFolderQueries = hasFolders && !listsFromSnapshot;
+  const refreshesFolderQueries = !listsFromSnapshot;
 
   const clearHackmdQueryCache = useCallback(() => {
     queryClient.removeQueries({ queryKey: ['electron', 'hackmd'] });
@@ -367,11 +367,9 @@ export function useElectronNoteMutations({
   }, [queryClient, scope]);
 
   const invalidateCurrentFolderQueries = useCallback(() => {
-    if (hasFolders) {
-      void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-      void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-    }
-  }, [queryClient, scope, hasFolders]);
+    void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
+    void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
+  }, [queryClient, scope]);
 
   const updateSettingsMutation = useMutation({
     scope: { id: 'settings' },

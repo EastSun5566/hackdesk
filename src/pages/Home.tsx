@@ -299,7 +299,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   });
   const setWorkspaceScope = useCallback((nextScope: WorkspaceScope) => {
     if (usingInitialDrafts) {
-      if (nextScope.type === 'history') return;
       const configured = queryClient.getQueryData<ElectronSafeSettings>(['electron', 'settings']);
       const next = nextScope.type === 'local' ? { ...nextScope, vaultId: nextScope.vaultId ?? vaultSession.vaultId ?? undefined } : nextScope;
       const targetKey = next.type === 'local' || configured?.hasHackmdApiToken
@@ -689,7 +688,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   });
   const textSearch = useNoteTextSearch(scope, finderActive ? deferredFinderState.query : '', folderTree);
   const workbenchNavigator = useWorkbenchNavigator({
-    canUseHackmd: canUseCurrentWorkspace,
     deferredFinderState,
     expandNavigator,
     finderActive,
@@ -701,7 +699,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       });
     },
     requestSelectNote,
-    scopeType: scope.type,
     selectedFolderId,
     setCollapsedFolderIds,
     setFinderState,
@@ -710,7 +707,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     tree: folderTree,
   });
   const {
-    canCreate,
     canModifySelectedFolder,
     handleShowFinderResults,
     revealFolderIds,
@@ -847,7 +843,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     documentContent,
     duplicateNote: mutations.duplicateNoteMutation.mutate,
     importMarkdownNote: mutations.importMarkdownNoteMutation.mutate,
-    scopeType: scope.type,
     selectedDocument,
     selectedNote,
     selectedParentFolderId,
@@ -1047,7 +1042,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     canStartDraft: usingInitialDrafts,
     bookContentsHidden: bookSession.contentsHidden,
     bookOpen: bookSession.book !== null,
-    canCreate,
+    canCreate: canUseCurrentWorkspace,
     hasLocalVault: hasConfiguredLocalVault,
     canModifySelectedFolder,
     editorMode: settings?.editor?.mode ?? defaultSettings.editor.mode,
@@ -1312,7 +1307,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const homeStatus = useElectronHomeStatus({
     isLocalVaultLoading: vaultSession.isLoading,
     isLocalVaultFetching: vaultSession.snapshotQuery.isFetching || vaultSession.isChanging,
-    canCreate: usingInitialDrafts || canCreate,
+    canCreate: usingInitialDrafts || canUseCurrentWorkspace,
     finderActive,
     hasLocalVault: hasConfiguredLocalVault,
     hasToken: canUseCurrentWorkspace,

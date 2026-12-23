@@ -264,7 +264,7 @@ describe('useElectronHomeShellEffects', () => {
     const { api, emitAgentCommand } = createApiMock();
     const openQuickCaptureDraft = vi.fn()
       .mockResolvedValueOnce({ accepted: true as const })
-      .mockResolvedValueOnce({ accepted: false as const, error: 'Choose My Workspace or a team before capturing here.' });
+      .mockResolvedValueOnce({ accepted: false as const, error: 'Choose a local vault before capturing here.' });
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
@@ -287,7 +287,7 @@ describe('useElectronHomeShellEffects', () => {
       requestId: 'agent-request',
       type: 'agent:create-draft',
       accepted: false,
-      error: 'Choose My Workspace or a team before capturing here.',
+      error: 'Choose a local vault before capturing here.',
     });
   });
 
@@ -432,11 +432,6 @@ describe('useElectronHomeShellEffects', () => {
       hasToken: false,
       hasConfiguredLocalVault: false,
     })).toBe('Choose a local vault before capturing here.');
-    expect(getQuickCaptureDraftError({
-      scopeType: 'history',
-      hasToken: true,
-      hasConfiguredLocalVault: true,
-    })).toBe('Choose My Workspace or a team before capturing here.');
     expect(getQuickCaptureDraftError({
       scopeType: 'team',
       hasToken: true,

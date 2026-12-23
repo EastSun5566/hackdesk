@@ -72,7 +72,7 @@ export function WorkbenchPicker({
     () => isQuickOpen ? createQuickOpenNoteSearch(folderTree, recentNotes) : null,
     [isQuickOpen, folderTree, recentNotes],
   );
-  const searchesFolders = (isQuickOpen || picksFolder) && scope.type !== 'history';
+  const searchesFolders = isQuickOpen || picksFolder;
   const folderSearch = useMemo(
     () => searchesFolders ? createQuickOpenFolderSearch(folderTree) : null,
     [searchesFolders, folderTree],
@@ -119,8 +119,8 @@ export function WorkbenchPicker({
     icon: <NoteIcon note={entry.note} className="h-4 w-4" />,
     title: entry.note.title || 'Untitled',
     detail: [
-      scope.type === 'history' ? 'History' : scope.type === 'personal' ? 'My Workspace' : scope.label,
-      scope.type === 'history' ? null : entry.folderLabel || 'Root',
+      scope.type === 'personal' ? 'My Workspace' : scope.label,
+      entry.folderLabel || 'Root',
       entry.note.tags.slice(0, 2).join(', '),
     ].filter(Boolean).join(' · '),
     highlightDetail: true,
