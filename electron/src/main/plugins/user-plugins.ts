@@ -359,6 +359,8 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     }),
     /** Tells the windows that the list has something new to say. */
     refresh: () => enqueue(async () => onDidChange(await getRunning())),
+    /** Those that are on and may run now. */
+    listRunning: () => enqueue(async () => (await getRunning()).plugins),
     list: () => enqueue(list),
     turnOn: (id: string, accepted?: PluginPermission[]) => change(id, async (state) => {
       const saved = state[id];

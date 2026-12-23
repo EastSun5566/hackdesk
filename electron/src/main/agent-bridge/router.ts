@@ -12,6 +12,7 @@ import {
   type AgentProposalRefusal,
   type AgentProposalShown,
 } from '../../../../src/lib/agent-bridge';
+import type { AgentCommands } from './commands';
 import type { AgentBridgeNotes } from './notes';
 import type { AgentProposals } from './proposals';
 import type { PluginCommands } from '../plugins/plugin-commands';
@@ -61,6 +62,7 @@ export type AgentBridgeDependencies = {
   editor: AgentBridgeEditor;
   proposals: AgentProposals;
   plugins?: PluginCommands;
+  commands?: AgentCommands;
   createId?: () => string;
 };
 
@@ -83,6 +85,8 @@ const proposalBodySchema = z.strictObject({
 const newPluginBodySchema = z.strictObject({ id: z.string().min(1).max(200), with: z.literal('main').optional() });
 const PLUGIN_PATH = /^\/v1\/plugins\/([^/]+)\/(check|apply|on|off|remove|rollback|logs)$/;
 const PLUGIN_COMMANDS = { check: 'check', apply: 'apply', on: 'turnOn', off: 'turnOff', remove: 'remove', rollback: 'rollback', logs: 'logs' } as const;
+const runBodySchema = z.strictObject({ args: z.record(z.string(), z.unknown()).default({}) });
+const COMMAND_PATH = /^\/v1\/commands\/([^/]+)$/;
 const PROPOSAL_PATH = /^\/v1\/proposals\/([^/]+)$/;
 const PROPOSAL_REFUSALS: Record<AgentProposalRefusal, { status: number; code: string }> = {
   missing: { status: 404, code: 'tab_not_found' },
@@ -161,7 +165,10 @@ function windowUnavailable(result: { status: 'no-window' | 'timed-out' }) {
 }
 
 const METHODS: Record<string, string> = { '/v1/drafts': 'POST', '/v1/proposals': 'POST', '/v1/plugins': 'GET or POST' };
-const methodFor = (pathname: string) => METHODS[pathname] ?? (PLUGIN_PATH.test(pathname) && !pathname.endsWith('/logs') ? 'POST' : 'GET');
+function methodFor(pathname: string) {
+  const posts = COMMAND_PATH.test(pathname) || (PLUGIN_PATH.test(pathname) && !pathname.endsWith('/logs'));
+  return METHODS[pathname] ?? (posts ? 'POST' : 'GET');
+}
 
 /** Runs a command about plugins. What it fails with is for the agent: what to fix, or what the user said. */
 async function runPluginCommand(work: () => Promise<string>, status = 200): Promise<AgentBridgeResponse> {
@@ -190,6 +197,7 @@ async function route(request: AgentBridgeRequest, pathname: string, params: URLS
   editor,
   proposals,
   plugins,
+  commands,
   createId = randomUUID,
 }: AgentBridgeDependencies): Promise<AgentBridgeResponse> {
   if (pathname === '/v1/status') return { status: 200, body: getStatus() };
@@ -255,6 +263,20 @@ async function route(request: AgentBridgeRequest, pathname: string, params: URLS
     return note
       ? { status: 200, body: { note } }
       : errorResponse(404, 'note_not_found', 'This workspace has no note with that id that HackDesk can read.');
+  }
+
+  if (commands && pathname === '/v1/commands') return { status: 200, body: { commands: await commands.list() } };
+
+  const commandPath = commands && COMMAND_PATH.exec(pathname);
+  if (commandPath) {
+    const body = request.body ? parseJsonBody(runBodySchema, request) : { args: {} };
+    if (isResponse(body)) return body;
+    const commandId = decodeURIComponent(commandPath[1]);
+    try {
+      return { status: 200, body: { result: await commands.run(commandId, body.args) } };
+    } catch (error) {
+      return errorResponse(422, 'command_failed', error instanceof Error ? error.message : String(error));
+    }
   }
 
   const answer = plugins && await routePlugins(request, pathname, plugins);

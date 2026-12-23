@@ -244,7 +244,7 @@ export function createPluginHost(options: PluginHostOptions) {
         // The thread has looked for its own handler.
         answer(run, message.request, ownerOf(message.commandId)?.id === id
           ? options.runInWindow(message.commandId, message.args)
-          : runCommand(message.commandId, message.args));
+          : runAnywhere(message.commandId, message.args));
         return;
       case 'open-note':
         answer(run, message.request, options.getNoteOpener().open(message.uri));
@@ -287,7 +287,7 @@ export function createPluginHost(options: PluginHostOptions) {
   }
 
   /** Runs any command: one a `main.ts` handles, or else in a window. */
-  async function runCommand(commandId: string, args: unknown) {
+  async function runAnywhere(commandId: string, args: unknown) {
     const done = await runInBackground(commandId, args);
     return done ? done.value : options.runInWindow(commandId, args);
   }
@@ -320,6 +320,7 @@ export function createPluginHost(options: PluginHostOptions) {
       const run = runs.get(id) ?? start(plugin);
       return run.ready.promise.then(() => ({ problem: null }), (error: Error) => ({ problem: error.message }));
     },
+    runAnywhere,
     /** Runs a command for a window whose plugin doesn't handle it. */
     async runCommand(commandId: string, args: unknown) {
       const done = await runInBackground(commandId, args);

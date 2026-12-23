@@ -36,6 +36,16 @@ const listed = {
   icon: z.enum(PLUGIN_ICONS).optional(),
 };
 
+const description = z.string().trim().min(1).max(200).optional();
+
+/** An argument, in the part of JSON Schema that a command line can give as `--name value`. */
+const argSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('string'), description, enum: z.array(z.string().min(1).max(100)).min(1).max(50).optional() }),
+  z.strictObject({ type: z.literal('number'), description }),
+  z.strictObject({ type: z.literal('integer'), description }),
+  z.strictObject({ type: z.literal('boolean'), description }),
+]);
+
 const commandSchema = z.strictObject({
   ...listed,
   /** What the command needs. Without it, the command is dimmed and says why. */
@@ -45,7 +55,17 @@ const commandSchema = z.strictObject({
    * it needs one. More of HackDesk's categories are added when a plugin needs them.
    */
   category: z.literal('navigation').optional(),
+  /**
+   * What an agent can give the command, as JSON Schema. One with a `required` argument is for agents and other
+   * plugins only: the palette, keys and menus have no place to ask for it.
+   */
+  args: z.strictObject({
+    type: z.literal('object'),
+    properties: z.record(z.string(), argSchema),
+    required: z.array(z.string()).default([]),
+  }).optional(),
 });
+export type PluginCommand = z.infer<typeof commandSchema>;
 
 const keybindingSchema = z.strictObject({
   command: z.string(),
@@ -189,10 +209,19 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     if (!isSettingValue(setting, setting.default)) throw issue([...path, 'default'], 'It must be a value the setting can have.');
   }
 
-  const checkCommand = (command: string, path: (string | number)[]) => {
-    if (!manifest.contributes.commands.some(({ id }) => id === command)) {
-      throw issue([...path, 'command'], `${command} is not one of this plugin's commands.`);
-    }
+  manifest.contributes.commands.forEach(({ args }, index) => {
+    const path = ['contributes', 'commands', index, 'args'];
+    const names = Object.keys(args?.properties ?? {});
+    const wrong = names.find((name) => !SETTING_NAME.test(name));
+    if (wrong !== undefined) throw issue([...path, 'properties', wrong], 'Name it in camelCase, like dueDate.');
+    const missing = args?.required.find((name) => !names.includes(name));
+    if (missing !== undefined) throw issue([...path, 'required'], `${missing} is not in properties.`);
+  });
+
+  const checkCommand = (commandId: string, path: (string | number)[]) => {
+    const command = manifest.contributes.commands.find(({ id }) => id === commandId);
+    if (!command) throw issue([...path, 'command'], `${commandId} is not one of this plugin's commands.`);
+    if (command.args?.required.length) throw issue([...path, 'command'], `${commandId} has a required argument, which nothing gives it here.`);
   };
   manifest.contributes.keybindings.forEach(({ command }, index) => checkCommand(command, ['contributes', 'keybindings', index]));
   manifest.contributes.slots.forEach((entry, index) => {

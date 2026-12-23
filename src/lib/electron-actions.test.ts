@@ -109,6 +109,15 @@ describe('electron action registry', () => {
     }, { builtIn: false });
     afterEach(() => setPluginsWithActions([]));
 
+    it('leaves out a command that needs an argument', () => {
+      const args = (required: string[]) => ({ type: 'object', properties: { text: { type: 'string' } }, required });
+      const manifest = parsePluginManifest({
+        id: 'acme.a', version: '1.0.0', api: '1', title: 'A',
+        contributes: { commands: [{ id: 'acme.a.add', title: 'Add', args: args(['text']) }, { id: 'acme.a.show', title: 'Show', args: args([]) }] },
+      }, { builtIn: false });
+      expect(getPluginActions(manifest).map(({ id }) => id)).toEqual(['acme.a.show']);
+    });
+
     it('has its commands and views until it goes, and the built-in ones all along', () => {
       const before = getElectronActions();
       setPluginsWithActions([board('mod+alt+8')]);

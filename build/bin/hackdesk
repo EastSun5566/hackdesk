@@ -38,6 +38,12 @@ Agent commands (HackDesk open, with Settings → AI → Agent access on):
   hackdesk proposal <id>                What became of a proposal made with --no-wait:
                                         pending, accepted, discarded or expired
 
+Commands your plugins have (HackDesk open, as above):
+  hackdesk commands                     The commands and what each takes (JSON)
+  hackdesk run <command id> [--<argument> <value>]...
+                                        Run one and print what it gives. It may wait for the
+                                        user, who sees what it asks in HackDesk.
+
 Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as above):
   hackdesk plugin list                  The plugins and what is wrong with them (JSON)
   hackdesk plugin new <id>              Make a small plugin to start from; <id> is like me.daily
@@ -391,6 +397,24 @@ cmd_proposal() {
   printf '%s\n' "$status"
 }
 
+cmd_run() {
+  [ $# -ge 1 ] && [ -n "$1" ] || fail "run: give a command's id from hackdesk commands."
+  command=$1
+  shift
+  body=
+  while [ $# -gt 0 ]; do
+    case $1 in --?*) ;; *) fail "run: give each argument as --<argument> <value>." ;; esac
+    need_value "$@"
+    pair=$(printf '"'; printf '%sx' "${1#--}" | json_encode; printf '":"'; printf '%sx' "$2" | json_encode; printf '"')
+    body="$body${body:+,}$pair"
+    shift 2
+  done
+  load_bridge
+  answer=$(printf '{"args":{%s}}' "$body" | call "/v1/commands/$(url_encode "$command")" -H 'Content-Type: application/json' --data-binary @-) || exit 1
+  result=$(printf '%s' "$answer" | json_get result) || fail "HackDesk did not say what the command gave."
+  [ -z "$result" ] || printf '%s\n' "$result"
+}
+
 cmd_plugin() {
   action=${1:-}
   case $action in
@@ -520,6 +544,8 @@ case ${1:-} in
   read) shift; cmd_read "$@" ;;
   editor) shift; cmd_editor "$@" ;;
   draft) shift; cmd_draft "$@" ;;
+  commands) [ $# -eq 1 ] || fail "commands: nothing goes after it."; load_bridge; call /v1/commands ;;
+  run) shift; cmd_run "$@" ;;
   plugin) shift; cmd_plugin "$@" ;;
   propose) shift; cmd_propose "$@" ;;
   proposal) shift; cmd_proposal "$@" ;;

@@ -12,7 +12,11 @@
         "description": "Export the selected note draft to a local Markdown file.",
         "keywords": ["download", "markdown", "file"],
         "icon": "download",
-        "when": "note"
+        "when": "note",
+        "args": {
+          "type": "object",
+          "properties": { "uri": { "type": "string", "description": "The note to export. Without it, the open one." } }
+        }
       }
     ]
   }
