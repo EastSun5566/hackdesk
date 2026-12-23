@@ -24,7 +24,7 @@ Use this prompt to install HackDesk with an agent.
 | Debian or Ubuntu, x64 | `-amd64.deb` | Run `sudo apt install ./ASSET`; it asks for the user's password. |
 | Debian or Ubuntu, Arm64 | `-arm64.deb` | Run `sudo apt install ./ASSET`; it asks for the user's password. |
 
-Choose a build that matches the processor. On Linux, run `uname -m`: `x86_64` means x64; `aarch64` means Arm64. The Windows builds are x64. Older releases have no Arm64 AppImage; if the selected release has none, say that there is no Arm64 Linux build of it rather than offering the x64 one. Offer the `.deb` only on a system with `apt` and only if the release has one; otherwise use the AppImage.
+Choose a build that matches the processor. On Linux, run `uname -m`: `x86_64` means x64 and `aarch64` means Arm64. The Windows builds are x64. Offer the matching `.deb` on systems with `apt` if the release has one. Otherwise, use the matching AppImage. If the release has no compatible download, say so.
 
 ## Download and verify
 
@@ -55,6 +55,6 @@ ditto -x -k PATH_TO_DOWNLOAD NEW_EXTRACTION_DIRECTORY
 
 Move the extracted app to Applications. Betas are unsigned. Explain any macOS quarantine or Windows SmartScreen warning, then follow the [platform steps](./install.md). Keep Gatekeeper enabled.
 
-On Linux, run `chmod +x PATH_TO_DOWNLOAD`, then launch the AppImage. Do not add `--no-sandbox` to work around a launch failure.
+On Linux, run `chmod +x PATH_TO_DOWNLOAD` before launching an AppImage. For a `.deb`, run `sudo apt install ./ASSET` from the download directory and then open HackDesk from the applications menu. Do not add `--no-sandbox` to work around a launch failure.
 
 Open HackDesk and confirm its version matches the selected tag. Start with a blank draft or a test folder. Connecting HackMD is optional; do not request tokens in chat or enable AI and dictation as part of installation.
