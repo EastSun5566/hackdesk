@@ -16,6 +16,8 @@ type PluginCommandsOptions = {
   /** Where the user's code editor finds the types. */
   typesFolder: string;
   hasWindow: () => boolean;
+  /** Starts the plugin's `main.ts`, and gives what is wrong with it. Null when it has none. */
+  startInBackground: (id: string) => Promise<{ problem: string | null } | null>;
   /** Starts the plugin's code in a window, and gives what is wrong with it. */
   startInWindow: (id: string) => Promise<AgentBridgeWindowResult<string | null>>;
 };
@@ -58,7 +60,7 @@ function ignoreFileErrors(list: UserPlugins): UserPlugins {
  * What `hackdesk plugin` does. Each gives a sentence for the agent that ran it, or fails with an error that
  * says what to fix.
  */
-export function createPluginCommands({ plugins, questions, tools, typesFolder, hasWindow, startInWindow }: PluginCommandsOptions) {
+export function createPluginCommands({ plugins, questions, tools, typesFolder, hasWindow, startInBackground, startInWindow }: PluginCommandsOptions) {
   async function find(id: string) {
     const { plugins: list } = await plugins.list();
     const plugin = list.find((candidate) => candidate.id === id);
@@ -81,9 +83,12 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
     if (!plugin?.on || plugin.error) throw new Error(plugin?.error ?? `${id} is not there any more.`);
     const name = `${plugin.title} ${plugin.version}`;
     if (safeMode) return `${name} is on, but HackDesk is running without plugins. The user can start them in Settings → Plugins.`;
-    const result = await startInWindow(id);
-    if (result.status === 'no-window') return `${name} is on. It starts with the next HackDesk window.`;
-    const problem = result.status === 'timed-out' ? 'It did not start in time.' : result.value;
+    const background = await startInBackground(id);
+    const result = background?.problem ? null : await startInWindow(id);
+    if (result?.status === 'no-window') {
+      return background ? `${name} is on and works in the background.` : `${name} is on. It starts with the next HackDesk window.`;
+    }
+    const problem = result === null ? background?.problem : result.status === 'timed-out' ? 'It did not start in time.' : result.value;
     if (problem) throw new Error(`${name} is on, but it doesn’t work. ${problem}\nMore: hackdesk plugin logs ${id}`);
     return `${name} is on and works.`;
   }

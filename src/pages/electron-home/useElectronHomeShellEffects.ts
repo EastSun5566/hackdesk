@@ -8,6 +8,7 @@ import {
   FOLDER_EXPANDED_PREFIX,
   writeStringArrayStorage,
 } from './ui-preferences';
+import { plugins } from './plugins';
 import { startUserPlugin } from './user-plugins';
 
 export type QuickCaptureDraftResult =
@@ -116,6 +117,23 @@ export function useElectronHomeShellEffects({
         void startUserPlugin(command.pluginId).then((problem) => (
           api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, problem })
         ));
+        return;
+      }
+
+      if (command.type === 'agent:run-command') {
+        plugins.runAnyCommand(command.commandId, command.args).then(
+          (value) => ({ value, error: null }),
+          (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }),
+        ).then((result) => (
+          api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...result })
+        )).catch((error: unknown) => {
+          console.error(`${command.commandId} could not answer.`, error);
+        });
+        return;
+      }
+
+      if (command.type === 'app:notify') {
+        toast.success(command.message, { description: command.description });
         return;
       }
 

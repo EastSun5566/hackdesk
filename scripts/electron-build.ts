@@ -32,7 +32,20 @@ export async function buildTargets(watch = false): Promise<void> {
     outfile: 'electron/dist/presentation-preload.cjs',
   };
 
-  const targets = [mainOptions, preloadOptions, quickCapturePreloadOptions, presentationPreloadOptions];
+  /** The process that runs the background of the user's plugins. */
+  const pluginHostOptions: BuildOptions = {
+    ...common,
+    entryPoints: ['electron/src/plugin-host/host.ts'],
+    outfile: 'electron/dist/plugin-host.cjs',
+  };
+  /** What the thread of each plugin runs there. */
+  const pluginThreadOptions: BuildOptions = {
+    ...common,
+    entryPoints: ['electron/src/plugin-host/thread.ts'],
+    outfile: 'electron/dist/plugin-thread.cjs',
+  };
+
+  const targets = [mainOptions, preloadOptions, quickCapturePreloadOptions, presentationPreloadOptions, pluginHostOptions, pluginThreadOptions];
   if (watch) {
     const contexts: BuildContext[] = [];
     const initialBuilds: Promise<void>[] = [];

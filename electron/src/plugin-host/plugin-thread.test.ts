@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { parsePluginManifest } from '../../../src/core/plugin-manifest';
+import type { PluginMainApi } from '../../../src/core/plugin-main-api';
+import type { FromPluginThread } from '../shared/plugin-host';
+import { createPluginThread } from './plugin-thread';
+
+const ID = 'acme.timer';
+const manifest = parsePluginManifest({
+  id: ID, version: '1.0.0', api: '1', title: 'Timer', permissions: ['background'],
+  contributes: {
+    commands: [{ id: `${ID}.start`, title: 'Start' }, { id: `${ID}.other`, title: 'Other' }],
+    settings: { minutes: { type: 'number', title: 'Minutes', default: 25, min: 1 } },
+  },
+}, { builtIn: false });
+
+async function start(main: (hd: PluginMainApi) => unknown, data = { settings: {}, storage: {} }) {
+  const sent: FromPluginThread[] = [];
+  const thread = createPluginThread({ id: ID, url: 'file:///main.mjs', manifest, data }, {
+    send: (message) => sent.push(structuredClone(message)),
+    importCode: async () => ({ default: main }),
+  });
+  await thread.start();
+  return { ...thread, sent, take: () => sent.splice(0) };
+}
+
+describe('the thread of a plugin\'s main.ts', () => {
+  it('says that it started, or what is wrong and where', async () => {
+    expect((await start(() => undefined)).sent).toEqual([{ type: 'started' }]);
+    const failed = await start(async () => {
+      const error = new Error('No disk');
+      error.stack = 'Error: No disk\n    at file:///home/.hackdesk/plugin-builds/acme.timer/6f1b2c3d-0000-4000-8000-000000000000/main.mjs:3:4';
+      throw error;
+    });
+    expect(failed.sent).toEqual([{
+      type: 'failed', error: 'No disk', log: 'file:///home/.hackdesk/plugin-builds/acme.timer/6f1b2c3d-0000-4000-8000-000000000000/main.mjs:3:4 No disk',
+    }]);
+    expect((await start(null as never)).sent).toEqual([{ type: 'failed', error: 'main.ts must export a default function.', log: expect.any(String) }]);
+  });
+
+  it('runs the commands it handles, and says which it does not', async () => {
+    let stop!: () => void;
+    const { receive, take } = await start((hd) => {
+      stop = hd.commands.handle(`${ID}.start`, async (args) => {
+        if (args === 'fail') throw new Error('Too late');
+        return args === 'function' ? () => undefined : [args];
+      });
+      expect(() => hd.commands.handle(`${ID}.unknown`, () => undefined)).toThrow('not declared');
+    });
+    take();
+    const run = (request: number, args: unknown, commandId = `${ID}.start`) => receive({ type: 'command', request, commandId, args });
+    await run(1, 5);
+    await run(2, null, `${ID}.other`);
+    expect(take()).toEqual([{ type: 'done', request: 1, handled: true, value: [5] }, { type: 'done', request: 2, handled: false }]);
+    await run(3, 'fail');
+    expect(take()).toEqual([{ type: 'log', level: 'error', text: 'Too late' }, { type: 'done', request: 3, handled: true, error: 'Too late' }]);
+    // What can't be sent is an error, not a command that never ends.
+    await run(4, 'function');
+    expect(take()).toMatchObject([{ type: 'log', level: 'error' }, { type: 'done', request: 4, handled: true, error: expect.stringContaining('clone') }]);
+    stop();
+    await run(5, 5);
+    expect(take()).toEqual([{ type: 'done', request: 5, handled: false }]);
+  });
+
+  it('runs its own command itself, and any other through HackDesk', async () => {
+    let hd!: PluginMainApi;
+    const { receive, take } = await start((given) => { hd = given; hd.commands.handle(`${ID}.start`, () => 'own'); });
+    take();
+    expect(await hd.commands.run(`${ID}.start`)).toBe('own');
+    const opened = hd.commands.run('open-quick-open', { query: 'a' });
+    const failed = hd.commands.run('nothing');
+    expect(take()).toEqual([
+      { type: 'run-command', request: 1, commandId: 'open-quick-open', args: { query: 'a' } },
+      { type: 'run-command', request: 2, commandId: 'nothing', args: undefined },
+    ]);
+    await receive({ type: 'answer', request: 2, error: 'No HackDesk window is open.' });
+    await receive({ type: 'answer', request: 1, value: 7 });
+    expect(await opened).toBe(7);
+    await expect(failed).rejects.toThrow('No HackDesk window is open.');
+    await expect(hd.commands.run('open-quick-open', () => undefined)).rejects.toThrow('clone');
+  });
+
+  it('reads its settings and what it stored at once, and hears of changes', async () => {
+    let hd!: PluginMainApi;
+    const { receive, take } = await start((given) => { hd = given; }, { settings: { minutes: 10 }, storage: { end: 1 } });
+    take();
+    const heard = vi.fn();
+    hd.settings.onDidChange(heard);
+    expect([hd.settings.get('minutes'), hd.storage.get('end')]).toEqual([10, 1]);
+    expect(() => hd.settings.get('hours')).toThrow('hours is not a setting');
+    await receive({ type: 'data', change: { id: ID, kind: 'settings', key: 'minutes', value: undefined } });
+    expect(hd.settings.get('minutes')).toBe(25);
+    expect(heard).toHaveBeenCalledOnce();
+
+    const stored = hd.storage.set('end', 2);
+    expect(hd.storage.get('end')).toBe(2);
+    expect(take()).toEqual([{ type: 'set-data', request: 1, update: { id: ID, kind: 'storage', key: 'end', value: 2 } }]);
+    await receive({ type: 'answer', request: 1, value: { value: 1, error: 'A plugin can store 1 MB at most.' } });
+    await expect(stored).rejects.toThrow('1 MB');
+    expect(hd.storage.get('end')).toBe(1);
+
+    hd.storage.onDidChange(() => { throw new Error('In a listener'); });
+    await receive({ type: 'data', change: { id: ID, kind: 'storage', key: 'end', value: 3 } });
+    expect(take()).toEqual([{ type: 'log', level: 'error', text: 'In a listener' }]);
+  });
+
+  it('cleans up before it stops, the last thing first, and answers pings', async () => {
+    const order: string[] = [];
+    const { receive, take } = await start((hd) => {
+      hd.onStop(() => { order.push('first'); });
+      hd.onStop(() => { throw new Error('Stuck'); });
+      hd.onStop(async () => { await Promise.resolve(); order.push('last'); });
+      hd.ui.notify('Hi', { description: 'there' });
+    });
+    expect(take()).toEqual([{ type: 'notify', message: 'Hi', description: 'there' }, { type: 'started' }]);
+    await receive({ type: 'ping' });
+    await receive({ type: 'stop' });
+    expect(order).toEqual(['last', 'first']);
+    expect(take()).toEqual([{ type: 'pong' }, { type: 'log', level: 'error', text: 'Stuck' }, { type: 'stopped' }]);
+  });
+});

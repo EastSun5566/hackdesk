@@ -1,7 +1,8 @@
 import type { ElectronSafeSettings } from '../../../src/lib/electron-api';
 import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
 import type { QuickCaptureSettings } from '../../../src/lib/settings';
-import { app, dialog, shell, type BrowserWindow } from 'electron';
+import { join } from 'node:path';
+import { app, dialog, shell, utilityProcess, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -20,6 +21,7 @@ import { initCrashReporter, initLogging, writeLog } from './logging';
 import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
 import { getHackDeskRootPath } from './paths';
+import { createPluginHost } from './plugins/plugin-host';
 import { locatePluginTools } from './plugins/plugin-tools';
 import { createUserPlugins } from './plugins/user-plugins';
 import { registerRendererProtocol } from './renderer-protocol';
@@ -53,6 +55,29 @@ initLogging();
 initCrashReporter();
 
 const pluginTools = locatePluginTools(app);
+const pluginHost = createPluginHost({
+  fork: () => utilityProcess.fork(join(__dirname, 'plugin-host.cjs'), [], { serviceName: 'HackDesk Plugins' }),
+  getMainPath: plugin => plugins.getMainPath(plugin),
+  readData: () => plugins.data.readAll(),
+  setData: update => plugins.data.set(update),
+  notify: (message, description) => {
+    const command = { type: 'app:notify', message, description } as const;
+    if (windowManager.sendCommandToWindowInFront(command)) return;
+    if (showNotification({ title: message, body: description, onClick: () => windowManager.showAndFocusMainWindow() })) return;
+    // Without the system's notifications, it waits in the window used last.
+    if (windowManager.getMainWindow()) windowManager.sendCommandToMainWindow(command, { focus: false });
+  },
+  runInWindow: async (commandId, args) => {
+    const outcome = await windowManager.requestForAgent('agent:run-command', { commandId, args });
+    if (outcome.status === 'no-window') throw new Error('No HackDesk window is open.');
+    if (outcome.status === 'timed-out') throw new Error(`${commandId} did not end in time.`);
+    if (outcome.ack.error !== null) throw new Error(outcome.ack.error);
+    return outcome.ack.value;
+  },
+  addToLog: entry => plugins.log(entry),
+  onDidChange: () => { void plugins.refresh(); },
+  log: (message, error) => writeLog('plugins', message, error, 'warn'),
+});
 const plugins = createUserPlugins({
   root: getHackDeskRootPath(),
   home: app.getPath('home'),
@@ -60,7 +85,11 @@ const plugins = createUserPlugins({
   esbuildPath: pluginTools.esbuild,
   trashItem: path => shell.trashItem(path),
   onDidChange: running => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsChanged, running),
-  onDidChangeData: change => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change),
+  onDidChangeData: change => {
+    pluginHost.receiveData(change);
+    windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change);
+  },
+  background: pluginHost,
   log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
 });
 app.on('render-process-gone', (_event, contents, { reason }) => {
@@ -212,6 +241,7 @@ app.whenReady().then(async () => {
   const ipcHandlers = registerIpcHandlers(windowManager, {
     plugins,
     pluginTools,
+    pluginHost,
     onSettingsUpdated: (settings) => {
       refreshMenus(settings);
       if (settings.quickCapture) applyQuickCaptureSettings(settings.quickCapture);
@@ -244,6 +274,7 @@ app.whenReady().then(async () => {
   if (openedAtLogin) writeLog('main', `opened at login; ${startInBackground ? 'started in the background' : 'opening a window'}`);
   if (!startInBackground || windowRequestedDuringStartup) windowManager.createMainWindow();
   startupComplete = true;
+  void plugins.startBackground();
   pathOpener.start(process.argv, process.cwd());
   if (app.commandLine.hasSwitch('quick-capture')) {
     windowManager.showQuickCaptureWindow();
@@ -275,6 +306,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  pluginHost.dispose();
   plugins.dispose();
   disposeIpcHandlers?.();
   disposeIpcHandlers = null;

@@ -11,6 +11,7 @@ import type { PluginDataChange, PluginLogEntry, RunningPlugin, RunningPlugins, S
 import { renameOver } from '../rename-over';
 import { buildPlugin, hasChanged, readPluginManifest, type BuiltPlugin } from './build-plugin';
 import { createPluginData } from './plugin-data';
+import type { PluginHost } from './plugin-host';
 import { createPluginLogs } from './plugin-logs';
 import { getPluginFileUrl } from './plugin-url';
 
@@ -26,8 +27,15 @@ const stateSchema = z.record(z.string(), z.object({
 type State = z.infer<typeof stateSchema>;
 
 /** What HackDesk keeps with a build, in `build.json`. */
-type Build = Omit<BuiltPlugin, 'code' | 'styles'> & { hasStyles: boolean };
+type Build = Omit<BuiltPlugin, 'code' | 'mainCode' | 'styles'> & {
+  hasStyles: boolean;
+  /** Neither is there in a build from before `main.ts`, which has a `ui.tsx`. */
+  hasUi?: boolean;
+  hasMain?: boolean;
+};
 
+/** A plugin's built `main.ts`. */
+const MAIN_FILE = 'main.mjs';
 /** How many builds HackDesk keeps to go back to. */
 const MAX_EARLIER = 5;
 /** Larger files in a plugin's folder are not its source. */
@@ -44,6 +52,8 @@ type UserPluginsOptions = {
   onDidChange: (running: RunningPlugins) => void;
   /** Calls the windows when a plugin's settings or what it stored changed. */
   onDidChangeData: (change: PluginDataChange) => void;
+  /** What runs the plugins' `main.ts`. */
+  background?: Pick<PluginHost, 'run' | 'getProblem'>;
   log: (message: string, error?: unknown) => void;
   home?: string;
 };
@@ -62,7 +72,7 @@ function message(error: unknown) {
  * - `plugin-data/<id>.json`: its settings and what it stored.
  * - `plugins-starting`: is there while plugins start, so also after HackDesk crashed doing that.
  */
-export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, onDidChangeData, log, home = homedir() }: UserPluginsOptions) {
+export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, onDidChangeData, background, log, home = homedir() }: UserPluginsOptions) {
   const pluginsFolder = join(root, 'plugins');
   const buildsFolder = join(root, 'plugin-builds');
   const statePath = join(root, 'plugins.json');
@@ -82,7 +92,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   const buildErrors = new Map<string, string>();
   /** The builds that could not start. Nobody wants to go back to one. */
   const failedBuilds = new Set<string>();
-  const logs = createPluginLogs({ getCodePath: (id, build) => join(buildsFolder, id, build, 'ui.js') });
+  const logs = createPluginLogs({ getCodePath: (id, build, file) => join(buildsFolder, id, build, file) });
   let queue: Promise<unknown> = Promise.resolve();
 
   /** One change at a time: each reads the state, changes it and writes it back. */
@@ -141,14 +151,15 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     }
   }
 
-  async function writeBuild(id: string, { code, styles, ...built }: BuiltPlugin) {
+  async function writeBuild(id: string, { code, mainCode, styles, ...built }: BuiltPlugin) {
     // Another name each time, so that a window loads it again.
     const build = randomUUID();
     const folder = join(buildsFolder, id, build);
     await mkdir(folder, { recursive: true, mode: 0o700 });
-    await writeFile(join(folder, 'ui.js'), code);
+    if (code !== null) await writeFile(join(folder, 'ui.js'), code);
+    if (mainCode !== null) await writeFile(join(folder, MAIN_FILE), mainCode);
     if (styles !== null) await writeFile(join(folder, 'ui.css'), styles);
-    await writeFile(join(folder, 'build.json'), JSON.stringify({ ...built, hasStyles: styles !== null } satisfies Build));
+    await writeFile(join(folder, 'build.json'), JSON.stringify({ ...built, hasStyles: styles !== null, hasUi: code !== null, hasMain: mainCode !== null } satisfies Build));
     return build;
   }
 
@@ -182,9 +193,10 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
         id,
         build,
         manifest: built.manifest,
-        codeUrl: getPluginFileUrl(id, build, 'ui.js'),
+        codeUrl: built.hasUi === false ? null : getPluginFileUrl(id, build, 'ui.js'),
         styleUrl: built.hasStyles ? getPluginFileUrl(id, build, 'ui.css') : null,
         packages: built.packages,
+        hasMain: built.hasMain === true,
       }];
     }));
     return plugins.flat();
@@ -192,6 +204,12 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
 
   async function getRunning(): Promise<RunningPlugins> {
     return { plugins: safeMode ? [] : await listTurnedOn(), safeMode };
+  }
+
+  /** Makes the windows and the background run these. */
+  function runPlugins(running: RunningPlugins) {
+    background?.run(running.plugins);
+    onDidChange(running);
   }
 
   async function describe(id: string, saved: State[string] | undefined): Promise<UserPlugin> {
@@ -218,6 +236,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       canGoBack: built !== null && saved!.earlier.length > 0,
       changed: built !== null && await hasChanged(folder, built.inputs),
       error,
+      problem: saved?.on ? background?.getProblem(id) ?? null : null,
     };
   }
 
@@ -238,7 +257,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       await writeState(state);
       const running = await getRunning();
       if (starts && running.plugins.length > 0) markStarting();
-      onDidChange(running);
+      runPlugins(running);
       const saved = state[id];
       if (saved) await removeOldBuilds(id, saved);
       return list();
@@ -333,6 +352,13 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     /** Where the plugins are, whether or not there are any. */
     folder: pluginsFolder,
     open: () => enqueue(open),
+    /** Starts what runs without a window, as HackDesk starts. Nothing after a crash, as for a window. */
+    startBackground: () => enqueue(async () => {
+      if (start === 'before' && existsSync(startingPath)) safeMode ??= 'crashed';
+      background?.run((await getRunning()).plugins);
+    }),
+    /** Tells the windows that the list has something new to say. */
+    refresh: () => enqueue(async () => onDidChange(await getRunning())),
     list: () => enqueue(list),
     turnOn: (id: string, accepted?: PluginPermission[]) => change(id, async (state) => {
       const saved = state[id];
@@ -379,7 +405,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     startPlugins: () => enqueue(async () => {
       safeMode = null;
       markStarting();
-      onDidChange(await getRunning());
+      runPlugins(await getRunning());
       return list();
     }),
     /** A window has run for long enough to say that its plugins, if any, have started. */
@@ -397,6 +423,8 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       data.dispose();
       if (start === 'starting') markStarted();
     },
+    /** The plugin's built `main.ts`. */
+    getMainPath: ({ id, build }: Pick<RunningPlugin, 'id' | 'build'>) => join(buildsFolder, id, build, MAIN_FILE),
     /** The file a plugin's address stands for. */
     getBuildFile: ({ id, build, file }: { id: string; build: string; file: string }) => join(buildsFolder, id, build, file),
   };

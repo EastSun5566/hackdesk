@@ -1,0 +1,144 @@
+import type { CommandHandler } from '../../../src/core/plugin-api';
+import { createPluginDataCopy } from '../../../src/core/plugin-data-copy';
+import { createLoggedConsole, describeForLog } from '../../../src/core/plugin-log-text';
+import * as mainApi from '../../../src/core/plugin-main-api';
+import { readSetting } from '../../../src/core/plugin-settings';
+import { MAX_PLUGIN_LOG_TEXT, PROVIDED_PACKAGES_KEY, type PluginDataKind, type PluginDataUpdateResult } from '../../../src/lib/user-plugins';
+import type { FromPluginThread, PluginThreadData, ToPluginThread } from '../shared/plugin-host';
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Runs a plugin's `main.ts` with its `hd`. All of it ends with the thread, so nothing here is taken away again. */
+export function createPluginThread({ id, url, manifest, data }: PluginThreadData, { send, importCode }: {
+  send: (message: FromPluginThread) => void;
+  importCode: (url: string) => Promise<unknown>;
+}) {
+  const handlers = new Map<string, CommandHandler>();
+  const stopCallbacks: (() => void | Promise<void>)[] = [];
+  /** What waits for an answer of the main process. */
+  const asked = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  let lastRequest = 0;
+
+  function ask(make: (request: number) => FromPluginThread) {
+    return new Promise<unknown>((resolve, reject) => {
+      lastRequest += 1;
+      // First, because what a plugin gives may be something that can't be sent.
+      send(make(lastRequest));
+      asked.set(lastRequest, { resolve, reject });
+    });
+  }
+
+  const log = (level: 'log' | 'warn' | 'error', text: string) => send({ type: 'log', level, text: text.slice(0, MAX_PLUGIN_LOG_TEXT) });
+  const logError = (error: unknown) => log('error', describeForLog(error));
+
+  const kept = createPluginDataCopy((update) => ask((request) => ({ type: 'set-data', request, update })) as Promise<PluginDataUpdateResult>);
+  kept.load({ [id]: data });
+  const watch = (kind: PluginDataKind) => (listener: () => void) => kept.store.onDidChange(id, kind, () => {
+    try {
+      listener();
+    } catch (error) {
+      logError(error);
+    }
+  });
+
+  const hd: mainApi.PluginMainApi = {
+    commands: {
+      handle: (commandId, handler) => {
+        if (!manifest.contributes.commands.some((command) => command.id === commandId)) {
+          throw new Error(`${commandId} is not declared in ${id}'s plugin.json.`);
+        }
+        handlers.set(commandId, handler);
+        return () => {
+          if (handlers.get(commandId) === handler) handlers.delete(commandId);
+        };
+      },
+      run: async (commandId, args) => {
+        const handler = handlers.get(commandId);
+        return handler ? handler(args) : ask((request) => ({ type: 'run-command', request, commandId, args }));
+      },
+    },
+    onStop: (callback) => { stopCallbacks.push(callback); },
+    settings: {
+      get: <Value,>(name: string) => {
+        const settings = manifest.contributes.settings;
+        if (!Object.hasOwn(settings, name)) throw new Error(`${name} is not a setting in ${id}'s plugin.json.`);
+        return readSetting(settings[name], kept.store.get(id, 'settings', name)) as Value;
+      },
+      onDidChange: watch('settings'),
+    },
+    storage: {
+      get: <Value,>(key: string) => kept.store.get(id, 'storage', key) as Value | undefined,
+      set: (key, value) => kept.store.set(id, 'storage', key, value),
+      onDidChange: watch('storage'),
+    },
+    ui: {
+      notify: (message, options) => send({ type: 'notify', message: String(message), description: options?.description }),
+    },
+  };
+
+  async function activate() {
+    const module = await importCode(url) as { default?: unknown };
+    if (typeof module.default !== 'function') throw new Error('main.ts must export a default function.');
+    await (module.default as (hd: mainApi.PluginMainApi) => unknown)(hd);
+  }
+
+  async function runCommand({ request, commandId, args }: Extract<ToPluginThread, { type: 'command' }>) {
+    const handler = handlers.get(commandId);
+    if (!handler) {
+      send({ type: 'done', request, handled: false });
+      return;
+    }
+    try {
+      send({ type: 'done', request, handled: true, value: await handler(args) });
+    } catch (error) {
+      logError(error);
+      send({ type: 'done', request, handled: true, error: messageOf(error) });
+    }
+  }
+
+  return {
+    /** What the plugin's code finds in `globalThis`. */
+    globals: {
+      console: createLoggedConsole(log),
+      [PROVIDED_PACKAGES_KEY]: { '@hackdesk/plugin/main': mainApi },
+    },
+    logError,
+    async start() {
+      try {
+        await activate();
+        send({ type: 'started' });
+      } catch (error) {
+        send({ type: 'failed', error: messageOf(error), log: describeForLog(error) });
+      }
+    },
+    async receive(message: ToPluginThread) {
+      switch (message.type) {
+        case 'command':
+          await runCommand(message);
+          return;
+        case 'answer': {
+          const waiting = asked.get(message.request);
+          asked.delete(message.request);
+          if (message.error === undefined) waiting?.resolve(message.value);
+          else waiting?.reject(new Error(message.error));
+          return;
+        }
+        case 'data':
+          kept.receive(message.change);
+          return;
+        case 'ping':
+          send({ type: 'pong' });
+          return;
+        case 'stop':
+          for (const callback of stopCallbacks.splice(0).reverse()) {
+            try {
+              await callback();
+            } catch (error) {
+              logError(error);
+            }
+          }
+          send({ type: 'stopped' });
+      }
+    },
+  };
+}

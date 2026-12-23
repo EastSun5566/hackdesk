@@ -26,6 +26,7 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
   const files = {
     'electron/dist/main.cjs': 'main', 'electron/dist/preload.cjs': 'preload',
     'electron/dist/quick-capture-preload.cjs': 'quick', 'electron/dist/presentation-preload.cjs': 'present',
+    'electron/dist/plugin-host.cjs': 'host', 'electron/dist/plugin-thread.cjs': 'thread',
     'dist/index.html': '<html></html>',
     'electron/dist/third-party/packages.json': JSON.stringify([{ name: 'example', version: '1', files: ['example/LICENSE'] }]),
     'electron/dist/third-party/example/LICENSE': 'Original license', LICENSE: 'Project license', ...extra,
@@ -57,7 +58,7 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
 
 it('reads a real ASAR and verifies bundles, renderer, icon and licenses', async () => {
   const result = await checkPackagedContents(await fixture());
-  expect(result.files).toBe(8);
+  expect(result.files).toBe(10);
   expect(result.nodeModulesBytes).toBe(0);
   expect(result.asarBytes).toBeGreaterThan(result.payloadBytes);
 });

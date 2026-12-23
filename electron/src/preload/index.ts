@@ -336,6 +336,7 @@ const api: HackDeskElectronAPI = {
     },
     answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
     log: (entry: PluginLogEntry) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsLog, entry),
+    runInBackground: (commandId: string, args: unknown) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRunInBackground, commandId, args),
     readData: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsReadData),
     setData: (update: PluginDataUpdate) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsSetData, update),
     onDidChangeData: (callback: (change: PluginDataChange) => void) => {

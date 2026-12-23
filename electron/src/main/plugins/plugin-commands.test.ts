@@ -21,6 +21,7 @@ let home: string;
 let root: string;
 let asked: (PluginQuestion | null)[];
 let startInWindow: ReturnType<typeof vi.fn<(id: string) => Promise<AgentBridgeWindowResult<string | null>>>>;
+let startInBackground: ReturnType<typeof vi.fn<(id: string) => Promise<{ problem: string | null } | null>>>;
 const hasWindow = vi.fn(() => true);
 
 beforeAll(async () => {
@@ -36,6 +37,7 @@ beforeEach(async () => {
   root = join(home, '.hackdesk');
   asked = [];
   hasWindow.mockReturnValue(true);
+  startInBackground = vi.fn(async () => null);
   startInWindow = vi.fn(async () => ({ status: 'answered' as const, value: null }));
 });
 afterEach(() => rm(home, { recursive: true, force: true, maxRetries: 10 }));
@@ -48,7 +50,7 @@ function start({ askedForSafeMode = false } = {}) {
   return {
     questions,
     plugins,
-    commands: createPluginCommands({ plugins, questions, tools, typesFolder: join(root, 'plugin-types'), hasWindow, startInWindow }),
+    commands: createPluginCommands({ plugins, questions, tools, typesFolder: join(root, 'plugin-types'), hasWindow, startInBackground, startInWindow }),
     /** Answers the next question. */
     answer: async (allowed: boolean) => {
       const question = await vi.waitFor(() => { const current = questions.current(); expect(current).not.toBeNull(); return current!; });
@@ -155,6 +157,38 @@ describe('hackdesk plugin', () => {
     await expect(commands.apply(ID)).rejects.toThrow('It did not start in time.');
     startInWindow.mockResolvedValueOnce({ status: 'no-window' });
     expect(await commands.apply(ID)).toContain('It starts with the next HackDesk window.');
+  });
+
+  it('also starts main.ts, which works without a window', async () => {
+    const { commands, answer } = start();
+    await commands.create(ID);
+    await writeFile(file('main.ts'), "import { definePlugin } from '@hackdesk/plugin/main';\nexport default definePlugin((hd) => { hd.ui.notify(process.version); });\n");
+    await expect(commands.apply(ID)).rejects.toThrow('add "background", which main.ts needs');
+    await uses('background');
+    startInBackground.mockResolvedValue({ problem: null });
+    const applied = commands.apply(ID);
+    await answer(true);
+    expect(await applied).toBe('Daily Note 0.1.0 is on and works.');
+    expect(startInBackground).toHaveBeenCalledWith(ID);
+    startInWindow.mockResolvedValueOnce({ status: 'no-window' });
+    expect(await commands.apply(ID)).toBe('Daily Note 0.1.0 is on and works in the background.');
+    startInBackground.mockResolvedValue({ problem: 'No disk' });
+    await expect(commands.apply(ID)).rejects.toThrow('Daily Note 0.1.0 is on, but it doesn’t work. No disk');
+  });
+
+  it('checks main.ts as Node code and ui.tsx as code of a page, each mistake once', async () => {
+    const { commands } = start();
+    await commands.create(ID);
+    await uses('background');
+    await writeFile(file('shared.ts'), 'export const size: number = "one";\n');
+    await writeFile(file('main.ts'), "import { readFile } from 'node:fs/promises';\nimport { definePlugin } from '@hackdesk/plugin/main';\nimport { size } from './shared';\nexport default definePlugin((hd) => { hd.documents.active(); document.title = String(size); void readFile(''); });\n");
+    await edit('ui.tsx', (text) => `import { size } from './shared';\n${text}process.exit(size);\n`);
+    const error = await commands.check(ID).then(() => '', ({ message }: Error) => message);
+    expect(error).toContain("main.ts:4:42 Property 'documents' does not exist");
+    expect(error).toMatch(/main\.ts:4:\d+ Cannot find name 'document'/);
+    expect(error).toMatch(/ui\.tsx:\d+:1 Cannot find name 'process'/);
+    expect(error.split('shared.ts:1:14')).toHaveLength(2);
+    expect(error).not.toContain('readFile');
   });
 
   it('goes back to the version before the last change, also when the files have an error', async () => {

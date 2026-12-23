@@ -33,6 +33,8 @@ export type PluginSource = {
   build?: string;
   /** Loads its code, on first use. */
   load?: () => Promise<unknown>;
+  /** Runs a command in its `main.ts`, when it has one. */
+  runInBackground?: (commandId: string, args: unknown) => Promise<unknown>;
 };
 
 export type PluginFailure = { plugin: string; error: string };
@@ -253,7 +255,10 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
   async function activate(run: Run) {
     // Without waiting when there is nothing to wait for: a plugin that starts with the app loads at once.
     if (run.needs.length > 0) await Promise.all(run.needs.map(start));
-    if (!run.source.load) throw new Error('it has no ui.ts.');
+    if (!run.source.load) {
+      if (run.source.runInBackground) return;
+      throw new Error('it has no ui.ts.');
+    }
     const module = await run.source.load() as { default?: unknown };
     checkRunning(run);
     if (typeof module.default !== 'function') throw new Error('ui.ts must export a default function.');
@@ -304,7 +309,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
             if (run.handlers.get(commandId) === handler) run.handlers.delete(commandId);
           };
         },
-        run: (commandId, args) => (ownerOf(commandId) ? runCommand : runAppCommand)(commandId, args),
+        run: runAnyCommand,
       },
       markdown: { fences: { register: registerIn(run.fences) } },
       onStop: onStopOf(run),
@@ -338,12 +343,19 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     return [...runs.values()].find(({ manifest }) => manifest.contributes.commands.some(({ id }) => id === commandId));
   }
 
+  /** Runs a plugin's command, or one of HackDesk's own. */
+  function runAnyCommand(commandId: string, args?: unknown) {
+    return (ownerOf(commandId) ? runCommand : runAppCommand)(commandId, args);
+  }
+
   async function runCommand(commandId: string, args?: unknown) {
     const run = ownerOf(commandId);
     if (!run) throw new Error(`Unknown command: ${commandId}`);
     await start(run);
     checkRunning(run);
     const handler = run.handlers.get(commandId);
+    // Its errors are in the plugin's log already.
+    if (!handler && run.source.runInBackground) return run.source.runInBackground(commandId, args);
     try {
       if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
       return await handler(args);
@@ -384,6 +396,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     }),
     manifests: () => [...runs.values()].map(({ manifest }) => manifest),
     runCommand,
+    runAnyCommand,
     slots: () => [...runs.values()].flatMap((run) => run.slots),
     views: () => [...runs.values()].flatMap((run) => run.views),
     fences: () => [...runs.values()].flatMap((run) => run.fences),

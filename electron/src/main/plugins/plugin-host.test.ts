@@ -1,0 +1,252 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
+import type { PluginData, RunningPlugin } from '../../../../src/lib/user-plugins';
+import type { FromPluginHost, FromPluginThread, ToPluginHost } from '../../shared/plugin-host';
+import { createPluginHost } from './plugin-host';
+
+const plugin = (id: string, build = '1', { startup = true, hasMain = true } = {}): RunningPlugin => ({
+  id, build, codeUrl: null, styleUrl: null, packages: [], hasMain,
+  manifest: parsePluginManifest({
+    id, version: '1.0.0', api: '1', title: id, permissions: ['background'], activation: startup ? ['startup'] : [],
+    contributes: { commands: [{ id: `${id}.run`, title: 'Run' }] },
+  }, { builtIn: false }),
+});
+
+/** A host whose threads do what a test tells them to. */
+function createProcess() {
+  const listeners: { message?: (message: FromPluginHost) => void; exit?: (code: number) => void } = {};
+  const received: ToPluginHost[] = [];
+  return {
+    received,
+    postMessage: (message: ToPluginHost) => { received.push(message); },
+    kill: vi.fn(() => true),
+    on: (event: 'message' | 'exit', listener: never) => { listeners[event] = listener; },
+    crash: (code = 6) => listeners.exit!(code),
+    say: (key: number, message: FromPluginThread) => listeners.message!({ key, message }),
+    end: (key: number, ended: string | null = null) => listeners.message!({ key, ended }),
+    started: () => received.flatMap((message) => ('start' in message ? [[message.key, message.start.id, message.start.url]] : [])),
+    take: () => received.splice(0),
+  };
+}
+
+let processes: ReturnType<typeof createProcess>[];
+let data: Record<string, PluginData>;
+const setData = vi.fn(async ({ value }: { value: unknown }) => ({ value }));
+const notify = vi.fn();
+const runInWindow = vi.fn(async (commandId: string): Promise<unknown> => `window ran ${commandId}`);
+const addToLog = vi.fn();
+const onDidChange = vi.fn();
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+const create = () => createPluginHost({
+  fork: () => { const made = createProcess(); processes.push(made); return made as never; },
+  getMainPath: ({ id, build }) => `/builds/${id}/${build}/main.mjs`,
+  readData: async () => data,
+  setData, notify, runInWindow, addToLog, onDidChange, log: () => undefined,
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  processes = [];
+  data = {};
+});
+afterEach(() => vi.useRealTimers());
+
+describe('the plugin host', () => {
+  it('has no process until a plugin has a main.ts to run, and none after the last one is off', async () => {
+    const host = create();
+    host.run([plugin('acme.window', '1', { hasMain: false }), plugin('acme.lazy', '1', { startup: false })]);
+    await settle();
+    expect(processes).toHaveLength(0);
+
+    data = { 'acme.timer': { settings: { a: 1 }, storage: {} } };
+    host.run([plugin('acme.timer'), plugin('acme.other')]);
+    await settle();
+    expect(processes).toHaveLength(1);
+    const [child] = processes;
+    expect(child.received[0]).toMatchObject({ start: { id: 'acme.timer', url: expect.stringMatching(/^file:.*acme\.timer\/1\/main\.mjs$/), data: { settings: { a: 1 } } } });
+    expect(child.started().map(([, id]) => id)).toEqual(['acme.timer', 'acme.other']);
+    // The same builds keep running.
+    host.run([plugin('acme.timer'), plugin('acme.other')]);
+    await settle();
+    expect(child.received).toHaveLength(2);
+
+    host.run([plugin('acme.other')]);
+    child.take();
+    child.say(1, { type: 'stopped' });
+    child.end(1);
+    expect(child.kill).not.toHaveBeenCalled();
+    host.run([]);
+    child.end(2);
+    expect(child.kill).toHaveBeenCalledOnce();
+  });
+
+  it('starts a plugin for its command, once, and passes on what the command gives', async () => {
+    const host = create();
+    host.run([plugin('acme.timer', '1', { startup: false })]);
+    const first = host.runCommand('acme.timer.run', 1);
+    const second = host.runCommand('acme.timer.run', 2);
+    await settle();
+    const [child] = processes;
+    expect(child.take()).toHaveLength(1);
+    child.say(1, { type: 'started' });
+    await settle();
+    expect(child.take()).toEqual([
+      { key: 1, message: { type: 'command', request: 1, commandId: 'acme.timer.run', args: 1 } },
+      { key: 1, message: { type: 'command', request: 2, commandId: 'acme.timer.run', args: 2 } },
+    ]);
+    child.say(1, { type: 'done', request: 2, handled: true, value: 'two' });
+    child.say(1, { type: 'done', request: 1, handled: true, error: 'No one' });
+    expect(await second).toBe('two');
+    await expect(first).rejects.toThrow('No one');
+    const third = host.runCommand('acme.timer.run', 3);
+    await settle();
+    child.say(1, { type: 'done', request: 3, handled: false });
+    await expect(third).rejects.toThrow('No plugin handles acme.timer.run.');
+    await expect(host.runCommand('acme.gone.run', 3)).rejects.toThrow('No plugin handles acme.gone.run.');
+  });
+
+  it('runs what a main.ts asks for: another plugin\'s command, one of a window, or an error', async () => {
+    const host = create();
+    host.run([plugin('acme.timer'), plugin('acme.other')]);
+    await settle();
+    const [child] = processes;
+    child.say(1, { type: 'started' });
+    child.say(2, { type: 'started' });
+    child.take();
+    child.say(1, { type: 'run-command', request: 1, commandId: 'open-quick-open', args: undefined });
+    child.say(1, { type: 'run-command', request: 2, commandId: 'acme.other.run', args: 'x' });
+    // It has no handler of its own, so its window may.
+    child.say(1, { type: 'run-command', request: 3, commandId: 'acme.timer.run', args: undefined });
+    await settle();
+    expect(child.take()).toEqual(expect.arrayContaining([
+      { key: 1, message: { type: 'answer', request: 1, value: 'window ran open-quick-open' } },
+      { key: 1, message: { type: 'answer', request: 3, value: 'window ran acme.timer.run' } },
+      { key: 2, message: { type: 'command', request: 1, commandId: 'acme.other.run', args: 'x' } },
+    ]));
+    child.say(2, { type: 'done', request: 1, handled: false });
+    await settle();
+    expect(child.take()).toEqual([{ key: 1, message: { type: 'answer', request: 2, value: 'window ran acme.other.run' } }]);
+    runInWindow.mockRejectedValueOnce(new Error('No HackDesk window is open.'));
+    child.say(1, { type: 'run-command', request: 4, commandId: 'open-quick-open', args: undefined });
+    await settle();
+    expect(child.take()).toEqual([{ key: 1, message: { type: 'answer', request: 4, error: 'No HackDesk window is open.' } }]);
+  });
+
+  it('keeps what a plugin stores as its own, and tells it of every change, also while it starts', async () => {
+    const host = create();
+    let read!: (all: typeof data) => void;
+    const reading = createPluginHost({
+      fork: () => { const made = createProcess(); processes.push(made); return made as never; },
+      getMainPath: () => '/main.mjs', readData: () => new Promise((resolve) => { read = resolve; }),
+      setData, notify, runInWindow, addToLog, onDidChange, log: () => undefined,
+    });
+    reading.run([plugin('acme.timer')]);
+    await settle();
+    const change = { id: 'acme.timer', kind: 'storage', key: 'a', value: 1 } as const;
+    reading.receiveData(change);
+    read({});
+    await settle();
+    expect(processes[0].take()).toMatchObject([{ start: { id: 'acme.timer' } }, { key: 1, message: { type: 'data', change } }]);
+    reading.receiveData({ id: 'acme.other' });
+    expect(processes[0].take()).toEqual([]);
+
+    host.run([plugin('acme.timer')]);
+    await settle();
+    processes[1].take();
+    processes[1].say(1, { type: 'set-data', request: 1, update: { id: 'acme.other', kind: 'storage', key: 'a', value: 2 } });
+    await settle();
+    expect(setData).toHaveBeenCalledWith({ id: 'acme.timer', kind: 'storage', key: 'a', value: 2 });
+    expect(processes[1].take()).toEqual([{ key: 1, message: { type: 'answer', request: 1, value: { value: 2 } } }]);
+    processes[1].say(1, { type: 'notify', message: 'Hi', description: 'there' });
+    expect(notify).toHaveBeenCalledWith('Hi', 'there');
+  });
+
+  it('starts a new build once the old one has ended, which it must within 2 seconds', async () => {
+    const host = create();
+    host.run([plugin('acme.timer', '1', { startup: false }), plugin('acme.lazy', '1', { startup: false })]);
+    void host.start('acme.timer');
+    await settle();
+    const [child] = processes;
+    child.say(1, { type: 'started' });
+    child.take();
+    const waiting = host.runCommand('acme.timer.run', 1);
+    await settle();
+    child.take();
+    host.run([plugin('acme.timer', '2', { startup: false }), plugin('acme.lazy', '2', { startup: false })]);
+    await settle();
+    expect(child.take()).toEqual([{ key: 1, message: { type: 'stop' } }]);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(child.take()).toEqual([{ key: 1, end: true }]);
+    child.end(1);
+    await expect(waiting).rejects.toThrow('acme.timer was turned off or reloaded.');
+    await settle();
+    // The one that never ran still waits for its command.
+    expect(child.started()).toEqual([[2, 'acme.timer', expect.stringContaining('/2/')]]);
+    expect(host.getProblem('acme.timer')).toBeNull();
+  });
+
+  it('says why a plugin could not start or stopped, and tries again for the next command', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    const [child] = processes;
+    const started = host.start('acme.timer');
+    child.say(1, { type: 'failed', error: 'No disk', log: 'main.mjs:1:2 No disk' });
+    child.end(1);
+    expect(await started).toEqual({ problem: 'No disk' });
+    expect(await host.start('acme.timer')).toEqual({ problem: 'No disk' });
+    expect(host.getProblem('acme.timer')).toBe('No disk');
+    expect(addToLog).toHaveBeenCalledExactlyOnceWith({ id: 'acme.timer', level: 'error', text: 'main.mjs:1:2 No disk', failedBuild: '1' });
+    expect(onDidChange).toHaveBeenCalledOnce();
+
+    void host.runCommand('acme.timer.run', 1).catch(() => undefined);
+    await settle();
+    expect(host.getProblem('acme.timer')).toBeNull();
+    const next = processes[1];
+    next.say(2, { type: 'started' });
+    expect(await host.start('acme.timer')).toEqual({ problem: null });
+    next.end(2, 'It stopped answering.');
+    expect(host.getProblem('acme.timer')).toBe('It stopped answering.');
+    expect(addToLog).toHaveBeenLastCalledWith({ id: 'acme.timer', level: 'error', text: 'It stopped answering.' });
+    host.run([]);
+    expect(host.getProblem('acme.timer')).toBeNull();
+    expect(await host.start('acme.timer')).toBeNull();
+  });
+
+  it('starts every plugin again after a crash, but not twice within a minute', async () => {
+    const host = create();
+    host.run([plugin('acme.timer'), plugin('acme.other')]);
+    await settle();
+    processes[0].say(1, { type: 'started' });
+    const waiting = host.runCommand('acme.timer.run', 1);
+    await settle();
+    processes[0].crash();
+    await expect(waiting).rejects.toThrow('The background of the plugins stopped.');
+    await settle();
+    expect(processes[1].started().map(([, id]) => id)).toEqual(['acme.timer', 'acme.other']);
+    expect(onDidChange).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(61_000);
+    processes[1].crash();
+    await settle();
+    expect(processes).toHaveLength(3);
+    processes[2].crash();
+    await settle();
+    expect(processes).toHaveLength(3);
+    expect(host.getProblem('acme.timer')).toContain('The background of the plugins stopped.');
+    expect(host.getProblem('acme.other')).toContain('too much memory');
+  });
+
+  it('ends with HackDesk, and starts nothing then', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    host.dispose();
+    expect(processes[0].kill).toHaveBeenCalledOnce();
+    processes[0].crash(0);
+    await settle();
+    expect(processes).toHaveLength(1);
+  });
+});

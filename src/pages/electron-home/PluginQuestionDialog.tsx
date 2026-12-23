@@ -23,6 +23,7 @@ const PERMISSION_LABELS: Record<PluginPermission, string> = {
   files: 'Files on this computer',
   secrets: 'Passwords and keys you give it',
   shell: 'Other programs on this computer',
+  background: 'Everything on this computer, in the background',
 };
 
 function describePermissions(permissions: PluginPermission[]) {

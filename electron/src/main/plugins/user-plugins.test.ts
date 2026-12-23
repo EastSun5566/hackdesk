@@ -14,11 +14,16 @@ const ID = 'acme.hello';
 let home: string;
 let root: string;
 let told: RunningPlugins[];
+/** What the background was made to run, each time. */
+let background: [id: string, hasMain: boolean][][];
+let problem: string | null;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'hackdesk-plugins-'));
   root = join(home, '.hackdesk');
   told = [];
+  background = [];
+  problem = null;
 });
 afterEach(() => rm(home, { recursive: true, force: true }));
 
@@ -30,6 +35,7 @@ const start = ({ askedForSafeMode = false } = {}) => createUserPlugins({
   trashItem: (path) => rm(path, { recursive: true }),
   onDidChange: (running) => told.push(running),
   onDidChangeData: () => undefined,
+  background: { run: (plugins) => { background.push(plugins.map(({ id, hasMain }) => [id, hasMain])); }, getProblem: () => problem },
   log: () => undefined,
 });
 type Service = ReturnType<typeof start>;
@@ -45,7 +51,7 @@ const only = ({ plugins }: UserPlugins) => {
   expect(plugins).toHaveLength(1);
   return plugins[0];
 };
-const codeOf = (service: Service, { plugins: [plugin] }: RunningPlugins) => readFile(service.getBuildFile(parsePluginFileUrl(plugin.codeUrl)!), 'utf8');
+const codeOf = (service: Service, { plugins: [plugin] }: RunningPlugins) => readFile(service.getBuildFile(parsePluginFileUrl(plugin.codeUrl!)!), 'utf8');
 const isStarting = () => existsSync(join(root, 'plugins-starting'));
 
 describe('the user\'s plugins', () => {
@@ -59,7 +65,7 @@ describe('the user\'s plugins', () => {
     expect(await service.list()).toEqual({
       plugins: [{
         id: ID, title: 'Hello', description: 'Says hello.', version: '0.1.0', path: join('~', '.hackdesk/plugins', ID),
-        on: false, allowed: null, files: { version: '0.1.0', permissions: ['network'] }, canGoBack: false, changed: false, error: null,
+        on: false, allowed: null, files: { version: '0.1.0', permissions: ['network'] }, canGoBack: false, changed: false, error: null, problem: null,
       }],
       safeMode: null,
     });
@@ -307,6 +313,56 @@ describe('safe mode', () => {
     await service.turnOff('acme.other');
     expect(told.at(-1)?.plugins).toHaveLength(1);
     expect(isStarting()).toBe(false);
+  });
+
+  it('runs main.ts from the start of HackDesk, which needs no window, and nothing after a crash', async () => {
+    await writeFile(join(root, 'plugins', ID, 'main.ts'), 'export default () => {};');
+    await rm(join(root, 'plugins', ID, 'ui.ts'));
+    await write({}, 'acme.window');
+    await writeFile(join(root, 'plugins', ID, 'plugin.json'), JSON.stringify({ id: ID, version: '0.1.0', api: '1', title: 'Hello', permissions: ['background'] }));
+    const service = start();
+    background = [];
+    const { plugins } = await service.reload(ID, ['background']);
+    expect(plugins.find(({ id }) => id === ID)).toMatchObject({ on: true, error: null, problem: null });
+    expect(background).toEqual([[[ID, true]]]);
+    const [running] = told.at(-1)!.plugins;
+    expect(running).toMatchObject({ codeUrl: null, hasMain: true });
+    expect(await readFile(service.getMainPath(running), 'utf8')).toContain('export');
+    problem = 'It stopped answering.';
+    expect((await service.list()).plugins.find(({ id }) => id === ID)).toMatchObject({ problem });
+    const before = told.length;
+    await service.refresh();
+    expect(told).toHaveLength(before + 1);
+    await service.turnOff(ID);
+    expect(background.at(-1)).toEqual([]);
+    expect((await service.list()).plugins.find(({ id }) => id === ID)).toMatchObject({ problem: null });
+    await service.turnOn(ID);
+    service.confirmStarted();
+
+    const next = start();
+    background = [];
+    await next.startBackground();
+    expect(background).toEqual([[[ID, true]]]);
+    expect(isStarting()).toBe(false);
+    // It crashes as a window opens.
+    await next.open();
+    const crashed = start();
+    background = [];
+    await crashed.startBackground();
+    expect(background).toEqual([[]]);
+    expect(await crashed.open()).toEqual({ plugins: [], safeMode: 'crashed' });
+    await crashed.startPlugins();
+    expect(background.at(-1)).toEqual([[ID, true]]);
+  });
+
+  it('still runs a build from before main.ts', async () => {
+    const service = start();
+    const [{ build }] = (await service.open()).plugins;
+    const path = service.getBuildFile({ id: ID, build, file: 'build.json' });
+    const { hasUi, hasMain, ...built } = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
+    expect([hasUi, hasMain]).toEqual([true, false]);
+    await writeFile(path, JSON.stringify(built));
+    expect((await service.open()).plugins).toMatchObject([{ codeUrl: expect.stringContaining('ui.js'), hasMain: false }]);
   });
 
   it('starts without plugins when asked to, and says so only when there are some', async () => {

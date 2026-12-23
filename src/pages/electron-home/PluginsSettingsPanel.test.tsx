@@ -9,7 +9,7 @@ import { PluginsSettingsPanel } from './PluginsSettingsPanel';
 
 const plugin = (more: Partial<UserPlugin> = {}): UserPlugin => ({
   id: 'acme.daily', title: 'Daily Note', description: 'Opens a note for today.', version: '0.1.0', path: '~/.hackdesk/plugins/acme.daily',
-  on: true, allowed: ['notes.read'], files: { version: '0.1.0', permissions: ['notes.read'] }, canGoBack: false, changed: false, error: null, ...more,
+  on: true, allowed: ['notes.read'], files: { version: '0.1.0', permissions: ['notes.read'] }, canGoBack: false, changed: false, error: null, problem: null, ...more,
 });
 
 let list: UserPlugins;
@@ -157,6 +157,11 @@ describe('the Plugins page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('It doesn’t work.Could not start: No weather today');
     await act(async () => windowPlugins.remove('acme.daily'));
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says when a plugin\'s main.ts does not work', async () => {
+    await open([plugin({ problem: 'It stopped answering.' })]);
+    expect(screen.getByRole('alert')).toHaveTextContent('It doesn’t work.It stopped answering.');
   });
 
   it('removes a plugin after asking', async () => {

@@ -1,0 +1,303 @@
+import { pathToFileURL } from 'node:url';
+
+import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
+import type { FromPluginHost, FromPluginThread, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
+
+/** How long a plugin that is turned off has to clean up. */
+const STOP_WITHIN_MS = 2_000;
+/** A host that stops again this soon stays stopped. */
+const STOPPED_AGAIN_MS = 60_000;
+
+/** The part of Electron's `UtilityProcess` this uses. */
+type HostProcess = {
+  postMessage: (message: ToPluginHost) => void;
+  kill: () => boolean;
+  on: ((event: 'message', listener: (message: FromPluginHost) => void) => unknown) & ((event: 'exit', listener: (code: number) => void) => unknown);
+};
+
+type PluginHostOptions = {
+  fork: () => HostProcess;
+  /** The file with the plugin's built `main.ts`. */
+  getMainPath: (plugin: RunningPlugin) => string;
+  readData: () => Promise<Record<string, PluginData>>;
+  setData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
+  notify: (message: string, description?: string) => void;
+  /** Runs a command in a window. Fails when none is open. */
+  runInWindow: (commandId: string, args: unknown) => Promise<unknown>;
+  addToLog: (entry: PluginLogEntry) => void;
+  /** Called when a plugin that ran has a problem, or no longer has one. */
+  onDidChange: () => void;
+  log: (message: string, error?: unknown) => void;
+};
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  // Whoever waits for it hears of the error. Nobody has to.
+  promise.catch(() => undefined);
+  return { promise, resolve, reject };
+}
+
+type Answer = { handled: boolean; value?: unknown };
+
+/** One start of a plugin's `main.ts`. */
+type Run = {
+  key: number;
+  plugin: RunningPlugin;
+  ready: ReturnType<typeof deferred<void>>;
+  commands: Map<number, ReturnType<typeof deferred<Answer>>>;
+  /** Changes to its data from before it got the data. */
+  early: PluginDataChange[] | null;
+  stopping: NodeJS.Timeout | null;
+  /** Resolves when nothing of it runs any more. */
+  gone: ReturnType<typeof deferred<void>>;
+};
+
+/**
+ * Runs the `main.ts` of the user's plugins, in a process of their own (RFC 0001). There is no such process
+ * until a plugin needs it. When it crashes, every plugin in it starts again, once.
+ */
+export function createPluginHost(options: PluginHostOptions) {
+  /** The plugins with a `main.ts` that are on, by id. */
+  let plugins = new Map<string, RunningPlugin>();
+  /** Those that have started, by id. */
+  const runs = new Map<string, Run>();
+  /** The same and those that are stopping, by key. */
+  const runsByKey = new Map<number, Run>();
+  /** Why a plugin's `main.ts` doesn't run, by id. */
+  const problems = new Map<string, string>();
+  let host: HostProcess | null = null;
+  let crashedAt = -Infinity;
+  let lastKey = 0;
+  let lastRequest = 0;
+
+  const post = (run: Run, message: ToPluginThread) => host?.postMessage({ key: run.key, message });
+
+  function getHost() {
+    if (host) return host;
+    const started = options.fork();
+    host = started;
+    started.on('message', receive);
+    started.on('exit', (code) => {
+      if (host !== started) return;
+      host = null;
+      hostCrashed(code);
+    });
+    return started;
+  }
+
+  function endHostWhenUnused() {
+    if (runsByKey.size > 0 || !host) return;
+    const unused = host;
+    host = null;
+    unused.kill();
+  }
+
+  /** Ends what waits for a run, which is gone. */
+  function forget(run: Run, reason: string) {
+    runsByKey.delete(run.key);
+    if (runs.get(run.plugin.id) === run) runs.delete(run.plugin.id);
+    if (run.stopping) clearTimeout(run.stopping);
+    run.ready.reject(new Error(reason));
+    for (const command of run.commands.values()) command.reject(new Error(reason));
+    run.commands.clear();
+    run.gone.resolve();
+  }
+
+  function fail(run: Run, problem: string, startLog?: string) {
+    const { id, build } = run.plugin;
+    if (run.stopping || runs.get(id) !== run) return;
+    problems.set(id, problem);
+    options.addToLog({ id, level: 'error', text: startLog ?? problem, ...(startLog === undefined ? {} : { failedBuild: build }) });
+    options.onDidChange();
+  }
+
+  function hostCrashed(code: number) {
+    const again = Date.now() - crashedAt < STOPPED_AGAIN_MS;
+    crashedAt = Date.now();
+    options.log(`the plugin host stopped with ${code}${again ? ' again' : ', and starts again'}`);
+    const stopped = [...runsByKey.values()];
+    const restart = stopped.filter((run) => !run.stopping).map(({ plugin }) => plugin);
+    for (const run of stopped) {
+      const reason = 'The background of the plugins stopped. One of them may use too much memory.';
+      if (again) fail(run, reason);
+      forget(run, reason);
+    }
+    if (!again) for (const plugin of restart) start(plugin);
+  }
+
+  /** `last` is the run it takes the place of, which ends first: both may want the same port or file. */
+  function start(plugin: RunningPlugin, last?: Run) {
+    const { id, manifest } = plugin;
+    if (problems.delete(id)) options.onDidChange();
+    lastKey += 1;
+    const run: Run = { key: lastKey, plugin, ready: deferred(), commands: new Map(), early: [], stopping: null, gone: deferred() };
+    runs.set(id, run);
+    runsByKey.set(run.key, run);
+    void Promise.resolve(last?.gone.promise).then(options.readData).then((all) => {
+      if (runsByKey.get(run.key) !== run) return;
+      getHost().postMessage({
+        key: run.key,
+        start: { id, manifest, url: pathToFileURL(options.getMainPath(plugin)).href, data: all[id] ?? { settings: {}, storage: {} } },
+      });
+      const early = run.early ?? [];
+      run.early = null;
+      for (const change of early) post(run, { type: 'data', change });
+    }).catch((error: unknown) => {
+      fail(run, error instanceof Error ? error.message : String(error));
+      forget(run, 'It could not start.');
+    });
+    return run;
+  }
+
+  function stop(run: Run) {
+    runs.delete(run.plugin.id);
+    if (run.early) {
+      // Nothing of it runs yet.
+      forget(run, `${run.plugin.id} was turned off or reloaded.`);
+      endHostWhenUnused();
+      return;
+    }
+    post(run, { type: 'stop' });
+    run.stopping = setTimeout(() => host?.postMessage({ key: run.key, end: true }), STOP_WITHIN_MS);
+  }
+
+  function receive(from: FromPluginHost) {
+    const run = runsByKey.get(from.key);
+    if (!run) return;
+    if ('ended' in from) {
+      if (from.ended !== null) fail(run, from.ended);
+      forget(run, from.ended ?? `${run.plugin.id} was turned off or reloaded.`);
+      endHostWhenUnused();
+      return;
+    }
+    receiveFromThread(run, from.message);
+  }
+
+  function answer(run: Run, request: number, work: Promise<unknown>) {
+    work.then(
+      (value) => post(run, { type: 'answer', request, value }),
+      (error: unknown) => post(run, { type: 'answer', request, error: error instanceof Error ? error.message : String(error) }),
+    ).catch((error: unknown) => options.log(`plugin ${run.plugin.id} could not get an answer`, error));
+  }
+
+  function receiveFromThread(run: Run, message: FromPluginThread) {
+    const { id } = run.plugin;
+    switch (message.type) {
+      case 'started':
+        run.ready.resolve();
+        return;
+      case 'failed':
+        fail(run, message.error, message.log);
+        run.ready.reject(new Error(message.error));
+        host?.postMessage({ key: run.key, end: true });
+        return;
+      case 'done': {
+        const waiting = run.commands.get(message.request);
+        run.commands.delete(message.request);
+        if (message.error === undefined) waiting?.resolve(message);
+        else waiting?.reject(new Error(message.error));
+        return;
+      }
+      case 'log':
+        options.addToLog({ id, level: message.level, text: message.text });
+        return;
+      case 'notify':
+        options.notify(message.message, message.description);
+        return;
+      case 'run-command':
+        // The thread has looked for its own handler.
+        answer(run, message.request, ownerOf(message.commandId)?.id === id
+          ? options.runInWindow(message.commandId, message.args)
+          : runCommand(message.commandId, message.args));
+        return;
+      case 'set-data':
+        // Its own data, whatever it says.
+        answer(run, message.request, options.setData({ ...message.update, id }));
+        return;
+      case 'stopped':
+        host?.postMessage({ key: run.key, end: true });
+        return;
+      case 'pong':
+        // For the host process alone.
+    }
+  }
+
+  const ownerOf = (commandId: string) => (
+    [...plugins.values()].find(({ manifest }) => manifest.contributes.commands.some(({ id }) => id === commandId))
+  );
+
+  /** Runs a command in the `main.ts` of its plugin, which starts for it. Null when it has none, or doesn't handle it. */
+  async function runInBackground(commandId: string, args: unknown): Promise<Answer | null> {
+    const plugin = ownerOf(commandId);
+    if (!plugin) return null;
+    const run = runs.get(plugin.id) ?? start(plugin);
+    await run.ready.promise;
+    lastRequest += 1;
+    const request = lastRequest;
+    const waiting = deferred<Answer>();
+    run.commands.set(request, waiting);
+    post(run, { type: 'command', request, commandId, args });
+    const done = await waiting.promise;
+    return done.handled ? done : null;
+  }
+
+  /** Runs any command: one a `main.ts` handles, or else in a window. */
+  async function runCommand(commandId: string, args: unknown) {
+    const done = await runInBackground(commandId, args);
+    return done ? done.value : options.runInWindow(commandId, args);
+  }
+
+  return {
+    /** Makes these the plugins that are on. One whose build is the same keeps running, and one that ran and was built again starts again. */
+    run(running: RunningPlugin[]) {
+      const next = new Map(running.filter(({ hasMain }) => hasMain).map((plugin) => [plugin.id, plugin]));
+      const before = plugins;
+      plugins = next;
+      for (const [id, { build }] of before) {
+        if (next.get(id)?.build === build) continue;
+        problems.delete(id);
+        const run = runs.get(id);
+        if (!run) continue;
+        stop(run);
+        const reloaded = next.get(id);
+        if (reloaded) start(reloaded, run);
+      }
+      for (const [id, plugin] of next) {
+        if (before.get(id)?.build !== plugin.build && !runs.has(id) && plugin.manifest.activation.includes('startup')) start(plugin);
+      }
+    },
+    /** Starts a plugin's `main.ts` now, instead of when a command needs it. Null when it has none, else what is wrong with it. */
+    async start(id: string): Promise<{ problem: string | null } | null> {
+      const plugin = plugins.get(id);
+      if (!plugin) return null;
+      const known = problems.get(id);
+      if (known !== undefined && !runs.has(id)) return { problem: known };
+      const run = runs.get(id) ?? start(plugin);
+      return run.ready.promise.then(() => ({ problem: null }), (error: Error) => ({ problem: error.message }));
+    },
+    /** Runs a command for a window whose plugin doesn't handle it. */
+    async runCommand(commandId: string, args: unknown) {
+      const done = await runInBackground(commandId, args);
+      if (!done) throw new Error(`No plugin handles ${commandId}.`);
+      return done.value;
+    },
+    getProblem: (id: string) => problems.get(id) ?? null,
+    /** Follows a change to what a plugin keeps. */
+    receiveData(change: PluginDataChange) {
+      const run = runs.get(change.id);
+      if (!run) return;
+      if (run.early) run.early.push(change);
+      else post(run, { type: 'data', change });
+    },
+    dispose() {
+      const running = host;
+      host = null;
+      for (const run of [...runsByKey.values()]) forget(run, 'HackDesk quits.');
+      running?.kill();
+    },
+  };
+}
+
+export type PluginHost = ReturnType<typeof createPluginHost>;

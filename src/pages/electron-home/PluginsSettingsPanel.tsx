@@ -16,7 +16,7 @@ import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 import { SAFE_MODE_TEXT } from './user-plugins';
 
 /** What is wrong with a plugin: a sentence, and the lines someone fixing it needs. */
-function findProblem({ on, version, allowed, error }: UserPlugin, failure: string | undefined) {
+function findProblem({ on, version, allowed, error, problem }: UserPlugin, failure = problem) {
   if (error) {
     if (!allowed) return { summary: 'Fix this error to turn it on.', detail: error };
     return { summary: `The new files have an error.${on ? ` ${version} keeps running.` : ''}`, detail: error };

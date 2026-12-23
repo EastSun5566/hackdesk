@@ -1286,6 +1286,18 @@ describe('WindowManager close intent', () => {
     expect(captureWindow.webContents.send).not.toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, expect.anything());
   });
 
+  it('sends a message to the window in front, unless that is another app or Quick Hack', () => {
+    const { manager, window } = createManagerWithWindow();
+    const command = { type: 'app:notify', message: 'Time is up' } as const;
+    window.isFocused.mockReturnValue(true);
+    expect(manager.sendCommandToWindowInFront(command)).toBe(true);
+    expect(window.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, command);
+    window.isFocused.mockReturnValue(false);
+    window.webContents.send.mockClear();
+    expect(manager.sendCommandToWindowInFront(command)).toBe(false);
+    expect(window.webContents.send).not.toHaveBeenCalled();
+  });
+
   it('drops expired queued quick capture commands and preserves the submission', async () => {
     const { manager, window } = createManagerWithWindow();
     window.isLoadingValue = true;
