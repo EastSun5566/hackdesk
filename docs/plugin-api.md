@@ -89,6 +89,56 @@ export default definePlugin((hd) => {
 
 `hd.commands.run` runs any command: another plugin's or one of HackDesk's own.
 
+## Notes
+
+Each note has a URI, such as `hackmd://note/<id>` or `vault://<folder>/<path>`. A new note that isn't saved yet has one, too.
+
+| Call | What it gives |
+| --- | --- |
+| `hd.documents.active()` | The open note: its `uri`, `title` and `text`, with unsaved changes. Null when none is open. |
+| `hd.documents.open(uri)` | The same for any note, open or not. |
+| `hd.documents.onDidChange(listener)` | Calls `listener` when `active()` gives something else, also as the user types. |
+| `hd.notes.list()` | The notes in the workspace the window shows: each one's `uri`, `title` and `workspace`. |
+| `hd.notes.onDidChange(listener)` | Calls `listener` when that list changes, such as after a note is deleted. |
+| `hd.notes.backlinks(uri)` | The notes that link to an open or listed note. HackMD notes count once they were opened in HackDesk. |
+| `hd.notes.show(uri)` | Shows the note in a tab. |
+
+This command goes to a note that links to the open one:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.linked', async () => {
+    const note = hd.documents.active();
+    if (!note) return;
+    const linking = await hd.notes.backlinks(note.uri);
+    const picked = await hd.ui.pick({
+      title: 'Linked from',
+      items: linking.map(({ uri, title, workspace }) => ({ id: uri, title, detail: workspace })),
+    });
+    if (picked) await hd.notes.show(picked.id);
+  });
+});
+```
+
+A component that follows the open note uses React's `useSyncExternalStore`, which works with `hd.notes` as well:
+
+```tsx
+import { useSyncExternalStore } from 'react';
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.slots.render('me.daily.tasks', () => {
+    const note = useSyncExternalStore(hd.documents.onDidChange, hd.documents.active);
+    const left = note?.text.match(/^\s*[-*] \[ \]/gm)?.length ?? 0;
+    return left ? `${left} to do` : null;
+  });
+});
+```
+
+The listener runs on every key. When the work takes long, wait until the user pauses.
+
 ## Settings
 
 HackDesk shows a plugin's settings in **Settings → Plugins** and keeps what the user chooses. Declare them:
@@ -140,6 +190,10 @@ export default definePlugin((hd) => {
 ```
 
 Store `undefined` to remove a value. `hd.storage.onDidChange` tells when another window changed one. A plugin can store 1 MB, in `~/.hackdesk/plugin-data`, which anyone who can read your files can read: don't put a password there.
+
+## Tell the user something
+
+`hd.ui.notify('Time for a break', { description: '25 minutes' })` shows a message in the window. When HackDesk isn't in front, it is a notification of the system. For a failure, throw an error: HackDesk shows it.
 
 ## Ask the user to pick
 
@@ -294,6 +348,28 @@ import type { EditorApi } from '@hackdesk/plugin/editor';
 export default definePlugin((hd) => {
   hd.plugins.get<EditorApi>('hackdesk.editor').addExtension(EditorState.tabSize.of(2));
 });
+```
+
+## Colors
+
+Use HackDesk's CSS variables, so a plugin fits every theme, light and dark:
+
+| Variable | For |
+| --- | --- |
+| `--text-default`, `--text-subtle` | Text, and text that matters less |
+| `--background-default`, `--background-muted` | What is under the text, and a box on it |
+| `--background-hover`, `--background-selected` | A row under the pointer, and the chosen one |
+| `--border-default`, `--border-subtle` | A field's border, and a line between parts |
+| `--primary-default`, `--primary-foreground` | A main button, and its text |
+| `--link-text-default` | Links |
+| `--state-success-text`, `--state-warning-text`, `--state-danger-text` | Text that says how something went |
+
+```css
+.me-daily-box {
+  color: var(--text-default);
+  background: var(--background-muted);
+  border: 1px solid var(--border-subtle);
+}
 ```
 
 ## Offer something to other plugins

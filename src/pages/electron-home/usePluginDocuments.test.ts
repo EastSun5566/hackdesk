@@ -8,13 +8,14 @@ import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { OpenNoteTab } from './note-workspace';
 import { usePluginDocuments } from './usePluginDocuments';
 
-const provided = vi.hoisted(() => ({ documents: null as null | import('@/core/plugin-api').PluginApi['documents'] }));
+const provided = vi.hoisted(() => ({ documents: null as null | Omit<import('@/core/plugin-api').PluginApi['documents'], 'onDidChange'>, tell: vi.fn() }));
 
 vi.mock('./plugins', () => ({
   providePluginDocuments: (source: typeof provided.documents) => {
     provided.documents = source;
     return () => { provided.documents = null; };
   },
+  tellPluginsDocumentChanged: provided.tell,
 }));
 
 const active: OpenNoteTab = { tabId: 'active', noteId: 'n1', teamPath: null, title: 'Active', shortId: null, updatedAtMillis: null };
@@ -88,8 +89,8 @@ describe('plugin documents', () => {
     rerender({ listed: false });
     rerender({ listed: false });
     expect(provided.documents!.active()).toMatchObject({ uri: 'vault://v2/Plans/A%20b.md', text: 'shown in local' });
-    expect(result.current({ id: 'l1', teamPath: LOCAL_VAULT_TEAM_PATH })).toBe('vault://v2/Plans/A%20b.md');
-    expect(result.current({ id: 'never seen', teamPath: LOCAL_VAULT_TEAM_PATH })).toBeNull();
+    expect(result.current.getNoteUri({ id: 'l1', teamPath: LOCAL_VAULT_TEAM_PATH })).toBe('vault://v2/Plans/A%20b.md');
+    expect(result.current.getNoteUri({ id: 'never seen', teamPath: LOCAL_VAULT_TEAM_PATH })).toBeNull();
   });
 
   it('says why a note cannot be opened', async () => {
@@ -98,6 +99,39 @@ describe('plugin documents', () => {
     for (const uri of ['vault://v2/Missing.md', 'vault://v3/Plans/A%20b.md', 'draft://closed', 'https://example.com']) {
       await expect(documents.open(uri)).rejects.toThrow(`There is no note at ${uri}.`);
     }
+  });
+
+  it('tells plugins when the active note changes, and gives the same object until then', () => {
+    provided.tell.mockClear();
+    const text = { current: 'one' };
+    const { rerender } = renderHook(({ activeTab }: { activeTab: OpenNoteTab | null }) => usePluginDocuments({
+      activeTab,
+      tabs: { active, background },
+      findLocalNote: () => null,
+      localSnapshots: [],
+      workbenchDocuments: {
+        getTabContent: () => text.current,
+        getTabDocument: () => ({} as DocumentSummary),
+        getTabTitle: (tab) => tab.title,
+        isTabDirty: () => false,
+      },
+    }), { initialProps: { activeTab: active as OpenNoteTab | null } });
+    expect(provided.tell).toHaveBeenCalledTimes(1);
+    const first = provided.documents!.active();
+    rerender({ activeTab: active });
+    expect(provided.tell).toHaveBeenCalledTimes(1);
+    expect(provided.documents!.active()).toBe(first);
+
+    text.current = 'two';
+    rerender({ activeTab: active });
+    expect(provided.tell).toHaveBeenCalledTimes(2);
+    expect(provided.documents!.active()).toMatchObject({ text: 'two' });
+    rerender({ activeTab: background });
+    expect(provided.tell).toHaveBeenCalledTimes(3);
+    rerender({ activeTab: null });
+    expect(provided.tell).toHaveBeenCalledTimes(4);
+    rerender({ activeTab: null });
+    expect(provided.tell).toHaveBeenCalledTimes(4);
   });
 
   it('stops giving notes once the workbench is gone', () => {

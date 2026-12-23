@@ -71,6 +71,7 @@ function createOptions(overrides: Partial<HomeQuickOpenOptions> = {}): HomeQuick
   ]);
 
   return {
+    listedNotes: [],
     displayScope: { type: 'personal', label: 'My Workspace' },
     expandNavigator: vi.fn(),
     focusNavigator: vi.fn(),
@@ -136,6 +137,19 @@ describe('useHomeQuickOpen', () => {
     expect(options.revealFolderIds).toHaveBeenCalledWith(['parent', 'folder-a']);
     expect(options.setSelectedFolderId).toHaveBeenCalledWith('folder-a');
     expect(options.focusNavigator).toHaveBeenCalledOnce();
+  });
+
+  it('opens a listed Local Vault note of another folder than the open one', () => {
+    const teamPath = '__hackdesk_local_vault__';
+    const other = note({ id: 'b.md', title: 'B', teamPath });
+    const options = createOptions({ localVaultId: 'vault-a', listedNotes: [other] });
+    const { result } = renderHook(() => useHomeQuickOpen(options));
+
+    act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', teamPath, vaultId: 'vault-b' })); });
+    expect(options.requestSelectNote).toHaveBeenCalledExactlyOnceWith(other, expect.objectContaining({ trackRecent: true }));
+
+    act(() => { result.current.openNoteTarget(recent({ noteId: 'closed.md', teamPath, vaultId: 'vault-c' })); });
+    expect(options.requestSelectNote).toHaveBeenCalledOnce();
   });
 
   it('queues a team recent note before switching scope', () => {

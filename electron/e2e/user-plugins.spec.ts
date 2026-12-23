@@ -1,5 +1,5 @@
 import { expect, primary, runCommand, test, type HackDesk } from './fixtures/hackdesk';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const manifest = (more: Record<string, unknown> = {}) => JSON.stringify({
@@ -265,6 +265,73 @@ test('shows a plugin\'s item in the status line, which goes on while the user wr
   await openPluginsPage(app);
   await settings.getByRole('switch', { name: 'Timer' }).click();
   await expect(bar).toHaveCount(0);
+});
+
+test('lets a plugin follow the notes, show one, and reach the user while HackDesk is behind', async ({ hackdesk }) => {
+  const app = await hackdesk({ vault: { 'A.md': '# A\n\nSee [B](./B.md).\n', 'B.md': '# B\n', 'C.md': '# C\n' } });
+  const { page, home } = app;
+  await writePlugin(home, {
+    'plugin.json': JSON.stringify({
+      id: 'me.links', version: '0.1.0', api: '1', title: 'Links', permissions: ['notes.read'],
+      contributes: {
+        commands: [{ id: 'me.links.back', title: 'Go to Linking Note' }, { id: 'me.links.later', title: 'Tell Me Later' }],
+        slots: [{ slot: 'statusLine', id: 'me.links.status', title: 'Links', command: 'me.links.back' }],
+      },
+    }),
+    'ui.tsx': `import { useSyncExternalStore } from 'react';
+      import { definePlugin } from '@hackdesk/plugin';
+      export default definePlugin((hd) => {
+        hd.commands.handle('me.links.back', async () => {
+          const [note] = await hd.notes.backlinks(hd.documents.active()!.uri);
+          await hd.notes.show(note.uri);
+        });
+        hd.commands.handle('me.links.later', () => hd.ui.notify('Later is now', { description: 'From Links' }));
+        hd.slots.render('me.links.status', () => {
+          const note = useSyncExternalStore(hd.documents.onDidChange, hd.documents.active);
+          const notes = useSyncExternalStore(hd.notes.onDidChange, hd.notes.list);
+          return (note ? note.title + ' has ' + note.text.trim().length : 'nothing') + ' of ' + notes.map(({ title }) => title).sort().join('');
+        });
+      });`,
+  }, 'me.links');
+  const settings = await openPluginsPage(app);
+  await settings.getByRole('switch', { name: 'Links' }).click();
+  await page.getByRole('button', { name: 'Turn On' }).click();
+  await expect(settings.getByRole('switch', { name: 'Links' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+
+  const item = page.getByRole('note', { name: 'Keys you can press' }).getByRole('button', { name: / of / });
+  const editor = page.locator('.cm-content');
+  await page.getByRole('treeitem', { name: 'B', exact: true }).click();
+  await expect(item).toHaveText('B has 3 of ABC');
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('more');
+  await expect(item).toHaveText('B has 8 of ABC');
+  await rm(join(app.vault, 'C.md'));
+  await expect(item).toHaveText('B has 8 of AB');
+
+  // A message is above the status line, so the item can be clicked at once.
+  await runCommand(page, 'Tell Me Later');
+  await expect(page.getByText('Later is now')).toBeVisible();
+  await item.click();
+  await expect(editor).toContainText('See B');
+  await expect(item).toHaveText(/^A has/);
+
+  // Playwright gives every page the focus, so the page has to be told that it lost it.
+  await app.app.evaluate(({ BrowserWindow, Notification }) => {
+    const shown: unknown[] = [];
+    Object.assign(globalThis, { shownNotifications: shown });
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function show(this: Electron.Notification) { shown.push([this.title, this.body]); };
+    for (const window of BrowserWindow.getAllWindows()) window.isFocused = () => false;
+  });
+  await expect(page.getByText('Later is now')).toHaveCount(0, { timeout: 10_000 });
+  await page.evaluate(() => { document.hasFocus = () => false; });
+  await runCommand(page, 'Tell Me Later');
+  await expect.poll(() => app.app.evaluate(() => (globalThis as unknown as { shownNotifications: unknown }).shownNotifications))
+    .toEqual([['Later is now', 'From Links']]);
+  await expect(page.getByText('Later is now')).toHaveCount(0);
 });
 
 test('--safe-mode starts without the user\'s plugins', async ({ hackdesk }) => {

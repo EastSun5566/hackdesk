@@ -541,6 +541,42 @@ describe('plugins that need others', () => {
   });
 });
 
+describe('changes of notes', () => {
+  it('tells a plugin until it stops listening or is gone, and reports a listener that fails', async () => {
+    const watching = { documents: new Set<() => void>(), notes: new Set<() => void>() };
+    const watch = (listeners: Set<() => void>) => (listener: () => void) => {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    };
+    const onError = vi.fn();
+    const heard: string[] = [];
+    let stopNotes!: () => void;
+    const plugins = load([source(manifest('acme.a', ['run']), (hd) => {
+      hd.commands.handle('acme.a.run', () => 'on');
+      hd.documents.onDidChange(() => heard.push('document'));
+      hd.documents.onDidChange(() => { throw new Error('boom'); });
+      stopNotes = hd.notes.onDidChange(() => heard.push('notes'));
+      hd.notes.onDidChange(() => undefined);
+    })], {
+      ...services,
+      onError,
+      documents: { ...services.documents, onDidChange: watch(watching.documents) },
+      notes: { ...services.notes, onDidChange: watch(watching.notes) },
+    });
+    await plugins.runCommand('acme.a.run');
+    const tell = () => [...watching.documents, ...watching.notes].forEach((listener) => listener());
+
+    tell();
+    expect(heard).toEqual(['document', 'notes']);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ folder: 'acme.a' }), new Error('boom'), false);
+    stopNotes();
+    tell();
+    expect(heard).toEqual(['document', 'notes', 'document']);
+    plugins.remove('acme.a');
+    expect(watching.documents.size + watching.notes.size).toBe(0);
+  });
+});
+
 describe('settings and storage', () => {
   function createData(kept: Record<string, unknown> = {}) {
     const listeners = new Set<() => void>();

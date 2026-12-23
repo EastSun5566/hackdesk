@@ -15,6 +15,8 @@ import type { OverlayControls } from './workbench-overlays';
 
 export type HomeQuickOpenOptions = {
   localVaultId?: string | null;
+  /** Every note in the sidebar, also those of other Local Vault folders than the open one. */
+  listedNotes: readonly NoteSummary[];
   displayScope: WorkspaceScope;
   expandNavigator: () => void;
   focusNavigator: () => void;
@@ -38,6 +40,7 @@ export type HomeQuickOpenOptions = {
 /** Quick Open, and opening notes and workspaces from elsewhere: links, books, recent notes. */
 export function useHomeQuickOpen({
   localVaultId,
+  listedNotes,
   displayScope,
   expandNavigator,
   focusNavigator,
@@ -108,12 +111,14 @@ export function useHomeQuickOpen({
    * Following a link (or a book's chapter) keeps the sidebar as it is: a hidden one stays hidden.
    */
   const openNoteTarget = useCallback((entry: ElectronRecentNote, options: OpenNoteTargetOptions = {}) => {
-    if (entry.teamPath === LOCAL_VAULT_TEAM_PATH || tree.allNotes.some(candidate => recentNoteMatches(candidate.note, entry))) {
+    const inTree = tree.allNotes.some(candidate => recentNoteMatches(candidate.note, entry));
+    const inOtherFolder = inTree ? undefined : listedNotes.find(note => recentNoteMatches(note, entry));
+    if (inTree || (entry.teamPath === LOCAL_VAULT_TEAM_PATH && !inOtherFolder)) {
       handleQuickOpenRecentNote(entry, { expandNavigator: false, inPlace: options.inPlace });
       return;
     }
-    void requestSelectNote(linkedNoteSummary(entry), { focusEditor: readFocusEditorOnOpen(), trackRecent: true, inPlace: options.inPlace });
-  }, [handleQuickOpenRecentNote, requestSelectNote, tree.allNotes]);
+    void requestSelectNote(inOtherFolder ?? linkedNoteSummary(entry), { focusEditor: readFocusEditorOnOpen(), trackRecent: true, inPlace: options.inPlace });
+  }, [handleQuickOpenRecentNote, listedNotes, requestSelectNote, tree.allNotes]);
 
   return {
     quickOpenProps: {
