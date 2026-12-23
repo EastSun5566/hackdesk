@@ -130,6 +130,10 @@ stays while a tab shows the note, so going to the editor and back doesn't lose i
 Saving belongs to the core: it asks the resource's provider to write the text and owns the "unsaved changes" state,
 autosave and conflict handling. A view never writes a resource itself.
 
+The main process does the saving, for every window. A note is saved once at a time, so a slow save can't put an
+older text over a newer one. The text is read when the save's turn comes, which is also when `onWillSave` runs. A window
+can close before its save is done, and quitting waits for it, up to ten seconds.
+
 The same model covers two windows showing one note, and leaves room for HackMD's real-time collaboration later. The main
 process keeps a note's text only while it has unsaved changes. From the first edit until the note is saved, discarded or
 its last tab closed, each window sends its edits there and gets the others'. A window undoes only its own edits.

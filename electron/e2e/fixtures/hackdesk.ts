@@ -37,6 +37,8 @@ export type LaunchOptions = {
   fakeHackmd?: boolean;
   /** Notes the fake HackMD starts with, instead of its single default note. */
   hackmdNotes?: Array<{ id: string; title: string; content: string }>;
+  /** Teams the user is in. Needs `hackmdNotes`. */
+  hackmdTeams?: Array<{ id: string; path: string; name: string; visibility: string }>;
   /** More command-line arguments, such as the flag a login item starts HackDesk with. */
   args?: string[];
 };
@@ -47,6 +49,10 @@ export type FakeHackmdFaults = {
   failPatch?: string[];
   /** PATCH requests for these note ids wait this long before they are handled. */
   delayPatchMs?: Record<string, number>;
+  /** Requests with these methods are handled at once, and answered this much later. */
+  delayAnswerMs?: Record<string, number>;
+  /** POST and PATCH requests in these workspaces, a team's path or `personal`, wait while they are named here. */
+  holdWrites?: string[];
 };
 
 export type HackDesk = {
@@ -160,7 +166,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
       };
     };
 
-    const prepare = async ({ settings, vault: files, hackmdNotes }: LaunchOptions) => {
+    const prepare = async ({ settings, vault: files, hackmdNotes, hackmdTeams = [] }: LaunchOptions) => {
       const home = await mkdtemp(join(tmpdir(), 'hackdesk-e2e-'));
       const vault = join(home, 'vault');
       await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -189,6 +195,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
           nextId: 1,
           notes: hackmdNotes.map(note => ({ ...note, tags: [], revision: 1 })),
           trash: [],
+          teams: hackmdTeams,
         }));
       }
       return { home, vault };
@@ -215,6 +222,13 @@ export const test = base.extend<{ hackdesk: Launch }>({
 });
 
 export { expect };
+
+/** Changes a note on the fake HackMD, as someone else would. */
+export function changeOnHackmd({ app }: Pick<HackDesk, 'app'>, id: string, content: string) {
+  return app.evaluate(async (_electron, { url, body }) => {
+    await fetch(url, { method: 'PATCH', headers: { Authorization: 'Bearer fake-hackmd-token' }, body });
+  }, { url: `https://api.hackmd.io/v1/notes/${id}`, body: JSON.stringify({ content }) });
+}
 
 /** Opens Settings on its Plugins page. */
 export async function openPluginsPage({ page }: Pick<HackDesk, 'page'>) {

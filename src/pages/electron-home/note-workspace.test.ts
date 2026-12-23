@@ -269,6 +269,8 @@ describe('note workspace tabs', () => {
     const next = materializeDraftNoteTab(later, draftIdOf(later, tabId), created, submitted);
     expect(draftOf(next, tabId)).toMatchObject({ title: 'Derived title', content: '# Derived title\nMore input', baseTitle: 'Derived title', baseContent: '# Derived title' });
     expect(draftOf(materializeDraftNoteTab(initial, draftIdOf(initial, tabId), created, submitted), tabId)).toBeUndefined();
+    // The editor joins lines with \n, whatever the note had.
+    expect(draftOf(materializeDraftNoteTab(later, draftIdOf(later, tabId), created, { ...submitted, content: '# Derived title\r\nMore input' }), tabId)).toBeUndefined();
     expect(next.panes).toEqual(initial.panes);
   });
 

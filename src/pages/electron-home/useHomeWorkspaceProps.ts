@@ -52,7 +52,7 @@ type LocalDocumentRecovery = ReturnType<typeof useLocalDocumentRecovery>;
 type RemoteDocumentRecovery = ReturnType<typeof useRemoteDocumentRecovery>;
 
 type WorkspaceActions = {
-  saveDraftNote: (tab: DraftOpenNoteTab, input: { title?: string; content?: string }) => void;
+  saveDraftNote: (tab: DraftOpenNoteTab, input: { title?: string; content?: string }, newTitle?: string) => void;
   /** Zooms or restores the target pane (defaulting to active pane), saying how to restore it. */
   togglePaneZoom: (paneId?: string) => void;
   attachImageToTab: WorkbenchDocumentActions['onAttachImage'];
@@ -537,31 +537,28 @@ export function useHomeWorkspaceProps({
       onReloadFromHackmd: remoteDocumentRecovery.reloadFromHackmd,
       onSave: (tab, input, options) => {
         if (isDraftNoteTab(tab)) {
-          actions.saveDraftNote(tab, input);
+          actions.saveDraftNote(tab, input, options?.newTitle);
           return;
         }
 
         const document = documents.getTabDocument(tab);
         if (document) {
-          mutations.updateNoteMutation.mutate({
+          mutations.saveNoteMutation.mutate({
             note: document,
-            input,
-            intent: 'content',
-            successMessage: options?.successMessage,
-            submittedDraft: {
+            draft: {
               ...getTabDraft(noteWorkspace.state, tab),
               title: input.title ?? document.title,
               content: input.content ?? document.content ?? '',
             },
+            ...options,
           });
         }
       },
       onSaveAsCopy: localDocumentRecovery.saveAsCopy,
-      onSaveMetadata: (note: DocumentSummary, input) => mutations.updateNoteMutation.mutate({ note, input, intent: 'metadata' }),
+      onSaveMetadata: (note: DocumentSummary, input) => mutations.updateNoteMutation.mutate({ note, input }),
       onSaveSharing: (note: DocumentSummary, input) => mutations.updateNoteMutation.mutate({
         note,
         input,
-        intent: 'sharing',
         successMessage: 'Sharing settings updated.',
       }),
       onAttachImage: actions.attachImageToTab,

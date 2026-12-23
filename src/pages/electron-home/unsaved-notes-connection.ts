@@ -1,5 +1,7 @@
-import { createUnsavedNotesCopy, type UnsavedNotesHost } from '@/core/documents/unsaved-notes-copy';
+import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
+import { createUnsavedNotesCopy, type Draft, type UnsavedNotesHost } from '@/core/documents/unsaved-notes-copy';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
+import { stripIpcErrorPrefix } from '@/lib/note-errors';
 
 type Channel = NonNullable<HackDeskElectronAPI['unsavedNotes']>;
 
@@ -58,6 +60,20 @@ function connect(channel: Channel) {
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
+    },
+    /**
+     * Saves a note with everything typed so far. The workspace hears of it as `saved`. `draft` is what a tab has of
+     * the note, and `newTitle` a title it is given with this save.
+     */
+    async save(key: string, draft: Draft, target: SaveTarget, newTitle?: string): Promise<SaveResult> {
+      await new Promise<void>((resolve) => { copy.sendAll(key, draft, newTitle, resolve); });
+      const isAlone = !copy.isSharing;
+      const { content, ...details } = draft;
+      const result = await channel.save({ key, target, ...(isAlone ? { own: { text: content, details } } : {}) })
+        .catch((error: Error) => { throw new Error(stripIpcErrorPrefix(error.message)); });
+      // Such a window hears nothing from the main process.
+      if (isAlone && result.status === 'saved' && result.saved) workspace?.saved(result.saved);
+      return result;
     },
     /** Writes them all to disk now. Gives false when one could not be written. */
     flush: () => channel.flush().catch(() => false),

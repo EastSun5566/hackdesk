@@ -158,10 +158,11 @@ async function record<TVariables>(
     scope: SCOPES[scope],
     selectedNote: null,
     selectedParentFolderId,
+    localVaultId: null,
     onSettingsSaved: vi.fn(),
     onNoteCreated: vi.fn(),
-    onDraftNoteCreated: vi.fn(),
-    onNoteSaved: vi.fn(),
+    onTextSaved: vi.fn(),
+    onNoteUpdated: vi.fn(),
     onFolderCreated: vi.fn(),
     onFolderRenamed: vi.fn(),
     onFolderDeleted: vi.fn(),
@@ -198,25 +199,6 @@ describe('workspace operations by workspace kind', () => {
     // History has no guard here: the note lands in My Workspace.
     expect(await record('history', create, 'Plan')).toEqual({
       calls: [['hackmd.createNote', { title: 'Plan', content }]],
-    });
-  });
-
-  it('create-draft: saves a draft as a new note', async () => {
-    const create = (m: Mutations) => m.createDraftNoteMutation;
-    const draft = { draftId: 'draft-1', input: { title: 'Untitled', content: '# Captured\nBody' } };
-    const input = { title: 'Captured', content: '# Captured\nBody' };
-    expect(await record('local', create, draft, { selectedParentFolderId: PARENT.local })).toEqual({
-      calls: [['localVault.createNote', { ...input, parentPath: 'Projects' }]],
-    });
-    expect(await record('personal', create, draft, { selectedParentFolderId: PARENT.remote })).toEqual({
-      calls: [['hackmd.createNote', { ...input, parentFolderId: 'folder-1' }]],
-    });
-    expect(await record('team', create, draft)).toEqual({
-      calls: [['hackmd.createTeamNote', 'team-a', input]],
-    });
-    expect(await record('history', create, draft)).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before creating notes.',
     });
   });
 
@@ -417,29 +399,25 @@ describe('workspace operations by workspace kind', () => {
 
   it('update-note: routes by the note, not by the workspace being shown', async () => {
     const update = (m: Mutations) => m.updateNoteMutation;
-    const content = { input: { content: '# Edited' }, intent: 'content' as const };
-    expect(await record('local', update, { note: LOCAL_NOTE, ...content })).toEqual({
+    const input = { title: 'Renamed' };
+    expect(await record('local', update, { note: LOCAL_NOTE, input })).toEqual({
       calls: [['localVault.writeNote', {
         noteId: 'local-source',
-        content: '# Edited',
+        title: 'Renamed',
+        content: '# Source',
         expectedRevision: { contentHash: 'hash-1', mtimeMs: 1 },
       }]],
     });
+    // A file has no other details than its title.
+    expect(await record('local', update, { note: LOCAL_NOTE, input: { title: 'Source' } })).toEqual({ calls: [] });
     // A local note open while another workspace is shown still saves to disk.
-    expect((await record('personal', update, { note: LOCAL_NOTE, ...content })).calls.map(([method]) => method))
+    expect((await record('personal', update, { note: LOCAL_NOTE, input })).calls.map(([method]) => method))
       .toEqual(['localVault.writeNote']);
-    // Content saves first check HackMD for newer changes.
-    expect(await record('personal', update, { note: PERSONAL_NOTE, ...content })).toEqual({
-      calls: [['hackmd.getNote', 'note-1', null], ['hackmd.updateNote', 'note-1', { content: '# Edited' }]],
+    expect(await record('personal', update, { note: PERSONAL_NOTE, input: { tags: ['a'] } })).toEqual({
+      calls: [['hackmd.updateNote', 'note-1', { tags: ['a'] }]],
     });
-    expect(await record('history', update, { note: TEAM_NOTE, ...content })).toEqual({
-      calls: [
-        ['hackmd.getNote', 'team-note-1', 'team-a'],
-        ['hackmd.updateTeamNote', 'team-a', 'team-note-1', { content: '# Edited' }],
-      ],
-    });
-    // Metadata-only updates skip the check, and an empty title becomes Untitled.
-    expect(await record('team', update, { note: TEAM_NOTE, input: { title: '  ' }, intent: 'metadata' })).toEqual({
+    // An empty title becomes Untitled.
+    expect(await record('history', update, { note: TEAM_NOTE, input: { title: '  ' } })).toEqual({
       calls: [['hackmd.updateTeamNote', 'team-a', 'team-note-1', { title: 'Untitled' }]],
     });
   });

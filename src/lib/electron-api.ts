@@ -1,3 +1,4 @@
+import type { SaveRequest, SaveResult } from '@/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
@@ -784,6 +785,8 @@ export type HackDeskElectronAPI = {
   /** The notes with unsaved text, which the windows share. Optional for renderer hot reloads against an older preload. */
   unsavedNotes?: {
     send: (request: UnsavedNotesRequest) => Promise<void>;
+    /** Saves a note's unsaved text where the note is kept. Every window hears of it through `onMessage`. */
+    save: (request: SaveRequest) => Promise<SaveResult>;
     /** Writes them all to disk now. Gives false when one could not be written. */
     flush: () => Promise<boolean>;
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => () => void;

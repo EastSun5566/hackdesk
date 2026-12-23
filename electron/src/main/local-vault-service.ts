@@ -49,7 +49,7 @@ import type {
   LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
-import { LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../src/lib/note-errors';
+import { LOCAL_NOTE_CHANGED_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../src/lib/note-errors';
 import type { LocalImageRequest } from '../../../src/lib/local-image';
 import { getActiveLocalVaultPath as getActiveVaultPathFromSettings } from '../../../src/lib/settings';
 import { readStoredSettings } from './settings';
@@ -1100,7 +1100,7 @@ async function atomicWriteFile(filePath: string, content: string) {
 
 function assertRevisionMatches(current: LocalRevision, expected: LocalRevision) {
   if (current.contentHash !== expected.contentHash) {
-    throw new Error('File changed on disk. Reload it or save a copy before writing.');
+    throw new Error(LOCAL_NOTE_CHANGED_MESSAGE);
   }
 }
 
@@ -1111,8 +1111,11 @@ export async function writeLocalNote(input: LocalVaultWriteInput): Promise<Local
     const note = await findNoteById(vaultRoot, input.noteId);
     const filePath = resolveInsideVault(vaultRoot, note.relativePath);
     const currentContent = await readFile(filePath, 'utf8');
-    assertRevisionMatches({ contentHash: hashContent(currentContent), mtimeMs: (await stat(filePath)).mtimeMs }, input.expectedRevision);
-    await atomicWriteFile(filePath, input.content);
+    // A file that has this very text already, from an earlier try or another app, is not in the way.
+    if (currentContent !== input.content) {
+      assertRevisionMatches({ contentHash: hashContent(currentContent), mtimeMs: (await stat(filePath)).mtimeMs }, input.expectedRevision);
+      await atomicWriteFile(filePath, input.content);
+    }
 
     if (input.title !== undefined && input.title !== note.title) {
       const target = await createUniqueMarkdownPath(vaultRoot, note.parentPath, input.title);

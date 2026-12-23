@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
+import { parseDocumentKey } from '@/core/documents/document-key';
 import type { NoteSummary } from '@/lib/electron-api';
 
 import type { PaneDirection } from './pane-layout';
@@ -20,7 +21,6 @@ import {
   getPaneActiveTab,
   getTabPane,
   getVisibleActiveTabs,
-  materializeDraftNoteTab,
   moveActiveTabToOtherPane,
   moveNoteTabToPane,
   navigateNoteWorkspace,
@@ -43,7 +43,6 @@ import {
   splitActivePane,
   splitPaneWithTab,
   getTabDraft,
-  reconcileSavedNote as reconcileSavedNoteState,
   replaceNoteTabPlaceholder,
   selectNoteTab,
   setNoteTabViewState,
@@ -61,13 +60,8 @@ import {
 } from './note-workspace';
 import { INITIAL_DRAFT_SCOPE_KEY, mergeInitialDrafts } from './initial-draft-workspace';
 import type { UnsavedNotesConnection } from './unsaved-notes-connection';
-import { getDocumentKey, useUnsavedNotes, type SavedInWindow } from './useUnsavedNotes';
-import { finishMove, parseDocumentKey, readWorkspace, writeWorkspace } from './workspace-storage';
-
-/** A save can answer without the text it wrote. */
-function withContent(note: NoteSummary, { content }: NoteDocumentDraft): NoteSummary {
-  return { ...note, content: (note as { content?: string }).content ?? content } as NoteSummary;
-}
+import { getDocumentKey, useUnsavedNotes, type SavedInWorkspace } from './useUnsavedNotes';
+import { finishMove, readWorkspace, writeWorkspace } from './workspace-storage';
 
 function readInitialState(notes: UnsavedNotesConnection | null, scopeKey: string | null, initializeDraft = false) {
   const empty = createEmptyNoteWorkspaceState(scopeKey ?? '');
@@ -78,10 +72,10 @@ function readInitialState(notes: UnsavedNotesConnection | null, scopeKey: string
 const NONE: readonly string[] = [];
 const noSubscription = () => () => undefined;
 
-export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = false, { notes = null, onSavedElsewhere, onDiscardedElsewhere }: {
+export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = false, { notes = null, onSaved, onDiscardedElsewhere }: {
   /** Keeps unsaved text in the main process, which shares it with the other windows. */
   notes?: UnsavedNotesConnection | null;
-  onSavedElsewhere?: (saved: SavedInWindow) => void;
+  onSaved?: (saved: SavedInWorkspace) => void;
   onDiscardedElsewhere?: (note: NoteIdentity, content: string) => void;
 } = {}) {
   const [state, updateState] = useReducer(updateWorkspaceState, null, () => readInitialState(notes, scopeKey, initializeDraft));
@@ -196,7 +190,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   const workspaces = useMemo(() => [
     ...Object.entries(statesByScope).filter(([key]) => key !== state.scopeKey).map(([, workspace]) => workspace), state,
   ], [state, statesByScope]);
-  const { shareSave, shareDiscard, isOpenElsewhere } = useUnsavedNotes({ notes, workspaces, updateWorkspace, onSavedElsewhere, onDiscardedElsewhere });
+  const { shareDiscard, isOpenElsewhere } = useUnsavedNotes({ notes, workspaces, updateWorkspace, onSaved, onDiscardedElsewhere });
 
   const activeTab = useMemo(() => getActiveTab(state), [state]);
   const visibleActiveTabs = useMemo(() => getVisibleActiveTabs(state), [state]);
@@ -265,11 +259,6 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     }
     updateWorkspace(key, (current) => updateWorkspaceState(current, open));
   }, [notes, persist, updateWorkspace]);
-
-  const materializeDraftNote = useCallback((draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) => {
-    updateWorkspace(scopeKey, (current) => materializeDraftNoteTab(current, draftId, note, submittedDraft));
-    if (scopeKey && submittedDraft) shareSave({ scopeKey, draftId, submittedDraft, note: withContent(note, submittedDraft) });
-  }, [scopeKey, shareSave, updateWorkspace]);
 
   const showTabView = useCallback((tabId: string, viewId: string | null) => {
     updateState((current) => showNoteTabView(current, tabId, viewId));
@@ -418,11 +407,6 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     updateState((current) => notes.reduce((nextState, note) => syncNoteTabSummary(nextState, note), current));
   }, []);
 
-  const reconcileSavedNote = useCallback((input: Parameters<typeof reconcileSavedNoteState>[1]) => {
-    updateWorkspace(scopeKey, (current) => reconcileSavedNoteState(current, input));
-    if (scopeKey) shareSave({ ...input, scopeKey, note: withContent(input.note, input.submittedDraft) });
-  }, [scopeKey, shareSave, updateWorkspace]);
-
   const replaceTabPlaceholder = useCallback((
     key: string,
     tabId: string,
@@ -462,7 +446,6 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     showNoteInActiveTab,
     openDraftNote,
     openRecoverableDraftNote,
-    materializeDraftNote,
     focusPane,
     showTabView,
     setTabViewState,
@@ -496,7 +479,6 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     resizeSplit,
     syncNoteSummary,
     syncNoteSummaries,
-    reconcileSavedNote,
     getWorkspaceSnapshot,
     transferInitialDrafts,
     replaceTabPlaceholder,

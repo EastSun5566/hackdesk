@@ -11,6 +11,8 @@ import type {
 } from '@/lib/electron-api';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { defaultSettings } from '@/lib/settings';
+import { connectUnsavedNotes } from './electron-home/unsaved-notes-connection';
+import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import { Home } from './Home';
 
 // Shared fixtures for the Home.*.test.tsx files. The suite is split by area so the renderer
@@ -455,7 +457,8 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
   sessionLocalVault.switchVault ??= vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null }));
   sessionLocalVault.forgetVault ??= vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null }));
 
-  return {
+  const api: HackDeskElectronAPI = {
+    ...createMainProcess([], () => api).api,
     ...base,
     ...overrides,
     settings: { ...base.settings, ...overrides.settings },
@@ -464,6 +467,7 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
     shell: { ...base.shell, ...overrides.shell },
     app: { ...base.app, ...overrides.app },
   };
+  return api;
 }
 
 /** Registers the per-test setup and cleanup every Home test file shares. */
@@ -475,6 +479,8 @@ export function useHomeTestLifecycle() {
 
   afterEach(() => {
     cleanup();
+    // The next test is another window.
+    connectUnsavedNotes(window.hackdeskAPI)?.copy.stop();
     delete window.hackdeskAPI;
     window.localStorage.clear();
     globalThis.document.body.style.pointerEvents = '';

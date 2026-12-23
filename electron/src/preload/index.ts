@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+import type { SaveRequest } from '../../../src/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import type { PluginPermission } from '../../../src/core/plugin-manifest';
 import type { AgentProposalDecision, AgentRequestAck } from '../../../src/lib/agent-bridge';
@@ -352,6 +353,7 @@ const api: HackDeskElectronAPI = {
   },
   unsavedNotes: {
     send: (request: UnsavedNotesRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSend, request),
+    save: (request: SaveRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSave, request),
     flush: () => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesFlush),
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, message: UnsavedNotesMessage) => {

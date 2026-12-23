@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useMutation, useMutationState, useQueryClient, type MutationState, type QueryClient } from '@tanstack/react-query';
 import { toast } from '@/components/ui/toast';
+import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
 
 import type {
   CreateFolderInput,
@@ -19,7 +20,7 @@ import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 
-import { LOCAL_VAULT_TEAM_PATH, type LocalDocumentSummary } from './local-vault-adapter';
+import { getLocalRevision, LOCAL_VAULT_TEAM_PATH, type LocalDocumentSummary } from './local-vault-adapter';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { getLocalVaultDocumentQueryKey, cacheLocalVaultSnapshot as cacheSnapshot } from './useElectronLocalVault';
 import {
@@ -30,14 +31,14 @@ import {
 } from './repository';
 import { noteVersionsKeys } from './useNoteVersions';
 import { noteCommentsKeys } from './useNoteComments';
-import type { NoteDocumentDraft, NoteIdentity } from './note-workspace';
+import { getNoteIdentityKey, type NoteDocumentDraft, type NoteIdentity } from './note-workspace';
 import { draftSyncKey, noteSyncKey, type SyncActivityEvent, type SyncKey } from './note-sync-activity';
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { createQuickNoteContent } from './ui';
-import { getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
+import { getNewNoteTarget, getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
 import { trashKeys } from './useTrash';
+import { toSavedInWorkspace } from './useUnsavedNotes';
 
-const DEFAULT_DRAFT_NOTE_TITLE = 'Untitled';
 const NOTE_RESTORE_TOAST_MS = 10_000;
 
 // Mutation observers receive new options when the workspace changes. Carry the
@@ -142,31 +143,33 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
   };
 }
 
-export type SaveIntent = 'content' | 'metadata' | 'sharing';
-
-export type UpdateNoteMutationVariables = {
-  /** A full document for content writes; a sidebar summary suffices for metadata-only updates. */
+type UpdateNoteMutationVariables = {
   note: NoteSummary;
-  input: UpdateNoteInput;
-  intent: SaveIntent;
-  submittedDraft?: NoteDocumentDraft;
+  input: Omit<UpdateNoteInput, 'content'>;
   successMessage?: string;
 };
 
-export function deriveDraftNoteTitle(input: { title?: string; content?: string }) {
-  const explicitTitle = input.title?.trim() ?? '';
-  if (explicitTitle && explicitTitle !== DEFAULT_DRAFT_NOTE_TITLE) {
-    return explicitTitle;
-  }
+/** `newTitle` is for a save that also renames the note. */
+export type SaveOptions = { newTitle?: string; successMessage?: string };
 
-  const contentTitle = (input.content ?? '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find(Boolean)
-    ?.replace(/^#{1,6}\s+/, '')
-    .trim();
+/** What a tab has of a saved note, or of the new note `draftId`. */
+type SaveNoteVariables = { draft: NoteDocumentDraft } & SaveOptions & (
+  { note: DocumentSummary; draftId?: undefined } | { draftId: string; note?: undefined }
+);
 
-  return contentTitle || explicitTitle || DEFAULT_DRAFT_NOTE_TITLE;
+/** Text without a base of its own started from the note shown. */
+function withSavedBase(draft: NoteDocumentDraft, note: DocumentSummary): NoteDocumentDraft {
+  const baseRevision = draft.baseRevision ?? getLocalRevision(note);
+  return { ...draft, baseTitle: draft.baseTitle ?? note.title, baseContent: draft.baseContent ?? note.content, ...(baseRevision ? { baseRevision } : {}) };
+}
+
+function getSaveTarget(scope: WorkspaceScope, note: DocumentSummary, { baseContent = note.content }: NoteDocumentDraft): SaveTarget {
+  if (isLocalVaultNote(scope, note)) return { kind: 'vault', noteId: note.id };
+  return {
+    kind: 'hackmd',
+    note: { id: note.id, teamPath: note.teamPath ?? null },
+    ...(note.etag && note.content === baseContent ? { etag: note.etag } : {}),
+  };
 }
 
 function upsertNoteInRepositoryValue(
@@ -288,8 +291,10 @@ export function useElectronNoteMutations({
   selectedParentFolderId,
   onSettingsSaved,
   onNoteCreated,
-  onDraftNoteCreated,
-  onNoteSaved,
+  saveText,
+  localVaultId,
+  onTextSaved,
+  onNoteUpdated,
   onFolderCreated,
   onFolderRenamed,
   onFolderDeleted,
@@ -303,8 +308,13 @@ export function useElectronNoteMutations({
   selectedParentFolderId?: string;
   onSettingsSaved: () => void;
   onNoteCreated: (note: NoteSummary) => void;
-  onDraftNoteCreated: (draftId: string, note: NoteSummary, submittedDraft: NoteDocumentDraft) => void;
-  onNoteSaved: (note: NoteSummary, variables: UpdateNoteMutationVariables) => void;
+  /** Asks the main process to save a note's text. The workspace hears of the save from there, as every window does. */
+  saveText?: (draftKey: string, draft: NoteDocumentDraft, target: SaveTarget, newTitle?: string) => Promise<SaveResult>;
+  /** The folder this window shows, null while it changes. */
+  localVaultId: string | null;
+  /** This window's save is done. */
+  onTextSaved: (note: NoteSummary) => void;
+  onNoteUpdated: (note: NoteSummary) => void;
   onFolderCreated: (folder: FolderSummary) => void;
   onFolderRenamed: (folder: FolderSummary) => void;
   onFolderDeleted: (folderId: string, parentFolderId: string | null) => void;
@@ -447,37 +457,30 @@ export function useElectronNoteMutations({
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to create note.'),
   });
 
-  const createDraftNoteMutation = useWorkspaceMutation(scope, 'create-draft', {
-    sync: { kind: 'save', key: (variables) => draftSyncKey(variables.draftId), report: onSyncActivity },
-    mutationFn: (variables: { draftId: string; input: Pick<UpdateNoteInput, 'title' | 'content'> }) => workspaceOperations().createNoteFromDraft({
-      title: deriveDraftNoteTitle(variables.input),
-      content: variables.input.content ?? '',
-      parentFolderId: selectedParentFolderId,
-    }),
-    onSuccess: (createdNote, variables) => {
-      if (!listsFromSnapshot) {
-        seedWorkspaceNote(createdNote);
-      }
-      // The draft's tab becomes the note's tab. Give it the saved document at once, as a save of an
-      // existing note does: a cold document query shows the loading view in its place, which
-      // removes the focused editor and drops focus to the page.
-      const savedNote = { ...createdNote, content: createdNote.content ?? variables.input.content ?? '' };
-      if (isLocalVaultNote(scope, createdNote)) {
-        queryClient.setQueryData<LocalDocument | undefined>(
-          getLocalVaultDocumentQueryKey(createdNote.id, (createdNote as LocalDocumentSummary).localVaultId),
-          (current) => localDocumentFromSummary(current, savedNote as LocalDocumentSummary),
-        );
-      } else {
-        queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
-          ['electron', 'hackmd', 'note', createdNote.teamPath ?? null, createdNote.id],
-          (current) => repositoryDocumentValue(current, savedNote),
-        );
-      }
-      onDraftNoteCreated(variables.draftId, createdNote, {
-        title: variables.input.title ?? DEFAULT_DRAFT_NOTE_TITLE,
-        content: variables.input.content ?? '',
-      });
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
+  const saveNoteMutation = useWorkspaceMutation(scope, 'save-note', {
+    sync: { kind: 'save', key: (variables) => (variables.note ? noteSyncKey(variables.note) : draftSyncKey(variables.draftId)), report: onSyncActivity },
+    mutationFn: async ({ note, draftId, draft, newTitle }: SaveNoteVariables) => {
+      if (!saveText) throw new Error('Electron API is unavailable.');
+      const result = await saveText(
+        note ? `note:${getNoteIdentityKey(note)}` : `draft:${draftId}`,
+        note ? withSavedBase(draft, note) : draft,
+        note ? getSaveTarget(scope, note, draft) : getNewNoteTarget(scope, selectedParentFolderId, localVaultId),
+        newTitle,
+      );
+      if (result.status === 'saved') return result.saved && toSavedInWorkspace(result.saved).note;
+      // Shows the newer version so it can be compared.
+      const { latest } = result;
+      queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
+        ['electron', 'hackmd', 'note', latest.teamPath ?? null, latest.id],
+        { source: 'remote', data: latest },
+      );
+      throw new Error(HACKMD_NOTE_CHANGED_MESSAGE);
+    },
+    onSuccess: (savedNote, { draftId, successMessage }) => {
+      if (savedNote) onTextSaved(savedNote);
+      if (draftId) void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
+      // Routine saves show in the tab and the editor header; only a named change gets a toast.
+      if (successMessage) toast.success(successMessage);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to save note.'),
   });
@@ -535,59 +538,16 @@ export function useElectronNoteMutations({
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to create folder.'),
   });
 
-  // Reads the note from HackMD before saving, so a newer remote version is
-  // never overwritten. When the draft started from the cached note, its ETag
-  // lets HackMD answer 304 instead of sending the whole note again. Shows the
-  // newer version so it can be compared.
-  const readLatestRemoteNote = async (hackmd: HackDeskElectronAPI['hackmd'], note: DocumentSummary, baseContent: string) => {
-    const uncheckedMessage = 'Could not check HackMD for newer changes, so your draft was not saved.';
-    if (note.etag && note.content === baseContent) {
-      try {
-        return await hackmd.getNoteIfChanged(note.id, note.teamPath ?? null, note.etag);
-      } catch (error) {
-        throw new Error(`${uncheckedMessage}${error instanceof Error ? ` ${error.message}` : ''}`);
-      }
-    }
-
-    const latest = await hackmd.getNote(note.id, note.teamPath ?? null);
-    if (latest.source !== 'remote') {
-      const reason = latest.source === 'error' ? ` ${latest.error}` : '';
-      throw new Error(`${uncheckedMessage}${reason}`);
-    }
-    return latest.data;
-  };
-
-  const assertRemoteNoteUnchanged = async (hackmd: HackDeskElectronAPI['hackmd'], note: DocumentSummary, baseContent: string) => {
-    const latest = await readLatestRemoteNote(hackmd, note, baseContent);
-    if (latest && latest.content !== baseContent) {
-      queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
-        ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
-        { source: 'remote', data: latest },
-      );
-      throw new Error(HACKMD_NOTE_CHANGED_MESSAGE);
-    }
-  };
-
+  /** Changes a note's title, tags or sharing. Its text goes through `saveNoteMutation`. */
   const updateNoteMutation = useWorkspaceMutation(scope, 'update-note', {
     sync: { kind: 'save', key: (variables) => noteSyncKey(variables.note), report: onSyncActivity },
-    mutationFn: async (variables: UpdateNoteMutationVariables) => {
-      const { note, input } = variables;
-      const payload = {
-        ...input,
-        ...(input.title !== undefined ? { title: input.title.trim() || 'Untitled' } : {}),
-      };
-      const operations = noteOperations(note);
-      if (operations.checksRemoteChanges && payload.content !== undefined) {
-        // Only content writes assert against the note's text, so only they need a full document.
-        const document = note as DocumentSummary;
-        await assertRemoteNoteUnchanged(requireApi().hackmd, document, variables.submittedDraft?.baseContent ?? document.content);
-      }
-      return operations.saveNote(note, payload, variables.submittedDraft);
-    },
+    mutationFn: async ({ note, input }: UpdateNoteMutationVariables) => noteOperations(note).updateNote(note, {
+      ...input,
+      ...(input.title !== undefined ? { title: input.title.trim() || 'Untitled' } : {}),
+    }),
     onSuccess: (updatedNote, variables) => {
-      onNoteSaved(updatedNote, variables);
+      onNoteUpdated(updatedNote);
       cacheSavedNote(queryClient, scope, updatedNote, variables.note);
-      // Routine saves show in the tab and the editor header; only a named change gets a toast.
       if (variables.successMessage) toast.success(variables.successMessage);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to save note.'),
@@ -799,7 +759,7 @@ export function useElectronNoteMutations({
     disconnectHackmdMutation,
     importHackmdCliTokenMutation,
     createNoteMutation,
-    createDraftNoteMutation,
+    saveNoteMutation,
     duplicateNoteMutation,
     saveAsTemplateMutation,
     importMarkdownNoteMutation,

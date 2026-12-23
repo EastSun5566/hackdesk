@@ -550,14 +550,19 @@ export const unsavedNotesRequestSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('hold'), id: unsavedNoteIdSchema }),
   z.strictObject({ type: z.literal('leave'), id: unsavedNoteIdSchema }),
   z.strictObject({ type: z.literal('discard'), id: unsavedNoteIdSchema, replicaId: unsavedNoteIdSchema, version: unsavedNoteVersionSchema }),
-  z.strictObject({
-    type: z.literal('saved'),
-    id: unsavedNoteIdSchema.nullable(),
-    saved: z.strictObject({
-      key: z.string().min(1), nextKey: z.string().min(1), title: z.string(), text: z.string(), details: unsavedNoteDetailsSchema, note: z.unknown(),
-    }),
-  }),
 ]);
+
+const teamPathSchema = nonEmptyStringSchema.nullable();
+export const saveRequestSchema = z.strictObject({
+  key: z.string().min(1),
+  target: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('hackmd'), note: z.strictObject({ id: nonEmptyStringSchema, teamPath: teamPathSchema }), etag: nonEmptyStringSchema.optional() }),
+    z.strictObject({ kind: z.literal('vault'), noteId: nonEmptyStringSchema }),
+    z.strictObject({ kind: z.literal('new-in-hackmd'), teamPath: teamPathSchema, parentFolderId: nonEmptyStringSchema.optional() }),
+    z.strictObject({ kind: z.literal('new-in-vault'), vaultId: nonEmptyStringSchema, parentPath: z.string().nullable() }),
+  ]),
+  own: z.strictObject({ text: z.string(), details: unsavedNoteDetailsSchema }).optional(),
+});
 
 export const pluginDataUpdateSchema = z.strictObject({
   id: z.string().refine(isPluginId),

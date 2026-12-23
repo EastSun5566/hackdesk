@@ -1,15 +1,16 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
+import { _electron as electron, type ElectronApplication } from '@playwright/test';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
+import { expect, test } from './fixtures/hackdesk';
 import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
-type Fixture = { conditionalReads: string[]; writes: number; restores: string[]; confirmations: string[] };
+type Fixture = { restores: string[] };
 
 async function launchWithRemoteNote() {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-remote-etag-'));
@@ -34,7 +35,7 @@ async function launchWithRemoteNote() {
       lastChangeUser: null, publishedAtMillis: null, publishType: 'edit', tagsUpdatedAtMillis: null,
       titleUpdatedAtMillis: null, userPath: null, etag: 'W/"1"',
     };
-    const fixture = { conditionalReads: [] as string[], writes: 0, restores: [] as string[], confirmations: [] as string[], deleted: false };
+    const fixture = { restores: [] as string[], deleted: false };
     (globalThis as { remoteNoteFixture?: typeof fixture }).remoteNoteFixture = fixture;
     replace(channels.settingsGet, () => ({
       ...settings, hasHackmdApiToken: true, hasAppearanceSettings: true,
@@ -47,20 +48,7 @@ async function launchWithRemoteNote() {
     replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
     replace(channels.hackmdListNotes, () => ({ source: 'remote', data: fixture.deleted ? [] : [{ ...note }] }));
     replace(channels.hackmdGetNote, () => ({ source: 'remote', data: { ...note } }));
-    replace(channels.hackmdGetNoteIfChanged, (_event, _noteId: string, _teamPath: string | null, etag: string) => {
-      fixture.conditionalReads.push(etag);
-      return etag === note.etag ? null : { ...note };
-    });
-    replace(channels.hackmdUpdateNote, (_event, _noteId: string, input: { content?: string }) => {
-      fixture.writes += 1;
-      note.content = input.content ?? note.content;
-      note.etag = `W/"${fixture.writes + 1}"`;
-      return { ...note };
-    });
-    replace(channels.appConfirm, (_event, request: { detail?: string }) => {
-      fixture.confirmations.push(request.detail ?? '');
-      return { confirmed: true };
-    });
+    replace(channels.appConfirm, () => ({ confirmed: true }));
     replace(channels.hackmdDeleteNote, () => { fixture.deleted = true; });
     replace(channels.hackmdRestoreNote, (_event, noteId: string) => {
       fixture.restores.push(noteId);
@@ -76,31 +64,31 @@ async function launchWithRemoteNote() {
 }
 
 function readFixture(app: ElectronApplication) {
-  return app.evaluate(() => {
-    const { conditionalReads, writes, restores, confirmations } = (globalThis as unknown as { remoteNoteFixture: Fixture }).remoteNoteFixture;
-    return { conditionalReads, writes, restores, confirmations };
-  });
+  return app.evaluate(() => (globalThis as unknown as { remoteNoteFixture: Fixture }).remoteNoteFixture);
 }
 
-test('checks HackMD with the ETag before each save', async () => {
-  const { app, page } = await launchWithRemoteNote();
-  try {
-    const editor = page.locator('.cm-content');
-    await expect(editor).toContainText('Saved remote body');
+test('checks HackMD with the ETag before each save', async ({ hackdesk }) => {
+  const { page, hackmdRequests } = await hackdesk({ settings: { hackmdApiToken: 'fake-hackmd-token' }, fakeHackmd: true });
+  const editor = page.locator('.cm-content');
+  await page.getByRole('treeitem', { name: 'Alpha', exact: true }).dblclick();
+  await expect(editor).toContainText('Alpha body');
+  const requests = async () => (await hackmdRequests()).filter(({ path }) => path === '/v1/notes/note-alpha');
+  const writes = async () => (await requests()).filter(({ method }) => method === 'PATCH').length;
 
-    await editor.fill('First edit');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect.poll(async () => (await readFixture(app)).writes).toBe(1);
-    await expect(editor).toContainText('First edit');
+  await editor.fill('First edit');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(writes).toBe(1);
+  await expect(page.getByRole('tab', { name: /^Alpha\b/ }).locator('[data-sync-state="saved"]')).toBeVisible();
+  await editor.fill('Second edit');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect.poll(writes).toBe(2);
 
-    // The second save sends the ETag returned by the first one.
-    await editor.fill('Second edit');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect.poll(async () => (await readFixture(app)).writes).toBe(2);
-    expect((await readFixture(app)).conditionalReads).toEqual(['W/"1"', 'W/"2"']);
-  } finally {
-    await killApp(app);
-  }
+  // The second save sends the ETag the note got with the first one.
+  const all = await requests();
+  const checks = all.flatMap(({ method }, index) => (method === 'PATCH' ? [all[index - 1]] : []));
+  expect(checks.map(({ method, ifNoneMatch }) => [method, ifNoneMatch])).toEqual([
+    ['GET', 'W/"note-alpha-1"'], ['GET', 'W/"note-alpha-2"'],
+  ]);
 });
 
 test('restores a deleted personal note from the toast', async () => {

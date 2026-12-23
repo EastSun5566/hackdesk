@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 import { readRecentNotes } from '@/lib/electron-recent-notes';
 
-import { type DraftOpenNoteTab } from './note-workspace';
 import { draftOf, readStoredWorkspace } from './note-workspace.test-utils';
 import { useElectronHomeRecentNotes } from './useElectronHomeRecentNotes';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
@@ -81,25 +80,22 @@ describe('workspace backup failures', () => {
 
   it('reports and retries an inactive workspace whose delayed completion cannot be written', async () => {
     const { result, rerender } = renderHook(useNoteWorkspaceTabs, { initialProps: 'A' });
-    act(() => { result.current.openDraftNote({ title: 'Submitted', content: 'Body' }); });
-    const tabId = result.current.activeTab!.tabId;
-    const { draftId } = result.current.activeTab as DraftOpenNoteTab;
     const origin = result.current;
     rerender('B');
     const storage = failWrites();
-    const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Body', teamPath: null, updatedAtMillis: 2 } as NoteSummary;
-    expect(() => act(() => { origin.materializeDraftNote(draftId, note, { title: 'Submitted', content: 'Body' }); })).not.toThrow();
+    const note = { id: 'made', shortId: 'made', title: 'Made', teamPath: null, updatedAtMillis: 2 } as NoteSummary;
+    expect(() => act(() => { origin.openNote(note); })).not.toThrow();
     expect(result.current.state.scopeKey).toBe('B');
     expect(result.current.backupFailed).toBe(true);
     expect(result.current.backupFailedInOtherWorkspace).toBe(true);
-    expect(readStoredWorkspace('A').tabs[tabId]).not.toMatchObject({ noteId: 'saved' });
+    expect(Object.values(readStoredWorkspace('A').tabs)).toEqual([]);
 
     await act(async () => { expect(await result.current.retryBackup()).toBe(false); });
     expect(result.current.backupFailed).toBe(true);
     storage.mockRestore();
     await act(async () => { expect(await result.current.retryBackup()).toBe(true); });
     expect(result.current.backupFailed).toBe(false);
-    expect(readStoredWorkspace('A').tabs[tabId]).toMatchObject({ noteId: 'saved' });
+    expect(Object.values(readStoredWorkspace('A').tabs)).toMatchObject([{ noteId: 'made' }]);
   });
 
   it('does not throw from pagehide or unmount, and restart only restores what was backed up', async () => {

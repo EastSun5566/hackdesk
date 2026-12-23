@@ -7,12 +7,13 @@ import type { NoteSummary } from '@/lib/electron-api';
 import { migrateAccountWorkspaceStorage } from './account-workspace-storage';
 import { INITIAL_DRAFT_SCOPE_KEY } from './initial-draft-workspace';
 import { seedLocalWorkspaceStorage } from './local-workspace-storage';
+import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { createEmptyNoteWorkspaceState, getActiveTab, openNoteTab, type PersistedNoteWorkspaceLayout } from './note-workspace';
 import { storeWorkspace } from './note-workspace.test-utils';
 import { connectUnsavedNotes, type UnsavedNotesConnection } from './unsaved-notes-connection';
 import { createMainProcess } from './unsaved-notes.test-utils';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
-import { type SavedInWindow } from './useUnsavedNotes';
+import { toSavedInWorkspace } from './useUnsavedNotes';
 import { finishMove } from './workspace-storage';
 
 const note = { id: 'n1', title: 'Note', teamPath: null, content: 'Saved', tags: [], updatedAtMillis: 1 } as unknown as NoteSummary;
@@ -22,14 +23,14 @@ const key = (scopeKey: string, draftKey = 'note:personal:n1') => JSON.stringify(
 /** This window on a real main process. */
 function openWindow(scopeKey = 'home', kept: KeptNote[] = []) {
   const main = createMainProcess(kept);
-  const onSavedElsewhere = vi.fn();
+  const onSaved = vi.fn();
   const onDiscardedElsewhere = vi.fn();
   const notes = connect(main);
-  const rendered = renderHook(({ scope }) => useNoteWorkspaceTabs(scope, false, { notes, onSavedElsewhere, onDiscardedElsewhere }), { initialProps: { scope: scopeKey } });
+  const rendered = renderHook(({ scope }) => useNoteWorkspaceTabs(scope, false, { notes, onSaved, onDiscardedElsewhere }), { initialProps: { scope: scopeKey } });
   return {
     ...rendered,
     ...main,
-    onSavedElsewhere,
+    onSaved,
     onDiscardedElsewhere,
     get workspace() { return rendered.result.current; },
     close() {
@@ -97,37 +98,47 @@ describe('unsaved notes shared with other windows', () => {
     expect(page.onDiscardedElsewhere.mock.calls).toEqual([[{ id: 'n1', teamPath: null }, 'Saved there!']]);
   });
 
-  it('takes in a save from another window', () => {
+  it('takes in what was saved, whichever window asked for it', () => {
     const page = openWindow();
     act(() => page.workspace.openNote(note));
     act(() => page.workspace.updateDraft(page.workspace.activeTab!.tabId, { ...base, content: 'New' }));
-    const saved: SavedInWindow = {
-      scopeKey: 'home', identity: { id: 'n1', teamPath: null }, submittedDraft: { ...base, content: 'New' }, note: { ...note, updatedAtMillis: 2 },
-    };
-    page.other({ type: 'saved', id: null, saved: {
-      key: key('home'), nextKey: key('home'), title: 'Note', text: 'New', details: { ...base, baseContent: 'New' }, note: saved,
-    } });
+    page.saved(key('home'), { ...note, updatedAtMillis: 2 });
     expect(page.workspace.state.drafts).toEqual({});
     expect(page.workspace.activeTab).toMatchObject({ noteId: 'n1', updatedAtMillis: 2 });
-    expect(page.onSavedElsewhere.mock.calls).toEqual([[saved]]);
+    expect(page.onSaved.mock.calls).toEqual([[{
+      scopeKey: 'home', identity: { id: 'n1', teamPath: null }, submittedDraft: { title: 'Note', content: 'New' },
+      note: { ...note, content: 'New', updatedAtMillis: 2 },
+    }]]);
     expect(page.unsaved()).toEqual([]);
   });
 
-  it('tells of a save here, and that a new note has become a saved one', () => {
+  it('turns a new note into the saved one, with what was typed since, also in a workspace that is not in front', () => {
     const page = openWindow();
     act(() => page.workspace.openDraftNote({ title: 'Plan', content: 'One' }));
     const tab = page.workspace.activeTab!;
     const draftId = 'draftId' in tab ? tab.draftId : '';
-    expect(page.unsaved()).toMatchObject([{ key: key('home', `draft:${draftId}`), text: 'One' }]);
-    const submitted = page.workspace.state.drafts[`draft:${draftId}`];
+    const draftKey = key('home', `draft:${draftId}`);
+    expect(page.unsaved()).toMatchObject([{ key: draftKey, text: 'One' }]);
     act(() => page.workspace.updateDraft(tab.tabId, { title: 'Plan', content: 'One two' }));
-    act(() => page.workspace.materializeDraftNote(draftId, { ...note, title: 'Plan' }, submitted));
+    page.rerender({ scope: 'away' });
+    page.saved(draftKey, { ...note, title: 'Plan' }, { title: 'Plan', text: 'One' });
+    expect(page.onSaved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ draftId }));
+    page.rerender({ scope: 'home' });
     const rest = { title: 'Plan', baseTitle: 'Plan', baseContent: 'One' };
     expect(page.workspace.state.drafts).toMatchObject({ 'note:personal:n1': { ...rest, content: 'One two' } });
+    expect(page.workspace.state.tabs[tab.tabId]).toMatchObject({ noteId: 'n1' });
     expect(page.unsaved()).toMatchObject([{ key: key('home'), text: 'One two', details: rest, windows: 1 }]);
-
-    act(() => page.workspace.reconcileSavedNote({ identity: note, note, submittedDraft: page.workspace.state.drafts['note:personal:n1'] }));
+    page.saved(key('home'), note);
     expect([page.workspace.state.drafts, page.unsaved()]).toEqual([{}, []]);
+  });
+
+  it('knows a file by its vault', () => {
+    const document = { id: 'n1', title: 'Note', content: 'New', relativePath: 'Note.md', parentPath: null, revision: { contentHash: 'h', mtimeMs: 1 }, createdAtMillis: 1, updatedAtMillis: 2 };
+    const snapshot = { vaultId: 'vault', rootPath: '/', folders: [], notes: [document] };
+    const vaultKey = key('home', `note:${LOCAL_VAULT_TEAM_PATH}:n1`);
+    expect(toSavedInWorkspace({
+      key: vaultKey, nextKey: vaultKey, title: 'Note', text: 'New', details: { title: 'Note' }, note: { kind: 'vault', document, snapshot },
+    })).toMatchObject({ snapshot, identity: { id: 'n1', teamPath: LOCAL_VAULT_TEAM_PATH }, note: { localVaultId: 'vault', localRevision: document.revision } });
   });
 
   it('keeps the drafts from before HackDesk is set up, and moves them to the first workspace', () => {
@@ -340,5 +351,60 @@ describe('unsaved notes shared with other windows', () => {
     main.other({ type: 'open', id: 'b', key: key('local:a'), text: 'Saved there', details: base });
     seedLocalWorkspaceStorage(window.localStorage, 'local-workspace:set', 'local:a', notes);
     expect(stored('local-workspace:set').drafts).toEqual({ [tabId]: { ...base, content: 'Saved there' } });
+  });
+});
+
+describe('saving from a window', () => {
+  const saveKey = key('home');
+  const target = { kind: 'hackmd', note: { id: 'n1', teamPath: null } } as const;
+  const draft = { ...base, content: 'Mine' };
+
+  function setup() {
+    const updateNote = vi.fn(async (_id: string, input: object) => ({ ...note, ...input }));
+    const main = createMainProcess([], () => ({ hackmd: { getNote: async () => ({ source: 'remote', data: note }), updateNote } } as never));
+    const notes = connect(main);
+    const saved = vi.fn();
+    notes.attach({ show: vi.fn(), clear: vi.fn(), saved });
+    return { ...main, notes, saved, updateNote, save: vi.mocked(main.api.unsavedNotes!.save) };
+  }
+
+  it('hands the main process the text first', async () => {
+    const { notes, save, saved, updateNote, unsaved } = setup();
+    notes.copy.update(new Map([[saveKey, draft]]));
+    // The tab has not drawn the last letter yet.
+    await expect(notes.save(saveKey, { ...draft, content: 'Min' }, target)).resolves.toMatchObject({ status: 'saved' });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ key: saveKey, target });
+    expect(updateNote).toHaveBeenCalledWith('n1', { title: 'Note', content: 'Mine' });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(unsaved()).toEqual([]);
+  });
+
+  it('renames a note with unsaved text', async () => {
+    const { notes, updateNote, unsaved } = setup();
+    notes.copy.update(new Map([[saveKey, draft]]));
+    await notes.save(saveKey, { ...draft, title: 'Renamed' }, target, 'Renamed');
+    expect(updateNote).toHaveBeenCalledWith('n1', { title: 'Renamed', content: 'Mine' });
+    expect(unsaved()).toEqual([]);
+  });
+
+  it('saves a note the main process does not have yet, such as a new title alone', async () => {
+    const { notes, updateNote } = setup();
+    await notes.save(saveKey, { ...base, title: 'Renamed', content: 'Saved' }, target);
+    expect(updateNote).toHaveBeenCalledWith('n1', { title: 'Renamed', content: 'Saved' });
+  });
+
+  it('says why a save failed without the words of the call', async () => {
+    const { notes, save } = setup();
+    save.mockRejectedValue(new Error("Error invoking remote method 'unsaved-notes:save': Error: Offline"));
+    await expect(notes.save(saveKey, draft, target)).rejects.toThrow(/^Offline$/);
+  });
+
+  it('sends its own text when it does not share, and hears of the save all the same', async () => {
+    const { notes, save, saved, unsaved } = setup();
+    notes.copy.stop();
+    await notes.save(saveKey, draft, target);
+    expect(save).toHaveBeenCalledExactlyOnceWith({ key: saveKey, target, own: { text: 'Mine', details: base } });
+    expect(saved).toHaveBeenCalledOnce();
+    expect(unsaved()).toEqual([]);
   });
 });

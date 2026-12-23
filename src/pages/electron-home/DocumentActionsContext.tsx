@@ -5,6 +5,7 @@ import { useStableCallbackObject } from '@/lib/stable-props';
 
 import type { DocumentDetailActions } from './DocumentDetail';
 import type { OpenNoteTab } from './note-workspace';
+import type { SaveOptions } from './useElectronNoteMutations';
 import type { OpenNoteTarget } from './useNoteLinkOpener';
 import { useOverlayControls } from './WorkbenchOverlaysContext';
 
@@ -28,7 +29,7 @@ export type WorkbenchDocumentActions = {
   onReadComparison?: (document: DocumentSummary, signal: AbortSignal) => Promise<{ title: string; content: string }>;
   onReloadFromDisk: (document: DocumentSummary) => void;
   onReloadFromHackmd: (document: DocumentSummary) => void;
-  onSave: (tab: OpenNoteTab, input: UpdateNoteInput, options?: { successMessage?: string }) => void;
+  onSave: (tab: OpenNoteTab, input: UpdateNoteInput, options?: SaveOptions) => void;
   onSaveAsCopy: (document: DocumentSummary, input: UpdateNoteInput) => void;
   onSaveMetadata: (document: DocumentSummary, input: UpdateNoteInput) => void;
   onSaveSharing: (document: DocumentSummary, input: UpdateNoteInput) => void;

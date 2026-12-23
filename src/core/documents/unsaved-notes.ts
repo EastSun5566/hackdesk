@@ -3,6 +3,7 @@ import { ChangeSet } from '@codemirror/state';
 import type { LocalRevision } from '@/lib/local-vault';
 
 import { createDocument, toDocumentText } from './document';
+import type { SavedNote } from './save-notes';
 
 /**
  * The notes with unsaved text, which every window shares (RFC 0001, Documents). The main process has the
@@ -45,8 +46,15 @@ export type SavedText = {
   text: string;
   /** What text typed since is based on. */
   details: UnsavedNoteDetails;
-  /** For the windows, which know what a saved note is. */
-  note: unknown;
+  note: SavedNote;
+};
+
+/** What there is to save of a note. */
+export type UnsavedText = {
+  /** Null when it is not a note the main process has. */
+  id: string | null;
+  text: string;
+  details: UnsavedNoteDetails;
 };
 
 export type UnsavedNotesRequest =
@@ -57,9 +65,7 @@ export type UnsavedNotesRequest =
   | { type: 'hold'; id: string }
   | { type: 'leave'; id: string }
   /** The text is no longer wanted. `version` is the last one the window's replica heard of. */
-  | { type: 'discard'; id: string; replicaId: string; version: number }
-  /** `id` is null when the window has no unsaved text of the note. */
-  | { type: 'saved'; id: string | null; saved: SavedText };
+  | { type: 'discard'; id: string; replicaId: string; version: number };
 
 export type UnsavedNotesMessage =
   | { type: 'all'; notes: UnsavedNote[] }
@@ -71,7 +77,7 @@ export type UnsavedNotesMessage =
   /** The notes, by key, that could not be written to disk. */
   | { type: 'not-kept'; keys: string[] }
   /** `rest` is what the note's text is based on now, or null when all of it was saved. */
-  | { type: 'saved'; id: string | null; saved: SavedText; rest: UnsavedNoteDetails | null; windowId: string };
+  | { type: 'saved'; id: string | null; saved: SavedText; rest: UnsavedNoteDetails | null };
 
 type Entry = {
   id: string;
@@ -148,7 +154,19 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     }
   }
 
-  function save(windowId: string, id: string | null, saved: SavedText) {
+  /** What there is to save of a note, or null when it is the saved one. A new note can be saved without any text. */
+  function find(key: string): UnsavedText | null {
+    const entry = byKey(key);
+    if (!entry) return null;
+    const { id, details, document: { text } } = entry;
+    const isSavedText = details.baseContent !== undefined && text.eq(toDocumentText(details.baseContent));
+    if (isSavedText && details.title === details.baseTitle) return null;
+    // A document joins its lines with \n. Renaming a note must not change the ones it was saved with.
+    return { id, details, text: isSavedText ? details.baseContent! : text.toString() };
+  }
+
+  /** The note was written. What was typed since stays unsaved. `id` is the text that was read for it. */
+  function settle(id: string | null, saved: SavedText) {
     const entry = (id === null ? undefined : entries.get(id)) ?? byKey(saved.key);
     let rest: UnsavedNoteDetails | null = null;
     if (entry) {
@@ -156,18 +174,21 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
       if (title === saved.title && entry.document.text.eq(toDocumentText(saved.text))) {
         entries.delete(entry.id);
       } else {
-        rest = { ...saved.details, title: title === saved.title ? saved.details.title : title };
+        // Text that wasn't read for this save has another base, so its own save finds that the note has changed.
+        rest = id === null ? entry.details : { ...saved.details, title: title === saved.title ? saved.details.title : title };
         entry.key = saved.nextKey;
         entry.details = rest;
       }
       onDidChange(entry.id);
     }
-    send(null, { type: 'saved', id: entry?.id ?? null, saved, rest, windowId });
+    send(null, { type: 'saved', id: entry?.id ?? null, saved, rest });
   }
 
   return {
     closeWindow,
     read,
+    find,
+    saved: settle,
 
     /** Takes in what was kept from the last time. */
     restore(notes: KeptNote[]) {
@@ -188,10 +209,6 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
       }
       if (request.type === 'open') {
         open(windowId, request);
-        return;
-      }
-      if (request.type === 'saved') {
-        save(windowId, request.id, request.saved);
         return;
       }
 
