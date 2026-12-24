@@ -87,7 +87,8 @@ export function createNoteSaver({ notes, providers, events }: {
     const isNew = !('note' in target);
     const nextKey = isNew ? toSavedNoteKey(key, result.note) : key;
     if (isNew) made.set(key, { key: nextKey, target: { note: result.note } });
-    const title = isNew ? result.title.trim() || 'Untitled' : unsaved.details.title;
+    // A plugin's note may have been renamed since the text was started.
+    const title = isNew || result.saved.kind === 'plugin' ? result.title.trim() || 'Untitled' : unsaved.details.title;
     const saved: SavedText = {
       key,
       nextKey,

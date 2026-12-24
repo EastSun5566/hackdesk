@@ -1506,7 +1506,7 @@ function NavigatorTree({
                 onRevealInFinder={actions.onNoteRevealInFinder}
                 onMoveToSelectedFolder={(noteEntry) => moveNoteToSelectedFolder(noteEntry, selectedFolderForNoteMove, actions.onNoteMove)}
                 selectedFolder={selectedFolderForNoteMove}
-                draggable
+                draggable={status.features.includes('moveNotes')}
                 disabledDrag={status.isMovingNote}
                 active={activeNoteId === entry.note.id}
                 compact
@@ -1535,7 +1535,7 @@ function NavigatorTree({
         onRevealInFinder={actions.onNoteRevealInFinder}
         onMoveToSelectedFolder={(noteEntry) => moveNoteToSelectedFolder(noteEntry, selectedFolderForNoteMove, actions.onNoteMove)}
         selectedFolder={selectedFolderForNoteMove}
-        draggable
+        draggable={status.features.includes('moveNotes')}
         disabledDrag={status.isMovingNote}
         active={activeNoteId === entry.note.id}
         compact

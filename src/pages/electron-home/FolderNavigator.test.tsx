@@ -1147,7 +1147,7 @@ describe('FolderNavigator', () => {
       const { container } = renderFolderNavigator({ scope, actions, status: { features: [] } });
       expect(screen.getByRole('treeitem', { name: 'Box' })).toBeVisible();
       expect(screen.queryByText('No date')).toBeNull();
-      for (const name of [/^New Note/, /^New Folder/, /^Drag Projects/]) expect(screen.queryByRole('button', { name })).toBeNull();
+      for (const name of [/^New Note/, /^New Folder/, /^Drag /]) expect(screen.queryByRole('button', { name })).toBeNull();
       const items = await menuItems(screen.getByRole('treeitem', { name: /^Nested note/ }));
       expect(items.join()).not.toMatch(/Move|Delete|Duplicate|Trash|Copy Link|Finder/);
       fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Projects' }));

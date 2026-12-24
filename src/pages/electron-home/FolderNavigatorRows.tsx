@@ -1573,7 +1573,7 @@ export function FolderTreeView({
         onRevealInFinder={onNoteRevealInFinder}
         onMoveToSelectedFolder={onNoteMoveToSelectedFolder}
         selectedFolder={selectedFolderForNoteMove}
-        draggable
+        draggable={movesNotes}
         disabledDrag={isMovingNote}
         active={activeNoteId === entry.note.id}
         compact

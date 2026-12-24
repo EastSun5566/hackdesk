@@ -156,8 +156,9 @@ function withSavedBase(draft: NoteDocumentDraft, note: DocumentSummary): NoteDoc
   return { ...draft, baseTitle: draft.baseTitle ?? note.title, baseContent: draft.baseContent ?? note.content, ...(baseRevision ? { baseRevision } : {}) };
 }
 
-function getSaveTarget(note: DocumentSummary, { baseContent = note.content }: NoteDocumentDraft): SaveTarget {
-  return { note: toNoteIdentity(note), ...(note.etag && note.content === baseContent ? { revision: note.etag } : {}) };
+/** The note's revision is only for text that started from the note as it is now. */
+function getSaveTarget(note: DocumentSummary, { baseTitle = note.title, baseContent = note.content }: NoteDocumentDraft): SaveTarget {
+  return { note: toNoteIdentity(note), ...(note.etag && note.title === baseTitle && note.content === baseContent ? { revision: note.etag } : {}) };
 }
 
 function upsertNoteInRepositoryValue(

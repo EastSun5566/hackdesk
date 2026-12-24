@@ -111,6 +111,13 @@ async function switchBox({ page }: Pick<HackDesk, 'page'>, on: boolean) {
   await expect(settings).toHaveCount(0);
 }
 
+/** A new note, once it has the keyboard. */
+async function startNote(page: Page) {
+  await runCommand(page, 'New Note');
+  await expect(page.getByRole('tab', { name: /^Untitled/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(editor(page)).toBeFocused();
+}
+
 test('the notes of a plugin open, change and save like any other', async ({ hackdesk }) => {
   const desk = await hackdesk({ vault: { 'Local.md': '# Local' } });
   const { page, home } = desk;
@@ -179,7 +186,7 @@ test('a workspace of a plugin offers only what the plugin can do', async ({ hack
   await expect(settings).toHaveCount(0);
   await root.hover();
   await expect(page.getByRole('button', { name: 'New Note', exact: true })).toBeVisible();
-  await runCommand(page, 'New Note');
+  await startNote(page);
   await page.keyboard.type('Gamma\n\nGamma body');
   await save(page);
   await expect(row(page, 'Gamma')).toBeVisible();
@@ -192,6 +199,55 @@ test('a workspace of a plugin offers only what the plugin can do', async ({ hack
   await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
   await expect(row(page, 'Gamma')).toHaveCount(0);
   await expect(readBox(home, 'Gamma.md')).rejects.toThrow('ENOENT');
+});
+
+test('a note of a plugin renamed with unsaved text keeps its new title when saved', async ({ hackdesk }) => {
+  const desk = await hackdesk({ vault: { 'Local.md': '# Local' } });
+  const { page, home } = desk;
+  await writeBox(home, { 'note.json': JSON.stringify({ title: 'Plan', text: 'Plan body', revision: '1' }) });
+  await writePluginFiles(home, 'me.box', {
+    'plugin.json': JSON.stringify({ id: 'me.box', version: '0.1.0', api: '1', title: 'Box Plugin', permissions: ['background'], contributes: { providers: [{ scheme: 'box', title: 'Box' }] } }),
+    'main.ts': `
+import { readFile, writeFile } from 'node:fs/promises';
+import { definePlugin } from '@hackdesk/plugin/main';
+
+const file = ${JSON.stringify(join(home, 'box', 'note.json'))};
+const read = async () => JSON.parse(await readFile(file, 'utf8'));
+
+export default definePlugin((hd) => {
+  hd.resources.registerProvider('box', {
+    list: async () => ({ notes: [{ id: 'note', title: (await read()).title }] }),
+    read,
+    async write(id, { title, text, revision }) {
+      const saved = await read();
+      if (revision !== saved.revision) return null;
+      const next = String(Number(saved.revision) + 1);
+      await writeFile(file, JSON.stringify({ title, text, revision: next }));
+      return { revision: next };
+    },
+  });
+});`,
+  });
+  await turnOnPlugin(desk, 'Box Plugin');
+  await openWorkspace(page, 'vault', 'Box');
+  await openNote(page, 'Plan');
+  await typeAtEnd(page, ' and more');
+  await row(page, 'Plan').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.keyboard.press(`${primary}+a`);
+  await page.keyboard.type('Renamed');
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'Renamed')).toBeVisible();
+  const saved = async () => JSON.parse(await readBox(home, 'note.json')) as unknown;
+  await expect.poll(saved).toEqual({ title: 'Renamed', text: 'Plan body', revision: '2' });
+
+  await editor(page).click();
+  await save(page);
+  await expect.poll(saved).toEqual({ title: 'Renamed', text: 'Plan body and more', revision: '3' });
+  await expect(tabState(page, 'Renamed')).toHaveAttribute('data-sync-state', 'saved');
+  await typeAtEnd(page, ' again');
+  await save(page);
+  await expect.poll(saved).toEqual({ title: 'Renamed', text: 'Plan body and more again', revision: '4' });
 });
 
 test('the notes of a plugin stay as they are while it is off', async ({ hackdesk }) => {
@@ -248,7 +304,7 @@ test('two windows share a note of a plugin, and its list', async ({ hackdesk }) 
   await expect(tabState(page, 'Alpha')).toHaveAttribute('data-sync-state', 'saved');
   expect(await readBox(home, 'Alpha.md')).toBe('# Alpha\n\nAlpha body one two three');
 
-  await runCommand(page, 'New Note');
+  await startNote(page);
   await page.keyboard.type('Gamma\n\nGamma body');
   await save(page);
   await expect(row(second, 'Gamma')).toBeVisible();

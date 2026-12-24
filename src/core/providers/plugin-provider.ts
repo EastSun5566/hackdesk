@@ -102,9 +102,9 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
       return { title, content: text, ...(revision === undefined ? {} : { revision }) };
     },
     async write({ id }, { title, content, base }) {
-      const write = async (revision?: string) => {
-        const written = await change('write', [id, { title, text: content, ...(revision === undefined ? {} : { revision }) }], writtenSchema);
-        return written && toWritten(id, { title, text: content, ...written });
+      const write = async (revision?: string, newTitle = title) => {
+        const written = await change('write', [id, { title: newTitle, text: content, ...(revision === undefined ? {} : { revision }) }], writtenSchema);
+        return written && toWritten(id, { title: newTitle, text: content, ...written });
       };
       if (typeof base.revision === 'string') {
         const written = await write(base.revision);
@@ -114,7 +114,8 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
       const latest = await read(id);
       if (latest.title === title && latest.text === content) return toWritten(id, latest);
       const isAsBefore = latest.text === base.content || latest.text === content;
-      return (isAsBefore && await write(latest.revision)) || { changed: toDocument(id, latest) };
+      // A title that this save doesn't change may have been changed elsewhere.
+      return (isAsBefore && await write(latest.revision, title === base.title ? latest.title : title)) || { changed: toDocument(id, latest) };
     },
     async create({ folder }, { title, content }) {
       const { id, revision } = await change('create', [{ title, text: content, folder }], createdSchema);

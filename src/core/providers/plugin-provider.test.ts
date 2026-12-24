@@ -114,6 +114,30 @@ describe('saving a note of a plugin', () => {
     expect(await save(desk, 'Mine', { revision: '1' })).toMatchObject({ saved: { document: { content: 'Mine', etag: '8' } } });
   });
 
+  it('keeps a title given elsewhere, unless the save has a new one too', async () => {
+    const desk = setup();
+    desk.notes.a = { title: 'Renamed', text: 'Base', revision: '2' };
+    expect(await save(desk, 'Mine', { revision: '1' })).toMatchObject({ title: 'Renamed', saved: { document: { title: 'Renamed', content: 'Mine', etag: '3' } } });
+    expect(desk.notes.a).toEqual({ title: 'Renamed', text: 'Mine', revision: '3' });
+    await desk.provider.write(A, { title: 'My name', content: 'Mine', base: { title: 'Plan', content: 'Mine', revision: '2' } });
+    expect(desk.notes.a.title).toBe('My name');
+
+    // A plugin without revisions.
+    const plain = setup({}, { a: { title: 'Renamed', text: 'Base' } });
+    await save(plain, 'Mine', {});
+    expect(plain.notes.a).toEqual({ title: 'Renamed', text: 'Mine' });
+  });
+
+  it('never puts back an older text when a rename and a save meet', async () => {
+    for (const revision of ['1', undefined]) {
+      const desk = setup({}, { a: { title: 'Plan', text: 'Base', revision } });
+      const base = await desk.provider.read(A);
+      await save(desk, 'Saved meanwhile', { revision });
+      expect(await desk.provider.write(A, { title: 'Renamed', content: base.content, base })).toMatchObject({ changed: { content: 'Saved meanwhile' } });
+      expect(desk.notes.a).toMatchObject({ title: 'Plan', text: 'Saved meanwhile' });
+    }
+  });
+
   it('never saves over a change made as it tried again', async () => {
     const desk = setup({ write: () => null });
     expect(await save(desk, 'Mine', { revision: '1' })).toMatchObject({ changed: { content: 'Base' } });
