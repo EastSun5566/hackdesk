@@ -70,7 +70,7 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
 | **Core** | The part of HackDesk that is not a plugin: processes, windows, security, the plugin loader, documents, commands, settings and the window layout. |
 | **Plugin** | A folder with a `plugin.json`, and optionally `main.ts` and `ui.tsx`. "Extension" stays CodeMirror's word for its own extensions. |
 | **Resource** | Anything with a URI and a MIME type: `hackmd://note/<id>`, `vault://<vault>/<path>`, `draft://<id>`. Most are Markdown notes, but a resource can be any file. |
-| **Provider** | A plugin that serves the resources of one URI scheme. It must read them, and may list, write, watch, rename and trash them. |
+| **Provider** | What keeps the notes of one URI scheme: HackMD, the Local Vault or a plugin. It lists, reads and writes them, and may create, move and delete them. |
 | **Document** | A text resource opened for editing: its text, version and unsaved state, kept by the core. |
 | **View** | A way to show and edit a document, such as the editor, slides or a board. A tab is a document shown in one view. |
 | **Command** | An id, a title, optional arguments (a JSON Schema) and a handler. |
@@ -132,8 +132,24 @@ autosave and conflict handling. A view never writes a resource itself.
 `main.ts` can edit a note that no window shows. When the note has unsaved changes, the edit joins them. Otherwise the
 core saves it at once, so a plugin that edits many notes leaves nothing for the user to save.
 
+A plugin's provider answers with little, and HackDesk checks it and fills in the rest:
+
+```ts
+// plugin.json: "contributes": { "providers": [{ "scheme": "gist", "title": "GitHub Gist" }] }
+hd.resources.registerProvider("gist", {
+  list: async () => ({ notes: [{ id: "abc", title: "Todo" }] }),
+  read: async (id) => ({ title, text, revision }),
+  write: async (id, { title, text, revision }) => ({ revision: next }), // null when the note has changed since
+});
+```
+
+It knows its notes by id, and HackDesk makes their URIs: `gist://note/abc`. The scheme is in `plugin.json`, so the plugin
+needn't run until one of its notes is asked for. A provider that fails, ends or takes 30 seconds fails that one request,
+and unsaved text stays. When two plugins have one scheme, the first that was turned on keeps it.
+
 A provider never writes over a change it wasn't told of. Each write comes with the text it is based on and that copy's
-`revision`, which only the provider reads: HackMD uses the note's ETag, the Local Vault a hash of the file.
+`revision`, which only the provider reads: HackMD uses the note's ETag, the Local Vault a hash of the file. For a plugin
+without revisions, HackDesk reads the note first and compares the text.
 
 The main process does the saving, for every window. A note is saved once at a time, so a slow save can't put an
 older text over a newer one. The text is read when the save's turn comes, right after `onWillSave` ran. A window can
@@ -269,7 +285,7 @@ This is the whole list. Anything not here is not public.
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
 | `hd.documents` | both | `open(uri)`: a note's `uri`, `title` and `text`. In `ui.tsx`, `active()` and `onDidChange` for it. In `main.ts`, `onWillSave` (may return edits) and `onDidSave`, and `edit()` on an opened note. |
 | `hd.notes` | both | `list()`, the notes of the workspace on screen; `backlinks(uri)`; `show(uri)` in a tab; `onDidChange` for the list. |
-| `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
+| `hd.resources` | main | `registerProvider(scheme, provider)` for a provider in `plugin.json`. `list`, `read` and `write` are required, as the editor has no read-only mode yet. `create`, `delete`, `moveNote` and those for folders are optional, and the UI offers only what the provider has. Text only: files such as PDFs come later. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document, which can also `reveal(position)` in the note's editor, its saved `state` and `setState`. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
 | `hd.markdown` | ui | `fences.register(language, render)` for fences in `plugin.json`: a code fence shown as a widget in every view that renders Markdown. |

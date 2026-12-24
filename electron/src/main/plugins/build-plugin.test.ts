@@ -119,6 +119,9 @@ describe('building a plugin', () => {
     await expect(buildPlugin(folder, ID)).rejects.toThrow('main.ts:1:30 @hackdesk/plugin needs a window. In main.ts, import @hackdesk/plugin/main.');
     await write({ 'main.ts': 'export default () => {};', 'ui.ts': "import { definePlugin } from '@hackdesk/plugin/main';\nexport default definePlugin(() => {});" });
     await expect(buildPlugin(folder, ID)).rejects.toThrow('ui.ts:1:30 @hackdesk/plugin/main is for main.ts. In a window, import @hackdesk/plugin.');
+    await rm(join(folder, 'main.ts'));
+    await write({ 'plugin.json': manifest({ contributes: { providers: [{ scheme: 'gist', title: 'Gists' }] } }), 'ui.ts': 'export default () => {};' });
+    await expect(buildPlugin(folder, ID)).rejects.toThrow('plugin.json: contributes.providers: add main.ts, which registers them.');
   });
 
   it('keeps styles apart, and images inside them', async () => {

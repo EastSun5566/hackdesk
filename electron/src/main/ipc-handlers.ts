@@ -963,7 +963,7 @@ export function registerIpcHandlers(
     return result;
   };
   const isSnapshot = (snapshot: LocalVaultSnapshot) => snapshot;
-  const providers: NoteProviders = new Map([
+  const builtInProviders: NoteProviders = new Map([
     ['hackmd', createHackmdProvider({
       listNotes: (teamPath, signal) => (teamPath ? listTeamNotes(teamPath, signal) : listNotes(signal)),
       listFolders: (teamPath, signal) => (teamPath ? listTeamFolders(teamPath, signal) : listFolders(signal)),
@@ -1013,6 +1013,7 @@ export function registerIpcHandlers(
       removeFolder: (input) => changeLocalVault(() => trashLocalFolder(input, shell.trashItem), isSnapshot),
     })],
   ]);
+  const providers: NoteProviders = { get: (scheme) => builtInProviders.get(scheme) ?? pluginHost?.getProvider(scheme) };
   ipcMain.handle(ELECTRON_CHANNELS.providersList, (event, ...input: unknown[]) => {
     const [scheme, method, workspace, options] = validateIpcInput(ELECTRON_CHANNELS.providersList, providerListSchema, input);
     const provider = requireProvider(providers, scheme);

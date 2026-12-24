@@ -6,13 +6,24 @@
  * - `hackmd://team/<team path>/note/<note id>`: a team's note
  * - `vault://<vault id>/<path>`: a file in a Local Vault folder, by its path in the folder
  * - `draft://<draft id>`: a new note not saved yet
+ * - `<scheme>://note/<note id>`: a note a plugin provides, with the scheme its `plugin.json` declares
  *
  * Every id and path segment is percent-encoded, so they may hold any character.
  */
 export type ResourceRef =
   | { scheme: 'hackmd'; noteId: string; teamPath: string | null }
   | { scheme: 'vault'; vaultId: string; path: string }
-  | { scheme: 'draft'; draftId: string };
+  | { scheme: 'draft'; draftId: string }
+  | { scheme: 'plugin'; provider: string; noteId: string };
+
+/** Those of HackDesk itself, and those that mean something else to people or to Electron. */
+const RESERVED_SCHEMES = new Set([
+  'hackmd', 'vault', 'draft', 'plugin', 'hackdesk', 'note', 'app',
+  'about', 'blob', 'chrome', 'data', 'devtools', 'file', 'ftp', 'http', 'https', 'javascript', 'mailto', 'node', 'tel', 'ws', 'wss',
+]);
+
+/** Whether a plugin can have notes at `<scheme>://`. */
+export const isPluginScheme = (scheme: string) => /^[a-z]{2,20}$/.test(scheme) && !RESERVED_SCHEMES.has(scheme);
 
 /** Long enough for any path a Local Vault holds, percent-encoded. */
 export const MAX_RESOURCE_URI_LENGTH = 16_384;
@@ -29,6 +40,8 @@ export function formatResourceUri(ref: ResourceRef): string {
       return `vault://${encode(ref.vaultId)}/${ref.path.split('/').map(encode).join('/')}`;
     case 'draft':
       return `draft://${encode(ref.draftId)}`;
+    case 'plugin':
+      return `${ref.provider}://note/${encode(ref.noteId)}`;
   }
 }
 
@@ -67,6 +80,8 @@ export function parseResourceUri(uri: string): ResourceRef | null {
     case 'draft':
       return parts.length === 1 ? { scheme: 'draft', draftId: parts[0] } : null;
     default:
-      return null;
+      return isPluginScheme(match[1]) && parts.length === 2 && parts[0] === 'note'
+        ? { scheme: 'plugin', provider: match[1], noteId: parts[1] }
+        : null;
   }
 }

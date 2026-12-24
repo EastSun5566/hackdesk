@@ -34,6 +34,7 @@ const wordCount = {
     }],
     fences: [{ language: 'words', title: 'Word cloud' }],
     editors: [],
+    providers: [{ scheme: 'words', title: 'Words' }],
     settings: { ignoreCode: { type: 'boolean', title: 'Ignore code', default: true } },
   },
   requires: ['acme.dictionary'],
@@ -54,7 +55,7 @@ describe('plugin manifests', () => {
         api: '1',
         title: 'Empty',
         activation: [],
-        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], settings: {} },
+        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], providers: [], settings: {} },
         requires: [],
         permissions: [],
       });
@@ -165,6 +166,15 @@ describe('plugin manifests', () => {
     }
     expect(parse({ contributes: { fences: [fence, { ...fence, title: 'Again' }] } }))
       .toThrow('contributes.fences.1.language: word-cloud_2 is declared twice.');
+  });
+
+  it('names providers by a scheme that means nothing else, once', () => {
+    const providers = (...schemes: string[]) => parse({ contributes: { providers: schemes.map((scheme) => ({ scheme, title: 'Gists' })) } });
+    expect(providers('gist', 'words')().contributes.providers).toEqual([{ scheme: 'gist', title: 'Gists' }, { scheme: 'words', title: 'Gists' }]);
+    for (const scheme of ['hackmd', 'vault', 'draft', 'https', 'file', 'Gist', 'my-gist', 'g', '']) {
+      expect(providers(scheme), scheme).toThrow('contributes.providers.0.scheme: Use 2 to 20 lowercase letters');
+    }
+    expect(providers('gist', 'words', 'gist')).toThrow('contributes.providers.2.scheme: gist is declared twice.');
   });
 
   it('takes an editor only from a built-in plugin, while its API may still change', () => {

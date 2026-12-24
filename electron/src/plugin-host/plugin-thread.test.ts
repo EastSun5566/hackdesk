@@ -10,6 +10,7 @@ const manifest = parsePluginManifest({
   id: ID, version: '1.0.0', api: '1', title: 'Timer', permissions: ['background'],
   contributes: {
     commands: [{ id: `${ID}.start`, title: 'Start' }, { id: `${ID}.other`, title: 'Other' }],
+    providers: [{ scheme: 'timers', title: 'Timers' }],
     settings: { minutes: { type: 'number', title: 'Minutes', default: 25, min: 1 } },
   },
 }, { builtIn: false });
@@ -177,5 +178,35 @@ describe('the thread of a plugin\'s main.ts', () => {
     expect([note.text, edited.text]).toEqual(['Text', 'Text!']);
     void edited.edit([]);
     expect(take()).toEqual([{ type: 'edit-note', request: 3, uri: 'hackmd://note/1', opened: second, edits: [] }]);
+  });
+
+  it('gives the notes of a provider that plugin.json declares', async () => {
+    const provider = {
+      notes: { a: 'Text' } as Record<string, string>,
+      list: () => ({ notes: [] }),
+      read(id: string) { return Promise.resolve(this.notes[id] ? { title: id, text: this.notes[id] } : null); },
+      write: () => { throw new Error('Disk full'); },
+    };
+    const { receive, take } = await start((hd) => {
+      expect(() => hd.resources.registerProvider('gist', provider)).toThrow("gist is not a provider in acme.timer's plugin.json.");
+      expect(() => hd.resources.registerProvider('timers', { ...provider, write: undefined as never })).toThrow('The provider of timers needs write.');
+      hd.resources.registerProvider('timers', provider);
+    });
+    expect(take()).toEqual([{ type: 'started' }]);
+    const ask = async (request: number, method: 'read' | 'write' | 'create', ...args: unknown[]) => {
+      await receive({ type: 'provider', request, scheme: 'timers', method, args });
+      return take();
+    };
+    expect(await ask(1, 'read', 'a')).toEqual([{ type: 'done', request: 1, handled: true, value: { title: 'a', text: 'Text' } }]);
+    expect(await ask(2, 'read', 'b')).toEqual([{ type: 'done', request: 2, handled: true, value: null }]);
+    expect(await ask(3, 'write', 'a', {})).toEqual([{ type: 'log', level: 'error', text: expect.stringContaining('Disk full') }, { type: 'done', request: 3, handled: true, error: 'Disk full' }]);
+    expect((await ask(4, 'create', {})).at(-1)).toMatchObject({ request: 4, error: 'acme.timer has no create for timers.' });
+  });
+
+  it('says when the plugin did not register what it declares', async () => {
+    const { receive, take } = await start(() => undefined);
+    take();
+    await receive({ type: 'provider', request: 1, scheme: 'timers', method: 'list', args: [] });
+    expect(take().at(-1)).toMatchObject({ request: 1, error: 'acme.timer did not register timers as it started.' });
   });
 });

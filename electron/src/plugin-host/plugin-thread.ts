@@ -17,6 +17,7 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
 }) {
   const handlers = new Map<string, CommandHandler>();
   const noteListeners: { event: NoteEvent; listener: (note: PluginDocument) => unknown }[] = [];
+  const providers = new Map<string, mainApi.ResourceProvider>();
   const stopCallbacks: (() => void | Promise<void>)[] = [];
   /** What waits for an answer of the main process. */
   const asked = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -89,6 +90,16 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       onDidSave: listenTo('did-save'),
     },
     onStop: (callback) => { stopCallbacks.push(callback); },
+    resources: {
+      registerProvider: (scheme, provider) => {
+        if (!manifest.contributes.providers.some((declared) => declared.scheme === scheme)) {
+          throw new Error(`${scheme} is not a provider in ${id}'s plugin.json.`);
+        }
+        const missing = (['list', 'read', 'write'] as const).find((method) => typeof provider[method] !== 'function');
+        if (missing) throw new Error(`The provider of ${scheme} needs ${missing}.`);
+        providers.set(scheme, provider);
+      },
+    },
     settings: {
       get: <Value,>(name: string) => {
         const settings = manifest.contributes.settings;
@@ -121,6 +132,19 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
     }
     try {
       send({ type: 'done', request, handled: true, value: await handler(args) });
+    } catch (error) {
+      logError(error);
+      send({ type: 'done', request, handled: true, error: messageOf(error) });
+    }
+  }
+
+  async function callProvider({ request, scheme, method, args }: Extract<ToPluginThread, { type: 'provider' }>) {
+    try {
+      const provider = providers.get(scheme);
+      if (!provider) throw new Error(`${id} did not register ${scheme} as it started.`);
+      if (typeof provider[method] !== 'function') throw new Error(`${id} has no ${method} for ${scheme}.`);
+      const answer = await (provider[method] as (...args: unknown[]) => unknown)(...args);
+      send({ type: 'done', request, handled: true, value: answer });
     } catch (error) {
       logError(error);
       send({ type: 'done', request, handled: true, error: messageOf(error) });
@@ -164,6 +188,9 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
           return;
         case 'note-event':
           await runNoteListeners(message);
+          return;
+        case 'provider':
+          await callProvider(message);
           return;
         case 'answer': {
           const waiting = asked.get(message.request);

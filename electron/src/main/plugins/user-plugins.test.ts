@@ -361,8 +361,9 @@ describe('safe mode', () => {
     const path = service.getBuildFile({ id: ID, build, file: 'build.json' });
     const { hasUi, hasMain, ...built } = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
     expect([hasUi, hasMain]).toEqual([true, false]);
+    delete (built.manifest as { contributes: { providers?: unknown } }).contributes.providers;
     await writeFile(path, JSON.stringify(built));
-    expect((await service.open()).plugins).toMatchObject([{ codeUrl: expect.stringContaining('ui.js'), hasMain: false }]);
+    expect((await service.open()).plugins).toMatchObject([{ codeUrl: expect.stringContaining('ui.js'), hasMain: false, manifest: { contributes: { providers: [] } } }]);
   });
 
   it('starts without plugins when asked to, and says so only when there are some', async () => {
