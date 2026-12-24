@@ -47,11 +47,14 @@ const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')
 // see `FakeHackmdFaults` in hackdesk.ts. It is read on every write.
 const faultsPath = join(home, 'fake-hackmd-faults.json');
 function readFaults() {
-  try {
-    return JSON.parse(readFileSync(faultsPath, 'utf8'));
-  } catch {
-    return {};
+  while (existsSync(faultsPath)) {
+    try {
+      return JSON.parse(readFileSync(faultsPath, 'utf8'));
+    } catch {
+      // The spec is writing it right now. No faults yet would let go of requests it holds.
+    }
   }
+  return {};
 }
 state.folders ??= [];
 /** The order of the folders in each workspace, a team's path or `personal`, and in each folder. */
