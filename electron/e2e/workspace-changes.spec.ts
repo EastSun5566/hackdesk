@@ -45,12 +45,32 @@ async function remove(page: Page, name: string) {
   await page.getByRole('alertdialog').getByRole('button', { name: /^Delete/ }).click();
 }
 
+/** Asks HackMD itself, as another app would. */
+const folderOrder = (app: ElectronApplication, method: string, body?: object) => app.evaluate(async (_electron, init) => {
+  const response = await fetch('https://api.hackmd.io/v1/folders/folder-order', init);
+  return response.status === 200 ? response.json() : null;
+}, { method, body: JSON.stringify(body), headers: { Authorization: `Bearer ${hackmd.settings.hackmdApiToken}` } });
+
 async function start(hackdesk: (options: typeof hackmd) => Promise<HackDesk>, hackmdFolders = hackmd.hackmdFolders) {
   const desk = await hackdesk({ ...hackmd, hackmdFolders });
   await expect(row(desk.page, 'Beta')).toBeVisible();
   await expect(row(desk.page, 'Work')).toBeVisible();
   return desk;
 }
+
+test('a window reads each list once, and shows folders in the order they have on HackMD', async ({ hackdesk }) => {
+  const music = { id: 'music', name: 'Music', parentId: null };
+  const desk = await start(hackdesk, [...hackmd.hackmdFolders, music]);
+  await expect.poll(() => tree(desk.page)).toEqual(['2 Home', '2 Music', '2 Work', '3 Alpha', '2 Untagged group', '3 Beta']);
+  await folderOrder(desk.app, 'PUT', { order: { root: ['work', 'music'] } });
+  const before = (await desk.hackmdRequests()).length;
+  const { page } = await desk.restart();
+  await expect.poll(() => tree(page)).toEqual(['2 Work', '3 Alpha', '2 Music', '2 Home', '2 Untagged group', '3 Beta']);
+  // Nothing tells that no more requests are coming.
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  const read = (await desk.hackmdRequests()).slice(before).map(({ method, path }) => `${method} ${path.replace('/v1', '')}`);
+  expect(read.filter((request) => /notes$|folders/.test(request)).sort()).toEqual(['GET /folders', 'GET /folders/folder-order', 'GET /notes']);
+});
 
 test('a change shows at once, and asks HackMD only for what it changed', async ({ hackdesk }) => {
   const desk = await start(hackdesk);
@@ -134,13 +154,9 @@ test('a moved folder leaves the others in the order they have on HackMD by then'
   const { app, page } = await start(hackdesk, [...hackmd.hackmdFolders, music]);
   await expect.poll(() => tree(page)).toEqual(['2 Home', '2 Music', '2 Work', '3 Alpha', '2 Untagged group', '3 Beta']);
   // As from hackmd.io: this window doesn't hear of it.
-  const order = (method: string, body?: object) => app.evaluate(async (_electron, init) => {
-    const response = await fetch('https://api.hackmd.io/v1/folders/folder-order', init);
-    return response.status === 200 ? response.json() : null;
-  }, { method, body: JSON.stringify(body), headers: { Authorization: `Bearer ${hackmd.settings.hackmdApiToken}` } });
-  await order('PUT', { order: { root: ['music', 'work', 'home'] } });
+  await folderOrder(app, 'PUT', { order: { root: ['music', 'work', 'home'] } });
   await dragInto(page, 'Home', 'Work');
-  await expect.poll(() => order('GET')).toEqual({ root: ['music', 'work'], work: ['home'] });
+  await expect.poll(() => folderOrder(app, 'GET')).toEqual({ root: ['music', 'work'], work: ['home'] });
   await expect.poll(() => tree(page)).toEqual(['2 Music', '2 Work', '3 Home', '3 Alpha', '2 Untagged group', '3 Beta']);
 });
 
