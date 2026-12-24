@@ -5,10 +5,10 @@ import { Toolbar, ToolbarButton } from '@/components/ui/toolbar';
 import { countWordsInText } from '@/lib/count-words';
 import type { DocumentSummary, NoteComment, NotePermissionRole } from '@/lib/electron-api';
 import { cn } from '@/lib/utils';
+import { noteHas } from '@/core/providers/features';
 
 import { ToolbarIconButton } from './interaction-primitives';
 import { usePluginContributions } from './plugins';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { CommentsSection } from './NoteComments';
 import { PluginSection } from './PluginSection';
 import { FOCUS_RING_CLASS, formatDate } from './ui';
@@ -44,8 +44,8 @@ function getReadPermissionBadge(permission: NotePermissionRole) {
 }
 
 /**
- * Note Details, beside the note: its comments, the sections plugins add and note data. A Local Vault
- * note has no HackMD comments or sharing, so `actions` is empty for it.
+ * Note Details, beside the note: its comments, the sections plugins add and note data. `actions` has only
+ * what the place that keeps the note has.
  */
 export function NoteDetails(props: NoteDetailsProps) {
   return <NoteDetailsPanel key={props.document.id} {...props} />;
@@ -199,7 +199,7 @@ function NoteDetailsPanel({
 
       <NoteDataFooter
         content={content ?? document.content ?? ''}
-        sourceLabel={document.teamPath === LOCAL_VAULT_TEAM_PATH ? 'Local file' : getReadPermissionBadge(document.readPermission)}
+        sourceLabel={noteHas(document, 'sharing') ? getReadPermissionBadge(document.readPermission) : noteHas(document, 'files') ? 'Local file' : null}
         updatedAtMillis={document.updatedAtMillis}
       />
     </aside>
@@ -212,7 +212,7 @@ function NoteDataFooter({
   updatedAtMillis,
 }: {
   content: string;
-  sourceLabel: string;
+  sourceLabel: string | null;
   updatedAtMillis: number | null;
 }) {
   const words = countWordsInText(content);
@@ -227,7 +227,7 @@ function NoteDataFooter({
         {words} {words === 1 ? 'word' : 'words'} · {readingMinutes} min read
       </span>
       <span className="min-w-0 truncate text-right">
-        {sourceLabel} · {formatDate(updatedAtMillis)}
+        {sourceLabel ? `${sourceLabel} · ` : null}{formatDate(updatedAtMillis)}
       </span>
     </footer>
   );

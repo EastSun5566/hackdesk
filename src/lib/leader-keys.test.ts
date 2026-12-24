@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
+import { getFeatures } from '@/core/providers/features';
 import { getElectronActions, type ElectronActionContext } from './electron-actions';
 import { getLeaderLevel, leaderSequences } from './leader-keys';
 
 const actionContext = {
-  editorMode: 'standard', hasToken: true, canCreate: true, scopeType: 'personal', selectedFolderId: null,
+  editorMode: 'standard', workspaceProblem: null, workspaceFeatures: getFeatures('hackmd'), noteFeatures: getFeatures('hackmd'), selectedFolderId: null,
   canModifySelectedFolder: false, selectedNoteId: 'note-1', activeTabIsDraft: false, noteDirty: false, isSavingNote: false,
   openTabCount: 1, activePaneTabCount: 1, activePaneTabsToLeftCount: 0, activePaneTabsToRightCount: 0,
   navigationBackCount: 0, navigationForwardCount: 0, recentlyClosedTabCount: 0, paneCount: 1, inspectorCollapsed: true,

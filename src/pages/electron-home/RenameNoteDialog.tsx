@@ -23,14 +23,14 @@ export function RenameNoteDialog({
   open,
   title,
   isSaving,
-  localVault,
+  isFile,
   onOpenChange,
   onRename,
 }: {
   open: boolean;
   title: string;
   isSaving: boolean;
-  localVault: boolean;
+  isFile: boolean;
   onOpenChange: (open: boolean) => void;
   onRename: (title: string) => void;
 }) {
@@ -49,8 +49,8 @@ export function RenameNoteDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Rename Note</DialogTitle>
-          <DialogDescription id={RENAME_NOTE_DESCRIPTION_ID} className={localVault ? undefined : 'sr-only'}>
-            {localVault ? 'Renames the Markdown file.' : 'Rename this HackMD note.'}
+          <DialogDescription id={RENAME_NOTE_DESCRIPTION_ID} className={isFile ? undefined : 'sr-only'}>
+            {isFile ? 'Renames the Markdown file.' : 'Rename this HackMD note.'}
           </DialogDescription>
         </DialogHeader>
         <form

@@ -1,4 +1,5 @@
 import { KeyboardNavigation } from './electron-home/KeyboardNavigation';
+import { getNoteFeatures, getWorkspaceFeatures } from '@/core/providers/features';
 import { LocalVaultNameContext, NoteSummaryLookupContext, TeamNameLookupContext } from '@/pages/electron-home/NoteSummaryCard';
 import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { DialogReturnFocusProvider } from '@/components/ui/dialog';
@@ -446,6 +447,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     : queries.notesQuery.isLoading;
   const hasConfiguredLocalVault = settings?.hasLocalVault === true;
   const canUseCurrentWorkspace = !usingInitialDrafts && (scope.type === 'local' ? !!vaultSession.snapshot && !vaultSession.isChanging : hasToken);
+  const workspaceProblem = canUseCurrentWorkspace ? null : scope.type === 'local' ? 'Local Vault is not open.' : 'Connect HackMD in Settings first.';
   const handleHackmdDisconnected = useCallback(() => {
     if (settings?.hasLocalVault) {
       const activePath = getActiveLocalVaultPath(settings);
@@ -1010,7 +1012,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     selectedFolderId: selectedFolder?.id ?? null,
     overlayControls,
     splitActiveTab: noteWorkspace.splitActiveTab,
-    switchToHistory: () => { if (scope.type !== 'local') { overlayControls.set('history', true); } },
+    switchToHistory: () => overlayControls.set('history', true),
     toggleInspector: toggleNoteDetails,
     toggleKeyHints: () => {
       const keyboardNavigation = settings?.keyboardNavigation ?? defaultSettings.keyboardNavigation;
@@ -1042,22 +1044,22 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     canStartDraft: usingInitialDrafts,
     bookContentsHidden: bookSession.contentsHidden,
     bookOpen: bookSession.book !== null,
-    canCreate: canUseCurrentWorkspace,
     hasLocalVault: hasConfiguredLocalVault,
     canModifySelectedFolder,
     editorMode: settings?.editor?.mode ?? defaultSettings.editor.mode,
     hasActiveTab: Boolean(activeTab),
     handlers: actionHandlers,
-    hasToken: canUseCurrentWorkspace,
     inspectorCollapsed,
     isSavingNote: isSavingActiveTab,
     keyHintsVisible: settings?.keyboardNavigation?.keyHintsVisible ?? true,
     hackMode,
     navigatorCollapsed,
     noteDirty,
-    scopeType: scope.type,
+    noteFeatures: getNoteFeatures(selectedNote),
     selectedFolderId,
     selectedNoteId: selectedNote?.id ?? null,
+    workspaceFeatures: getWorkspaceFeatures(scope),
+    workspaceProblem,
     workspaceState: noteWorkspace.state,
   });
 

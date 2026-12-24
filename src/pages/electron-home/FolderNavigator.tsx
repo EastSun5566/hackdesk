@@ -27,6 +27,7 @@ import {
   type SortingStrategy,
 } from '@dnd-kit/sortable';
 
+import { getWorkspaceFeatures, workspaceHas } from '@/core/providers/features';
 import { Button } from '@/components/ui/button';
 import { getHackDeskAPI, type NoteSummary } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
@@ -357,7 +358,7 @@ export function FolderNavigator(props: FolderNavigatorProps) {
     [props.workspaceFolders, sortMode],
   );
   // Read in the top component: the memoized panels below would miss a preference change.
-  const tagGrouping = useFolderTagGrouping(tree.unfiled.notes, props.scope.type !== 'local');
+  const tagGrouping = useFolderTagGrouping(tree.unfiled.notes, workspaceHas(props.scope, 'noteSettings'));
   return <MemoFolderNavigator {...props} tree={tree} workspaceFolders={workspaceFolders} actions={actions} trash={props.trash ? trash as TrashPanelSource : undefined} tagGrouping={tagGrouping} />;
 }
 
@@ -445,10 +446,10 @@ function FolderNavigatorPanel({
         /></RowOperationsContext.Provider>
         {/* Pinned above the account row rather than at the end of the tree, so a long workspace
             never pushes it out of reach. Search hides it with the tree. */}
-        {!isNoteFinderActive(finderState) && scope.type !== 'local' ? (
+        {!isNoteFinderActive(finderState) && (workspaceHas(scope, 'history') || trash) ? (
           // No rule: the list above fades out at its edge while it scrolls, which separates enough.
           <div data-testid="sidebar-destinations" className="mx-2 shrink-0 pt-1">
-            <SidebarHistoryRow selected={history.open} onOpen={() => history.onOpenChange(true)} />
+            {workspaceHas(scope, 'history') ? <SidebarHistoryRow selected={history.open} onOpen={() => history.onOpenChange(true)} /> : null}
             {trash ? <SidebarTrashRow
               label={trashNavigatorRowLabel(scope)}
               selected={Boolean(trash.open)}
@@ -539,7 +540,7 @@ function ExpandedNavigator({
         )}
       />
       <NavigatorFilterBar actions={actions} scope={scope} status={status} />
-      {trash?.open ? <TrashNavigatorTitleBar trash={trash} /> : history.open ? <TrashNavigatorHeader title="History" count={undefined} onBack={() => history.onOpenChange(false)} trailing={<NoteViewOptionsMenu state={historyFinder} selectedFolderId={null} options={getNoteFinderOptions(historyTree.allNotes)} onChange={setHistoryFinder} tags={buildNoteTagIndex(historyTree.allNotes)} />} /> : null}
+      {trash?.open ? <TrashNavigatorTitleBar trash={trash} /> : history.open ? <TrashNavigatorHeader title="History" count={undefined} onBack={() => history.onOpenChange(false)} trailing={<NoteViewOptionsMenu state={historyFinder} selectedFolderId={null} options={getNoteFinderOptions(historyTree.allNotes)} onChange={setHistoryFinder} tags={buildNoteTagIndex(historyTree.allNotes)} features={getWorkspaceFeatures(scope)} />} /> : null}
       {/* A flat list (results or a changed view) has no root row to hold View options,
           so it gets a header row of its own in the same place. */}
       {!trash?.open && !history.open && (isFinderMode || (scope.type === 'local' && tree.roots.length === 0 && tree.unfiled.notes.length === 0 && !workspaceFolders?.some((folder) => folder.tree.roots.length || folder.tree.allNotes.length))) ? (
@@ -561,7 +562,7 @@ function ExpandedNavigator({
               options={finderOptions}
               onChange={actions.onFinderStateChange}
               tags={tagIndex}
-              showLocalOptions={scope.type === 'local'}
+              features={getWorkspaceFeatures(scope)}
               className="-mr-1.5"
             />
           </div>
@@ -807,7 +808,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
               options: finderOptions,
               onChange: actions.onFinderStateChange,
               tags: tagIndex,
-              showLocalOptions: scope.type === 'local',
+              features: getWorkspaceFeatures(scope),
             }}>
               <MemoNavigatorTree
                 actions={actions}

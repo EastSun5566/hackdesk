@@ -1,5 +1,6 @@
 import { Loader2, Trash2 } from 'lucide-react';
 
+import { noteHas } from '@/core/providers/features';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,7 +13,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import type { DocumentSummary } from '@/lib/electron-api';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 
 export function DeleteNoteDialog({
   note,
@@ -25,15 +25,15 @@ export function DeleteNoteDialog({
   onCancel: () => void;
   onDelete: (note: DocumentSummary) => void;
 }) {
-  const isLocalNote = note?.teamPath === LOCAL_VAULT_TEAM_PATH;
+  const isFile = noteHas(note, 'files');
 
   return (
     <AlertDialog open={!!note} onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{isLocalNote ? 'Move Note to Trash' : 'Delete Note'}</AlertDialogTitle>
+          <AlertDialogTitle>{isFile ? 'Move Note to Trash' : 'Delete Note'}</AlertDialogTitle>
           <AlertDialogDescription>
-            {isLocalNote
+            {isFile
               ? 'Moves the Markdown file to the system trash.'
               : note?.teamPath
                 ? 'Deletes the HackMD note. You cannot undo this in HackDesk. Local files stay unchanged.'
@@ -58,7 +58,7 @@ export function DeleteNoteDialog({
                 {isDeleting
                   ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                   : <Trash2 aria-hidden="true" className="h-4 w-4" />}
-                {isLocalNote ? 'Move to Trash' : 'Delete'}
+                {isFile ? 'Move to Trash' : 'Delete'}
               </AlertDialogAction>
             </AlertDialogFooter>
           </div>

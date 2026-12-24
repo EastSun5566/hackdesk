@@ -1002,6 +1002,36 @@ describe('DocumentDetail', () => {
     expect(screen.queryByText(/Version History/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['HackMD', null, ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link'], ['Reveal in Finder']],
+    ['Local Vault', LOCAL_VAULT_TEAM_PATH, ['Reveal in Finder'], ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link']],
+  ])('offers in the menu what a %s note has', async (_, teamPath, offered, left) => {
+    renderDocumentDetail({
+      actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() },
+      documentState: { document: documentSummary({ teamPath }) },
+    });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More actions' }));
+    const menu = await screen.findByRole('menu');
+    for (const label of offered) expect(menu).toHaveTextContent(label);
+    for (const label of left) expect(menu).not.toHaveTextContent(label);
+  });
+
+  it.each([['HackMD', null, true], ['Local Vault', LOCAL_VAULT_TEAM_PATH, false]])('shows the dialogs and details of HackMD for a %s note: %s', async (_, teamPath, shown) => {
+    window.hackdeskAPI = { hackmd: { listNoteComments: vi.fn(async () => ({ page: 1, comments: [], hasMore: false })), listNoteVersions: vi.fn(async () => []) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+    const rest = { actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() }, documentState: { document: documentSummary({ teamPath }) } };
+    for (const [layout, name] of [[{ shareOpen: true }, /^Share/], [{ versionsOpen: true }, /Version/], [{ noteMetadataOpen: true }, /^Note Settings/]] as const) {
+      const { unmount } = renderDocumentDetail({ ...rest, layout });
+      if (shown) expect(await screen.findByRole('dialog', { name })).toBeVisible();
+      else expect(screen.queryByRole('dialog')).toBeNull();
+      unmount();
+    }
+    renderDocumentDetail({ ...rest, layout: { inspectorCollapsed: false } });
+    const details = within(screen.getByRole('complementary', { name: 'Note details' }));
+    expect(details.queryAllByRole('toolbar')).toHaveLength(shown ? 1 : 0);
+    expect(details.queryAllByRole('button', { name: /^Comments/ })).toHaveLength(shown ? 1 : 0);
+    delete window.hackdeskAPI;
+  });
+
   it('keeps local action menu focused on file actions', async () => {
     renderDocumentDetail({
       documentState: {
