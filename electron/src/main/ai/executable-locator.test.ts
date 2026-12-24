@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { buildSearchPath, childEnvironment, parseCmdShimTarget, parseLoginShellPath, readTerminalPath, resolveCommand } from './executable-locator';
+import { buildSearchPath, childEnvironment, parseCmdShimTarget, parseLoginShellPath, readLoginShellPath, readTerminalPath, resolveCommand } from './executable-locator';
 
 // What npm's cmd-shim writes for a Node script and for a native binary.
 const SCRIPT_SHIM = [
@@ -54,6 +54,13 @@ describe('executable locator', () => {
     expect(path).toContain('/opt/homebrew/bin');
     expect(path).toContain('/Users/me/.local/bin');
     expect(new Set(path).size).toBe(path.length);
+  });
+
+  it.skipIf(process.platform === 'win32')('waits no longer for a login shell that is stuck', async () => {
+    const shell = join(await mkdtemp(join(tmpdir(), 'hackdesk-shell-')), 'shell');
+    await writeFile(shell, "#!/bin/sh\ntrap '' TERM\nsleep 30\n");
+    await chmod(shell, 0o755);
+    expect(await readLoginShellPath({ PATH: '/usr/bin:/bin', SHELL: shell }, 'linux', 200)).toBeNull();
   });
 
   it('gives a plugin the PATH of a terminal, except on Windows', async () => {
