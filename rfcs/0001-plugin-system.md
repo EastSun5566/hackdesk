@@ -159,6 +159,9 @@ draws nothing, and what it can't do, such as moving a note, isn't offered. The w
 which one it is. A provider lists what it has besides notes and folders, such as `history`, `versions` or `sharing`. The
 list is data, so the window needn't wait for the provider to run.
 
+When notes or folders change, the main process tells every window: it sends the note as it is now, or says which lists to
+read again. What makes a change needn't know who shows it.
+
 ### Views and tabs
 
 A tab is `{ uri, view, state }`. `state` is the view's own JSON (scroll position, selection, folded sections), saved with

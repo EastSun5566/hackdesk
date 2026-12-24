@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, type Mock } from 'vitest';
 import type { WindowManager } from './window-manager';
 import type { watchLocalVault } from './local-vault-service';
 import { EventEmitter } from 'node:events';
@@ -926,6 +926,7 @@ describe('registerIpcHandlers', () => {
   });
 
   it('lists the trash and bounds a batch restore before calling HackMD', () => {
+    hackmdServiceMock.restoreNotes.mockResolvedValueOnce({});
     registerIpcHandlers(windowManager);
     const list = ipcHandlers.get(ELECTRON_CHANNELS.hackmdListTrash);
     const restore = ipcHandlers.get(ELECTRON_CHANNELS.hackmdRestoreNotes);
@@ -944,6 +945,51 @@ describe('registerIpcHandlers', () => {
     expect(() => restore?.({}, 'note-1')).toThrow();
     expect(() => restore?.({}, Array.from({ length: 101 }, (_, index) => `note-${index}`))).toThrow();
     expect(() => list?.({}, null, { requestId: 'invalid' })).toThrow(/Invalid/);
+  });
+
+  it.each<[keyof typeof ELECTRON_CHANNELS, unknown[], object, unknown?]>([
+    ['hackmdCreateFolder', [{ name: 'Work' }], { workspace: null, lists: ['folders'] }],
+    ['hackmdCreateTeamFolder', ['team-a', { name: 'Work' }], { workspace: 'team-a', lists: ['folders'] }],
+    ['hackmdUpdateFolder', ['folder-1', { name: 'Work' }], { workspace: null, lists: ['folders'] }],
+    ['hackmdUpdateTeamFolder', ['team-a', 'folder-1', { name: 'Work' }], { workspace: 'team-a', lists: ['folders'] }],
+    ['hackmdUpdateFolderOrder', [{ root: ['folder-1'] }], { workspace: null, lists: ['folders'] }],
+    ['hackmdUpdateTeamFolderOrder', ['team-a', { root: ['folder-1'] }], { workspace: 'team-a', lists: ['folders'] }],
+    // The notes in the folder move out of it.
+    ['hackmdDeleteFolder', ['folder-1'], { workspace: null, lists: ['notes', 'folders'] }],
+    ['hackmdDeleteTeamFolder', ['team-a', 'folder-1'], { workspace: 'team-a', lists: ['notes', 'folders'] }],
+    ['hackmdCreateNote', [{ title: 'New' }], { workspace: null, note: { id: 'note-1' } }, { id: 'note-1' }],
+    ['hackmdCreateTeamNote', ['team-a', { title: 'New' }], { workspace: 'team-a', note: { id: 'note-1' } }, { id: 'note-1' }],
+    ['hackmdUpdateNote', ['note-1', { title: 'New' }], { workspace: null, note: { id: 'note-1' } }, { id: 'note-1' }],
+    ['hackmdUpdateTeamNote', ['team-a', 'note-1', { title: 'New' }], { workspace: 'team-a', note: { id: 'note-1' } }, { id: 'note-1' }],
+    ['hackmdDeleteNote', ['note-1'], { workspace: null, lists: ['notes', 'trash'], noteIds: ['note-1'] }],
+    ['hackmdDeleteTeamNote', ['team-a', 'note-1'], { workspace: 'team-a', lists: ['notes', 'trash'], noteIds: ['note-1'] }],
+    ['hackmdRestoreNote', ['note-1'], { workspace: null, lists: ['notes', 'trash'], noteIds: ['note-1'] }],
+    ['hackmdRestoreNotes', [['note-1', 'note-2'], 'team-a'], { workspace: 'team-a', lists: ['notes', 'trash'], noteIds: ['note-2'] },
+      { 'note-1': { status: 'failure', reason: 'NOT_FOUND' }, 'note-2': { status: 'success' } }],
+  ])('tells every window of %s once HackMD has it', async (channel, args, change, answer) => {
+    const hackmdService = await import('./hackmd-service') as unknown as Record<string, Mock>;
+    const name = channel.replace(/^hackmd(.)/, (_match, first: string) => first.toLowerCase());
+    const pending = Promise.withResolvers<unknown>();
+    hackmdService[name].mockReturnValueOnce(pending.promise);
+    registerIpcHandlers(windowManager);
+
+    const request = ipcHandlers.get(ELECTRON_CHANNELS[channel])?.({}, ...args);
+    await Promise.resolve();
+    expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
+    pending.resolve(answer);
+    expect(await request).toEqual(answer);
+    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.hackmdDidChange, change);
+  });
+
+  it('tells no window of a change HackMD did not make', async () => {
+    hackmdServiceMock.restoreNotes.mockResolvedValueOnce({ 'note-1': { status: 'failure', reason: 'NOT_FOUND' } });
+    const { deleteFolder } = await import('./hackmd-service');
+    vi.mocked(deleteFolder).mockRejectedValueOnce(new Error('Unable to reach HackMD.'));
+    registerIpcHandlers(windowManager);
+
+    await expect(ipcHandlers.get(ELECTRON_CHANNELS.hackmdDeleteFolder)?.({}, 'folder-1')).rejects.toThrow('Unable to reach HackMD.');
+    await ipcHandlers.get(ELECTRON_CHANNELS.hackmdRestoreNotes)?.({}, ['note-1'], null);
+    expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
   });
 
   it('validates comment reads and resolutions before calling HackMD', () => {

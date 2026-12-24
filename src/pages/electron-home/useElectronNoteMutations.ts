@@ -36,7 +36,6 @@ import { draftSyncKey, noteSyncKey, type SyncActivityEvent, type SyncKey } from 
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { createQuickNoteContent } from './ui';
 import { getNewNoteTarget, getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
-import { trashKeys } from './useTrash';
 import { toSavedInWorkspace } from './useUnsavedNotes';
 
 const NOTE_RESTORE_TOAST_MS = 10_000;
@@ -287,7 +286,6 @@ function folderPathForMove(folders: FolderPathSummary[], targetFolderId: string 
 export function useElectronNoteMutations({
   api,
   scope,
-  selectedNote,
   selectedParentFolderId,
   onSettingsSaved,
   onNoteCreated,
@@ -304,7 +302,6 @@ export function useElectronNoteMutations({
 }: {
   api?: HackDeskElectronAPI;
   scope: WorkspaceScope;
-  selectedNote: NoteIdentity | null;
   selectedParentFolderId?: string;
   onSettingsSaved: () => void;
   onNoteCreated: (note: NoteSummary) => void;
@@ -339,21 +336,10 @@ export function useElectronNoteMutations({
   const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, cacheLocalVaultSnapshot);
   const noteOperations = (note: Pick<NoteSummary, 'teamPath'>) => getNoteOperations(requireApi(), scope, note, cacheLocalVaultSnapshot);
   const { listsFromSnapshot } = getWorkspaceCapabilities(scope);
-  /** HackMD folder lists are queries to refresh after a change; Local Vault ones arrive in its snapshot. */
-  const refreshesFolderQueries = !listsFromSnapshot;
 
   const clearHackmdQueryCache = useCallback(() => {
     queryClient.removeQueries({ queryKey: ['electron', 'hackmd'] });
   }, [queryClient]);
-
-  const invalidateCurrentNoteQueries = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-    if (selectedNote) {
-      void queryClient.invalidateQueries({
-        queryKey: ['electron', 'hackmd', 'note', selectedNote.teamPath ?? null, selectedNote.id],
-      });
-    }
-  }, [queryClient, scope, selectedNote]);
 
   const seedWorkspaceNote = useCallback((note: NoteSummary) => {
     queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
@@ -364,11 +350,6 @@ export function useElectronNoteMutations({
       ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
       { source: 'remote', data: note },
     );
-  }, [queryClient, scope]);
-
-  const invalidateCurrentFolderQueries = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-    void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
   }, [queryClient, scope]);
 
   const updateSettingsMutation = useMutation({
@@ -450,7 +431,6 @@ export function useElectronNoteMutations({
         seedWorkspaceNote(createdNote);
       }
       onNoteCreated(createdNote);
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to create note.'),
   });
@@ -490,7 +470,6 @@ export function useElectronNoteMutations({
         seedWorkspaceNote(createdNote);
       }
       onNoteCreated(createdNote);
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to duplicate note.'),
   });
@@ -502,7 +481,6 @@ export function useElectronNoteMutations({
       if (!listsFromSnapshot) {
         seedWorkspaceNote(createdNote);
       }
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
       toast.success(`Saved “${createdNote.title || 'Untitled'}” to ${TEMPLATES_FOLDER_NAME}.`);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to save the template.'),
@@ -515,7 +493,6 @@ export function useElectronNoteMutations({
         seedWorkspaceNote(createdNote);
       }
       onNoteCreated(createdNote);
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
       toast.success('Markdown note imported.');
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to import markdown note.'),
@@ -527,10 +504,6 @@ export function useElectronNoteMutations({
       parentFolderId: selectedParentFolderId,
     }),
     onSuccess: (createdFolder) => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
       onFolderCreated(createdFolder);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to create folder.'),
@@ -579,13 +552,6 @@ export function useElectronNoteMutations({
         );
       }
       onNoteDeleted(note);
-      if (!listsFromSnapshot) {
-        void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-        void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
-        });
-        if (noteOperations(note).restoresFromTrash) void queryClient.invalidateQueries({ queryKey: trashKeys.list });
-      }
       // HackMD keeps deleted personal notes in its trash. Team notes have no
       // restore endpoint, so only personal notes offer Undo.
       const canRestore = noteOperations(note).restoresFromTrash;
@@ -603,9 +569,6 @@ export function useElectronNoteMutations({
       return note;
     },
     onSuccess: (note) => {
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-      void queryClient.invalidateQueries({ queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id] });
-      void queryClient.invalidateQueries({ queryKey: trashKeys.list });
       toast.success(`Restored “${note.title || 'Untitled'}”.`);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to restore note.'),
@@ -658,11 +621,6 @@ export function useElectronNoteMutations({
             revision: (note as LocalDocumentSummary).localRevision,
           } : current,
         );
-      } else {
-        void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-        void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
-        });
       }
       onNoteMoved(note, targetFolderId);
     },
@@ -678,10 +636,6 @@ export function useElectronNoteMutations({
       return workspaceOperations().renameFolder(folderId, { ...input, name });
     },
     onSuccess: (updatedFolder) => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
       onFolderRenamed(updatedFolder);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to rename folder.'),
@@ -693,10 +647,6 @@ export function useElectronNoteMutations({
       return { folderId, parentFolderId };
     },
     onSuccess: ({ folderId, parentFolderId }) => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
       onFolderDeleted(folderId, parentFolderId);
       toast.success('Folder deleted.');
     },
@@ -711,7 +661,7 @@ export function useElectronNoteMutations({
       return operation;
     },
     onMutate: async (operation) => {
-      if (!refreshesFolderQueries || !operation.changed) return undefined;
+      if (listsFromSnapshot || !operation.changed) return undefined;
 
       const foldersKey = getFoldersQueryKey(scope);
       const orderKey = getFolderOrderQueryKey(scope);
@@ -740,18 +690,10 @@ export function useElectronNoteMutations({
         queryClient.setQueryData(orderKey, previousOrder);
       };
     },
-    onSuccess: () => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
-    },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to move folder.'),
   });
 
   return {
-    invalidateCurrentNotes: invalidateCurrentNoteQueries,
-    invalidateCurrentFolders: invalidateCurrentFolderQueries,
     updateSettingsMutation,
     submitSettings,
     disconnectHackmdMutation,

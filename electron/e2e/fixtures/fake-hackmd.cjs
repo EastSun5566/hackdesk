@@ -47,14 +47,27 @@ const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')
 // see `FakeHackmdFaults` in hackdesk.ts. It is read on every write.
 const faultsPath = join(home, 'fake-hackmd-faults.json');
 function readFaults() {
-  try {
-    return JSON.parse(readFileSync(faultsPath, 'utf8'));
-  } catch {
-    return {};
+  while (existsSync(faultsPath)) {
+    try {
+      return JSON.parse(readFileSync(faultsPath, 'utf8'));
+    } catch {
+      // The spec is writing it right now. No faults yet would let go of requests it holds.
+    }
   }
+  return {};
 }
+state.folders ??= [];
+/** The order of the folders in each workspace, a team's path or `personal`, and in each folder. */
+state.folderOrders ??= {};
 const persist = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
 persist();
+
+/** The folders a note is in, the outermost first. */
+function folderPathsOf(note) {
+  const paths = [];
+  for (let id = note.folderId; id; id = paths[0].parentId) paths.unshift(state.folders.find(folder => folder.id === id));
+  return paths.map(({ id, name, parentId }) => ({ id, name, parentId }));
+}
 
 function toDto(note) {
   const updatedAt = 1_700_000_000_000 + note.revision * 1000;
@@ -78,7 +91,7 @@ function toDto(note) {
     teamPath: note.teamPath ?? null,
     readPermission: 'owner',
     writePermission: 'owner',
-    folderPaths: [],
+    folderPaths: folderPathsOf(note),
   };
 }
 
@@ -110,6 +123,41 @@ globalThis.fetch = async (input, init = {}) => {
   return response;
 };
 
+async function handleFolders({ method, path, teamPath, body }) {
+  const workspace = teamPath ?? 'personal';
+  if (path === '/folders/folder-order') {
+    if (method === 'GET') return json(state.folderOrders[workspace] ?? {});
+    if (readFaults().failFolderOrder) return error(500, 'Simulated HackMD failure');
+    state.folderOrders[workspace] = body.order;
+    persist();
+    return new Response(null, { status: 204 });
+  }
+  if (method === 'GET' && path === '/folders') return json(state.folders.filter(item => (item.teamPath ?? null) === teamPath));
+  if (method === 'POST' && path === '/folders') {
+    const created = { id: `folder-${state.nextId++}`, name: body.name, parentId: body.parentFolderId ?? null, teamPath };
+    state.folders.push(created);
+    persist();
+    return json(created, { status: 201 });
+  }
+  const folder = state.folders.find(item => path === `/folders/${item.id}`);
+  if (!folder) return error(404, 'Folder not found');
+  if (method === 'PATCH') {
+    const delay = readFaults().delayPatchMs?.[folder.id];
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (typeof body.name === 'string') folder.name = body.name;
+    if ('parentFolderId' in body) folder.parentId = body.parentFolderId;
+    persist();
+    return json(folder);
+  }
+  if (method === 'DELETE') {
+    state.folders = state.folders.filter(item => item !== folder);
+    for (const item of [...state.notes, ...state.trash]) if (item.folderId === folder.id) item.folderId = null;
+    persist();
+    return new Response(null, { status: 204 });
+  }
+  return error(404, `The fake HackMD does not implement ${method} ${path}`);
+}
+
 async function handle(input, init) {
   const url = new URL(typeof input === 'string' ? input : input.url);
   const method = (init.method ?? 'GET').toUpperCase();
@@ -136,8 +184,9 @@ async function handle(input, init) {
 
   if (method === 'GET' && path === '/me') return json({ ...state.user, teams: state.teams ?? [] });
   if (method === 'GET' && path === '/teams') return json(state.teams ?? []);
-  if (method === 'GET' && (path === '/folders' || path === '/history' || path === '/trash')) return json([]);
-  if (method === 'GET' && path === '/folders/folder-order') return json({});
+  if (method === 'GET' && path === '/history') return json([]);
+  if (method === 'GET' && path === '/trash') return json(state.trash.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));
+  if (path.startsWith('/folders')) return handleFolders({ method, path, teamPath, body });
   if (method === 'GET' && path === '/notes') return json(state.notes.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));
 
   if (method === 'POST' && path === '/notes') {
@@ -148,6 +197,7 @@ async function handle(input, init) {
       tags: body?.tags ?? [],
       revision: 1,
       teamPath,
+      folderId: body?.parentFolderId ?? null,
     };
     state.notes.push(created);
     persist();
@@ -171,6 +221,7 @@ async function handle(input, init) {
     if (typeof body?.content === 'string') note.content = body.content;
     if (typeof body?.title === 'string') note.title = body.title;
     if (Array.isArray(body?.tags)) note.tags = body.tags;
+    if (body && 'parentFolderId' in body) note.folderId = body.parentFolderId;
     note.revision += 1;
     persist();
     // Like HackMD, accept the update without returning the note.

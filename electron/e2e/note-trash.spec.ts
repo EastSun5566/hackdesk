@@ -56,8 +56,9 @@ async function launchWithTrash() {
       return note ? { source: 'remote', data: { ...note } } : { source: 'error', error: 'HackMD could not find this note.' };
     });
     replace(channels.hackmdListTrash, () => trash.map((note) => ({ ...note })));
-    replace(channels.hackmdRestoreNotes, (_event, noteIds: string[]) => {
+    replace(channels.hackmdRestoreNotes, (event, noteIds: string[]) => {
       fixture.restoreRequests.push(noteIds);
+      event.sender.send(channels.hackmdDidChange, { workspace: null, lists: ['notes', 'trash'] });
       return Object.fromEntries(noteIds.map((noteId) => {
         if (fixture.failIds.includes(noteId)) return [noteId, { status: 'failure', reason: 'NOT_FOUND' }];
         const index = trash.findIndex((note) => note.id === noteId);

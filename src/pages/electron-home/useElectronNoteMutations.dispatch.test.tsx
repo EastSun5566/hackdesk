@@ -155,7 +155,6 @@ async function record<TVariables>(
   const { result } = renderHook(() => useElectronNoteMutations({
     api,
     scope: SCOPES[scope],
-    selectedNote: null,
     selectedParentFolderId,
     localVaultId: null,
     onSettingsSaved: vi.fn(),

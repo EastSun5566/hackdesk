@@ -4,7 +4,6 @@ import { getHackDeskAPI, type RestoreTrashResult, type TrashedNoteSummary } from
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 
-import { getWorkspaceQueryKey, historyQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 
 /** The most note ids one restore request carries. A larger selection is sent in batches. */
@@ -49,7 +48,7 @@ export function getRestoredIds(result: RestoreTrashResult) {
   return Object.entries(result).flatMap(([noteId, outcome]) => (outcome.status === 'success' ? [noteId] : []));
 }
 
-/** Restores notes and refreshes every list they come back to. */
+/** Restores notes. */
 export function useRestoreNotes(scope: WorkspaceScope) {
   const queryClient = useQueryClient();
   const teamPath = trashTeamPathForScope(scope);
@@ -60,7 +59,7 @@ export function useRestoreNotes(scope: WorkspaceScope) {
       const result: RestoreTrashResult = {};
       for (let start = 0; start < noteIds.length; start += RESTORE_BATCH_SIZE) {
         try {
-          Object.assign(result, await hackmd.restoreNotes(noteIds.slice(start, start + RESTORE_BATCH_SIZE)));
+          Object.assign(result, await hackmd.restoreNotes(noteIds.slice(start, start + RESTORE_BATCH_SIZE), teamPath ?? null));
         } catch (error) {
           if (start === 0) throw error;
           // Earlier batches went through, so report the rest as failed instead of losing those results.
@@ -78,14 +77,6 @@ export function useRestoreNotes(scope: WorkspaceScope) {
           listKey,
           (notes) => notes?.filter((note) => !restored.has(note.id)),
         );
-      }
-      if (scope.type === 'personal' || scope.type === 'team') {
-        void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-      }
-      void queryClient.invalidateQueries({ queryKey: historyQueryKey });
-      for (const noteId of restored) {
-        const noteTeamPath = scope.type === 'team' ? scope.teamPath : null;
-        void queryClient.invalidateQueries({ queryKey: ['electron', 'hackmd', 'note', noteTeamPath, noteId] });
       }
     },
   });

@@ -14,6 +14,7 @@ import type {
   HackDeskCloseRequest,
   HackDeskCommandPaletteCommand,
   HackDeskElectronAPI,
+  HackmdChange,
   HackmdRequestOptions,
   NewWindowInput,
   ThemeSurfaceInput,
@@ -166,7 +167,14 @@ const api: HackDeskElectronAPI = {
     listTrash: (teamPath: string | null, options?: HackmdRequestOptions) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTrash, teamPath, options)
     ),
-    restoreNotes: (noteIds: string[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdRestoreNotes, noteIds),
+    restoreNotes: (noteIds: string[], teamPath: string | null) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdRestoreNotes, noteIds, teamPath),
+    onDidChange: (callback: (change: HackmdChange) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, change: HackmdChange) => callback(change);
+      ipcRenderer.on(ELECTRON_CHANNELS.hackmdDidChange, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.hackmdDidChange, listener);
+      };
+    },
     listNoteComments: (noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListNoteComments, noteId, query, options)
     ),

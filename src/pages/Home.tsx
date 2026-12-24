@@ -535,7 +535,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     api,
     onSyncActivity: dispatchSyncActivity,
     scope,
-    selectedNote,
     selectedParentFolderId: selectedParentFolderIdForMutation,
     onSettingsSaved: () => overlayControls.close('settings'),
     onNoteCreated: (note) => {

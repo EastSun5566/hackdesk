@@ -294,6 +294,17 @@ export type TrashedNoteSummary = {
 export type RestoreTrashFailureReason = 'NOT_FOUND' | 'PERMISSION_DENIED' | 'INTERNAL_ERROR' | 'UNKNOWN';
 
 /** One outcome per requested note id. A batch restore can partly succeed. */
+/** A change made here to what a HackMD workspace holds. */
+export type HackmdChange = {
+  /** A team's path, or null for My Workspace. */
+  workspace: string | null;
+  /** The note as it is now, when it was made, renamed or moved. */
+  note?: DocumentSummary;
+  /** What has to be read again. */
+  lists?: ('notes' | 'folders' | 'trash')[];
+  noteIds?: string[];
+};
+
 export type RestoreTrashResult = Record<string, { status: 'success' } | { status: 'failure'; reason: RestoreTrashFailureReason }>;
 
 export type NoteVersionsQuery = {
@@ -649,7 +660,7 @@ export type HackDeskElectronAPI = {
     deleteNote: (noteId: string) => Promise<void>;
     restoreNote: (noteId: string) => Promise<void>;
     listTrash: (teamPath: string | null, options?: HackmdRequestOptions) => Promise<TrashedNoteSummary[]>;
-    restoreNotes: (noteIds: string[]) => Promise<RestoreTrashResult>;
+    restoreNotes: (noteIds: string[], teamPath: string | null) => Promise<RestoreTrashResult>;
     listNoteComments: (noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => Promise<NoteCommentPage>;
     setNoteCommentResolved: (noteId: string, commentId: string, resolved: boolean) => Promise<NoteCommentResolutionResult>;
     deleteTeamNote: (teamPath: string, noteId: string) => Promise<void>;
@@ -664,6 +675,11 @@ export type HackDeskElectronAPI = {
       target: NoteVersionRef,
       options?: HackmdRequestOptions,
     ) => Promise<{ unifiedDiff: string }>;
+    /**
+     * Tells of every change made here to what a HackMD workspace holds, in any window. Saved text comes with
+     * `unsavedNotes` instead. Optional for renderer hot reloads against an older preload.
+     */
+    onDidChange?: (callback: (change: HackmdChange) => void) => () => void;
   };
   /** Optional for renderer hot reloads against an older preload. */
   ai?: {

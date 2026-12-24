@@ -59,6 +59,7 @@ export const ELECTRON_CHANNELS = {
   hackmdRestoreNote: 'hackmd:restore-note',
   hackmdListTrash: 'hackmd:list-trash',
   hackmdRestoreNotes: 'hackmd:restore-notes',
+  hackmdDidChange: 'hackmd:did-change',
   hackmdListNoteComments: 'hackmd:list-note-comments',
   hackmdSetNoteCommentResolved: 'hackmd:set-note-comment-resolved',
   hackmdDeleteTeamNote: 'hackmd:delete-team-note',

@@ -15,7 +15,6 @@ import type { NoteDocumentDraft } from './note-workspace';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { getFolderOrderQueryKey, getFoldersQueryKey, getWorkspaceQueryKey } from './repository';
-import { trashKeys } from './useTrash';
 import { defaultSettings } from '@/lib/settings';
 
 vi.mock('@/components/ui/toast', () => ({
@@ -109,7 +108,6 @@ function createOptions({
   return {
     api,
     scope,
-    selectedNote: null,
     selectedParentFolderId,
     localVaultId: null as string | null,
     onSettingsSaved: vi.fn(),
@@ -239,44 +237,23 @@ describe('useElectronNoteMutations delete undo', () => {
       deleteTeamNote: vi.fn(async () => undefined),
       restoreNote: vi.fn(async () => undefined),
     } } as unknown as HackDeskElectronAPI;
-    const { queryClient, Wrapper } = createWrapper();
+    const { Wrapper } = createWrapper();
     const { result } = renderHook(useElectronNoteMutations, { initialProps: createOptions({ api, scope }), wrapper: Wrapper });
     act(() => result.current.deleteNoteMutation.mutate(note));
-    return { api, queryClient };
+    return { api };
   }
 
   it('restores a deleted personal note from the toast', async () => {
     const scope: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
-    const { api, queryClient } = setup(scope, createDocument({ title: 'Plan' }));
+    const { api } = setup(scope, createDocument({ title: 'Plan' }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Note deleted.', expect.objectContaining({
       action: expect.objectContaining({ label: 'Undo' }),
     })));
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-
     const options = vi.mocked(toast.success).mock.calls[0][1]!;
     act(() => options.action!.onClick());
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Restored “Plan”.'));
     expect(api.hackmd.restoreNote).toHaveBeenCalledWith('note-1');
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: getWorkspaceQueryKey(scope) });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['electron', 'hackmd', 'note', null, 'note-1'] });
-  });
-
-  it('refreshes the trash after deleting and after undoing a personal note delete', async () => {
-    const { Wrapper, queryClient } = createWrapper();
-    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
-    const api = { hackmd: { deleteNote: vi.fn(async () => undefined), restoreNote: vi.fn(async () => undefined) } } as unknown as HackDeskElectronAPI;
-    const { result } = renderHook(useElectronNoteMutations, {
-      initialProps: createOptions({ api, scope: { type: 'personal', label: 'My Workspace' } }),
-      wrapper: Wrapper,
-    });
-
-    act(() => result.current.deleteNoteMutation.mutate(createDocument({ title: 'Plan' })));
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: trashKeys.list }));
-    invalidate.mockClear();
-    const options = vi.mocked(toast.success).mock.calls[0][1]!;
-    act(() => options.action!.onClick());
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: trashKeys.list }));
   });
 
   it('offers no undo for team notes', async () => {
@@ -518,7 +495,7 @@ describe('mutation workspace ownership', () => {
     expect(origin.onNoteCreated).not.toHaveBeenCalled();
   });
 
-  it('keeps both steps of a delayed folder move and invalidation in Team A', async () => {
+  it('keeps both steps of a delayed folder move in Team A', async () => {
     const pending = Promise.withResolvers<void>();
     const api = { hackmd: {
       updateTeamFolder: vi.fn(() => pending.promise), updateTeamFolderOrder: vi.fn(async () => ({})),
@@ -536,12 +513,9 @@ describe('mutation workspace ownership', () => {
     expect(queryClient.getQueryData<RepositoryValue<FolderPathSummary[]>>(getFoldersQueryKey(scope))?.data?.[0]?.parentId).toBe('parent');
     expect(queryClient.getQueryData(getFolderOrderQueryKey(scope))).toEqual({ source: 'remote', data: { parent: ['folder'] } });
     const destination: WorkspaceScope = { type: 'team', label: 'B', teamPath: 'b' };
-    queryClient.setQueryData(getFoldersQueryKey(destination), []);
     rerender(createOptions({ api, scope: destination }));
     await act(async () => { pending.resolve(); });
     await waitFor(() => expect(api.hackmd.updateTeamFolderOrder).toHaveBeenCalledWith('a', { parent: ['folder'] }));
-    expect(queryClient.getQueryState(getFoldersQueryKey(scope))?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(getFoldersQueryKey(destination))?.isInvalidated).toBe(false);
   });
 
   it('rolls back an optimistic folder move when the request fails', async () => {
@@ -613,8 +587,6 @@ describe('mutation workspace ownership', () => {
     const destination = createOptions({ api, scope: { type: 'team', label: 'Team B', teamPath: 'team-b' } });
     const { queryClient, Wrapper } = createWrapper();
     const { result, rerender } = renderHook(useElectronNoteMutations, { initialProps: origin, wrapper: Wrapper });
-    queryClient.setQueryData(getFoldersQueryKey(scope), []);
-    queryClient.setQueryData(getFoldersQueryKey(destination.scope), []);
     act(() => {
       result.current.createNoteMutation.mutate('A');
       result.current.updateNoteMutation.mutate({ note, input: { title: 'Saved' } });
@@ -638,8 +610,5 @@ describe('mutation workspace ownership', () => {
     expect(destination.onFolderCreated).not.toHaveBeenCalled();
     expect(queryClient.getQueryData(getWorkspaceQueryKey(scope))).toEqual({ source: 'remote' as const, data: [note] });
     expect(queryClient.getQueryData(getWorkspaceQueryKey(destination.scope))).toBeUndefined();
-    // Folder invalidation must target A, even if B is now active.
-    expect(queryClient.getQueryState(getFoldersQueryKey(scope))?.isInvalidated).toBe(true);
-    expect(queryClient.getQueryState(getFoldersQueryKey(destination.scope))?.isInvalidated).toBe(false);
   });
 });
