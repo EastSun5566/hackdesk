@@ -593,7 +593,7 @@ describe its current behaviour and fail when the behaviour is removed.
    1. The core opens and saves notes through one provider interface, then lists and changes workspaces through it. The
       window asks what a workspace can do.
    2. A note is named by its provider, workspace and id, with a migration for the tabs and unsaved text on the user's machine.
-   3. `hd.resources`, tried with a third provider before the built-in ones move.
+   3. `hd.resources`, tried with a third provider, GitHub gists, before the built-in ones move.
    4. `hackdesk.vault`, then `hackdesk.hackmd`, move to `plugins/`.
 6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
    outside plugins.
