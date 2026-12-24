@@ -926,6 +926,7 @@ describe('registerIpcHandlers', () => {
   });
 
   it('lists the trash and bounds a batch restore before calling HackMD', () => {
+    hackmdServiceMock.restoreNotes.mockResolvedValueOnce({});
     registerIpcHandlers(windowManager);
     const list = ipcHandlers.get(ELECTRON_CHANNELS.hackmdListTrash);
     const restore = ipcHandlers.get(ELECTRON_CHANNELS.hackmdRestoreNotes);
