@@ -9,7 +9,6 @@ import type {
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import type { EditorMode } from '@/lib/settings';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { copyNoteContentText } from './useDocumentCommands';
 import { isBlankNoteTab, isDraftNoteTab, type DraftOpenNoteTab, type OpenNoteTab } from './note-workspace';
 import type { BookSession } from './useBookSession';
@@ -288,11 +287,7 @@ export function useWorkbenchActionHandlers({
       book.openChapter((position.chapterIndex ?? -1) + step);
     },
     showNoteVersions: () => {
-      if (!selectedDocument || selectedDocument.teamPath === LOCAL_VAULT_TEAM_PATH) {
-        toast.info('Version history is only available for HackMD notes.');
-        return;
-      }
-      overlayControls.set('versions', true);
+      if (selectedDocument) overlayControls.set('versions', true);
     },
     refreshWorkspace,
     showTrash: () => overlayControls.set('trash', true),
@@ -356,11 +351,7 @@ export function useWorkbenchActionHandlers({
       if (selectedDocument) void copyNoteContentText(api, documentContent);
     },
     noteSettings: () => {
-      if (!selectedDocument || selectedDocument.teamPath === LOCAL_VAULT_TEAM_PATH) {
-        toast.info('Note settings are only available for HackMD notes.');
-        return;
-      }
-      overlayControls.set('noteMetadata', true);
+      if (selectedDocument) overlayControls.set('noteMetadata', true);
     },
     shareNote: openShare,
     moveTab: (step) => {

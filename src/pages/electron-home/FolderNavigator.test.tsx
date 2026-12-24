@@ -647,8 +647,13 @@ describe('FolderNavigator', () => {
     expect(overlayStore.getState().history).toBe(true);
   });
 
-  it('does not show History in a local vault', () => {
-    renderFolderNavigator({ scope: { type: 'local', label: 'Notes' } });
+  it('shows History and Trash only where a workspace has them', () => {
+    const scope = { type: 'local', label: 'Notes' } as const;
+    const { unmount } = renderFolderNavigator({ scope });
+    expect(screen.queryByTestId('sidebar-destinations')).not.toBeInTheDocument();
+    unmount();
+    renderFolderNavigator({ scope, trash: { onOpenNote: vi.fn(), scope } });
+    expect(screen.getByTestId('sidebar-trash-row')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'History' })).not.toBeInTheDocument();
   });
 

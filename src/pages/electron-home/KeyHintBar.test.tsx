@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getFeatures } from '@/core/providers/features';
 import { registerEditor } from '@/core/editors';
 import type { ElectronActionContext } from '@/lib/electron-actions';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
@@ -11,7 +12,7 @@ import { createFakeEditor } from '@/test/fake-editor';
 import { KeyHintBar } from './KeyHintBar';
 
 const actionContext = {
-  canCreate: true, hasToken: true, scopeType: 'personal', selectedNoteId: 'note-1', noteDirty: false,
+  workspaceProblem: null, workspaceFeatures: getFeatures('hackmd'), noteFeatures: getFeatures('hackmd'), selectedNoteId: 'note-1', noteDirty: false,
   openTabCount: 1, paneCount: 1, activePaneTabCount: 1, activePaneTabsToLeftCount: 0, activePaneTabsToRightCount: 0,
   selectedFolderId: null, canModifySelectedFolder: false, inspectorCollapsed: true, navigatorCollapsed: false,
 } as unknown as ElectronActionContext;

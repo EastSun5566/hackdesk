@@ -156,7 +156,8 @@ gets one when its workspace opens.
 A workspace is a list of notes and folders that a provider gives: My Workspace, a team, a Local Vault folder. The sidebar
 shows every one in the same tree, which the core owns with its search, drag and drop, renaming and keys. So a provider
 draws nothing, and what it can't do, such as moving a note, isn't offered. The window asks what a workspace can do, never
-which one it is.
+which one it is. A provider lists what it has besides notes and folders, such as `history`, `versions` or `sharing`. The
+list is data, so the window needn't wait for the provider to run.
 
 ### Views and tabs
 

@@ -1,5 +1,6 @@
 import { BUILT_IN_MANIFESTS } from '@/core/built-in-manifests';
 import type { PluginIconName, PluginManifest } from '@/core/plugin-manifest';
+import type { ProviderFeature } from '@/core/providers/features';
 
 import type { ElectronActionId, PluginCommandId } from './electron-api';
 import {
@@ -16,10 +17,12 @@ export type ElectronActionScope = 'global' | 'workspace' | 'navigator' | 'editor
 
 export type ElectronActionContext = {
   editorMode: EditorMode;
-  hasToken: boolean;
-  canCreate: boolean;
+  /** Why the open workspace can't be used now, such as before HackMD is connected. */
+  workspaceProblem: string | null;
+  workspaceFeatures: readonly ProviderFeature[];
+  /** Of the place that keeps the selected note. */
+  noteFeatures: readonly ProviderFeature[];
   canStartDraft?: boolean;
-  scopeType: 'local' | 'personal' | 'team';
   selectedFolderId: string | null;
   canModifySelectedFolder: boolean;
   selectedNoteId: string | null;
@@ -71,17 +74,24 @@ export type ElectronActionDefinition = {
   getDisabledReason?: (context: ElectronActionContext) => string | null;
 };
 
-function requireHackmd(context: ElectronActionContext) {
-  return context.hasToken ? null : 'Connect HackMD in Settings first.';
+const NOT_AVAILABLE = 'Not available in this workspace.';
+
+function requireWorkspace(context: ElectronActionContext) {
+  return context.workspaceProblem;
 }
 
-function requireWritableWorkspace(context: ElectronActionContext) {
-  if (context.scopeType !== 'local' && !context.hasToken) {
-    return 'Connect HackMD in Settings first.';
-  }
+const requireWorkspaceFeature = (feature: ProviderFeature) => (context: ElectronActionContext) => (
+  context.workspaceFeatures.includes(feature) ? requireWorkspace(context) : NOT_AVAILABLE
+);
 
-  return context.canCreate ? null : 'Local Vault is not open.';
-}
+const requireNoteFeature = (feature: ProviderFeature) => (context: ElectronActionContext) => (
+  requireSelectedNote(context) ?? (context.noteFeatures.includes(feature) ? null : NOT_AVAILABLE)
+);
+
+/** For what is read from, or changed in, the place that keeps the note. */
+const requireNoteFeatureOnline = (feature: ProviderFeature) => (context: ElectronActionContext) => (
+  requireNoteFeature(feature)(context) ?? requireWorkspace(context)
+);
 
 function requireSelectedFolder(context: ElectronActionContext) {
   if (!context.canModifySelectedFolder) {
@@ -95,19 +105,8 @@ function requireSelectedNote(context: ElectronActionContext) {
   return context.selectedNoteId ? null : 'Select a note first.';
 }
 
-function requireHackmdNote(context: ElectronActionContext) {
-  if (!context.selectedNoteId) return 'Select a note first.';
-  if (context.scopeType === 'local') return 'Version history is only available for HackMD notes.';
-  return requireHackmd(context);
-}
-
-function requireLocalNote(context: ElectronActionContext) {
-  if (!context.selectedNoteId) return 'Select a note first.';
-  return context.scopeType === 'local' ? null : 'Only Local Vault notes are files on this computer.';
-}
-
 function requireMovableNote(context: ElectronActionContext) {
-  return requireSelectedNote(context) ?? requireWritableWorkspace(context);
+  return requireSelectedNote(context) ?? requireWorkspace(context);
 }
 
 function requireBook(context: ElectronActionContext) {
@@ -274,7 +273,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+n',
     shortcut: '⌘N',
     menuAccelerator: 'Command+N',
-    getDisabledReason: context => context.canStartDraft ? null : requireWritableWorkspace(context),
+    getDisabledReason: context => context.canStartDraft ? null : requireWorkspace(context),
   },
   {
     id: 'new-folder',
@@ -286,7 +285,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+shift+n',
     shortcut: '⇧⌘N',
     menuAccelerator: 'Shift+CmdOrCtrl+N',
-    getDisabledReason: requireWritableWorkspace,
+    getDisabledReason: requireWorkspace,
   },
   {
     id: 'rename-folder',
@@ -391,7 +390,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+o',
     shortcut: '⌘O',
     menuAccelerator: 'CmdOrCtrl+O',
-    getDisabledReason: requireWritableWorkspace,
+    getDisabledReason: requireWorkspace,
   },
   {
     id: 'open-note-web-editor',
@@ -400,7 +399,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['hackmd', 'browser', 'edit'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireSelectedNote,
+    getDisabledReason: requireNoteFeature('webLinks'),
   },
   {
     id: 'show-note-versions',
@@ -409,7 +408,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['history', 'versions', 'revisions', 'restore', 'diff', 'compare'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireHackmdNote,
+    getDisabledReason: requireNoteFeatureOnline('versions'),
   },
   {
     id: 'new-note-from-template',
@@ -418,7 +417,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['template', 'create', 'new', 'note', 'boilerplate'],
     category: 'note',
     scope: 'navigator',
-    getDisabledReason: requireWritableWorkspace,
+    getDisabledReason: requireWorkspace,
   },
   {
     id: 'save-as-template',
@@ -427,7 +426,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['template', 'save', 'copy', 'reuse'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: (context) => requireSelectedNote(context) ?? requireWritableWorkspace(context),
+    getDisabledReason: (context) => requireSelectedNote(context) ?? requireWorkspace(context),
   },
   {
     id: 'open-as-book',
@@ -481,7 +480,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['finder', 'explorer', 'file', 'folder', 'show', 'local'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireLocalNote,
+    getDisabledReason: requireNoteFeature('files'),
   },
   {
     id: 'copy-note-link',
@@ -490,7 +489,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['copy', 'link', 'url', 'hackmd'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireSelectedNote,
+    getDisabledReason: requireNoteFeature('webLinks'),
   },
   {
     id: 'copy-markdown-link',
@@ -499,7 +498,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['copy', 'markdown', 'link', 'reference'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireSelectedNote,
+    getDisabledReason: requireNoteFeature('webLinks'),
   },
   {
     id: 'copy-note-content',
@@ -517,10 +516,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['settings', 'metadata', 'tags', 'description', 'folder', 'info', 'properties'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: (context) => {
-      if (!context.selectedNoteId) return 'Select a note first.';
-      return context.scopeType === 'local' ? 'Note settings are only available for HackMD notes.' : requireHackmd(context);
-    },
+    getDisabledReason: requireNoteFeatureOnline('noteSettings'),
   },
   {
     id: 'share-note',
@@ -529,10 +525,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['share', 'access', 'permission', 'publish', 'permalink'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: (context) => {
-      if (!context.selectedNoteId) return 'Select a note first.';
-      return context.scopeType === 'local' ? 'Sharing is only available for HackMD notes.' : requireHackmd(context);
-    },
+    getDisabledReason: requireNoteFeatureOnline('sharing'),
   },
   {
     id: 'toggle-book-contents',
@@ -897,7 +890,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+shift+r',
     shortcut: '⇧⌘R',
     menuAccelerator: 'Shift+CmdOrCtrl+R',
-    getDisabledReason: requireHackmd,
+    getDisabledReason: requireWorkspace,
   },
   {
     id: 'search-notes',
@@ -949,7 +942,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['recent', 'activity', 'visited'],
     category: 'navigation',
     scope: 'workspace',
-    getDisabledReason: requireHackmd,
+    getDisabledReason: requireWorkspaceFeature('history'),
   },
   {
     id: 'show-trash',
@@ -958,7 +951,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['deleted', 'restore', 'recover', 'bin', 'undelete'],
     category: 'navigation',
     scope: 'workspace',
-    getDisabledReason: requireHackmd,
+    getDisabledReason: requireWorkspaceFeature('trash'),
   },
   {
     id: 'change-local-vault',

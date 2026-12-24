@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { workspaceHas } from '@/core/providers/features';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { readComparisonSource } from './read-comparison-source';
 import type { NoteFinderState } from '@/lib/electron-note-finder';
@@ -429,7 +430,7 @@ export function useHomeWorkspaceProps({
       },
       emptyState: homeStatus.emptyState,
       status: homeStatus.navigatorStatus,
-      trash: settings?.hasHackmdApiToken && (displayScope.type === 'personal' || displayScope.type === 'team') ? {
+      trash: settings?.hasHackmdApiToken && workspaceHas(displayScope, 'trash') ? {
         onOpenNote: actions.openTrashNote,
         scope: displayScope,
       } : undefined,

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 
+import type { ProviderFeature } from '@/core/providers/features';
 import { Button } from '@/components/ui/button';
 import { TooltipContent, TooltipRoot, TooltipTrigger } from '@/components/ui/tooltip';
 import type { NotePermissionRole } from '@/lib/electron-api';
@@ -232,7 +233,7 @@ export function NoteViewOptionsMenu({
   className,
   tabIndex,
   treeControl = false,
-  showLocalOptions = false,
+  features,
 }: {
   state: NoteFinderState;
   selectedFolderId: string | null;
@@ -244,15 +245,15 @@ export function NoteViewOptionsMenu({
   tabIndex?: number;
   /** On a tree row: the tree's arrow keys leave it alone, like the row's other controls. */
   treeControl?: boolean;
-  showLocalOptions?: boolean;
+  /** What the workspace has, which decides the options. */
+  features: readonly ProviderFeature[];
 }) {
   const showHidden = useShowHiddenFiles();
   const tagGroupingEnabled = useTagGroupingEnabled();
   const tagGroupOrder = useTagGroupOrder();
   // Grouping changes how the tree's root notes read, not what the finder lists, so the option
   // lives on the tree's menu alone. It's on by default, so only turning it off counts as a changed view.
-  // Local folders have no HackMD tags, so they get no grouping options.
-  const tagGroupingAvailable = treeControl && !showLocalOptions;
+  const tagGroupingAvailable = treeControl && features.includes('noteSettings');
   const viewOptionCount = getViewOptionCount(state) + (tagGroupingAvailable && !tagGroupingEnabled ? 1 : 0);
   const currentFolderDisabled = !selectedFolderId;
   const updateState = (patch: Partial<NoteFinderState>) => onChange({ ...state, ...patch });
@@ -292,9 +293,9 @@ export function NoteViewOptionsMenu({
         <TooltipContent side="bottom">{viewOptionCount ? `View options · ${viewOptionCount} changed` : 'View options'}</TooltipContent>
       </TooltipRoot>
       <DropdownMenuContent align="end" className="max-h-96 min-w-56 overflow-auto">
-        {showLocalOptions ? <>
+        {features.includes('files') ? <>
           <DropdownMenuLabel>Folders</DropdownMenuLabel>
-          {showLocalOptions ? <DropdownMenuCheckboxItem checked={showHidden} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => setShowHiddenFiles(checked === true)}>Show hidden files and folders</DropdownMenuCheckboxItem> : null}
+          <DropdownMenuCheckboxItem checked={showHidden} onSelect={(event) => event.preventDefault()} onCheckedChange={(checked) => setShowHiddenFiles(checked === true)}>Show hidden files and folders</DropdownMenuCheckboxItem>
           <DropdownMenuSeparator />
         </> : null}
         {tagGroupingAvailable ? (
@@ -336,8 +337,7 @@ export function NoteViewOptionsMenu({
             {SORT_LABELS[sortMode]}
           </DropdownMenuItem>
         ))}
-        {/* Local files have no HackMD sharing, so local folders get no permission filters. */}
-        {showLocalOptions ? null : (
+        {features.includes('sharing') ? (
           <>
             <DropdownMenuSeparator />
             <DropdownMenuLabel>Read Permission</DropdownMenuLabel>
@@ -364,7 +364,7 @@ export function NoteViewOptionsMenu({
               </DropdownMenuCheckboxItem>
             ))}
           </>
-        )}
+        ) : null}
         {tags.length ? (
           <>
             <DropdownMenuSeparator />

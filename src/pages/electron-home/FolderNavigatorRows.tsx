@@ -29,6 +29,7 @@ import { useDndContext, useDndMonitor, useDraggable, useDroppable } from '@dnd-k
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
+import { noteHas } from '@/core/providers/features';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -49,7 +50,6 @@ import { NoteSummaryCard } from './NoteSummaryCard';
 import { COLLAPSE_ICON_CLASS, FOCUS_RING_INSET_CLASS, formatCompactDate, formatDate } from './ui';
 import { buildFolderContentDropId, isRootFolderDropTarget, parseFolderContentDropId, ROOT_FOLDER_DROP_ID } from '@/lib/hackmd-folder-dnd';
 import { FolderGlyph } from './FolderNavigatorGlyph';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { countVisibleTreeRows, LazyTreeChildren } from './LazyTreeChildren';
 import { useRowOverlays } from './row-overlays';
 import { readStringArrayStorage, writeStringArrayStorage } from './ui-preferences';
@@ -325,7 +325,8 @@ function NoteRowView({
     compact ? '' : entry.folderLabel,
     entry.note.tags.slice(0, 2).join(', '),
   ].filter(Boolean).join(' · ');
-  const isLocalNote = entry.note.teamPath === LOCAL_VAULT_TEAM_PATH;
+  const isFile = noteHas(entry.note, 'files');
+  const hasWebLinks = noteHas(entry.note, 'webLinks');
   const rowId = `note:${entry.note.id}`;
   const [dragArmed, setDragArmed] = useState(false);
   const rowDrag: RowDragStart = useRef({ start: null, pending: null });
@@ -337,7 +338,7 @@ function NoteRowView({
   const overlayRef = useRowOverlays(
     () => (
       <>
-        {isLocalNote ? null : (
+        {hasWebLinks ? (
           <>
             <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onOpen(entry.note))}>
               <FileText aria-hidden="true" className="h-4 w-4" />
@@ -352,15 +353,15 @@ function NoteRowView({
               Copy Markdown Link
             </ContextMenuItem>
           </>
-        )}
+        ) : null}
         {operations.copyNoteContent ? (
           <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyNoteContent?.(entry.note))}>
             <ClipboardCopy aria-hidden="true" className="h-4 w-4" />
             Copy Content
           </ContextMenuItem>
         ) : null}
-        {isLocalNote && !operations.copyNoteContent ? null : <ContextMenuSeparator />}
-        {isLocalNote && onRevealInFinder ? (
+        {hasWebLinks || operations.copyNoteContent ? <ContextMenuSeparator /> : null}
+        {isFile && onRevealInFinder ? (
           <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRevealInFinder(entry.note))}>
             <FolderOpen aria-hidden="true" className="h-4 w-4" />
             Reveal in Finder
@@ -394,7 +395,7 @@ function NoteRowView({
         ) : (
           <ContextMenuItem destructive onSelect={() => runAfterMenuClose(rowId, () => onDelete(entry.note))}>
             <Trash2 aria-hidden="true" className="h-4 w-4" />
-            {isLocalNote ? 'Move to Trash' : 'Delete'}
+            {isFile ? 'Move to Trash' : 'Delete'}
           </ContextMenuItem>
         )}
       </>

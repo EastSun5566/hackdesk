@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { RenameNoteDialog } from './RenameNoteDialog';
 
 function setup(overrides: Partial<Parameters<typeof RenameNoteDialog>[0]> = {}) {
-  const props = { open: true, title: 'Roadmap', isSaving: false, localVault: false, onOpenChange: vi.fn(), onRename: vi.fn(), ...overrides };
+  const props = { open: true, title: 'Roadmap', isSaving: false, isFile: false, onOpenChange: vi.fn(), onRename: vi.fn(), ...overrides };
   const view = render(<RenameNoteDialog {...props} />);
   return { ...props, view };
 }
@@ -30,15 +30,15 @@ describe('RenameNoteDialog', () => {
   });
 
   it('says a Local Vault file takes the new name', () => {
-    setup({ localVault: true });
+    setup({ isFile: true });
     expect(screen.getByText('Renames the Markdown file.')).toBeInTheDocument();
   });
 
   it('starts over from the note title each time it opens', () => {
     const { view, onOpenChange, onRename } = setup();
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Abandoned' } });
-    view.rerender(<RenameNoteDialog open={false} title="Roadmap" isSaving={false} localVault={false} onOpenChange={onOpenChange} onRename={onRename} />);
-    view.rerender(<RenameNoteDialog open title="Roadmap" isSaving={false} localVault={false} onOpenChange={onOpenChange} onRename={onRename} />);
+    view.rerender(<RenameNoteDialog open={false} title="Roadmap" isSaving={false} isFile={false} onOpenChange={onOpenChange} onRename={onRename} />);
+    view.rerender(<RenameNoteDialog open title="Roadmap" isSaving={false} isFile={false} onOpenChange={onOpenChange} onRename={onRename} />);
     expect(screen.getByLabelText('Title')).toHaveValue('Roadmap');
   });
 });

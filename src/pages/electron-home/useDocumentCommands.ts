@@ -92,11 +92,6 @@ export function useDocumentCommands({
       return;
     }
 
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
-      toast.info('Local notes are already open in HackDesk.');
-      return;
-    }
-
     trackRecentNote(note);
     void Promise.resolve(api.shell.openHackmdEditor(toOpenHackmdEditorInput(note))).catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to open HackMD editor.');
@@ -114,22 +109,12 @@ export function useDocumentCommands({
   }, [api]);
 
   const handleCopyNoteLink = useCallback((note: NoteSummary) => {
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
-      toast.info('Local notes do not have a HackMD link yet.');
-      return;
-    }
-
     void writeClipboardText(api, getHackmdNoteUrl(note))
       .then(() => toast.success('Link copied.'))
       .catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to copy link.'));
   }, [api]);
 
   const handleCopyNoteMarkdownLink = useCallback((note: NoteSummary) => {
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
-      toast.info('Local notes do not have a HackMD link yet.');
-      return;
-    }
-
     void writeClipboardText(api, getMarkdownNoteLink(note))
       .then(() => toast.success('Markdown link copied.'))
       .catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to copy markdown link.'));

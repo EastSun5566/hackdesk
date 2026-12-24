@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { getFeatures } from '@/core/providers/features';
 import {
   APP_ACTIONS,
   getElectronActions,
@@ -22,11 +23,14 @@ import { shortcutConfigsOverlap } from './keyboard-shortcuts';
 import { BUILT_IN_MANIFESTS } from '@/core/built-in-manifests';
 import { parsePluginManifest } from '@/core/plugin-manifest';
 
+const DISCONNECTED = 'Connect HackMD in Settings first.';
+const vault = { workspaceFeatures: getFeatures('vault'), noteFeatures: getFeatures('vault') };
+
 const baseContext: ElectronActionContext = {
   editorMode: 'standard',
-  hasToken: true,
-  canCreate: true,
-  scopeType: 'personal',
+  workspaceProblem: null,
+  workspaceFeatures: getFeatures('hackmd'),
+  noteFeatures: getFeatures('hackmd'),
   selectedFolderId: 'folder-1',
   canModifySelectedFolder: true,
   selectedNoteId: 'note-1',
@@ -51,7 +55,7 @@ const baseContext: ElectronActionContext = {
 
 describe('electron action registry', () => {
   it('keeps Local Vault Finder available without a HackMD token', () => {
-    expect(getActionDisabledReason(getElectronAction('search-notes'), { ...baseContext, hasToken: false, scopeType: 'local' })).toBeNull();
+    expect(getActionDisabledReason(getElectronAction('search-notes'), { ...baseContext, ...vault, workspaceProblem: 'Local Vault is not open.' })).toBeNull();
   });
 
   it('lists a plugin command with what its plugin.json says', () => {
@@ -323,13 +327,12 @@ describe('electron action registry', () => {
     ]));
   });
 
-  it('offers version history only for a selected HackMD note', () => {
+  it('offers version history only for a selected note, once HackMD is connected', () => {
     const action = getElectronAction('show-note-versions');
 
     expect(getActionDisabledReason(action, baseContext)).toBeNull();
     expect(getActionDisabledReason(action, { ...baseContext, selectedNoteId: null })).toBe('Select a note first.');
-    expect(getActionDisabledReason(action, { ...baseContext, scopeType: 'local' })).toBe('Version history is only available for HackMD notes.');
-    expect(getActionDisabledReason(action, { ...baseContext, hasToken: false })).toBe('Connect HackMD in Settings first.');
+    expect(getActionDisabledReason(action, { ...baseContext, workspaceProblem: DISCONNECTED })).toBe(DISCONNECTED);
   });
 
   it('offers the trash only with HackMD connected, next to History in the View menu', () => {
@@ -338,9 +341,23 @@ describe('electron action registry', () => {
       .flatMap((item) => item.type === 'action' ? [item.actionId] : []) ?? [];
 
     expect(action.category).toBe('navigation');
-    expect(getActionDisabledReason(action, { ...baseContext, scopeType: 'local', selectedNoteId: null })).toBeNull();
-    expect(getActionDisabledReason(action, { ...baseContext, hasToken: false })).toBe('Connect HackMD in Settings first.');
+    expect(getActionDisabledReason(action, { ...baseContext, workspaceProblem: DISCONNECTED })).toBe(DISCONNECTED);
     expect(viewActionIds.indexOf('show-trash')).toBe(viewActionIds.indexOf('go-history') + 1);
+  });
+
+  it('offers a command only where the workspace, or the place that keeps the note, has what it needs', () => {
+    const unavailable = (context: Partial<ElectronActionContext>) => APP_ACTIONS
+      .filter((action) => getActionDisabledReason(action, { ...baseContext, ...context }) === 'Not available in this workspace.')
+      .map(({ id }) => id);
+    const ofNotes = ['open-note-web-editor', 'show-note-versions', 'copy-note-link', 'copy-markdown-link', 'note-settings', 'share-note'];
+    const ofWorkspaces = ['go-history', 'show-trash'];
+    expect(unavailable({})).toEqual(['reveal-note-in-finder']);
+    expect(new Set(unavailable(vault))).toEqual(new Set([...ofNotes, ...ofWorkspaces]));
+    // The note decides, not the workspace on screen.
+    expect(new Set(unavailable({ noteFeatures: vault.noteFeatures }))).toEqual(new Set(ofNotes));
+    expect(new Set(unavailable({ workspaceFeatures: vault.workspaceFeatures }))).toEqual(new Set(['reveal-note-in-finder', ...ofWorkspaces]));
+    // One of a plugin, say, with nothing but notes and folders.
+    expect(new Set(unavailable({ workspaceFeatures: [], noteFeatures: [] }))).toEqual(new Set(['reveal-note-in-finder', ...ofNotes, ...ofWorkspaces]));
   });
 
   it('explains when note, tab, book and vault actions do not apply', () => {
@@ -348,10 +365,10 @@ describe('electron action registry', () => {
       getActionDisabledReason(getElectronAction(id), { ...baseContext, ...context })
     );
 
-    expect(reason('reveal-note-in-finder')).toBe('Only Local Vault notes are files on this computer.');
-    expect(reason('reveal-note-in-finder', { scopeType: 'local' })).toBeNull();
-    expect(reason('share-note', { scopeType: 'local' })).toBe('Sharing is only available for HackMD notes.');
-    expect(reason('move-note-to-folder', { scopeType: 'local', canCreate: false })).toBe('Local Vault is not open.');
+    expect(reason('reveal-note-in-finder', { selectedNoteId: null })).toBe('Select a note first.');
+    expect(reason('move-note-to-folder', { workspaceProblem: 'Local Vault is not open.' })).toBe('Local Vault is not open.');
+    expect(reason('share-note', { workspaceProblem: DISCONNECTED })).toBe(DISCONNECTED);
+    expect(reason('copy-note-link', { workspaceProblem: DISCONNECTED })).toBeNull();
     expect(reason('duplicate-note', { selectedNoteId: null })).toBe('Select a note first.');
     expect(reason('rename-note')).toBeNull();
     expect(reason('rename-note', { selectedNoteId: null })).toBe('Save the draft first; its first line becomes the title.');
@@ -384,13 +401,11 @@ describe('electron action registry', () => {
     })).toBe('Select a folder first.');
     expect(getActionDisabledReason(getElectronAction('new-note'), {
       ...baseContext,
-      hasToken: false,
-      canCreate: false,
+      workspaceProblem: DISCONNECTED,
     })).toBe('Connect HackMD in Settings first.');
     expect(getActionDisabledReason(getElectronAction('import-markdown-note'), {
       ...baseContext,
-      scopeType: 'local',
-      canCreate: false,
+      workspaceProblem: 'Local Vault is not open.',
     })).toBe('Local Vault is not open.');
     expect(getActionDisabledReason(getElectronAction('hackdesk.export.markdown'), {
       ...baseContext,
