@@ -172,6 +172,41 @@ test('the plugin in the docs opens and changes gists', async ({ hackdesk }) => {
   await expect.poll(async () => (await gh.read()).map(({ id, files }) => [id, Object.keys(files)])).toEqual([['plan', ['run.js']], ['code', ['only.js']]]);
 });
 
+test('the plugin in the docs leaves the other Markdown files of a gist alone', async ({ hackdesk }) => {
+  const gh = await installGh([makeGist('two', { 'First.md': '# First', 'Second.md': '# Second' })]);
+  const desk = await hackdesk({ vault: { 'Local.md': '# Local' }, env: gh.env });
+  const { page } = desk;
+  await writePluginFiles(desk.home, 'me.gist', await readPluginInDocs());
+  await turnOnPlugin(desk, 'GitHub Gist');
+  await page.getByRole('button', { name: 'Switch workspace, current: vault' }).click();
+  await page.getByRole('dialog', { name: 'Workspaces' }).getByRole('button', { name: /^GitHub Gist/ }).first().click();
+
+  await row(page, 'First').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByText('This gist has more than one Markdown file.')).toBeVisible();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+
+  await row(page, 'First').dblclick();
+  await expect(editor(page)).toContainText('First');
+  await row(page, 'First').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByRole('textbox', { name: 'Rename note' }).fill('Zebra');
+  await page.keyboard.press('Enter');
+  await expect(syncState(page, 'First')).toHaveAttribute('data-sync-state', 'save_failed');
+
+  // Its text can still change.
+  await editor(page).click();
+  await page.keyboard.press(`${primary}+End`);
+  await page.keyboard.type(' edited');
+  await save(page);
+  await expect(syncState(page, 'First')).toHaveAttribute('data-sync-state', 'saved');
+  expect((await gh.read())[0].files).toEqual({
+    'First.md': { filename: 'First.md', content: '# First edited' },
+    'Second.md': { filename: 'Second.md', content: '# Second' },
+  });
+});
+
 test('the plugin in the docs says what is missing', async ({ hackdesk }) => {
   const gh = await installGh([makeGist('plan', { 'Plan.md': '# Plan' })]);
   await writeFile(join(gh.folder, 'gh'), '#!/bin/sh\necho "To get started with GitHub CLI, please run:  gh auth login" >&2\nexit 4\n');

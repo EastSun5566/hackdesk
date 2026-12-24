@@ -537,12 +537,17 @@ const getGist = (id: string) => gh([`gists/${id}`]).then(toGist, (error: Error) 
 const change = (id: string, files: object) => gh([`gists/${id}`, '--method', 'PATCH'], { files }).then(toGist);
 
 /** A gist is a note if it has a Markdown file: the first one. */
-const getFile = ({ files }: Gist) => Object.values(files).find(({ filename }) => /\.(md|markdown)$/i.test(filename));
+const getFiles = ({ files }: Gist) => Object.values(files).filter(({ filename }) => /\.(md|markdown)$/i.test(filename));
+const getFile = (gist: Gist) => getFiles(gist).at(0);
 const getTitle = ({ filename }: File) => filename.replace(/\.\w+$/, '');
 const getRevision = ({ history }: Gist) => history?.[0]?.version;
 
 function checkText(text: string) {
   if (!text.trim()) throw new Error('A gist can’t be empty.');
+}
+/** Without this file or its name, another one could be the first. */
+function checkOnlyFile(gist: Gist) {
+  if (getFiles(gist).length > 1) throw new Error('This gist has more than one Markdown file. Rename or delete it on GitHub.');
 }
 
 export default definePlugin((hd) => {
@@ -568,6 +573,7 @@ export default definePlugin((hd) => {
       const gist = await getGist(id);
       const file = gist && getFile(gist);
       if (!file || getRevision(gist) !== revision) return null;
+      if (title !== getTitle(file)) checkOnlyFile(gist);
       const filename = title + file.filename.slice(getTitle(file).length);
       return { revision: getRevision(await change(id, { [file.filename]: { filename, content: text } })) };
     },
@@ -581,6 +587,7 @@ export default definePlugin((hd) => {
       const gist = await getGist(id);
       const file = gist && getFile(gist);
       if (!file) return;
+      checkOnlyFile(gist);
       // Its other files stay.
       if (Object.keys(gist.files).length > 1) await change(id, { [file.filename]: null });
       else await gh([`gists/${id}`, '--method', 'DELETE']);
