@@ -49,7 +49,7 @@ export type LaunchOptions = {
 export type FakeHackmdFaults = {
   /** PATCH requests for these note ids fail with a server error. */
   failPatch?: string[];
-  /** PATCH requests for these note ids wait this long before they are handled. */
+  /** PATCH requests for these note or folder ids wait this long before they are handled. */
   delayPatchMs?: Record<string, number>;
   /** Changing the order of folders fails with a server error. */
   failFolderOrder?: boolean;

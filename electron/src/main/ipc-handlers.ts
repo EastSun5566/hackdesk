@@ -22,6 +22,7 @@ import type {
   NoteVersionsQuery,
   CreateNoteVersionInput,
   UpdateNoteVersionInput,
+  HackmdChange,
   HackmdRequestOptions,
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
@@ -494,6 +495,17 @@ export function registerIpcHandlers(
     }
   };
 
+  /**
+   * Tells every window of a change on HackMD once it is made. A failed one tells no one: without a
+   * connection, reading again would only empty the lists.
+   */
+  const tellOfChange = async <T>(request: Promise<T>, change: HackmdChange | ((result: T) => HackmdChange | null)) => {
+    const result = await request;
+    const made = typeof change === 'function' ? change(result) : change;
+    if (made) windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.hackmdDidChange, made);
+    return result;
+  };
+
   ipcMain.handle(ELECTRON_CHANNELS.settingsGet, () => getSafeSettings());
   ipcMain.handle(ELECTRON_CHANNELS.settingsUpdate, async (_event, settings) => {
     const update = validateIpcInput(ELECTRON_CHANNELS.settingsUpdate, settingsUpdateSchema, settings);
@@ -774,46 +786,61 @@ export function registerIpcHandlers(
     runRequest(event, options, getTeamFolderOrder, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetTeamFolderOrder, teamPath)])
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateFolder, (_event, input: CreateFolderInput) => (
-    createFolder(validateIpcInput(ELECTRON_CHANNELS.hackmdCreateFolder, createFolderInputSchema, input))
+    tellOfChange(createFolder(validateIpcInput(ELECTRON_CHANNELS.hackmdCreateFolder, createFolderInputSchema, input)), { workspace: null, lists: ['folders'] })
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateTeamFolder, (_event, teamPath: string, input: CreateFolderInput) => (
-    createTeamFolder(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateTeamFolder, teamPath),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdCreateTeamFolder, createFolderInputSchema, input),
+    tellOfChange(
+      createTeamFolder(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateTeamFolder, teamPath),
+        validateIpcInput(ELECTRON_CHANNELS.hackmdCreateTeamFolder, createFolderInputSchema, input),
+      ),
+      { workspace: teamPath, lists: ['folders'] },
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateFolder, (_event, folderId: string, input: UpdateFolderInput) => (
-    updateFolder(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateFolder, folderId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateFolder, updateFolderInputSchema, input),
+    tellOfChange(
+      updateFolder(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateFolder, folderId),
+        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateFolder, updateFolderInputSchema, input),
+      ),
+      { workspace: null, lists: ['folders'] },
     )
   ));
   ipcMain.handle(
     ELECTRON_CHANNELS.hackmdUpdateTeamFolder,
     (_event, teamPath: string, folderId: string, input: UpdateFolderInput) => (
-      updateTeamFolder(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, teamPath),
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, folderId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, updateFolderInputSchema, input),
+      tellOfChange(
+        updateTeamFolder(
+          validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, teamPath),
+          validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, folderId),
+          validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, updateFolderInputSchema, input),
+        ),
+        { workspace: teamPath, lists: ['folders'] },
       )
     ),
   );
   ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteFolder, (_event, folderId: string) => (
-    deleteFolder(validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteFolder, folderId))
+    tellOfChange(deleteFolder(validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteFolder, folderId)), { workspace: null, lists: ['notes', 'folders'] })
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, (_event, teamPath: string, folderId: string) => (
-    deleteTeamFolder(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, teamPath),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, folderId),
+    tellOfChange(
+      deleteTeamFolder(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, teamPath),
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, folderId),
+      ),
+      { workspace: teamPath, lists: ['notes', 'folders'] },
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateFolderOrder, (_event, order: FolderOrder) => (
-    updateFolderOrder(validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateFolderOrder, folderOrderSchema, order))
+    tellOfChange(updateFolderOrder(validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateFolderOrder, folderOrderSchema, order)), { workspace: null, lists: ['folders'] })
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, (_event, teamPath: string, order: FolderOrder) => (
-    updateTeamFolderOrder(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, teamPath),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, folderOrderSchema, order),
+    tellOfChange(
+      updateTeamFolderOrder(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, teamPath),
+        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, folderOrderSchema, order),
+      ),
+      { workspace: teamPath, lists: ['folders'] },
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNote, (event, noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
@@ -830,40 +857,52 @@ export function registerIpcHandlers(
     ])
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateNote, (_event, input: CreateNoteInput) => (
-    createNote(validateIpcInput(ELECTRON_CHANNELS.hackmdCreateNote, createNoteInputSchema, input))
+    tellOfChange(createNote(validateIpcInput(ELECTRON_CHANNELS.hackmdCreateNote, createNoteInputSchema, input)), (note) => ({ workspace: null, note }))
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateTeamNote, (_event, teamPath: string, input: CreateNoteInput) => (
-    createTeamNote(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateTeamNote, teamPath),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdCreateTeamNote, createNoteInputSchema, input),
+    tellOfChange(
+      createTeamNote(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateTeamNote, teamPath),
+        validateIpcInput(ELECTRON_CHANNELS.hackmdCreateTeamNote, createNoteInputSchema, input),
+      ),
+      (note) => ({ workspace: teamPath, note }),
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateNote, (_event, noteId: string, input: UpdateNoteInput) => (
-    updateNote(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateNote, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNote, updateNoteInputSchema, input),
+    tellOfChange(
+      updateNote(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateNote, noteId),
+        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNote, updateNoteInputSchema, input),
+      ),
+      (note) => ({ workspace: null, note }),
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateTeamNote, (_event, teamPath: string, noteId: string, input: UpdateNoteInput) => (
-    updateTeamNote(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, teamPath),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamNote, updateNoteInputSchema, input),
+    tellOfChange(
+      updateTeamNote(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, teamPath),
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, noteId),
+        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamNote, updateNoteInputSchema, input),
+      ),
+      (note) => ({ workspace: teamPath, note }),
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteNote, (_event, noteId: string) => (
-    deleteNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteNote, noteId))
+    tellOfChange(deleteNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteNote, noteId)), { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] })
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNote, (_event, noteId: string) => (
-    restoreNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdRestoreNote, noteId))
+    tellOfChange(restoreNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdRestoreNote, noteId)), { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] })
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdListTrash, (event, teamPath: string | null, options?: HackmdRequestOptions) => (
     runRequest(event, options, listTrash, [
       validateIpcInput(ELECTRON_CHANNELS.hackmdListTrash, listTrashTeamPathSchema, teamPath),
     ])
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNotes, (_event, noteIds: string[]) => (
-    restoreNotes(validateIpcInput(ELECTRON_CHANNELS.hackmdRestoreNotes, restoreNotesInputSchema, noteIds))
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNotes, (_event, noteIds: string[], teamPath: string | null) => (
+    tellOfChange(restoreNotes(validateIpcInput(ELECTRON_CHANNELS.hackmdRestoreNotes, restoreNotesInputSchema, noteIds)), (result) => {
+      const restored = Object.keys(result).filter((noteId) => result[noteId].status === 'success');
+      return restored.length > 0 ? { workspace: teamPath ?? null, lists: ['notes', 'trash'], noteIds: restored } : null;
+    })
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdListNoteComments, (event, noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => (
     runRequest(event, options, listNoteComments, [
@@ -879,9 +918,12 @@ export function registerIpcHandlers(
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteTeamNote, (_event, teamPath: string, noteId: string) => (
-    deleteTeamNote(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamNote, teamPath),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamNote, noteId),
+    tellOfChange(
+      deleteTeamNote(
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamNote, teamPath),
+        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamNote, noteId),
+      ),
+      { workspace: teamPath, lists: ['notes', 'trash'], noteIds: [noteId] },
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdUploadNoteImage, (event, noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => (

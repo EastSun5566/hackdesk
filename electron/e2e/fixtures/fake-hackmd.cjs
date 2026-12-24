@@ -120,7 +120,7 @@ globalThis.fetch = async (input, init = {}) => {
   return response;
 };
 
-function handleFolders({ method, path, teamPath, body }) {
+async function handleFolders({ method, path, teamPath, body }) {
   const workspace = teamPath ?? 'personal';
   if (path === '/folders/folder-order') {
     if (method === 'GET') return json(state.folderOrders[workspace] ?? {});
@@ -139,6 +139,8 @@ function handleFolders({ method, path, teamPath, body }) {
   const folder = state.folders.find(item => path === `/folders/${item.id}`);
   if (!folder) return error(404, 'Folder not found');
   if (method === 'PATCH') {
+    const delay = readFaults().delayPatchMs?.[folder.id];
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     if (typeof body.name === 'string') folder.name = body.name;
     if ('parentFolderId' in body) folder.parentId = body.parentFolderId;
     persist();

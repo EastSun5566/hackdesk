@@ -12,7 +12,7 @@ const note = { id: 'note-1', teamPath: null };
 function renderQueries() {
   const getNote = vi.fn(async () => ({ source: 'remote', data: { id: 'note-1', title: 'Alpha', content: '# Alpha' } }));
   // Every other HackMD read resolves to nothing; only the note matters here.
-  const hackmd = new Proxy({ getNote } as Record<string, unknown>, {
+  const hackmd = new Proxy({ getNote, onDidChange: () => () => undefined } as Record<string, unknown>, {
     get: (target, key) => (key === 'cancelRequest' ? undefined : target[key as string] ??= vi.fn(async () => undefined)),
   });
   const api = { hackmd } as unknown as HackDeskElectronAPI;

@@ -1,11 +1,12 @@
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 
 import { pickDocumentQueryStates } from './document-query-states';
+import { watchHackmdChanges } from './hackmd-changes';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
 import {
   EMPTY_FOLDER_ORDER,
@@ -42,6 +43,8 @@ export function useElectronHackmdQueries({
   } = settingsQuery;
   const hasToken = isTokenConfigured(settings);
   const remoteScope = scope.type !== 'local';
+  const queryClient = useQueryClient();
+  useEffect(() => (api ? watchHackmdChanges(queryClient, api.hackmd) : undefined), [queryClient, api]);
 
   const {
     data: userData,
@@ -218,7 +221,6 @@ export function useElectronHackmdQueries({
   }), [documentData, documentIsFetching, documentIsLoading, refetchSelectedDocument]);
 
   // The cache as it is now, which can be ahead of documentsByKey until the next render.
-  const queryClient = useQueryClient();
   const readLatestDocument = useCallback((note: NoteIdentity) => (
     queryClient.getQueryData<RepositoryValue<DocumentSummary>>(['electron', 'hackmd', 'note', note.teamPath ?? null, note.id])
   ), [queryClient]);
