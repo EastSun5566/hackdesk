@@ -34,17 +34,7 @@ describe('hackmd folder dnd helpers', () => {
       activeId: 'a',
       overId: 'b',
       projection: projection!,
-    })).toMatchObject({
-      folderId: 'a',
-      parentFolderId: null,
-      parentChanged: false,
-      orderChanged: true,
-      changed: true,
-      order: {
-        root: ['b', 'a'],
-        a: ['c'],
-      },
-    });
+    })).toEqual({ folderId: 'a', from: null, to: null, siblings: ['b', 'a'] });
   });
 
   it('projects a folder under the previous visible folder when dragged right', () => {
@@ -64,17 +54,7 @@ describe('hackmd folder dnd helpers', () => {
       activeId: 'b',
       overId: 'c',
       projection: projection!,
-    })).toMatchObject({
-      folderId: 'b',
-      parentFolderId: 'a',
-      parentChanged: true,
-      orderChanged: true,
-      changed: true,
-      order: {
-        root: ['a'],
-        a: ['b', 'c'],
-      },
-    });
+    })).toEqual({ folderId: 'b', from: null, to: 'a', siblings: ['b', 'c'] });
   });
 
   it('moves folders back to root through the root drop target', () => {
@@ -95,17 +75,7 @@ describe('hackmd folder dnd helpers', () => {
       activeId: 'c',
       overId: ROOT_FOLDER_DROP_ID,
       projection: projection!,
-    })).toMatchObject({
-      folderId: 'c',
-      parentFolderId: null,
-      parentChanged: true,
-      orderChanged: true,
-      changed: true,
-      order: {
-        root: ['a', 'b', 'c'],
-        a: [],
-      },
-    });
+    })).toEqual({ folderId: 'c', from: 'a', to: null, siblings: ['a', 'b', 'c'] });
   });
 
   it('prevents dropping a folder into its own descendants', () => {
@@ -142,13 +112,7 @@ describe('hackmd folder dnd helpers', () => {
       overId: 'a',
       projection: projection!,
       placement: 'inside',
-    })).toMatchObject({
-      folderId: 'b',
-      parentFolderId: 'a',
-      parentChanged: true,
-      changed: true,
-      order: { root: ['a'], a: ['c', 'b'] },
-    });
+    })).toEqual({ folderId: 'b', from: null, to: 'a', siblings: ['c', 'b'] });
   });
 
   it('places a folder before or after another by the edge it is dropped on', () => {
@@ -158,12 +122,12 @@ describe('hackmd folder dnd helpers', () => {
     expect(before).toEqual({ parentId: null, depth: 0 });
     expect(buildFolderDropOperation({
       tree, visibleItems, activeId: 'c', overId: 'b', projection: before!, placement: 'before',
-    })).toMatchObject({ parentFolderId: null, order: { root: ['a', 'c', 'b'], a: [] } });
+    })).toEqual({ folderId: 'c', from: 'a', to: null, siblings: ['a', 'c', 'b'] });
 
     const after = getPlacedFolderDrop({ items: visibleItems, activeId: 'b', overId: 'a', placement: 'after' });
     expect(buildFolderDropOperation({
       tree, visibleItems, activeId: 'b', overId: 'a', projection: after!, placement: 'after',
-    })).toMatchObject({ changed: false });
+    })).toBeNull();
   });
 
   it('refuses pointer drops on the folder itself or inside its own subfolders', () => {

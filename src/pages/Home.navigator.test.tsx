@@ -257,19 +257,7 @@ describe('Home inspector, folders, tags and filters', () => {
   });
 
   it('creates folders with optional metadata fields', async () => {
-    const createdFolder = {
-      ...folder,
-      name: 'Design',
-      description: 'Design notes',
-      icon: '1F4C1',
-      color: '#2F80ED',
-    };
-    const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
-        createFolder: vi.fn(async () => createdFolder),
-      },
-    });
+    const api = createApi();
 
     renderHome(api);
     await findRenderedNoteTitle();
@@ -282,11 +270,12 @@ describe('Home inspector, folders, tags and filters', () => {
     fireEvent.click(dialog.getByRole('radio', { name: 'Use folder color #2F80ED' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Create' }));
 
-    await waitFor(() => expect(api.hackmd.createFolder).toHaveBeenCalledWith({
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'createFolder', null, {
       name: 'Design',
       description: 'Design notes',
       icon: '1F4C1',
       color: '#2F80ED',
+      parent: null,
     }));
   });
 
@@ -539,7 +528,7 @@ describe('Home inspector, folders, tags and filters', () => {
 
     await waitFor(() => expect(queryNoteRow('History Removed')).not.toBeInTheDocument());
     expect(getNoteRow('History Kept')).toBeInTheDocument();
-    expect(api.hackmd.deleteNote).not.toHaveBeenCalled();
+    expect(api.providers.call).not.toHaveBeenCalled();
   });
 
   it('sorts the tree\'s notes by title without leaving the tree', async () => {

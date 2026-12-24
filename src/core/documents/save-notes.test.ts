@@ -46,8 +46,8 @@ function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetail
   const saver = createNoteSaver({
     notes: { find: notes.find, look: notes.look, saved: (id, text) => { notes.saved(id, text); saved(id, text); } },
     providers: new Map([
-      ['hackmd', createHackmdProvider(places.hackmd)],
-      ['vault', createVaultProvider({ find: vi.fn(), read: vi.fn(), ...places.vault })],
+      ['hackmd', createHackmdProvider(places.hackmd as Partial<HackmdNotes> as HackmdNotes)],
+      ['vault', createVaultProvider(places.vault as Partial<VaultNotes> as VaultNotes)],
     ]),
     events,
   });
@@ -203,7 +203,7 @@ describe('saving a new note', () => {
 
   it.each<[string, SaveRequest['target'], string]>([
     ['HackMD', { scheme: 'hackmd', workspace: null, folder: null }, 'note:personal:made'],
-    ['a Local Vault', { scheme: 'vault', workspace: 'vault-1', folder: 'Plans' }, 'note:__hackdesk_local_vault__:made'],
+    ['a Local Vault', { scheme: 'vault', workspace: 'vault-1', folder: 'local-folder:Plans' }, 'note:__hackdesk_local_vault__:made'],
   ])('is made once in %s, also when it is saved again before a window knows', async (_name, target, nextNote) => {
     const { saver, append, places } = setup([{ key: DRAFT, text: 'One', details: { title: 'Plan' } }]);
     places.hackmd.read.mockResolvedValue({ source: 'remote', data: inHackmd('One') });

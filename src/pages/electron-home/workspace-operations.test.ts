@@ -1,12 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { toDocumentSummary } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
-import { getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
+import { getNoteOperations, getNotePlace, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
 
 const document: LocalDocument = {
   content: '# Note',
@@ -44,30 +43,22 @@ function createApi(responses: Record<string, unknown> = {}) {
       },
     });
   };
-  const api = { localVault: namespace('localVault'), hackmd: namespace('hackmd') } as unknown as HackDeskElectronAPI;
+  const api = { localVault: namespace('localVault'), hackmd: namespace('hackmd'), providers: namespace('providers') } as unknown as HackDeskElectronAPI;
   return { api, calls };
 }
 
-const move = (overrides: Partial<FolderDropOperation>): FolderDropOperation => ({
-  folderId: 'folder-1',
-  parentFolderId: null,
-  order: {},
-  parentChanged: false,
-  orderChanged: false,
-  changed: true,
-  ...overrides,
-});
-
 describe('getNoteOperations', () => {
   it('keeps a Local Vault note on disk whatever workspace is shown', async () => {
+    expect(getNotePlace(scopes.team, localNote)).toEqual({ scheme: 'vault', note: { id: 'local-1', teamPath: localNote.teamPath } });
+    expect(getNotePlace(scopes.personal, { id: 'a', teamPath: 'team-a' })).toEqual({ scheme: 'hackmd', note: { id: 'a', teamPath: 'team-a' } });
     expect(isLocalVaultNote(scopes.team, localNote)).toBe(true);
     expect(isLocalVaultNote(scopes.team, { teamPath: 'team-a' })).toBe(false);
     expect(isLocalVaultNote(scopes.local, { teamPath: null })).toBe(true);
 
-    const { api, calls } = createApi({ 'localVault.trashNote': snapshot });
+    const { api, calls } = createApi({ 'localVault.importAttachment': { attachment: { link: 'image.png' }, snapshot } });
     const cacheSnapshot = vi.fn();
-    await getNoteOperations(api, scopes.team, localNote, cacheSnapshot).deleteNote(localNote);
-    expect(calls).toEqual(['localVault.trashNote']);
+    await getNoteOperations(api, scopes.team, localNote, cacheSnapshot).uploadImage(localNote, { fileName: 'image.png', mimeType: 'image/png', bytes: new ArrayBuffer(1) });
+    expect(calls).toEqual(['localVault.importAttachment']);
     expect(cacheSnapshot).toHaveBeenCalledWith(snapshot);
   });
 
@@ -103,28 +94,20 @@ describe('getWorkspaceCapabilities', () => {
 });
 
 describe('getWorkspaceOperations', () => {
-  it('does not touch disk when a local folder only changes order', async () => {
-    const { api, calls } = createApi();
-    await getWorkspaceOperations(api, scopes.local, vi.fn()).moveFolder(move({ orderChanged: true, order: { root: ['a'] } }));
-    expect(calls).toEqual([]);
-  });
-
   it('fails a duplicate when HackMD cannot read the original', async () => {
     const { api, calls } = createApi({ 'hackmd.getNote': { source: 'error', error: 'Note not found.' } });
     const note = { id: 'note-1', teamPath: 'team-a' } as DocumentSummary;
-    await expect(getWorkspaceOperations(api, scopes.team, vi.fn()).duplicateNote(note)).rejects.toThrow('Note not found.');
+    await expect(getWorkspaceOperations(api, scopes.team, 'vault-1', vi.fn()).duplicateNote(note)).rejects.toThrow('Note not found.');
     expect(calls).toEqual(['hackmd.getNote']);
   });
 
   it('puts a template in the Local Vault folder it just created', async () => {
-    const folder = {
-      id: 'local-folder:Templates', name: 'Templates', relativePath: 'Templates', parentPath: null, createdAtMillis: null, updatedAtMillis: null,
-    };
     const { api } = createApi({
-      'localVault.createFolder': { folder, snapshot },
+      'providers.call': { id: 'local-folder:Templates' },
       'localVault.createNote': { document, snapshot },
     });
-    await getWorkspaceOperations(api, scopes.local, vi.fn()).saveTemplate({ title: 'T', content: 'c', templatesFolderId: null });
+    await getWorkspaceOperations(api, scopes.local, 'vault-1', vi.fn()).saveTemplate({ title: 'T', content: 'c', templatesFolderId: null });
+    expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('vault', 'createFolder', 'vault-1', { name: 'Templates', parent: null });
     expect(api.localVault.createNote).toHaveBeenCalledWith({ title: 'T', content: 'c', parentPath: 'Templates' });
   });
 
@@ -133,7 +116,7 @@ describe('getWorkspaceOperations', () => {
     const { api } = createApi({
       'hackmd.getNote': { source: 'remote', data: { title: 'A', content: '', description: '', tags: [], folderPaths: [] } },
     });
-    await getWorkspaceOperations(api, scopes.team, vi.fn()).duplicateNote(source);
+    await getWorkspaceOperations(api, scopes.team, 'vault-1', vi.fn()).duplicateNote(source);
     expect(api.hackmd.getNote).toHaveBeenCalledWith('note-1', null);
     expect(api.hackmd.createTeamNote).toHaveBeenCalledWith('team-a', expect.objectContaining({ title: 'Copy of A' }));
   });

@@ -1413,7 +1413,7 @@ function NavigatorTree({
       projection,
       placement,
     });
-    if (operation?.changed) {
+    if (operation) {
       actions.onFolderDrop(operation);
     }
   };

@@ -5,14 +5,11 @@ import { basename, join } from 'node:path';
 
 import type {
   ConfirmDialogOptions,
-  CreateFolderInput,
   CreateNoteInput,
-  FolderOrder,
   OpenTextFileInput,
   PresentationDeck,
   QuickCaptureSubmissionAck,
   SaveTextFileInput,
-  UpdateFolderInput,
   UpdateNoteInput,
   FatalRendererError,
   ThemeSurfaceInput,
@@ -27,20 +24,15 @@ import type {
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import { createHackmdProvider } from '../../../src/core/providers/hackmd-provider';
+import { callProvider, type NoteProviders } from '../../../src/core/providers/note-provider';
 import { createVaultProvider } from '../../../src/core/providers/vault-provider';
 import type {
-  LocalVaultCreateFolderInput,
   LocalVaultCreateNoteInput,
   LocalVaultImportAttachmentInput,
-  LocalVaultMoveFolderInput,
-  LocalVaultMoveNoteInput,
-  LocalVaultRenameFolderInput,
   LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
-  LocalVaultTrashFolderInput,
-  LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
 import type { DictationEvent } from '../../../src/lib/dictation';
@@ -164,24 +156,16 @@ import {
   resolveNoteLinkInputSchema,
   hackmdNoteRefSchema,
   confirmDialogOptionsSchema,
-  createFolderInputSchema,
   createNoteInputSchema,
   fatalRendererErrorSchema,
-  folderOrderSchema,
-  localVaultCreateFolderInputSchema,
   localVaultFolderTargetInputSchema,
   localVaultCreateNoteInputSchema,
   localVaultImportAttachmentInputSchema,
-  localVaultMoveFolderInputSchema,
-  localVaultMoveNoteInputSchema,
-  localVaultRenameFolderInputSchema,
   localVaultRenameNoteInputSchema,
   localVaultRevealFolderInputSchema,
   localVaultRevealNoteInputSchema,
-  localVaultTrashFolderInputSchema,
   localVaultVaultIdInputSchema,
   localVaultWorkspaceInputSchema,
-  localVaultTrashNoteInputSchema,
   localVaultWriteInputSchema,
   localVaultBrowseInputSchema,
   localVaultChoosePathInputSchema,
@@ -193,6 +177,7 @@ import {
   pluginLogEntrySchema,
   pluginPermissionsSchema,
   presentationDeckSchema,
+  providerCallSchema,
   quickCaptureContentSchema,
   quickCapturePinnedSchema,
   quickCaptureSubmissionAckSchema,
@@ -204,7 +189,6 @@ import {
   themeSurfaceInputSchema,
   windowControlSchema,
   windowTranslucencySchema,
-  updateFolderInputSchema,
   updateNoteInputSchema,
   uploadNoteImageInputSchema,
   noteVersionRefSchema,
@@ -688,21 +672,6 @@ export function registerIpcHandlers(
       (result) => result.snapshot,
     )
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultMoveNote, (_event, input: LocalVaultMoveNoteInput) => (
-    runLocalVaultMutation(
-      () => moveLocalNote(validateIpcInput(ELECTRON_CHANNELS.localVaultMoveNote, localVaultMoveNoteInputSchema, input)),
-      (result) => result.snapshot,
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultTrashNote, (_event, input: LocalVaultTrashNoteInput) => (
-    runLocalVaultMutation(
-      () => trashLocalNote(
-        validateIpcInput(ELECTRON_CHANNELS.localVaultTrashNote, localVaultTrashNoteInputSchema, input),
-        shell.trashItem,
-      ),
-      (snapshot) => snapshot,
-    )
-  ));
   ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealNote, (_event, input: LocalVaultRevealNoteInput) => (
     revealLocalVaultNote(
       validateIpcInput(ELECTRON_CHANNELS.localVaultRevealNote, localVaultRevealNoteInputSchema, input),
@@ -715,33 +684,6 @@ export function registerIpcHandlers(
         validateIpcInput(ELECTRON_CHANNELS.localVaultImportAttachment, localVaultImportAttachmentInputSchema, input),
       ),
       (result) => result.snapshot,
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultCreateFolder, (_event, input: LocalVaultCreateFolderInput) => (
-    runLocalVaultMutation(
-      () => createLocalFolder(validateIpcInput(ELECTRON_CHANNELS.localVaultCreateFolder, localVaultCreateFolderInputSchema, input)),
-      (result) => result.snapshot,
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRenameFolder, (_event, input: LocalVaultRenameFolderInput) => (
-    runLocalVaultMutation(
-      () => renameLocalFolder(validateIpcInput(ELECTRON_CHANNELS.localVaultRenameFolder, localVaultRenameFolderInputSchema, input)),
-      (result) => result.snapshot,
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultMoveFolder, (_event, input: LocalVaultMoveFolderInput) => (
-    runLocalVaultMutation(
-      () => moveLocalFolder(validateIpcInput(ELECTRON_CHANNELS.localVaultMoveFolder, localVaultMoveFolderInputSchema, input)),
-      (snapshot) => snapshot,
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultTrashFolder, (_event, input: LocalVaultTrashFolderInput) => (
-    runLocalVaultMutation(
-      () => trashLocalFolder(
-        validateIpcInput(ELECTRON_CHANNELS.localVaultTrashFolder, localVaultTrashFolderInputSchema, input),
-        shell.trashItem,
-      ),
-      (snapshot) => snapshot,
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealFolder, (_event, input: LocalVaultRevealFolderInput) => (
@@ -784,64 +726,6 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.hackmdGetFolderOrder, (event, options?: HackmdRequestOptions) => runRequest(event, options, getFolderOrder, []));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdGetTeamFolderOrder, (event, teamPath: string, options?: HackmdRequestOptions) => (
     runRequest(event, options, getTeamFolderOrder, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetTeamFolderOrder, teamPath)])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateFolder, (_event, input: CreateFolderInput) => (
-    tellOfChange(createFolder(validateIpcInput(ELECTRON_CHANNELS.hackmdCreateFolder, createFolderInputSchema, input)), { workspace: null, lists: ['folders'] })
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateTeamFolder, (_event, teamPath: string, input: CreateFolderInput) => (
-    tellOfChange(
-      createTeamFolder(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateTeamFolder, teamPath),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdCreateTeamFolder, createFolderInputSchema, input),
-      ),
-      { workspace: teamPath, lists: ['folders'] },
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateFolder, (_event, folderId: string, input: UpdateFolderInput) => (
-    tellOfChange(
-      updateFolder(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateFolder, folderId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateFolder, updateFolderInputSchema, input),
-      ),
-      { workspace: null, lists: ['folders'] },
-    )
-  ));
-  ipcMain.handle(
-    ELECTRON_CHANNELS.hackmdUpdateTeamFolder,
-    (_event, teamPath: string, folderId: string, input: UpdateFolderInput) => (
-      tellOfChange(
-        updateTeamFolder(
-          validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, teamPath),
-          validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, folderId),
-          validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, updateFolderInputSchema, input),
-        ),
-        { workspace: teamPath, lists: ['folders'] },
-      )
-    ),
-  );
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteFolder, (_event, folderId: string) => (
-    tellOfChange(deleteFolder(validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteFolder, folderId)), { workspace: null, lists: ['notes', 'folders'] })
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, (_event, teamPath: string, folderId: string) => (
-    tellOfChange(
-      deleteTeamFolder(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, teamPath),
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, folderId),
-      ),
-      { workspace: teamPath, lists: ['notes', 'folders'] },
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateFolderOrder, (_event, order: FolderOrder) => (
-    tellOfChange(updateFolderOrder(validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateFolderOrder, folderOrderSchema, order)), { workspace: null, lists: ['folders'] })
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, (_event, teamPath: string, order: FolderOrder) => (
-    tellOfChange(
-      updateTeamFolderOrder(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, teamPath),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, folderOrderSchema, order),
-      ),
-      { workspace: teamPath, lists: ['folders'] },
-    )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNote, (event, noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
     runRequest(event, options, getNote, [
@@ -887,9 +771,6 @@ export function registerIpcHandlers(
       (note) => ({ workspace: teamPath, note }),
     )
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteNote, (_event, noteId: string) => (
-    tellOfChange(deleteNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteNote, noteId)), { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] })
-  ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNote, (_event, noteId: string) => (
     tellOfChange(restoreNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdRestoreNote, noteId)), { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] })
   ));
@@ -915,15 +796,6 @@ export function registerIpcHandlers(
       validateNonEmptyString(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteId),
       validateIpcInput(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteCommentIdSchema, commentId),
       validateBoolean(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, resolved),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdDeleteTeamNote, (_event, teamPath: string, noteId: string) => (
-    tellOfChange(
-      deleteTeamNote(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamNote, teamPath),
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdDeleteTeamNote, noteId),
-      ),
-      { workspace: teamPath, lists: ['notes', 'trash'], noteIds: [noteId] },
     )
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdUploadNoteImage, (event, noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => (
@@ -1105,23 +977,67 @@ export function registerIpcHandlers(
     return { confirmed: result.response === 0 };
   });
 
+  /** Tells every window what a folder of the Local Vault holds now. */
+  const changeLocalVault = async <T>(operation: () => Promise<T>, getSnapshot: (result: T) => LocalVaultSnapshot) => {
+    const result = await runLocalVaultMutation(operation, getSnapshot);
+    windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: getSnapshot(result) });
+    return result;
+  };
+  const isSnapshot = (snapshot: LocalVaultSnapshot) => snapshot;
+  const providers: NoteProviders = new Map([
+    ['hackmd', createHackmdProvider({
+      read: ({ id, teamPath }) => getNote(id, teamPath),
+      readIfChanged: ({ id, teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
+      write: ({ id, teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
+      create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
+      move: ({ id, teamPath }, parentFolderId) => tellOfChange(
+        teamPath ? updateTeamNote(teamPath, id, { parentFolderId }) : updateNote(id, { parentFolderId }),
+        (note) => ({ workspace: teamPath, note }),
+      ),
+      remove: ({ id, teamPath }) => tellOfChange(
+        teamPath ? deleteTeamNote(teamPath, id) : deleteNote(id),
+        { workspace: teamPath, lists: ['notes', 'trash'], noteIds: [id] },
+      ),
+      createFolder: (teamPath, input) => tellOfChange(
+        teamPath ? createTeamFolder(teamPath, input) : createFolder(input),
+        { workspace: teamPath, lists: ['folders'] },
+      ),
+      updateFolder: (teamPath, id, input) => tellOfChange(
+        teamPath ? updateTeamFolder(teamPath, id, input) : updateFolder(id, input),
+        { workspace: teamPath, lists: ['folders'] },
+      ),
+      // Its notes move out of it.
+      removeFolder: (teamPath, id) => tellOfChange(
+        teamPath ? deleteTeamFolder(teamPath, id) : deleteFolder(id),
+        { workspace: teamPath, lists: ['notes', 'folders'] },
+      ),
+      readFolderOrder: (teamPath) => (teamPath ? getTeamFolderOrder(teamPath) : getFolderOrder()),
+      writeFolderOrder: (teamPath, order) => tellOfChange(
+        teamPath ? updateTeamFolderOrder(teamPath, order) : updateFolderOrder(order),
+        { workspace: teamPath, lists: ['folders'] },
+      ),
+    })],
+    ['vault', createVaultProvider({
+      find: findLocalNoteId,
+      locate: locateLocalNote,
+      read: readLocalNote,
+      write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
+      create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
+      move: (input) => changeLocalVault(() => moveLocalNote(input), ({ snapshot }) => snapshot),
+      remove: (noteId) => changeLocalVault(() => trashLocalNote({ noteId }, shell.trashItem), isSnapshot),
+      createFolder: async (input) => (await changeLocalVault(() => createLocalFolder(input), ({ snapshot }) => snapshot)).folder,
+      renameFolder: async (input) => (await changeLocalVault(() => renameLocalFolder(input), ({ snapshot }) => snapshot)).folder,
+      moveFolder: (input) => changeLocalVault(() => moveLocalFolder(input), isSnapshot),
+      removeFolder: (input) => changeLocalVault(() => trashLocalFolder(input, shell.trashItem), isSnapshot),
+    })],
+  ]);
+  ipcMain.handle(ELECTRON_CHANNELS.providersCall, (_event, scheme: unknown, method: unknown, ...args: unknown[]) => (
+    callProvider(providers, validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, { scheme, method, args }))
+  ));
+
   const unsavedNotes = createUnsavedNotesWindows({
     folder: join(app.getPath('userData'), 'unsaved-notes'),
-    providers: new Map([
-      ['hackmd', createHackmdProvider({
-        read: ({ id, teamPath }) => getNote(id, teamPath),
-        readIfChanged: ({ id, teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
-        write: ({ id, teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
-        create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
-      })],
-      ['vault', createVaultProvider({
-        find: findLocalNoteId,
-        locate: locateLocalNote,
-        read: readLocalNote,
-        write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
-        create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
-      })],
-    ]),
+    providers,
     events: pluginHost && createSaveEvents({ listenersOf: pluginHost.listenersOf }),
     log: (message, error) => writeLog('main', message, error, 'error'),
   });

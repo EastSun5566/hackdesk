@@ -7,8 +7,6 @@ import type {
   CreateFolderInput,
   CreateNoteInput,
   DocumentSummary,
-  FolderSummary,
-  FolderPathSummary,
   HackDeskElectronAPI,
   NoteSummary,
   RepositoryValue,
@@ -16,16 +14,14 @@ import type {
   UpdateNoteInput,
   UploadNoteImageInput,
 } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
-import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
+import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalVaultSnapshot } from '@/lib/local-vault';
+import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
-import { getLocalRevision, LOCAL_VAULT_TEAM_PATH, type LocalDocumentSummary } from './local-vault-adapter';
+import { getLocalRevision, toNoteSummary, type LocalDocumentSummary } from './local-vault-adapter';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { getLocalVaultDocumentQueryKey, cacheLocalVaultSnapshot as cacheSnapshot } from './useElectronLocalVault';
 import {
-  getFoldersQueryKey,
-  getFolderOrderQueryKey,
   getWorkspaceQueryKey,
   getScopeStorageKey,
 } from './repository';
@@ -35,7 +31,8 @@ import { getNoteIdentityKey, type NoteDocumentDraft, type NoteIdentity } from '.
 import { draftSyncKey, noteSyncKey, type SyncActivityEvent, type SyncKey } from './note-sync-activity';
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { createQuickNoteContent } from './ui';
-import { getNewNoteTarget, getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
+import { getNewNoteTarget, getNoteOperations, getNotePlace, getWorkspaceCapabilities, getWorkspaceOperations, getWorkspacePlace, isLocalVaultNote } from './workspace-operations';
+import { keepMove, type NoteMove } from './pending-moves';
 import { toSavedInWorkspace } from './useUnsavedNotes';
 
 const NOTE_RESTORE_TOAST_MS = 10_000;
@@ -79,8 +76,6 @@ function reportSyncEnd<TVariables>(
 
 function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: string, operation: {
   mutationFn: (variables: TVariables) => Promise<TData>;
-  /** An optimistic update; returns how to undo it if the operation fails. */
-  onMutate?: (variables: TVariables) => Promise<(() => void) | undefined>;
   onSuccess?: (data: TData, variables: TVariables) => void;
   onError?: (error: Error) => void;
   sync?: MutationSync<TVariables>;
@@ -92,17 +87,13 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
   const mutation = useMutation({
     mutationKey,
     mutationFn: (request: Request) => request.operation.mutationFn(request.variables),
-    onMutate: async (request: Request) => ({
-      sync: reportSyncStart(request.operation.sync, request.variables),
-      rollback: await request.operation.onMutate?.(request.variables),
-    }),
+    onMutate: (request: Request) => ({ sync: reportSyncStart(request.operation.sync, request.variables) }),
     onSuccess: (data, request, context) => {
       reportSyncEnd(request.operation.sync, context?.sync, null);
       request.operation.onSuccess?.(data, request.variables);
     },
     onError: (error: Error, request, context) => {
       reportSyncEnd(request.operation.sync, context?.sync, error);
-      context?.rollback?.();
       request.operation.onError?.(error);
     },
   });
@@ -266,23 +257,6 @@ function removeNoteFromRepositoryValue(
   };
 }
 
-function folderPathForMove(folders: FolderPathSummary[], targetFolderId: string | null) {
-  if (!targetFolderId) return [];
-
-  const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
-  const target = foldersById.get(targetFolderId);
-  if (!target) return null;
-  const path: FolderPathSummary[] = [];
-  const visited = new Set<string>();
-  let current: FolderPathSummary | undefined = target;
-  while (current && !visited.has(current.id)) {
-    visited.add(current.id);
-    path.unshift(current);
-    current = current.parentId ? foldersById.get(current.parentId) : undefined;
-  }
-  return path;
-}
-
 export function useElectronNoteMutations({
   api,
   scope,
@@ -312,8 +286,8 @@ export function useElectronNoteMutations({
   /** This window's save is done. */
   onTextSaved: (note: NoteSummary) => void;
   onNoteUpdated: (note: NoteSummary) => void;
-  onFolderCreated: (folder: FolderSummary) => void;
-  onFolderRenamed: (folder: FolderSummary) => void;
+  onFolderCreated: (folder: { id: string }) => void;
+  onFolderRenamed: (folder: { id: string }) => void;
   onFolderDeleted: (folderId: string, parentFolderId: string | null) => void;
   onNoteDeleted: (note: DocumentSummary) => void;
   onNoteMoved: (note: NoteSummary, targetFolderId: string | null) => void;
@@ -333,7 +307,7 @@ export function useElectronNoteMutations({
     }
     return api;
   };
-  const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, cacheLocalVaultSnapshot);
+  const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, localVaultId, cacheLocalVaultSnapshot);
   const noteOperations = (note: Pick<NoteSummary, 'teamPath'>) => getNoteOperations(requireApi(), scope, note, cacheLocalVaultSnapshot);
   const { listsFromSnapshot } = getWorkspaceCapabilities(scope);
 
@@ -499,10 +473,10 @@ export function useElectronNoteMutations({
   });
 
   const createFolderMutation = useWorkspaceMutation(scope, 'create-folder', {
-    mutationFn: (input: CreateFolderInput) => workspaceOperations().createFolder({
-      ...input,
-      parentFolderId: selectedParentFolderId,
-    }),
+    mutationFn: async (input: Omit<CreateFolderInput, 'parentFolderId'>) => {
+      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
+      return requireApi().providers.call(scheme, 'createFolder', workspace, { ...input, parent: selectedParentFolderId || null });
+    },
     onSuccess: (createdFolder) => {
       onFolderCreated(createdFolder);
     },
@@ -541,7 +515,8 @@ export function useElectronNoteMutations({
   const deleteNoteMutation = useWorkspaceMutation(scope, 'delete-note', {
     sync: { kind: 'delete', key: (note) => noteSyncKey(note), report: onSyncActivity },
     mutationFn: async (note: DocumentSummary) => {
-      await noteOperations(note).deleteNote(note);
+      const place = getNotePlace(scope, note);
+      await requireApi().providers.call(place.scheme, 'deleteNote', place.note);
       return note;
     },
     onSuccess: (note) => {
@@ -575,40 +550,11 @@ export function useElectronNoteMutations({
   });
 
   const moveNoteMutation = useWorkspaceMutation(scope, 'move-note', {
-    mutationFn: async ({ note, targetFolderId }: { note: NoteSummary; targetFolderId: string | null }) => ({
-      note: await workspaceOperations().moveNote(note, targetFolderId),
-      targetFolderId,
-    }),
-    onMutate: async ({ note, targetFolderId }) => {
-      if (listsFromSnapshot) return undefined;
-
-      const workspaceKey = getWorkspaceQueryKey(scope);
-      const documentKey = ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id] as const;
-      const foldersValue = queryClient.getQueryData<RepositoryValue<FolderPathSummary[]>>(getFoldersQueryKey(scope));
-      const folderPaths = folderPathForMove(foldersValue?.data ?? [], targetFolderId);
-      if (!folderPaths) return undefined;
-
-      const previousWorkspace = queryClient.getQueryData<RepositoryValue<NoteSummary[]>>(workspaceKey);
-      const previousDocument = queryClient.getQueryData<RepositoryValue<DocumentSummary>>(documentKey);
-      const optimisticNote = { ...note, folderPaths };
-      const cancelQueries = Promise.all([
-        queryClient.cancelQueries({ queryKey: workspaceKey }),
-        queryClient.cancelQueries({ queryKey: documentKey }),
-      ]);
-      queryClient.setQueryData<RepositoryValue<NoteSummary[]>>(workspaceKey, (current) => (
-        upsertNoteInRepositoryValue(current, optimisticNote)
-      ));
-      if (previousDocument) {
-        queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
-          documentKey,
-          repositoryDocumentValue(previousDocument, optimisticNote as DocumentSummary),
-        );
-      }
-      await cancelQueries;
-      return () => {
-        queryClient.setQueryData(workspaceKey, previousWorkspace);
-        queryClient.setQueryData(documentKey, previousDocument);
-      };
+    mutationFn: async ({ note, targetFolderId }: NoteMove) => {
+      const place = getNotePlace(scope, note);
+      const saved = await requireApi().providers.call(place.scheme, 'moveNote', place.note, targetFolderId);
+      // Moving a file saves no text, so the tab keeps the revision its text is based on.
+      return { note: saved.kind === 'vault' ? toNoteSummary(saved.document, saved.snapshot) : saved.document, targetFolderId };
     },
     onSuccess: ({ note, targetFolderId }) => {
       if (listsFromSnapshot) {
@@ -621,6 +567,8 @@ export function useElectronNoteMutations({
             revision: (note as LocalDocumentSummary).localRevision,
           } : current,
         );
+      } else {
+        keepMove(queryClient, scope, { name: 'move-note', variables: { note, targetFolderId } });
       }
       onNoteMoved(note, targetFolderId);
     },
@@ -628,12 +576,13 @@ export function useElectronNoteMutations({
   });
 
   const renameFolderMutation = useWorkspaceMutation(scope, 'rename-folder', {
-    mutationFn: ({ folderId, input }: { folderId: string; input: UpdateFolderInput }) => {
+    mutationFn: async ({ folderId, input }: { folderId: string; input: Omit<UpdateFolderInput, 'parentFolderId'> }) => {
       const name = (input.name ?? '').trim();
       if (!name) {
         throw new Error('Folder name is required.');
       }
-      return workspaceOperations().renameFolder(folderId, { ...input, name });
+      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
+      return requireApi().providers.call(scheme, 'updateFolder', workspace, folderId, { ...input, name });
     },
     onSuccess: (updatedFolder) => {
       onFolderRenamed(updatedFolder);
@@ -643,7 +592,8 @@ export function useElectronNoteMutations({
 
   const deleteFolderMutation = useWorkspaceMutation(scope, 'delete-folder', {
     mutationFn: async ({ folderId, parentFolderId }: { folderId: string; parentFolderId: string | null }) => {
-      await workspaceOperations().deleteFolder(folderId);
+      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
+      await requireApi().providers.call(scheme, 'deleteFolder', workspace, folderId);
       return { folderId, parentFolderId };
     },
     onSuccess: ({ folderId, parentFolderId }) => {
@@ -654,41 +604,12 @@ export function useElectronNoteMutations({
   });
 
   const moveFolderMutation = useWorkspaceMutation(scope, 'move-folder', {
-    mutationFn: async (operation: FolderDropOperation) => {
-      if (operation.changed) {
-        await workspaceOperations().moveFolder(operation);
-      }
-      return operation;
+    mutationFn: async ({ folderId, ...move }: FolderDropOperation) => {
+      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
+      await requireApi().providers.call(scheme, 'moveFolder', workspace, folderId, move);
     },
-    onMutate: async (operation) => {
-      if (listsFromSnapshot || !operation.changed) return undefined;
-
-      const foldersKey = getFoldersQueryKey(scope);
-      const orderKey = getFolderOrderQueryKey(scope);
-      const previousFolders = queryClient.getQueryData<RepositoryValue<FolderPathSummary[]>>(foldersKey);
-      const previousOrder = queryClient.getQueryData<RepositoryValue<Record<string, string[]>>>(orderKey);
-      const cancelQueries = Promise.all([
-        queryClient.cancelQueries({ queryKey: foldersKey }),
-        queryClient.cancelQueries({ queryKey: orderKey }),
-      ]);
-      queryClient.setQueryData<RepositoryValue<FolderPathSummary[]>>(foldersKey, (current) => {
-        if (!current || !Array.isArray(current.data)) return current;
-        return {
-          source: 'remote',
-          data: current.data.map((folder) => folder.id === operation.folderId
-            ? { ...folder, parentId: operation.parentFolderId }
-            : folder),
-        };
-      });
-      queryClient.setQueryData<RepositoryValue<Record<string, string[]>>>(orderKey, () => ({
-        source: 'remote',
-        data: operation.order,
-      }));
-      await cancelQueries;
-      return () => {
-        queryClient.setQueryData(foldersKey, previousFolders);
-        queryClient.setQueryData(orderKey, previousOrder);
-      };
+    onSuccess: (_moved, variables) => {
+      if (!listsFromSnapshot) keepMove(queryClient, scope, { name: 'move-folder', variables });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to move folder.'),
   });

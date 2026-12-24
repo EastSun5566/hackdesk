@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
-import type { DocumentSummary, ElectronSafeSettings, FolderPathSummary, HackDeskElectronAPI, NoteSummary, RepositoryValue } from '@/lib/electron-api';
+import type { DocumentSummary, ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
@@ -14,7 +14,7 @@ import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteDocumentDraft } from './note-workspace';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
 import type { SettingsFormInput, WorkspaceScope } from './types';
-import { getFolderOrderQueryKey, getFoldersQueryKey, getWorkspaceQueryKey } from './repository';
+import { getWorkspaceQueryKey } from './repository';
 import { defaultSettings } from '@/lib/settings';
 
 vi.mock('@/components/ui/toast', () => ({
@@ -95,27 +95,23 @@ function createWrapper() {
 function createOptions({
   api,
   scope,
-  onFolderCreated = vi.fn(),
-  onFolderRenamed = vi.fn(),
   selectedParentFolderId,
 }: {
   api: HackDeskElectronAPI;
   scope: WorkspaceScope;
-  onFolderCreated?: Parameters<typeof useElectronNoteMutations>[0]['onFolderCreated'];
-  onFolderRenamed?: Parameters<typeof useElectronNoteMutations>[0]['onFolderRenamed'];
   selectedParentFolderId?: string;
 }) {
   return {
     api,
     scope,
     selectedParentFolderId,
-    localVaultId: null as string | null,
+    localVaultId: 'vault-1' as string | null,
     onSettingsSaved: vi.fn(),
     onNoteCreated: vi.fn(),
     onTextSaved: vi.fn(),
     onNoteUpdated: vi.fn(),
-    onFolderCreated,
-    onFolderRenamed,
+    onFolderCreated: vi.fn(),
+    onFolderRenamed: vi.fn(),
     onFolderDeleted: vi.fn(),
     onNoteDeleted: vi.fn(),
     onNoteMoved: vi.fn(),
@@ -152,7 +148,7 @@ describe('useElectronNoteMutations saving text', () => {
   it.each<[WorkspaceScope, string | undefined, SaveTarget]>([
     [personal, 'folder-1', { scheme: 'hackmd', workspace: null, folder: 'folder-1' }],
     [{ type: 'team', label: 'Team A', teamPath: 'team-a' }, undefined, { scheme: 'hackmd', workspace: 'team-a', folder: null }],
-    [local, 'local-folder:Projects', { scheme: 'vault', workspace: 'vault-1', folder: 'Projects' }],
+    [local, 'local-folder:Projects', { scheme: 'vault', workspace: 'vault-1', folder: 'local-folder:Projects' }],
     [local, undefined, { scheme: 'vault', workspace: 'vault-1', folder: null }],
   ])('makes a new note in $type', async (scope, folderId, target) => {
     const document = createDocument({ id: 'made' });
@@ -232,11 +228,10 @@ describe('useElectronNoteMutations delete undo', () => {
   beforeEach(() => vi.mocked(toast.success).mockClear());
 
   function setup(scope: WorkspaceScope, note: DocumentSummary) {
-    const api = { hackmd: {
-      deleteNote: vi.fn(async () => undefined),
-      deleteTeamNote: vi.fn(async () => undefined),
-      restoreNote: vi.fn(async () => undefined),
-    } } as unknown as HackDeskElectronAPI;
+    const api = {
+      providers: { call: vi.fn(async () => undefined) },
+      hackmd: { restoreNote: vi.fn(async () => undefined) },
+    } as unknown as HackDeskElectronAPI;
     const { Wrapper } = createWrapper();
     const { result } = renderHook(useElectronNoteMutations, { initialProps: createOptions({ api, scope }), wrapper: Wrapper });
     act(() => result.current.deleteNoteMutation.mutate(note));
@@ -258,87 +253,44 @@ describe('useElectronNoteMutations delete undo', () => {
 
   it('offers no undo for team notes', async () => {
     const { api } = setup({ type: 'team', label: 'Team A', teamPath: 'team-a' }, createDocument({ teamPath: 'team-a' }));
-    await waitFor(() => expect(api.hackmd.deleteTeamNote).toHaveBeenCalled());
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalled());
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Note deleted.', undefined));
   });
 });
 
-describe('useElectronNoteMutations local folders', () => {
-  const archiveFolder = {
-    id: 'local-folder:Archive/Design',
-    name: 'Design',
-    relativePath: 'Archive/Design',
-    parentPath: 'Archive',
-    createdAtMillis: 1,
-    updatedAtMillis: 1,
-  };
-  const projectFolder = {
-    id: 'local-folder:Projects/Design',
-    name: 'Design',
-    relativePath: 'Projects/Design',
-    parentPath: 'Projects',
-    createdAtMillis: 2,
-    updatedAtMillis: 2,
-  };
+describe('useElectronNoteMutations folders', () => {
+  const folderId = 'local-folder:Projects/Design';
 
-  it('selects the folder identity returned by a local create', async () => {
-    const snapshot = { ...createSnapshot(), folders: [archiveFolder, projectFolder] };
-    const api = {
-      localVault: {
-        createFolder: vi.fn(async () => ({ folder: projectFolder, snapshot })),
-      },
-    } as unknown as HackDeskElectronAPI;
-    const onFolderCreated = vi.fn();
-    const { queryClient, Wrapper } = createWrapper();
-    const { result } = renderHook(() => useElectronNoteMutations(createOptions({
-      api,
-      scope: { type: 'local', label: 'Local Vault' },
-      selectedParentFolderId: 'local-folder:Projects',
-      onFolderCreated,
-    })), { wrapper: Wrapper });
-
-    await act(async () => {
-      await result.current.createFolderMutation.mutateAsync({ name: 'Design' });
-    });
-
-    expect(api.localVault.createFolder).toHaveBeenCalledWith({ name: 'Design', parentPath: 'Projects' });
-    expect(onFolderCreated).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'local-folder:Projects/Design',
-      parentId: 'local-folder:Projects',
-    }));
-    expect(queryClient.getQueryData(['electron', 'local-vault', 'snapshot', null])).toEqual(snapshot);
+  it('selects the folder that a provider made or renamed', async () => {
+    const api = { providers: { call: vi.fn(async () => ({ id: folderId })) } } as unknown as HackDeskElectronAPI;
+    const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });
+    const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
+    await act(async () => { await result.current.createFolderMutation.mutateAsync({ name: 'Design' }); });
+    expect(options.onFolderCreated).toHaveBeenCalledExactlyOnceWith({ id: folderId });
+    await act(async () => { await result.current.renameFolderMutation.mutateAsync({ folderId: 'local-folder:Projects/Old', input: { name: 'Design' } }); });
+    expect(options.onFolderRenamed).toHaveBeenCalledExactlyOnceWith({ id: folderId });
   });
 
-  it('selects the folder identity returned by a local rename', async () => {
-    const snapshot = { ...createSnapshot(), folders: [archiveFolder, projectFolder] };
-    const api = {
-      localVault: {
-        renameFolder: vi.fn(async () => ({ folder: projectFolder, snapshot })),
-      },
-    } as unknown as HackDeskElectronAPI;
-    const onFolderRenamed = vi.fn();
-    const { Wrapper } = createWrapper();
-    const { result } = renderHook(() => useElectronNoteMutations(createOptions({
-      api,
-      scope: { type: 'local', label: 'Local Vault' },
-      onFolderRenamed,
-    })), { wrapper: Wrapper });
+  it('changes nothing while the folder on screen changes', async () => {
+    const api = { providers: { call: vi.fn() } } as unknown as HackDeskElectronAPI;
+    const options = { ...createOptions({ api, scope: { type: 'local', label: 'Local Vault' } }), localVaultId: null };
+    const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
+    const loading = 'Local Vault is still loading';
+    await expect(result.current.createFolderMutation.mutateAsync({ name: 'Design' })).rejects.toThrow(loading);
+    await expect(result.current.deleteFolderMutation.mutateAsync({ folderId, parentFolderId: null })).rejects.toThrow(loading);
+    await expect(result.current.moveFolderMutation.mutateAsync({ folderId, from: null, to: 'local-folder:Archive' })).rejects.toThrow(loading);
+    expect(api.providers.call).not.toHaveBeenCalled();
+  });
 
-    await act(async () => {
-      await result.current.renameFolderMutation.mutateAsync({
-        folderId: 'local-folder:Projects/Old',
-        input: { name: 'Design' },
-      });
-    });
-
-    expect(api.localVault.renameFolder).toHaveBeenCalledWith({
-      relativePath: 'Projects/Old',
-      name: 'Design',
-    });
-    expect(onFolderRenamed).toHaveBeenCalledWith(expect.objectContaining({
-      id: 'local-folder:Projects/Design',
-      parentId: 'local-folder:Projects',
-    }));
+  it('moves a file without taking what is on disk as the text its tab is based on', async () => {
+    const document = createLocalDocument();
+    const saved = { kind: 'vault', document, snapshot: createSnapshot(document) };
+    const api = { providers: { call: vi.fn(async () => saved) } } as unknown as HackDeskElectronAPI;
+    const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });
+    const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
+    const note = createDocument({ id: document.id, teamPath: LOCAL_VAULT_TEAM_PATH });
+    await act(async () => { await result.current.moveNoteMutation.mutateAsync({ note, targetFolderId: null }); });
+    expect(options.onNoteMoved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: document.id, content: null }), null);
   });
 });
 
@@ -495,79 +447,6 @@ describe('mutation workspace ownership', () => {
     expect(origin.onNoteCreated).not.toHaveBeenCalled();
   });
 
-  it('keeps both steps of a delayed folder move in Team A', async () => {
-    const pending = Promise.withResolvers<void>();
-    const api = { hackmd: {
-      updateTeamFolder: vi.fn(() => pending.promise), updateTeamFolderOrder: vi.fn(async () => ({})),
-    } } as unknown as HackDeskElectronAPI;
-    const scope: WorkspaceScope = { type: 'team', label: 'A', teamPath: 'a' };
-    const { queryClient, Wrapper } = createWrapper();
-    const { result, rerender } = renderHook(useElectronNoteMutations, {
-      initialProps: createOptions({ api, scope }), wrapper: Wrapper,
-    });
-    const folder: FolderPathSummary = { id: 'folder', name: 'Folder', icon: null, color: null, parentId: null, clientId: null };
-    queryClient.setQueryData<RepositoryValue<FolderPathSummary[]>>(getFoldersQueryKey(scope), { source: 'remote', data: [folder] });
-    queryClient.setQueryData(getFolderOrderQueryKey(scope), { source: 'remote', data: { root: ['folder'] } });
-    act(() => { result.current.moveFolderMutation.mutate({ folderId: 'folder', parentFolderId: 'parent', order: { parent: ['folder'] }, parentChanged: true, orderChanged: true, changed: true }); });
-    await waitFor(() => expect(api.hackmd.updateTeamFolder).toHaveBeenCalledWith('a', 'folder', { parentFolderId: 'parent' }));
-    expect(queryClient.getQueryData<RepositoryValue<FolderPathSummary[]>>(getFoldersQueryKey(scope))?.data?.[0]?.parentId).toBe('parent');
-    expect(queryClient.getQueryData(getFolderOrderQueryKey(scope))).toEqual({ source: 'remote', data: { parent: ['folder'] } });
-    const destination: WorkspaceScope = { type: 'team', label: 'B', teamPath: 'b' };
-    rerender(createOptions({ api, scope: destination }));
-    await act(async () => { pending.resolve(); });
-    await waitFor(() => expect(api.hackmd.updateTeamFolderOrder).toHaveBeenCalledWith('a', { parent: ['folder'] }));
-  });
-
-  it('rolls back an optimistic folder move when the request fails', async () => {
-    const api = { hackmd: {
-      updateTeamFolder: vi.fn(async () => { throw new Error('move failed'); }),
-      updateTeamFolderOrder: vi.fn(async () => ({})),
-    } } as unknown as HackDeskElectronAPI;
-    const scope: WorkspaceScope = { type: 'team', label: 'A', teamPath: 'a' };
-    const { queryClient, Wrapper } = createWrapper();
-    const { result } = renderHook(() => useElectronNoteMutations({ ...createOptions({ api, scope }), onSyncActivity: undefined }), { wrapper: Wrapper });
-    const folder: FolderPathSummary = { id: 'folder', name: 'Folder', icon: null, color: null, parentId: null, clientId: null };
-    const folders = { source: 'remote' as const, data: [folder] };
-    const order = { source: 'remote' as const, data: { root: ['folder'] } };
-    queryClient.setQueryData(getFoldersQueryKey(scope), folders);
-    queryClient.setQueryData(getFolderOrderQueryKey(scope), order);
-
-    await expect(result.current.moveFolderMutation.mutateAsync({
-      folderId: 'folder', parentFolderId: 'parent', order: { parent: ['folder'] },
-      parentChanged: true, orderChanged: true, changed: true,
-    })).rejects.toThrow('move failed');
-
-    expect(queryClient.getQueryData(getFoldersQueryKey(scope))).toEqual(folders);
-    expect(queryClient.getQueryData(getFolderOrderQueryKey(scope))).toEqual(order);
-  });
-
-  it('updates a remote note folder path before the move request settles', async () => {
-    const pending = Promise.withResolvers<DocumentSummary>();
-    const api = { hackmd: {
-      updateNote: vi.fn(() => pending.promise),
-    } } as unknown as HackDeskElectronAPI;
-    const scope: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
-    const { queryClient, Wrapper } = createWrapper();
-    const { result } = renderHook(() => useElectronNoteMutations(createOptions({ api, scope })), { wrapper: Wrapper });
-    const folder: FolderPathSummary = { id: 'folder', name: 'Folder', icon: null, color: null, parentId: null, clientId: null };
-    const note = createDocument({ id: 'note-1', folderPaths: [] });
-    const workspaceKey = getWorkspaceQueryKey(scope);
-    const documentKey = ['electron', 'hackmd', 'note', null, note.id];
-    queryClient.setQueryData(getFoldersQueryKey(scope), { source: 'remote' as const, data: [folder] });
-    queryClient.setQueryData(workspaceKey, { source: 'remote' as const, data: [note] });
-    queryClient.setQueryData(documentKey, { source: 'remote' as const, data: note });
-
-    act(() => { result.current.moveNoteMutation.mutate({ note, targetFolderId: folder.id }); });
-    await waitFor(() => expect(api.hackmd.updateNote).toHaveBeenCalledWith(note.id, { parentFolderId: folder.id }));
-    expect(queryClient.getQueryData<RepositoryValue<NoteSummary[]>>(workspaceKey)?.data?.[0]?.folderPaths).toEqual([folder]);
-    expect(queryClient.getQueryData<RepositoryValue<DocumentSummary>>(documentKey)?.data?.folderPaths).toEqual([folder]);
-
-    pending.reject(new Error('move failed'));
-    await waitFor(() => expect(result.current.moveNoteMutation.isError).toBe(true));
-    expect(queryClient.getQueryData(workspaceKey)).toEqual({ source: 'remote', data: [note] });
-    expect(queryClient.getQueryData(documentKey)).toEqual({ source: 'remote', data: note });
-  });
-
   it.each<WorkspaceScope>([
     { type: 'personal', label: 'My Workspace' },
     { type: 'team', label: 'Team A', teamPath: 'team-a' },
@@ -581,8 +460,7 @@ describe('mutation workspace ownership', () => {
       createNote: vi.fn(() => created.promise), createTeamNote: vi.fn(() => created.promise),
       getNote: vi.fn(async () => ({ source: 'remote' as const, data: note })),
       updateNote: vi.fn(() => saved.promise), updateTeamNote: vi.fn(() => saved.promise),
-      createFolder: vi.fn(() => folderCreated.promise), createTeamFolder: vi.fn(() => folderCreated.promise),
-    } } as unknown as HackDeskElectronAPI;
+    }, providers: { call: vi.fn(() => folderCreated.promise) } } as unknown as HackDeskElectronAPI;
     const origin = createOptions({ api, scope, selectedParentFolderId: 'parent-a' });
     const destination = createOptions({ api, scope: { type: 'team', label: 'Team B', teamPath: 'team-b' } });
     const { queryClient, Wrapper } = createWrapper();
@@ -592,7 +470,7 @@ describe('mutation workspace ownership', () => {
       result.current.updateNoteMutation.mutate({ note, input: { title: 'Saved' } });
       result.current.createFolderMutation.mutate({ name: 'A' });
     });
-    await waitFor(() => expect(scope.type === 'team' ? api.hackmd.createTeamFolder : api.hackmd.createFolder).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledOnce());
     rerender(destination);
     expect(result.current.createNoteMutation.isPending).toBe(false);
     expect(result.current.updateNoteMutation.isPending).toBe(false);

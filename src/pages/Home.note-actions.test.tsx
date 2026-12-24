@@ -45,12 +45,10 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.hackmd.updateNote).toHaveBeenCalledWith('note-1', {
-      parentFolderId: 'folder-1',
-    }));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: null }, 'folder-1'));
   });
 
-  it('moves a personal note to root from the note context menu with null parentFolderId', async () => {
+  it('moves a personal note to root from the note context menu', async () => {
     const folderNote = { ...note, folderPaths: [folder] };
     const api = createApi({
       hackmd: {
@@ -72,9 +70,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.hackmd.updateNote).toHaveBeenCalledWith('note-1', {
-      parentFolderId: null,
-    }));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: null }, null));
   });
 
   it('copies a HackMD link from the note context menu', async () => {
@@ -184,7 +180,7 @@ describe('Home note context menu actions', () => {
     expect(window.localStorage.getItem(ELECTRON_RECENT_NOTES_STORAGE_KEY)).toContain('note-copy');
   });
 
-  it('moves a team note through the team update endpoint from the note context menu', async () => {
+  it('moves a team note from the note context menu', async () => {
     const teamNote = {
       ...note,
       teamPath: team.path,
@@ -233,12 +229,10 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.hackmd.updateTeamNote).toHaveBeenCalledWith('team-workspace', 'note-1', {
-      parentFolderId: 'folder-1',
-    }));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: 'team-workspace' }, 'folder-1'));
   });
 
-  it('moves a team note to root through the team update endpoint from the note context menu', async () => {
+  it('moves a team note to root from the note context menu', async () => {
     const teamNote = {
       ...note,
       teamPath: team.path,
@@ -287,9 +281,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.hackmd.updateTeamNote).toHaveBeenCalledWith('team-workspace', 'note-1', {
-      parentFolderId: null,
-    }));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: 'team-workspace' }, null));
   });
 
   it('duplicates a team note through the team create endpoint from the note context menu', async () => {
@@ -442,7 +434,6 @@ describe('Home note context menu actions', () => {
         ...createApi().hackmd,
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
-        deleteFolder: vi.fn(async () => undefined),
       },
       app: {
         exportDebugLogs: vi.fn(async () => '/tmp/hackdesk-debug'),
@@ -461,6 +452,6 @@ describe('Home note context menu actions', () => {
     });
     await confirmDeleteFolderDialog();
 
-    await waitFor(() => expect(api.hackmd.deleteFolder).toHaveBeenCalledWith('folder-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'deleteFolder', null, 'folder-1'));
   });
 });

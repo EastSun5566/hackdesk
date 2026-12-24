@@ -4,8 +4,8 @@ import { vi } from 'vitest';
 import { toSavedNoteKey } from '@/core/documents/document-key';
 import { createNoteSaver } from '@/core/documents/save-notes';
 import { createUnsavedNotes, type KeptNote, type UnsavedNotesMessage, type UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
-import { createHackmdProvider } from '@/core/providers/hackmd-provider';
-import { createVaultProvider } from '@/core/providers/vault-provider';
+import { createHackmdProvider, type HackmdNotes } from '@/core/providers/hackmd-provider';
+import { createVaultProvider, type VaultNotes } from '@/core/providers/vault-provider';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 
 /**
@@ -30,11 +30,11 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => Partial<P
         readIfChanged: ({ id, teamPath }, etag) => hackmd().getNoteIfChanged(id, teamPath, etag),
         write: ({ id, teamPath }, input) => (teamPath ? hackmd().updateTeamNote(teamPath, id, input) : hackmd().updateNote(id, input)),
         create: (teamPath, input) => (teamPath ? hackmd().createTeamNote(teamPath, input) : hackmd().createNote(input)),
-      })],
+      } as Partial<HackmdNotes> as HackmdNotes)],
       ['vault', createVaultProvider({
-        find: async () => null, locate: async () => null, read: (noteId) => vault().readNote(noteId),
+        find: async () => null, locate: async () => null, read: (noteId: string) => vault().readNote(noteId),
         write: (input) => vault().writeNote(input), create: (input) => vault().createNote(input),
-      })],
+      } as Partial<VaultNotes> as VaultNotes)],
     ]),
   });
   const submittedOf = (key: string) => {

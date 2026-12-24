@@ -357,18 +357,6 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
       getTeamFolder: vi.fn(),
       getFolderOrder: vi.fn(async () => ({ source: 'remote' as const, data: {} })),
       getTeamFolderOrder: vi.fn(async () => ({ source: 'remote' as const, data: {} })),
-      createFolder: vi.fn(async () => folder),
-      createTeamFolder: vi.fn(),
-      updateFolder: vi.fn(async (_folderId: string, input: { name?: string; parentFolderId?: string | null }) => ({
-        ...folder,
-        name: input.name ?? folder.name,
-        parentId: input.parentFolderId ?? folder.parentId,
-      })),
-      updateTeamFolder: vi.fn(),
-      deleteFolder: vi.fn(async () => undefined),
-      deleteTeamFolder: vi.fn(),
-      updateFolderOrder: vi.fn(),
-      updateTeamFolderOrder: vi.fn(),
       getNoteIfChanged: vi.fn(async () => null),
       restoreNote: vi.fn(async () => undefined),
       listTrash: vi.fn(async () => []),
@@ -380,8 +368,6 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
       createTeamNote: vi.fn(),
       updateNote: vi.fn(async () => document),
       updateTeamNote: vi.fn(),
-      deleteNote: vi.fn(async () => undefined),
-      deleteTeamNote: vi.fn(),
       uploadNoteImage: vi.fn(async () => ({ link: 'https://hackmd.io/uploads/image.png' })),
       listNoteVersions: vi.fn(async () => ({ versions: [], page: 1, totalPages: 1, total: 0 })),
       getNoteVersion: vi.fn(async () => {
@@ -394,6 +380,11 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
       updateNoteVersion: vi.fn(async () => {
         throw new Error('Unexpected version write.');
       }),
+    },
+    providers: {
+      call: vi.fn(async (_scheme: string, method: string) => (
+        method === 'createFolder' || method === 'updateFolder' ? { id: folder.id } : method === 'moveNote' ? { kind: 'hackmd', document } : undefined
+      )) as unknown as HackDeskElectronAPI['providers']['call'],
     },
     localVault: {
       choose: vi.fn(async () => ({ canceled: true })),
@@ -408,17 +399,11 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
       createNote: vi.fn(),
       writeNote: vi.fn(),
       renameNote: vi.fn(),
-      moveNote: vi.fn(),
-      trashNote: vi.fn(),
       revealNote: vi.fn(async () => undefined),
       importAttachment: vi.fn(async () => ({
         attachment: { link: 'attachments/image.png', relativePath: 'attachments/image.png' },
         snapshot: { vaultId: 'vault-test', rootPath: '/tmp/vault', notes: [], folders: [] },
       })),
-      createFolder: vi.fn(),
-      renameFolder: vi.fn(),
-      moveFolder: vi.fn(),
-      trashFolder: vi.fn(),
       revealFolder: vi.fn(async () => undefined),
       revealRoot: vi.fn(async () => undefined),
       browse: vi.fn(async () => ({ path: '/tmp', parent: '/', home: '/tmp', entries: [] })),

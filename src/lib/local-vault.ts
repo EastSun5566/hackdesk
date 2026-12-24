@@ -35,6 +35,11 @@ export type LocalVaultSkippedFile = {
 /** The `teamPath` of a note in a Local Vault, which has no team. */
 export const LOCAL_VAULT_TEAM_PATH = '__hackdesk_local_vault__';
 
+/** The path in a Local Vault folder's id, or null for any other id. */
+export function getLocalFolderPathFromFolderId(folderId: string | null | undefined) {
+  return folderId?.startsWith('local-folder:') ? folderId.slice('local-folder:'.length) : null;
+}
+
 export type LocalVaultSnapshot = {
   vaultId: string;
   rootPath: string;

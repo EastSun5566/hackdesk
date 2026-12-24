@@ -41,7 +41,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await cancelDeleteNoteDialog();
 
-    expect(api.hackmd.deleteNote).not.toHaveBeenCalled();
+    expect(api.providers.call).not.toHaveBeenCalled();
   });
 
   it('deletes a note after confirmation succeeds', async () => {
@@ -60,7 +60,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.hackmd.deleteNote).toHaveBeenCalledWith('note-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'deleteNote', { id: 'note-1', teamPath: null }));
   });
 
   it('removes a deleted note from recent notes', async () => {
@@ -86,7 +86,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.hackmd.deleteNote).toHaveBeenCalledWith('note-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'deleteNote', { id: 'note-1', teamPath: null }));
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(ELECTRON_RECENT_NOTES_STORAGE_KEY) ?? '[]')).toEqual([]));
   });
 
