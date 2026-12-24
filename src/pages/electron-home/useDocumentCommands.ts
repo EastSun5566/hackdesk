@@ -18,7 +18,6 @@ import {
 } from '@/lib/electron-note-portability';
 
 import { noteIdentityMatches, type NoteIdentity } from './note-workspace';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { OverlayControls } from './workbench-overlays';
 
 /** Puts a note's Markdown on the clipboard and says so. */
@@ -34,7 +33,6 @@ function createDeleteNoteTarget(note: NoteSummary): DocumentSummary {
     content: note.content ?? '',
   };
 }
-
 
 export type DocumentCommandOptions = {
   api?: HackDeskElectronAPI;
@@ -127,7 +125,7 @@ export function useDocumentCommands({
       return;
     }
 
-    const read = note.workspace === LOCAL_VAULT_TEAM_PATH
+    const read = note.provider === 'vault'
       ? api?.localVault.readNote(note.id).then((document) => document.content)
       : api?.hackmd.getNote(note.id, note.workspace ?? null).then((result) => {
         if (result.source === 'error') throw new Error(result.error);

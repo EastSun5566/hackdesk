@@ -848,9 +848,9 @@ describe('registerIpcHandlers', () => {
       'moveLocalFolder', [{ relativePath: 'Old ', vaultId: 'vault-1', parentPath: 'Projects' }], localVaultSnapshot, undefined],
     ['deleteFolder', ['vault-1', 'local-folder:Old'],
       'trashLocalFolder', [{ relativePath: 'Old', vaultId: 'vault-1' }, expect.any(Function)], localVaultSnapshot, undefined],
-    ['moveNote', [{ id: 'local-1', workspace: '__hackdesk_local_vault__' }, null],
+    ['moveNote', [{ provider: 'vault', workspace: null, id: 'local-1' }, null],
       'moveLocalNote', [{ noteId: 'local-1', parentPath: null }], localVaultMutationResult, { kind: 'vault', ...localVaultMutationResult }],
-    ['deleteNote', [{ id: 'local-1', workspace: '__hackdesk_local_vault__' }],
+    ['deleteNote', [{ provider: 'vault', workspace: null, id: 'local-1' }],
       'trashLocalNote', [{ noteId: 'local-1' }, expect.any(Function)], localVaultSnapshot, undefined],
   ])('makes %s in the Local Vault, and tells every window', async (method, args, name, sent, answer, expected) => {
     (localVaultServiceMock[name] as Mock).mockResolvedValueOnce(answer);
@@ -863,7 +863,7 @@ describe('registerIpcHandlers', () => {
   it('asks a provider only for what a window can ask', async () => {
     registerIpcHandlers(windowManager);
     for (const wrong of [
-      ['hackmd', 'read', { id: '1', workspace: null }],
+      ['hackmd', 'read', { provider: 'hackmd', workspace: null, id: '1' }],
       ['hackmd', 'deleteNote', { id: '1' }],
       ['hackmd', 'createFolder', null, { name: ' ', parent: null }],
       ['hackmd', 'createFolder', null, { name: 'Work', parent: null, color: 'red' }],
@@ -1063,7 +1063,7 @@ describe('registerIpcHandlers', () => {
   ])('tells every window of a HackMD %s once it is made', async (method, args, name, sent, change, answer, expected) => {
     for (const workspace of [null, 'team-a']) {
       vi.mocked(windowManager.sendToAllMainWindows).mockClear();
-      const notice = await expectNotice(name.replace('*', workspace ? 'Team' : ''), answer, () => callProvider('hackmd', method, { id: 'note-1', workspace: workspace }, ...args), { workspace, ...change });
+      const notice = await expectNotice(name.replace('*', workspace ? 'Team' : ''), answer, () => callProvider('hackmd', method, { provider: 'hackmd', workspace: workspace, id: 'note-1' }, ...args), { workspace, ...change });
       expect(notice).toEqual({ result: expected, sent: [...(workspace ? [workspace] : []), 'note-1', ...sent] });
     }
   });
@@ -1298,7 +1298,7 @@ describe('registerIpcHandlers', () => {
     await expect(ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesFlush)?.({ sender: one })).resolves.toBe(true);
 
     const save = (request: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesSave)?.({ sender: one }, request);
-    const target = { scheme: 'hackmd', note: { id: '1', workspace: null } };
+    const target = { note: { provider: 'hackmd', workspace: null, id: '1' } };
     await expect(save({ key: '["personal","note:personal:gone"]', target })).resolves.toEqual({ status: 'saved', saved: null });
     for (const wrong of [{ target: { scheme: 'hackmd' } }, { target: { scheme: 'vault', folder: null } }, { target: { ...target, workspace: null } }, { target: { ...target, revision: 1 } }, { key: '' }, { own: { text: 'x' } }]) {
       expect(() => save({ key: 'gone', target, ...wrong })).toThrow(/Invalid unsaved-notes:save payload/);

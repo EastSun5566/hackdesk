@@ -10,7 +10,6 @@ import {
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { FolderTree as HackmdFolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { NoteIcon } from './note-kind';
 import { PickerDialog, type PickerItem } from './PickerDialog';
 import { usePluginContributions } from './plugins';
@@ -102,13 +101,13 @@ export function WorkbenchPicker({
   }
 
   const getRecentItem = (entry: ElectronRecentNote): ItemWithAction => ({
-    id: `recent:${entry.teamPath ?? 'personal'}:${entry.noteId}`,
+    id: `recent:${entry.provider}:${entry.workspace ?? ''}:${entry.noteId}`,
     group: 'Recent notes',
     icon: <History className="h-4 w-4" />,
     title: entry.title || 'Untitled',
-    detail: entry.teamPath === LOCAL_VAULT_TEAM_PATH
+    detail: entry.provider === 'vault'
       ? 'Local Vault'
-      : entry.teamPath ? `Team: ${entry.teamPath}` : 'My Workspace',
+      : entry.workspace ? `Team: ${entry.workspace}` : 'My Workspace',
     current: selectedNoteId === entry.noteId ? 'Current note' : undefined,
     onPick: () => onSelectRecentNote(entry),
   });

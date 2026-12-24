@@ -7,18 +7,17 @@ import type { NoteSummary } from '@/lib/electron-api';
 import { migrateAccountWorkspaceStorage } from './account-workspace-storage';
 import { INITIAL_DRAFT_SCOPE_KEY } from './initial-draft-workspace';
 import { seedLocalWorkspaceStorage } from './local-workspace-storage';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { createEmptyNoteWorkspaceState, getActiveTab, openNoteTab, type PersistedNoteWorkspaceLayout } from './note-workspace';
-import { storeWorkspace } from './note-workspace.test-utils';
+import { storeEarlierWorkspace, storeWorkspace } from './note-workspace.test-utils';
 import { connectUnsavedNotes, type UnsavedNotesConnection } from './unsaved-notes-connection';
 import { createMainProcess } from './unsaved-notes.test-utils';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { toSavedInWorkspace } from './useUnsavedNotes';
 import { finishMove } from './workspace-storage';
 
-const note = { id: 'n1', title: 'Note', workspace: null, content: 'Saved', tags: [], updatedAtMillis: 1 } as unknown as NoteSummary;
+const note = { id: 'n1', title: 'Note', provider: 'hackmd', workspace: null, content: 'Saved', tags: [], updatedAtMillis: 1 } as unknown as NoteSummary;
 const base = { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' };
-const key = (scopeKey: string, draftKey = 'note:personal:n1') => JSON.stringify([scopeKey, draftKey]);
+const key = (scopeKey: string, draftKey = 'note:["hackmd",null,"n1"]') => JSON.stringify([scopeKey, draftKey]);
 
 /** This window on a real main process. */
 function openWindow(scopeKey = 'home', kept: KeptNote[] = []) {
@@ -46,7 +45,7 @@ const storedText = (scopeKey?: string) => Object.values(stored(scopeKey).drafts)
 /** The tabs of a workspace as earlier versions stored them, with the unsaved text. */
 function storeOldWorkspace(content: string, scopeKey = 'home') {
   const { tabs, tabId } = openTab(scopeKey);
-  storeWorkspace({ ...tabs, drafts: { 'note:personal:n1': { ...base, content } } });
+  storeWorkspace({ ...tabs, drafts: { 'note:["hackmd",null,"n1"]': { ...base, content } } });
   return tabId;
 }
 function openTab(scopeKey: string) {
@@ -86,16 +85,16 @@ describe('unsaved notes shared with other windows', () => {
     page.other({ type: 'open', id: 'a', key: key('home'), text: 'Saved there', details: base });
     page.other({ type: 'open', id: 'b', key: key('never opened'), text: 'Saved there', details: base });
     page.other({ type: 'discard', id: 'b', replicaId: 'r', version: 0 });
-    expect(page.workspace.getWorkspaceSnapshot('home')!.drafts['note:personal:n1']).toEqual({ ...base, content: 'Saved there' });
+    expect(page.workspace.getWorkspaceSnapshot('home')!.drafts['note:["hackmd",null,"n1"]']).toEqual({ ...base, content: 'Saved there' });
     expect(page.workspace.getWorkspaceSnapshot('never opened')).toBeNull();
     page.rerender({ scope: 'home' });
     expect(page.workspace.isTabOpenElsewhere(page.workspace.activeTab!)).toBe(true);
 
     page.other({ type: 'edit', id: 'a', replicaId: 'r', version: 0, changes: [11, [0, '!']], origin: 'editor' });
-    expect(page.workspace.state.drafts['note:personal:n1'].content).toBe('Saved there!');
+    expect(page.workspace.state.drafts['note:["hackmd",null,"n1"]'].content).toBe('Saved there!');
     page.other({ type: 'discard', id: 'a', replicaId: 'r', version: 1 });
     expect(page.workspace.state.drafts).toEqual({});
-    expect(page.onDiscardedElsewhere.mock.calls).toEqual([[{ id: 'n1', workspace: null }, 'Saved there!']]);
+    expect(page.onDiscardedElsewhere.mock.calls).toEqual([[{ provider: 'hackmd', workspace: null, id: 'n1' }, 'Saved there!']]);
   });
 
   it('takes in what was saved, whichever window asked for it', () => {
@@ -106,7 +105,7 @@ describe('unsaved notes shared with other windows', () => {
     expect(page.workspace.state.drafts).toEqual({});
     expect(page.workspace.activeTab).toMatchObject({ noteId: 'n1', updatedAtMillis: 2 });
     expect(page.onSaved.mock.calls).toEqual([[{
-      scopeKey: 'home', identity: { id: 'n1', workspace: null }, submittedDraft: { title: 'Note', content: 'New' },
+      scopeKey: 'home', identity: { provider: 'hackmd', workspace: null, id: 'n1' }, submittedDraft: { title: 'Note', content: 'New' },
       note: { ...note, content: 'New', updatedAtMillis: 2 },
     }]]);
     expect(page.unsaved()).toEqual([]);
@@ -125,7 +124,7 @@ describe('unsaved notes shared with other windows', () => {
     expect(page.onSaved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ draftId }));
     page.rerender({ scope: 'home' });
     const rest = { title: 'Plan', baseTitle: 'Plan', baseContent: 'One' };
-    expect(page.workspace.state.drafts).toMatchObject({ 'note:personal:n1': { ...rest, content: 'One two' } });
+    expect(page.workspace.state.drafts).toMatchObject({ 'note:["hackmd",null,"n1"]': { ...rest, content: 'One two' } });
     expect(page.workspace.state.tabs[tab.tabId]).toMatchObject({ noteId: 'n1' });
     expect(page.unsaved()).toMatchObject([{ key: key('home'), text: 'One two', details: rest, windows: 1 }]);
     page.saved(key('home'), note);
@@ -135,10 +134,10 @@ describe('unsaved notes shared with other windows', () => {
   it('knows a file by its vault', () => {
     const document = { id: 'n1', title: 'Note', content: 'New', relativePath: 'Note.md', parentPath: null, revision: { contentHash: 'h', mtimeMs: 1 }, createdAtMillis: 1, updatedAtMillis: 2 };
     const snapshot = { vaultId: 'vault', rootPath: '/', folders: [], notes: [document] };
-    const vaultKey = key('home', `note:${LOCAL_VAULT_TEAM_PATH}:n1`);
+    const vaultKey = key('home', 'note:["vault",null,"n1"]');
     expect(toSavedInWorkspace({
       key: vaultKey, nextKey: vaultKey, title: 'Note', text: 'New', details: { title: 'Note' }, note: { kind: 'vault', document, snapshot },
-    })).toMatchObject({ snapshot, identity: { id: 'n1', workspace: LOCAL_VAULT_TEAM_PATH }, note: { localVaultId: 'vault', localRevision: document.revision } });
+    })).toMatchObject({ snapshot, identity: { provider: 'vault', workspace: null, id: 'n1' }, note: { localVaultId: 'vault', localRevision: document.revision } });
   });
 
   it('keeps the drafts from before HackDesk is set up, and moves them to the first workspace', () => {
@@ -173,19 +172,19 @@ describe('unsaved notes shared with other windows', () => {
       { id: 'a', key: key('home'), text: 'Saved here', details: { ...base, title: 'Renamed', baseRevision: revision } },
       { id: 'b', key: key('home', 'draft:d1'), text: 'One', details: { title: 'Plan' } },
       { id: 'c', key: key('home', 'draft:d2'), text: 'Two', details: { title: 'Open there' } },
-      { id: 'd', key: key('home', 'note:team:a:b'), text: 'Three', details: base },
+      { id: 'd', key: key('home', 'note:["hackmd","team","a:b"]'), text: 'Three', details: base },
       { id: 'e', key: key('other'), text: 'Four', details: base },
     ]);
     page.other({ type: 'hold', id: 'c' });
     page.rerender({ scope: 'home' });
     const { state, activeTab } = page.workspace;
     expect(Object.values(state.tabs)).toMatchObject([
-      { kind: 'note', noteId: 'n1', teamPath: null, title: 'Note', localRevision: revision },
+      { kind: 'note', noteId: 'n1', provider: 'hackmd', workspace: null, title: 'Note', localRevision: revision },
       { kind: 'draft', draftId: 'd1', title: 'Plan' },
-      { kind: 'note', noteId: 'a:b', teamPath: 'team', title: 'Note' },
+      { kind: 'note', noteId: 'a:b', provider: 'hackmd', workspace: 'team', title: 'Note' },
     ]);
     expect(activeTab).toMatchObject({ noteId: 'n1' });
-    expect(Object.keys(state.drafts)).toEqual(['note:personal:n1', 'draft:d1', 'note:team:a:b']);
+    expect(Object.keys(state.drafts)).toEqual(['note:["hackmd",null,"n1"]', 'draft:d1', 'note:["hackmd","team","a:b"]']);
   });
 
   it('moves text that was stored with the tabs, which keep it until it is on disk', async () => {
@@ -280,7 +279,7 @@ describe('unsaved notes shared with other windows', () => {
     await act(async () => {});
     expect(Object.values(page.workspace.state.drafts).map(({ content }) => content).sort()).toEqual(['Saved before', 'Saved since']);
     expect(page.unsaved().map(({ text }) => text).sort()).toEqual(['Saved before', 'Saved since']);
-    expect(page.workspace.state.drafts['note:personal:n1'].content).toBe('Saved since');
+    expect(page.workspace.state.drafts['note:["hackmd",null,"n1"]'].content).toBe('Saved since');
     expect(storedText()).toEqual([]);
     page.close();
     const next = openWindow('home', page.unsaved());
@@ -342,12 +341,12 @@ describe('unsaved notes shared with other windows', () => {
 
   it('copies the unsaved text along when the tabs of a workspace become those of another one', () => {
     const { tabs, tabId } = openTab('personal');
-    storeWorkspace(tabs);
+    storeEarlierWorkspace(tabs);
     const main = createMainProcess([{ id: 'a', key: key('personal'), text: 'Saved here', details: base }]);
     const notes = connect(main);
     migrateAccountWorkspaceStorage(window.localStorage, 'acct', notes);
     expect(stored('personal@acct').drafts).toEqual({ [tabId]: { ...base, content: 'Saved here' } });
-    storeWorkspace({ ...tabs, scopeKey: 'local:a' });
+    storeEarlierWorkspace({ ...tabs, scopeKey: 'local:a' });
     main.other({ type: 'open', id: 'b', key: key('local:a'), text: 'Saved there', details: base });
     seedLocalWorkspaceStorage(window.localStorage, 'local-workspace:set', 'local:a', notes);
     expect(stored('local-workspace:set').drafts).toEqual({ [tabId]: { ...base, content: 'Saved there' } });
@@ -356,7 +355,7 @@ describe('unsaved notes shared with other windows', () => {
 
 describe('saving from a window', () => {
   const saveKey = key('home');
-  const target = { scheme: 'hackmd', note: { id: 'n1', workspace: null } } as const;
+  const target = { note: { provider: 'hackmd', workspace: null, id: 'n1' } } as const;
   const draft = { ...base, content: 'Mine' };
 
   function setup() {

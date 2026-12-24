@@ -175,7 +175,9 @@ export type NoteSummary = {
   publishLink: string;
   shortId: string;
   permalink: string | null;
-  /** The team's path on HackMD. Null is My Workspace. */
+  /** Who keeps the note, by the scheme of its URIs: `hackmd` or `vault`. */
+  provider: string;
+  /** What its provider needs besides the id to find it: a team's path on HackMD, null for My Workspace. */
   workspace: string | null;
   userPath: string | null;
   publishType: NotePublishType;

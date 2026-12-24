@@ -4,14 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { useDocumentCommands, type DocumentCommandOptions } from './useDocumentCommands';
 
 vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
-const openNote = { id: 'open', title: 'Open', workspace: null, content: 'saved body' } as unknown as DocumentSummary;
-const otherNote = { id: 'other', title: 'Other', workspace: null } as unknown as NoteSummary;
-const localNote = { id: 'local', title: 'Local', workspace: LOCAL_VAULT_TEAM_PATH } as unknown as NoteSummary;
+const openNote = { id: 'open', title: 'Open', provider: 'hackmd', workspace: null, content: 'saved body' } as unknown as DocumentSummary;
+const otherNote = { id: 'other', title: 'Other', provider: 'hackmd', workspace: null } as unknown as NoteSummary;
+const localNote = { id: 'local', title: 'Local', provider: 'vault', workspace: null } as unknown as NoteSummary;
 
 function setup() {
   const writeClipboardText = vi.fn(async () => undefined);
@@ -28,7 +27,7 @@ function setup() {
     duplicateNote: vi.fn(),
     importMarkdownNote: vi.fn(),
     selectedDocument: openNote,
-    selectedNote: { id: 'open', workspace: null },
+    selectedNote: { provider: 'hackmd', workspace: null, id: 'open' },
     setDeleteTarget: vi.fn(),
     trackRecentNote: vi.fn(),
   } as unknown as DocumentCommandOptions;

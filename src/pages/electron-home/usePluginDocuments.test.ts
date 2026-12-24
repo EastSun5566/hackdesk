@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { OpenNoteTab } from './note-workspace';
 import { usePluginDocuments } from './usePluginDocuments';
 
@@ -18,11 +17,11 @@ vi.mock('./plugins', () => ({
   tellPluginsDocumentChanged: provided.tell,
 }));
 
-const active: OpenNoteTab = { tabId: 'active', noteId: 'n1', teamPath: null, title: 'Active', shortId: null, updatedAtMillis: null };
-const background: OpenNoteTab = { ...active, tabId: 'background', noteId: 'n2', teamPath: 'team', title: 'Background' };
+const active: OpenNoteTab = { tabId: 'active', noteId: 'n1', provider: 'hackmd', workspace: null, title: 'Active', shortId: null, updatedAtMillis: null };
+const background: OpenNoteTab = { ...active, tabId: 'background', noteId: 'n2', workspace: 'team', title: 'Background' };
 const draft: OpenNoteTab = { kind: 'draft', tabId: 'draft', draftId: 'd1', title: 'New', shortId: null, updatedAtMillis: null };
 const blank: OpenNoteTab = { kind: 'blank', tabId: 'blank', title: 'New Tab' };
-const local: OpenNoteTab = { ...active, tabId: 'local', noteId: 'l1', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'Local' };
+const local: OpenNoteTab = { ...active, tabId: 'local', noteId: 'l1', provider: 'vault', workspace: null, title: 'Local' };
 
 function setup({ activeTab = active, dirty = [], loaded = ['active', 'background', 'local'] }: {
   activeTab?: OpenNoteTab | null; dirty?: string[]; loaded?: string[];
@@ -89,8 +88,8 @@ describe('plugin documents', () => {
     rerender({ listed: false });
     rerender({ listed: false });
     expect(provided.documents!.active()).toMatchObject({ uri: 'vault://v2/Plans/A%20b.md', text: 'shown in local' });
-    expect(result.current.getNoteUri({ id: 'l1', workspace: LOCAL_VAULT_TEAM_PATH })).toBe('vault://v2/Plans/A%20b.md');
-    expect(result.current.getNoteUri({ id: 'never seen', workspace: LOCAL_VAULT_TEAM_PATH })).toBeNull();
+    expect(result.current.getNoteUri({ provider: 'vault', workspace: null, id: 'l1' })).toBe('vault://v2/Plans/A%20b.md');
+    expect(result.current.getNoteUri({ provider: 'vault', workspace: null, id: 'never seen' })).toBeNull();
   });
 
   it('says why a note cannot be opened', async () => {

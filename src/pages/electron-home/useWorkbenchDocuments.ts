@@ -25,6 +25,7 @@ import {
   type NoteIdentity,
   type NotePane,
   type OpenNoteTab,
+  type SelectedNote,
 } from './note-workspace';
 import {
   draftSyncKey,
@@ -65,6 +66,14 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error ?? '');
 }
 
+function toSelectedNote(tab: OpenNoteTab, title: string): SelectedNote {
+  const note = getSavedTabNoteIdentity(tab);
+  return note ? { ...note, title } : { title };
+}
+
+/** What a tab without a saved note has. No note is named this. */
+const NO_NOTE: NoteIdentity = { provider: '', workspace: null, id: '' };
+
 export function useWorkbenchDocuments({
   activeTab,
   clearDraft,
@@ -77,10 +86,7 @@ export function useWorkbenchDocuments({
   tabs,
   updateDraft,
 }: WorkbenchDocumentsOptions) {
-  const getTabIdentity = useCallback((tab: OpenNoteTab): NoteIdentity => ({
-    id: getSavedTabNoteIdentity(tab)?.id ?? '',
-    workspace: getSavedTabNoteIdentity(tab)?.workspace ?? null,
-  }), []);
+  const getTabIdentity = useCallback((tab: OpenNoteTab) => getSavedTabNoteIdentity(tab) ?? NO_NOTE, []);
 
   // A draft has no note yet, so its progress is kept under the draft; a saved note's under the note.
   const getTabSyncKey = useCallback((tab: OpenNoteTab) => (
@@ -373,7 +379,7 @@ export function useWorkbenchDocuments({
     return {
       pane,
       activeTab: tab,
-      selectedNote: tab ? { id: identity?.id, workspace: identity?.workspace, title: getTabTitle(tab) } : null,
+      selectedNote: tab ? toSelectedNote(tab, getTabTitle(tab)) : null,
       document: documentValue,
       isBlank: Boolean(tab && isBlankNoteTab(tab)),
       isDraft: Boolean(tab && isDraftNoteTab(tab)),

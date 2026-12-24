@@ -28,7 +28,7 @@ async function launchWithTrash() {
       ipcMain.handle(channel, handler);
     };
     const createNote = (id: string, title: string) => ({
-      id, shortId: id, title, content: `${title} body`, workspace: null,
+      id, shortId: id, title, content: `${title} body`, provider: 'hackmd', workspace: null,
       tags: [], description: '', permalink: null, publishLink: `https://hackmd.io/${id}`, folderPaths: [],
       readPermission: 'owner', writePermission: 'owner', createdAtMillis: null, updatedAtMillis: 1,
       lastChangeUser: null, publishedAtMillis: null, publishType: 'edit', tagsUpdatedAtMillis: null,

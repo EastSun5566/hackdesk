@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/components/ui/toast';
 
+import { toNoteIdentity } from '@/core/documents/document-key';
 import type { DocumentSummary, RepositoryValue } from '@/lib/electron-api';
 
 import type { NoteIdentity, OpenNoteTab } from './note-workspace';
@@ -39,7 +40,7 @@ export function useRemoteDocumentRecovery({
   const queryClient = useQueryClient();
 
   const reloadFromHackmd = useCallback((document: DocumentSummary) => {
-    const identity = { id: document.id, workspace: document.workspace ?? null };
+    const identity = toNoteIdentity(document);
     void (async () => {
       const { value, fromQuery } = getRefetchedRemoteDocument(await documentQueries.refetchByIdentity(identity));
       if (value?.source !== 'remote') {

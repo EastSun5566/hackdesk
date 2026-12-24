@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -10,11 +10,16 @@ import { createHackmdProvider, type HackmdNotes } from '../../../src/core/provid
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesWindows } from './unsaved-notes-windows';
 
+let parent: string;
 let folder: string;
 const create = vi.fn();
 const providers = new Map([['hackmd', createHackmdProvider({ create } as unknown as HackmdNotes)]]);
-beforeEach(async () => { folder = await mkdtemp(join(tmpdir(), 'hackdesk-unsaved-notes-')); });
-afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 3 }));
+beforeEach(async () => {
+  parent = await mkdtemp(join(tmpdir(), 'hackdesk-unsaved-notes-'));
+  folder = join(parent, 'unsaved-notes');
+  await mkdir(folder);
+});
+afterEach(() => rm(parent, { recursive: true, force: true, maxRetries: 3 }));
 
 function createWindow() {
   const events = new EventEmitter();
@@ -89,7 +94,7 @@ describe('unsaved notes of the windows', () => {
   });
 
   it('moves the text of the History workspace to My Workspace, on disk too', async () => {
-    const [from, to] = ['history@one', 'personal@one'].map((scopeKey) => JSON.stringify([scopeKey, 'note:personal:n1']));
+    const [from, to] = [['history@one', 'note:personal:n1'], ['personal@one', 'note:["hackmd",null,"n1"]']].map((key) => JSON.stringify(key));
     const file = { version: 1, key: from, text: 'Unsaved', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' } };
     await writeFile(join(folder, 'a.json'), JSON.stringify(file));
     const windows = createUnsavedNotesWindows({ folder, providers, log: vi.fn() });
@@ -100,19 +105,50 @@ describe('unsaved notes of the windows', () => {
     expect(JSON.parse(await readFile(join(folder, 'a.json'), 'utf8'))).toEqual({ ...file, key: to });
   });
 
+  describe('named by an earlier version', () => {
+    const earlier = { version: 1, key: JSON.stringify(['personal@one', 'note:personal:n1']), text: 'Unsaved', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' } };
+    const key = JSON.stringify(['personal@one', 'note:["hackmd",null,"n1"]']);
+    const copy = () => join(parent, 'unsaved-notes-before-rename-v1');
+    const read = async (from: string) => JSON.parse(await readFile(join(from, 'a.json'), 'utf8')) as object;
+    const start = async () => {
+      const windows = createUnsavedNotesWindows({ folder, providers, log: vi.fn() });
+      expect(await windows.flush()).toBe(true);
+      windows.dispose();
+    };
+
+    it('get their new name on disk, and are copied before', async () => {
+      await writeFile(join(folder, 'a.json'), JSON.stringify(earlier));
+      await start();
+      expect(await read(folder)).toEqual({ ...earlier, key });
+      expect(await readdir(parent)).toEqual(['unsaved-notes', 'unsaved-notes-before-rename-v1']);
+      expect(await read(copy())).toEqual(earlier);
+      // An older version ran in between. The first copy stays.
+      await writeFile(join(folder, 'a.json'), JSON.stringify({ ...earlier, text: 'Later' }));
+      await start();
+      expect(await read(folder)).toEqual({ ...earlier, text: 'Later', key });
+      expect(await read(copy())).toEqual(earlier);
+    });
+
+    it('are not copied when they have today\'s names', async () => {
+      await writeFile(join(folder, 'a.json'), JSON.stringify({ ...earlier, key }));
+      await start();
+      expect(await readdir(parent)).toEqual(['unsaved-notes']);
+    });
+  });
+
   it('saves a note for a window that closed meanwhile, and tells the others', async () => {
     const { windows, one, two } = openTwoWindows();
     const key = JSON.stringify(['personal', 'draft:d1']);
     const written = Promise.withResolvers<object>();
     create.mockReturnValue(written.promise);
     windows.receive(one.contents, { type: 'open', id: 'b', key, text: 'Text', details: { title: 'Note' } });
-    const save = windows.save({ key, target: { scheme: 'hackmd', workspace: null, folder: null } });
+    const save = windows.save({ key, target: { provider: 'hackmd', workspace: null, folder: null } });
     one.destroy();
     two.heard();
     expect(windows.finishSaves()).not.toBeNull();
-    written.resolve({ id: '1', workspace: null, title: 'Note', content: 'Text' });
+    written.resolve({ id: '1', provider: 'hackmd', workspace: null, title: 'Note', content: 'Text' });
     await save;
-    expect(two.heard()).toMatchObject([{ type: 'saved', id: 'b', rest: null, saved: { nextKey: JSON.stringify(['personal', 'note:personal:1']) } }]);
+    expect(two.heard()).toMatchObject([{ type: 'saved', id: 'b', rest: null, saved: { nextKey: JSON.stringify(['personal', 'note:["hackmd",null,"1"]']) } }]);
     await vi.waitFor(() => expect(windows.finishSaves()).toBeNull());
   });
 

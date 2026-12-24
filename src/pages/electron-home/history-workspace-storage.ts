@@ -1,3 +1,4 @@
+import { readStoredLayout } from '@/core/documents/earlier-note-names';
 import { trySetStorageItem } from '@/lib/storage';
 
 import { getDraftKey, NOTE_WORKSPACE_LAYOUT_PREFIX, type NotePane, type OpenNoteTab, type PersistedNoteWorkspaceLayout } from './note-workspace';
@@ -9,7 +10,7 @@ type StoredLayout = Omit<PersistedNoteWorkspaceLayout, 'version'> & { version: n
 
 function parseLayout(stored: string | null, scopeKey: string): StoredLayout | null {
   try {
-    const layout = JSON.parse(stored ?? 'null') as StoredLayout | null;
+    const layout = readStoredLayout(stored) as StoredLayout | null;
     return layout?.scopeKey === scopeKey && layout.tabs && Array.isArray(layout.panes) && layout.panes.length > 0 ? layout : null;
   } catch {
     return null;

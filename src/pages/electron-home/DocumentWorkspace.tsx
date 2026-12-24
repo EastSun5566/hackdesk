@@ -4,11 +4,8 @@ import { Fragment, useCallback, useLayoutEffect, useRef, useState, type CSSPrope
 import { createPortal } from 'react-dom';
 import { Group, Panel, Separator, type GroupImperativeHandle, type GroupProps } from 'react-resizable-panels';
 
-import type {
-  DocumentSummary,
-  NoteSummary,
-} from '@/lib/electron-api';
-import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
+import type { DocumentSummary } from '@/lib/electron-api';
+import { getRecentNoteIdentity, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { FolderTree } from '@/lib/hackmd-folders';
 import type { EditorMode } from '@/lib/settings';
 import { Button } from '@/components/ui/button';
@@ -16,7 +13,7 @@ import { formatResourceUri } from '@/core/resource-uri';
 import { cn } from '@/lib/utils';
 
 import { DocumentDetail, type DocumentSyncState } from './DocumentDetail';
-import { getNoteTabEditorKey, getSavedTabNoteIdentity, isDraftNoteTab, isBlankNoteTab, type NotePane, type OpenNoteTab } from './note-workspace';
+import { getNoteIdentityKey, getNoteTabEditorKey, getSavedTabNoteIdentity, isDraftNoteTab, isBlankNoteTab, type NotePane, type OpenNoteTab, type SelectedNote } from './note-workspace';
 import { getDocumentKey } from './useUnsavedNotes';
 import { ActionMenuShortcut } from './ActionShortcutContext';
 import { EmptyState } from './interaction-primitives';
@@ -123,7 +120,7 @@ function BlankTabPage({
             <h2 className="px-3 text-xs font-medium text-text-subtle">Recently opened</h2>
             <ul className="m-0 flex list-none flex-col p-0">
               {recent.map((note) => (
-                <li key={`${note.teamPath ?? 'personal'}:${note.noteId}`}>
+                <li key={getNoteIdentityKey(getRecentNoteIdentity(note))}>
                   <button
                     type="button"
                     onClick={() => onOpenNoteTarget?.(note)}
@@ -174,7 +171,7 @@ export type PaneHeaderPlacement = { topRow: boolean; leading: boolean; trailing:
 export type DocumentPaneView = {
   pane: NotePane;
   activeTab: OpenNoteTab | null;
-  selectedNote: Pick<NoteSummary, 'title'> & Partial<Pick<NoteSummary, 'id' | 'workspace'>> | null;
+  selectedNote: SelectedNote | null;
   document?: DocumentSummary;
   isBlank: boolean;
   isDraft: boolean;

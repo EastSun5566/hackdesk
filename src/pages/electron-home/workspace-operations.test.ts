@@ -5,7 +5,7 @@ import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { toDocumentSummary } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
-import { getNoteOperations, getNotePlace, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
+import { getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations } from './workspace-operations';
 
 const document: LocalDocument = {
   content: '# Note',
@@ -48,35 +48,25 @@ function createApi(responses: Record<string, unknown> = {}) {
 }
 
 describe('getNoteOperations', () => {
-  it('keeps a Local Vault note on disk whatever workspace is shown', async () => {
-    expect(getNotePlace(scopes.team, localNote)).toEqual({ scheme: 'vault', note: { id: 'local-1', workspace: localNote.workspace } });
-    expect(getNotePlace(scopes.personal, { id: 'a', workspace: 'team-a' })).toEqual({ scheme: 'hackmd', note: { id: 'a', workspace: 'team-a' } });
-    expect(isLocalVaultNote(scopes.team, localNote)).toBe(true);
-    expect(isLocalVaultNote(scopes.team, { workspace: 'team-a' })).toBe(false);
-    expect(isLocalVaultNote(scopes.local, { workspace: null })).toBe(true);
-
+  it('keeps a Local Vault note on disk', async () => {
     const { api, calls } = createApi({ 'localVault.importAttachment': { attachment: { link: 'image.png' }, snapshot } });
     const cacheSnapshot = vi.fn();
-    await getNoteOperations(api, scopes.team, localNote, cacheSnapshot).uploadImage(localNote, { fileName: 'image.png', mimeType: 'image/png', bytes: new ArrayBuffer(1) });
+    await getNoteOperations(api, localNote, cacheSnapshot).uploadImage(localNote, { fileName: 'image.png', mimeType: 'image/png', bytes: new ArrayBuffer(1) });
     expect(calls).toEqual(['localVault.importAttachment']);
     expect(cacheSnapshot).toHaveBeenCalledWith(snapshot);
   });
 
   it('offers Undo only for personal HackMD notes, which go to a trash they can come back from', () => {
     const { api } = createApi();
-    const restores = (scope: WorkspaceScope, note: { workspace: string | null }) => (
-      getNoteOperations(api, scope, note, vi.fn()).restoresFromTrash
-    );
-    expect(restores(scopes.personal, { workspace: null })).toBe(true);
-    expect(restores(scopes.personal, { workspace: null })).toBe(true);
-    expect(restores(scopes.personal, { workspace: 'team-a' })).toBe(false);
-    expect(restores(scopes.personal, localNote)).toBe(false);
-    expect(restores(scopes.local, { workspace: null })).toBe(false);
+    const restores = (provider: string, workspace: string | null) => getNoteOperations(api, { provider, workspace }, vi.fn()).restoresFromTrash;
+    expect(restores('hackmd', null)).toBe(true);
+    expect(restores('hackmd', 'team-a')).toBe(false);
+    expect(restores('vault', null)).toBe(false);
   });
 
   it('does not write a local note when its title did not change', async () => {
     const { api, calls } = createApi();
-    const operations = getNoteOperations(api, scopes.local, localNote, vi.fn());
+    const operations = getNoteOperations(api, localNote, vi.fn());
     await expect(operations.updateNote(localNote, { title: 'Note' })).resolves.toBe(localNote);
     await expect(operations.updateNote(localNote, { tags: ['a'] })).resolves.toBe(localNote);
     expect(calls).toEqual([]);
@@ -96,7 +86,7 @@ describe('getWorkspaceCapabilities', () => {
 describe('getWorkspaceOperations', () => {
   it('fails a duplicate when HackMD cannot read the original', async () => {
     const { api, calls } = createApi({ 'hackmd.getNote': { source: 'error', error: 'Note not found.' } });
-    const note = { id: 'note-1', workspace: 'team-a' } as DocumentSummary;
+    const note = { provider: 'hackmd', workspace: 'team-a', id: 'note-1' } as DocumentSummary;
     await expect(getWorkspaceOperations(api, scopes.team, 'vault-1', vi.fn()).duplicateNote(note)).rejects.toThrow('Note not found.');
     expect(calls).toEqual(['hackmd.getNote']);
   });
@@ -112,7 +102,7 @@ describe('getWorkspaceOperations', () => {
   });
 
   it('creates notes in the team the workspace shows, not the note it copies', async () => {
-    const source = { id: 'note-1', workspace: null } as DocumentSummary;
+    const source = { provider: 'hackmd', workspace: null, id: 'note-1' } as DocumentSummary;
     const { api } = createApi({
       'hackmd.getNote': { source: 'remote', data: { title: 'A', content: '', description: '', tags: [], folderPaths: [] } },
     });

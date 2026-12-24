@@ -10,7 +10,6 @@ import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteDocumentDraft } from './note-workspace';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
 import type { SettingsFormInput, WorkspaceScope } from './types';
@@ -40,6 +39,7 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
+    provider: 'hackmd',
     workspace: overrides.workspace ?? null,
     title: overrides.title ?? 'Draft',
     titleUpdatedAtMillis: null,
@@ -146,13 +146,13 @@ describe('useElectronNoteMutations saving text', () => {
   } });
 
   it.each<[WorkspaceScope, string | undefined, SaveTarget]>([
-    [personal, 'folder-1', { scheme: 'hackmd', workspace: null, folder: 'folder-1' }],
-    [{ type: 'team', label: 'Team A', teamPath: 'team-a' }, undefined, { scheme: 'hackmd', workspace: 'team-a', folder: null }],
-    [local, 'local-folder:Projects', { scheme: 'vault', workspace: 'vault-1', folder: 'local-folder:Projects' }],
-    [local, undefined, { scheme: 'vault', workspace: 'vault-1', folder: null }],
+    [personal, 'folder-1', { provider: 'hackmd', workspace: null, folder: 'folder-1' }],
+    [{ type: 'team', label: 'Team A', teamPath: 'team-a' }, undefined, { provider: 'hackmd', workspace: 'team-a', folder: null }],
+    [local, 'local-folder:Projects', { provider: 'vault', workspace: 'vault-1', folder: 'local-folder:Projects' }],
+    [local, undefined, { provider: 'vault', workspace: 'vault-1', folder: null }],
   ])('makes a new note in $type', async (scope, folderId, target) => {
     const document = createDocument({ id: 'made' });
-    const { options, queryClient, save, saveText } = setup(scope, savedAs(document, 'draft:d1', 'note:personal:made'), folderId);
+    const { options, queryClient, save, saveText } = setup(scope, savedAs(document, 'draft:d1', 'note:["hackmd",null,"made"]'), folderId);
     queryClient.setQueryData(getWorkspaceQueryKey(scope), { source: 'remote', data: [] });
     const draft = { title: 'Untitled', content: 'Text' };
     expect(await save({ draftId: 'd1', draft })).toBeNull();
@@ -171,12 +171,12 @@ describe('useElectronNoteMutations saving text', () => {
 
   it('bases text on the note shown when it has no base of its own', async () => {
     const note = createDocument({ workspace: 'team-a', title: 'Title', content: 'Base', etag: 'W/"1"' });
-    const { save, saveText } = setup(personal, savedAs(note, 'note:team-a:note-1'));
+    const { save, saveText } = setup(personal, savedAs(note, 'note:["hackmd","team-a","note-1"]'));
     await save({ note, draft: { title: 'New title', content: 'Base' }, newTitle: 'New title', successMessage: 'Renamed.' });
     expect(saveText).toHaveBeenCalledWith(
-      'note:team-a:note-1',
+      'note:["hackmd","team-a","note-1"]',
       { title: 'New title', content: 'Base', baseTitle: 'Title', baseContent: 'Base' },
-      { scheme: 'hackmd', note: { id: 'note-1', workspace: 'team-a' }, revision: 'W/"1"' },
+      { note: { provider: 'hackmd', workspace: 'team-a', id: 'note-1' }, revision: 'W/"1"' },
       'New title',
     );
     expect(toast.success).toHaveBeenCalledWith('Renamed.');
@@ -184,19 +184,19 @@ describe('useElectronNoteMutations saving text', () => {
 
   it('leaves out the ETag when the text started from another copy than the one shown', async () => {
     const note = createDocument({ content: 'Newer', etag: 'W/"2"' });
-    const { save, saveText } = setup(personal, savedAs(note, 'note:personal:note-1'));
+    const { save, saveText } = setup(personal, savedAs(note, 'note:["hackmd",null,"note-1"]'));
     await save({ note, draft: { title: 'Draft', content: 'Mine', baseTitle: 'Draft', baseContent: 'Base' } });
-    expect(saveText.mock.calls[0]?.[2]).toEqual({ scheme: 'hackmd', note: { id: 'note-1', workspace: null } });
+    expect(saveText.mock.calls[0]?.[2]).toEqual({ note: { provider: 'hackmd', workspace: null, id: 'note-1' } });
   });
 
   it('keeps the revision the text started from, not the one loaded since', async () => {
     const [original, onDisk] = [{ contentHash: 'original', mtimeMs: 1 }, { contentHash: 'changed', mtimeMs: 2 }];
-    const note = { ...createDocument({ workspace: LOCAL_VAULT_TEAM_PATH }), localRevision: onDisk };
+    const note = { ...createDocument({ provider: 'vault', workspace: null }), localRevision: onDisk };
     const { save, saveText } = setup(local, savedAs(note, 'x'));
     await save({ note, draft: { title: 'Draft', content: 'Mine', baseRevision: original } });
     await save({ note, draft: { title: 'Draft', content: 'Mine' } });
     expect(saveText.mock.calls.map(([, { baseRevision }, target]) => [baseRevision, target])).toEqual([
-      [original, { scheme: 'vault', note: { id: 'note-1', workspace: '__hackdesk_local_vault__' } }], [onDisk, { scheme: 'vault', note: { id: 'note-1', workspace: '__hackdesk_local_vault__' } }],
+      [original, { note: { provider: 'vault', workspace: null, id: 'note-1' } }], [onDisk, { note: { provider: 'vault', workspace: null, id: 'note-1' } }],
     ]);
   });
 
@@ -288,7 +288,7 @@ describe('useElectronNoteMutations folders', () => {
     const api = { providers: { call: vi.fn(async () => saved) } } as unknown as HackDeskElectronAPI;
     const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });
     const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
-    const note = createDocument({ id: document.id, workspace: LOCAL_VAULT_TEAM_PATH });
+    const note = createDocument({ provider: 'vault', workspace: null, id: document.id });
     await act(async () => { await result.current.moveNoteMutation.mutateAsync({ note, targetFolderId: null }); });
     expect(options.onNoteMoved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: document.id, content: null }), null);
   });
@@ -430,7 +430,7 @@ describe('mutation workspace ownership', () => {
     rerender(origin);
     expect(result.current.createNoteMutation.isPending).toBe(true);
     expect(result.current.createNoteMutation.variables).toBe('A');
-    await act(async () => { b.resolve(createDocument({ id: 'b', workspace: 'b' })); });
+    await act(async () => { b.resolve(createDocument({ provider: 'hackmd', workspace: 'b', id: 'b' })); });
     expect(result.current.createNoteMutation.isPending).toBe(true);
     await act(async () => { a.reject(new Error('A failed')); });
     await waitFor(() => expect(result.current.createNoteMutation.isError).toBe(true));

@@ -47,7 +47,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: null }, 'folder-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: null, id: 'note-1' }, 'folder-1'));
   });
 
   it('moves a personal note to root from the note context menu', async () => {
@@ -74,7 +74,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: null }, null));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: null, id: 'note-1' }, null));
   });
 
   it('copies a HackMD link from the note context menu', async () => {
@@ -238,7 +238,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: 'team-workspace' }, 'folder-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: 'team-workspace', id: 'note-1' }, 'folder-1'));
   });
 
   it('moves a team note to root from the note context menu', async () => {
@@ -291,7 +291,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: 'team-workspace' }, null));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: 'team-workspace', id: 'note-1' }, null));
   });
 
   it('duplicates a team note through the team create endpoint from the note context menu', async () => {

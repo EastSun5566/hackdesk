@@ -36,7 +36,7 @@ export type LaunchOptions = {
   /** Runs the real main process against the in-memory HackMD in fake-hackmd.cjs. */
   fakeHackmd?: boolean;
   /** Notes the fake HackMD starts with, instead of its single default note. */
-  hackmdNotes?: Array<{ id: string; title: string; content: string; folderId?: string }>;
+  hackmdNotes?: Array<{ id: string; title: string; content: string; folderId?: string; teamPath?: string }>;
   /** Folders of My Workspace. Needs `hackmdNotes`. */
   hackmdFolders?: Array<{ id: string; name: string; parentId: string | null }>;
   /** Teams the user is in. Needs `hackmdNotes`. */

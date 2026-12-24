@@ -18,7 +18,7 @@ function applyChange(queryClient: QueryClient, { workspace, note, lists = [], no
   let readsNotes = lists.includes('notes');
   if (note) {
     const list = queryClient.getQueryState<RepositoryValue<NoteSummary[]>>(notesKey);
-    cacheSavedNote(queryClient, list?.data ? scope : null, note, { id: note.id, workspace });
+    cacheSavedNote(queryClient, list?.data ? scope : null, note, { provider: 'hackmd', workspace, id: note.id });
     // A list on its way may have been read before the change.
     readsNotes ||= list?.fetchStatus === 'fetching';
   }

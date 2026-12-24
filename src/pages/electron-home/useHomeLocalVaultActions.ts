@@ -9,7 +9,6 @@ import type { LocalVaultSessionApi } from './useLocalVaultSession';
 import { getActiveLocalVaultPath, getActiveLocalWorkspace } from '@/lib/settings';
 import type { LocalVaultSnapshot, LocalWorkspaceMutationResult } from '@/lib/local-vault';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
 import { localVaultFolderName } from './workspace-root-labels';
 import { getLocalVaultSnapshotQueryKey } from './useElectronLocalVault';
@@ -129,7 +128,7 @@ export function useHomeLocalVaultActions({
   }, [api]);
 
   const revealLocalNote = useCallback((note: NoteIdentity) => {
-    if (!api || note.workspace !== LOCAL_VAULT_TEAM_PATH) {
+    if (!api || note.provider !== 'vault') {
       return;
     }
 

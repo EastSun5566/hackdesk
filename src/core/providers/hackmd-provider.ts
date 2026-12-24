@@ -1,7 +1,7 @@
 import type { CreateFolderInput, DocumentSummary, FolderOrder, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput } from '@/lib/electron-api';
 import { HACKMD_NOTE_UNCHECKED_MESSAGE } from '@/lib/note-errors';
 
-import type { NoteIdentity } from '../documents/document-key';
+import { toNoteIdentity, type NoteIdentity } from '../documents/document-key';
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
 import { orderFolders, placeFolder } from './folder-order';
 import type { BaseNote, FolderMove, NoteProvider, WrittenNote } from './note-provider';
@@ -30,7 +30,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? ` ${error.messag
 const toUri = ({ id, workspace }: NoteIdentity) => formatResourceUri({ scheme: 'hackmd', noteId: id, teamPath: workspace });
 
 function toWritten(document: DocumentSummary, content: string): WrittenNote {
-  const note = { id: document.id, workspace: document.workspace };
+  const note = toNoteIdentity(document);
   return {
     note,
     uri: toUri(note),
@@ -79,7 +79,7 @@ export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
     },
     async find(uri) {
       const ref = parseResourceUri(uri);
-      return ref?.scheme === 'hackmd' ? { id: ref.noteId, workspace: ref.teamPath } : null;
+      return ref?.scheme === 'hackmd' ? { provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId } : null;
     },
     getUri: async (note) => toUri(note),
     async read(note) {

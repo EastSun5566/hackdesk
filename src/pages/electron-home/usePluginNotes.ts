@@ -8,13 +8,13 @@ import type { NoteBacklinksInput, NoteLinkTarget } from '@/lib/note-index';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { providePluginNotes, tellPluginsNotesChanged } from './plugins';
-import { getLocalImageContext, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { getLocalImageContext } from './local-vault-adapter';
 import type { NoteIdentity, NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 import type { OpenNoteTarget } from './useNoteLinkOpener';
 
 /** The resource URI of a listed or loaded note; null for a Local Vault note that doesn't say where it is. */
 export function getDocumentUri(note: NoteSummary | DocumentSummary) {
-  if (note.workspace !== LOCAL_VAULT_TEAM_PATH) {
+  if (note.provider !== 'vault') {
     return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.workspace });
   }
   const local = getLocalImageContext(note);
@@ -29,12 +29,12 @@ function getBacklinksTarget(note: NoteSummary | DocumentSummary): NoteBacklinksI
   return { source: 'hackmd', id, shortId, permalink, userPath, teamPath };
 }
 
-const nameWorkspace = (teamPath: string | null) => (
-  teamPath === LOCAL_VAULT_TEAM_PATH ? 'Local Vault' : teamPath ? `Team: ${teamPath}` : 'My Workspace'
+const nameWorkspace = ({ provider, workspace }: Pick<NoteIdentity, 'provider' | 'workspace'>) => (
+  provider === 'vault' ? 'Local Vault' : workspace ? `Team: ${workspace}` : 'My Workspace'
 );
 
-const toRecent = (noteId: string, teamPath: string | null, title: string): ElectronRecentNote => (
-  { noteId, teamPath, title, shortId: noteId, lastOpenedAtMillis: Date.now() }
+const toRecent = ({ provider, workspace, id }: NoteIdentity, title: string): ElectronRecentNote => (
+  { noteId: id, provider, workspace, title, shortId: id, lastOpenedAtMillis: Date.now() }
 );
 
 /** Names the notes on the first use, as most windows have no plugin that asks. */
@@ -49,7 +49,7 @@ function listLater(listed: readonly NoteSummary[]) {
     }
     made = {
       byUri,
-      notes: [...byUri].map(([uri, { title, workspace: teamPath }]) => ({ uri, title, workspace: nameWorkspace(teamPath) })),
+      notes: [...byUri].map(([uri, note]) => ({ uri, title: note.title, workspace: nameWorkspace(note) })),
     };
     return made;
   };
@@ -74,9 +74,11 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
 
   /** Local Vault notes that are gone, or in a folder that isn't open, have no URI and can't be shown. */
   function toPluginNote(target: NoteLinkTarget): PluginNote[] {
-    const teamPath = target.kind === 'local' ? LOCAL_VAULT_TEAM_PATH : target.teamPath;
-    const uri = getNoteUri({ id: target.noteId, workspace: teamPath });
-    return uri ? [{ uri, title: target.title, workspace: nameWorkspace(teamPath) }] : [];
+    const note = target.kind === 'local'
+      ? { provider: 'vault', workspace: null, id: target.noteId }
+      : { provider: 'hackmd', workspace: target.teamPath, id: target.noteId };
+    const uri = getNoteUri(note);
+    return uri ? [{ uri, title: target.title, workspace: nameWorkspace(note) }] : [];
   }
 
   async function backlinks(uri: string) {
@@ -90,7 +92,7 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
   async function show(uri: string) {
     const note = list().byUri.get(uri);
     if (note) {
-      openNoteTarget({ ...toRecent(note.id, note.workspace, note.title), shortId: note.shortId, vaultId: getLocalImageContext(note)?.vaultId });
+      openNoteTarget({ ...toRecent(note, note.title), shortId: note.shortId, vaultId: getLocalImageContext(note)?.vaultId });
       return;
     }
     // Such as a new note, or one whose file is gone.
@@ -104,9 +106,9 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
     // Reading it says whether there is one, and what it is called.
     const { title } = await readNote(uri);
     const ref = parseResourceUri(uri);
-    if (ref?.scheme === 'hackmd') openNoteTarget(toRecent(ref.noteId, ref.teamPath, title));
+    if (ref?.scheme === 'hackmd') openNoteTarget(toRecent({ provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId }, title));
     const file = ref?.scheme === 'vault' && localSnapshots.find(({ vaultId }) => vaultId === ref.vaultId)?.notes.find(({ relativePath }) => relativePath === ref.path);
-    if (file) openNoteTarget({ ...toRecent(file.id, LOCAL_VAULT_TEAM_PATH, title), vaultId: ref.vaultId });
+    if (file) openNoteTarget({ ...toRecent({ provider: 'vault', workspace: null, id: file.id }, title), vaultId: ref.vaultId });
   }
 
   // Every render, so a plugin always reads what the window shows now.

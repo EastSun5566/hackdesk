@@ -23,6 +23,7 @@ function note(input: Partial<NoteSummary> = {}): NoteSummary {
     publishLink: input.publishLink ?? '',
     shortId: input.shortId ?? 'note-1',
     permalink: input.permalink ?? null,
+    provider: input.provider ?? 'hackmd',
     workspace: input.workspace ?? null,
     userPath: 'userPath' in input ? input.userPath ?? null : 'michael',
     publishType: input.publishType ?? 'edit',
@@ -41,6 +42,7 @@ describe('electron note links', () => {
 
   it('uses team publish links when available', () => {
     expect(getHackmdNoteUrl(note({
+      provider: 'hackmd',
       workspace: 'team',
       userPath: null,
       publishLink: 'https://hackmd.io/@team/roadmap?both#intro',
@@ -58,6 +60,7 @@ describe('electron note links', () => {
       id: 'note-1',
       title: 'Extra fields should not cross IPC',
       shortId: 'abc123',
+      provider: 'hackmd',
       workspace: 'team',
       userPath: null,
       publishLink: 'https://hackmd.io/@team/abc123',

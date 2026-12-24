@@ -9,7 +9,6 @@ import type { DocumentSummary } from '@/lib/electron-api';
 import { expectToolbarRovingFocus } from '@/test/accessibility-contracts';
 
 import { plugins, providePluginNotes } from './plugins';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { NoteDetails } from './NoteDetails';
 
 let stopProviding: (() => void) | undefined;
@@ -44,6 +43,7 @@ function documentSummary(overrides: Partial<DocumentSummary> = {}): DocumentSumm
     shortId: 'note-1',
     tags: ['old'],
     tagsUpdatedAtMillis: null,
+    provider: 'hackmd',
     workspace: null,
     title: 'Hello',
     titleUpdatedAtMillis: null,
@@ -157,7 +157,7 @@ describe('NoteDetails', () => {
     const { container } = renderNoteDetails({
       content: 'Single',
       document: {
-        ...documentSummary({ workspace: LOCAL_VAULT_TEAM_PATH }),
+        ...documentSummary({ provider: 'vault', workspace: null }),
         localVaultId: 'vault-1',
         localRelativePath: 'Notes/note 1.md',
       } as DocumentSummary,

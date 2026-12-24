@@ -29,9 +29,8 @@ export type StoredNote = {
 
 export type LinkingNote = { source: NoteSource; workspace: string; noteId: string; title: string; meta: string | null };
 
-/** A HackMD note found from a link, from an opened copy or a cached workspace list. */
 /** A HackMD note as it is on disk, where its workspace has HackMD's own name. */
-export type StoredHackmdNote<T extends NoteSummary = NoteSummary> = Omit<T, 'workspace'> & { teamPath: string | null };
+export type StoredHackmdNote<T extends NoteSummary = NoteSummary> = Omit<T, 'provider' | 'workspace'> & { teamPath: string | null };
 
 export type ResolvedHackmdNote = { noteId: string; teamPath: string | null; title: string; shortId: string; snippet: string | null };
 

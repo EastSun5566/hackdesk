@@ -6,7 +6,7 @@ import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { OpenNoteTab } from './note-workspace';
 import { useAgentProposal } from './useAgentProposal';
 
-const tab: OpenNoteTab = { tabId: 'tab-1', noteId: 'n1', teamPath: null, title: 'Plan', shortId: null, updatedAtMillis: null };
+const tab: OpenNoteTab = { tabId: 'tab-1', noteId: 'n1', provider: 'hackmd', workspace: null, title: 'Plan', shortId: null, updatedAtMillis: null };
 const blank: OpenNoteTab = { kind: 'blank', tabId: 'blank-1', title: 'New Tab' };
 const input = { proposalId: 'p1', tabId: 'tab-1', baseContent: '# Plan\n\nold', content: '# Plan\n\nnew' };
 

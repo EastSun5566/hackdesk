@@ -10,7 +10,7 @@ import { getLocalVaultDocumentQueryKey, watchLocalVaultSnapshots } from './local
 export { getLocalVaultDocumentQueryKey, getLocalVaultSnapshotQueryKey, cacheLocalVaultSnapshot } from './local-vault-query';
 import { pickDocumentQueryStates } from './document-query-states';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
-import { adaptLocalVaultSnapshot, localDocumentRepositoryValue, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { adaptLocalVaultSnapshot, localDocumentRepositoryValue } from './local-vault-adapter';
 
 /** Which folder's snapshot holds each note: the open folder first, then the rest of the set. */
 export function buildLocalNoteOwners(
@@ -28,7 +28,7 @@ export function buildLocalNoteOwners(
 }
 
 export function isLocalNoteIdentity(note: NoteIdentity | null | undefined) {
-  return note?.workspace === LOCAL_VAULT_TEAM_PATH;
+  return note?.provider === 'vault';
 }
 
 export function useElectronLocalVault({

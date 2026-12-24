@@ -3,18 +3,18 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
 import { toast } from '@/components/ui/toast';
 
+import { toNoteIdentity } from '@/core/documents/document-key';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary, UpdateNoteInput } from '@/lib/electron-api';
 import type { LocalDocument, LocalRevision, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import {
   getLocalParentPathFromRelativePath,
   getLocalRevision,
-  LOCAL_VAULT_TEAM_PATH,
   localRevisionsEqual,
   toDocumentSummary,
   type LocalDocumentSummary,
 } from './local-vault-adapter';
-import { getTabDraft, isBlankNoteTab, isDraftNoteTab, type NoteDocumentDraft, type NoteIdentity, type OpenNoteTab } from './note-workspace';
+import { getTabDraft, isBlankNoteTab, isDraftNoteTab, toTabNoteIdentity, type NoteDocumentDraft, type NoteIdentity, type OpenNoteTab } from './note-workspace';
 import {
   getLocalVaultDocumentQueryKey,
   cacheLocalVaultSnapshot,
@@ -78,7 +78,7 @@ export function useLocalDocumentRecovery({
     const revisions = new Map<string, LocalRevision>();
     for (const note of notes as LocalNoteListSummary[]) {
       const revision = getLocalRevision(note);
-      if (note.workspace === LOCAL_VAULT_TEAM_PATH && revision) {
+      if (note.provider === 'vault' && revision) {
         revisions.set(note.id, revision);
       }
     }
@@ -117,7 +117,7 @@ export function useLocalDocumentRecovery({
         continue;
       }
 
-      if (tab.teamPath !== LOCAL_VAULT_TEAM_PATH || getTabDraft({ drafts }, tab)) {
+      if (tab.provider !== 'vault' || getTabDraft({ drafts }, tab)) {
         continue;
       }
 
@@ -127,7 +127,7 @@ export function useLocalDocumentRecovery({
       }
 
       reloadingCleanTabsRef.current.add(tab.tabId);
-      void refetchLocalDocument({ id: tab.noteId, workspace: tab.teamPath })
+      void refetchLocalDocument(toTabNoteIdentity(tab))
         .catch((error) => {
           toast.error(error instanceof Error ? error.message : 'Failed to reload note from disk.');
         })
@@ -138,7 +138,7 @@ export function useLocalDocumentRecovery({
   }, [drafts, enabled, latestLocalRevisionByNoteId, refetchLocalDocument, tabs]);
 
   const reloadFromDisk = useCallback((document: DocumentSummary) => {
-    const identity = { id: document.id, workspace: document.workspace ?? null };
+    const identity = toNoteIdentity(document);
     void refetchLocalDocument(identity)
       .then(() => {
         for (const tab of getTabsMatching(identity)) {
@@ -157,7 +157,7 @@ export function useLocalDocumentRecovery({
       return;
     }
 
-    if (document.workspace !== LOCAL_VAULT_TEAM_PATH) {
+    if (document.provider !== 'vault') {
       toast.error('Save as copy is only available for local vault notes.');
       return;
     }
@@ -176,7 +176,7 @@ export function useLocalDocumentRecovery({
       openNote(createdSummary);
       trackRecentNote(createdSummary);
       // The edits went to the copy, so the original's failed save is resolved.
-      clearSaveFailure({ id: document.id, workspace: document.workspace ?? null });
+      clearSaveFailure(toNoteIdentity(document));
       toast.success('Saved as a local copy.');
     })().catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to save note as copy.');

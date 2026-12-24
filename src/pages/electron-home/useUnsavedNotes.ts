@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect } from 'react';
 
-import { parseDocumentKey, toDocumentKey } from '@/core/documents/document-key';
+import { parseDocumentKey, toDocumentKey, toNoteIdentity } from '@/core/documents/document-key';
 import type { SavedText } from '@/core/documents/unsaved-notes';
 import type { NoteSummary } from '@/lib/electron-api';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
@@ -38,7 +38,7 @@ export function toSavedInWorkspace({ key, nextKey, title, text, note: saved }: S
   const submittedDraft = { title, content: text };
   return {
     scopeKey, note, submittedDraft, ...(snapshot ? { snapshot } : {}),
-    ...(key === nextKey ? { identity: { id: note.id, workspace: note.workspace } } : { draftId: draftKey.slice('draft:'.length) }),
+    ...(key === nextKey ? { identity: toNoteIdentity(note) } : { draftId: draftKey.slice('draft:'.length) }),
   };
 }
 

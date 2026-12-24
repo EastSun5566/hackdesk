@@ -7,7 +7,6 @@ import {
   getLastWorkspaceScopeKey,
   migrateAccountWorkspaceStorage,
 } from './account-workspace-storage';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { LAST_WORKSPACE_SCOPE_KEY } from './ui-preferences';
 
 describe('migrateAccountWorkspaceStorage', () => {
@@ -24,7 +23,7 @@ describe('migrateAccountWorkspaceStorage', () => {
     storage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'team', label: 'Design', teamPath: 'design' }));
     storage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify([
       { noteId: 'a', teamPath: null, title: 'A', shortId: 'a', lastOpenedAtMillis: 2 },
-      { noteId: 'b', teamPath: LOCAL_VAULT_TEAM_PATH, vaultId: 'vault-a', title: 'B', shortId: 'b', lastOpenedAtMillis: 1 },
+      { noteId: 'b', teamPath: '__hackdesk_local_vault__', vaultId: 'vault-a', title: 'B', shortId: 'b', lastOpenedAtMillis: 1 },
     ]));
 
     migrateAccountWorkspaceStorage(storage, 'acct-1');

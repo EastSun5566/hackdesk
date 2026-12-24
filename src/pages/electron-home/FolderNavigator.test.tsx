@@ -13,7 +13,6 @@ import {
 
 import { FolderNavigator, type FolderNavigatorProps } from './FolderNavigator';
 import { NoteSummaryCard } from './FolderNavigatorRows';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { createOverlayWrapper } from './test-overlays';
 import { WorkspaceNavigationProvider, type WorkspaceNavigation } from './WorkspaceNavigationContext';
 import type { WorkbenchOverlays } from './workbench-overlays';
@@ -57,6 +56,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: input.tagsUpdatedAtMillis ?? null,
+    provider: input.provider ?? 'hackmd',
     workspace: input.workspace ?? null,
     title: input.title,
     titleUpdatedAtMillis: input.titleUpdatedAtMillis ?? null,
@@ -1199,8 +1199,8 @@ describe('FolderNavigator', () => {
     await waitFor(() => expect(onMoveNoteRequest).toHaveBeenCalledWith(expect.objectContaining({ id: 'loose-note' })));
   });
 
-  it.each([['HackMD', null, true], ['Local Vault', LOCAL_VAULT_TEAM_PATH, false]])('offers in its row menu what a %s note has', async (_, teamPath, onHackmd) => {
-    const tree = buildHackmdFolderTree([note({ id: 'loose-note', title: 'Loose note', workspace: teamPath })], []);
+  it.each([['HackMD', 'hackmd', true], ['Local Vault', 'vault', false]])('offers in its row menu what a %s note has', async (_, provider, onHackmd) => {
+    const tree = buildHackmdFolderTree([note({ id: 'loose-note', title: 'Loose note', provider })], []);
     renderFolderNavigator({ tree, entries: tree.allNotes });
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Loose note' }));
     const menu = await screen.findByRole('menu');

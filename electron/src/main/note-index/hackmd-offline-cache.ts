@@ -15,12 +15,12 @@ const NOTE_KEY = /^(?:team:(.+):)?note:([^:]+)$/;
 const LIST_KEY = /^(?:team:(.+):)?notes$/;
 const HISTORY_KEY = /^history:/;
 
-function toStored<T extends { workspace: string | null }>({ workspace, ...note }: T) {
+function toStored<T extends Pick<NoteSummary, 'provider' | 'workspace'>>({ provider: _provider, workspace, ...note }: T) {
   return { ...note, teamPath: workspace };
 }
 
 function fromStored<T extends { teamPath: string | null }>({ teamPath, ...note }: T) {
-  return { ...note, workspace: teamPath };
+  return { ...note, provider: 'hackmd', workspace: teamPath };
 }
 
 const isNoteList = (key: string) => LIST_KEY.test(key) || HISTORY_KEY.test(key);

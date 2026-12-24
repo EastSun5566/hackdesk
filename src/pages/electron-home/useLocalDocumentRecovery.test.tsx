@@ -8,7 +8,7 @@ import { toNoteSummary } from '@/core/providers/vault-lists';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { LOCAL_VAULT_TEAM_PATH, toDocumentSummary } from './local-vault-adapter';
+import { toDocumentSummary } from './local-vault-adapter';
 import { useLocalDocumentRecovery } from './useLocalDocumentRecovery';
 
 function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
@@ -47,7 +47,7 @@ function createTab(overrides: Partial<SavedOpenNoteTab> = {}): SavedOpenNoteTab 
     noteId: 'local-note-1',
     shortId: 'Projects/Note.md',
     tabId: 'tab-1',
-    teamPath: LOCAL_VAULT_TEAM_PATH,
+    provider: 'vault', workspace: null,
     title: 'Note',
     updatedAtMillis: 1,
     ...overrides,
@@ -121,7 +121,7 @@ describe('useLocalDocumentRecovery', () => {
     await waitFor(() => {
       expect(options.documentQueries.refetchByIdentity).toHaveBeenCalledWith({
         id: 'local-note-1',
-        workspace: LOCAL_VAULT_TEAM_PATH,
+        provider: 'vault', workspace: null,
       });
     });
     expect(options.syncNoteSummary).toHaveBeenCalledWith(expect.objectContaining({
@@ -163,7 +163,7 @@ describe('useLocalDocumentRecovery', () => {
     await waitFor(() => {
       expect(options.clearDraft).toHaveBeenCalledWith('tab-1');
     });
-    expect(options.clearSaveFailure).toHaveBeenCalledWith({ id: document.id, workspace: document.workspace });
+    expect(options.clearSaveFailure).toHaveBeenCalledWith({ provider: 'vault', workspace: document.workspace, id: document.id });
   });
 
   it('saves the current draft as a copy in the same local folder', async () => {
@@ -188,7 +188,7 @@ describe('useLocalDocumentRecovery', () => {
     });
     expect(options.openNote).toHaveBeenCalledWith(expect.objectContaining({
       id: 'copy-note',
-      workspace: LOCAL_VAULT_TEAM_PATH,
+      provider: 'vault', workspace: null,
     }));
     expect(options.trackRecentNote).toHaveBeenCalledWith(expect.objectContaining({
       id: 'copy-note',

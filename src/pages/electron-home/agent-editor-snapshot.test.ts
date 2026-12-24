@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildAgentEditorSnapshot, getTabResourceUri } from './agent-editor-snapshot';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 
-const savedTab = (tabId: string, noteId: string, teamPath: string | null, title: string): OpenNoteTab => ({
-  tabId, noteId, teamPath, title, shortId: null, updatedAtMillis: null,
+const savedTab = (tabId: string, noteId: string, workspace: string | null, title: string, provider = 'hackmd'): OpenNoteTab => ({
+  tabId, noteId, provider, workspace, title, shortId: null, updatedAtMillis: null,
 });
 
 const state: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'> = {
@@ -13,7 +12,7 @@ const state: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'> = {
     a: savedTab('a', 'note-a', null, 'Mine'),
     b: savedTab('b', 'note-b', 'atlas', 'Team plan'),
     c: { kind: 'draft', tabId: 'c', draftId: 'draft-c', title: 'Untitled', shortId: null, updatedAtMillis: null },
-    d: savedTab('d', 'vault-note', LOCAL_VAULT_TEAM_PATH, 'Vault note'),
+    d: savedTab('d', 'vault-note', null, 'Vault note', 'vault'),
     e: { kind: 'blank', tabId: 'e', title: 'New Tab' },
   },
   panes: [
@@ -81,7 +80,7 @@ describe('agent editor snapshot', () => {
 
 describe('tab resource URI', () => {
   it('has none for a vault note its folder no longer lists', () => {
-    const tab: OpenNoteTab = { tabId: 'x', noteId: 'gone', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'Gone', shortId: null, updatedAtMillis: null };
+    const tab: OpenNoteTab = { tabId: 'x', noteId: 'gone', provider: 'vault', workspace: null, title: 'Gone', shortId: null, updatedAtMillis: null };
     expect(getTabResourceUri(tab, () => null)).toBeNull();
   });
 });

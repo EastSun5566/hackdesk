@@ -2,13 +2,13 @@ import { useCallback } from 'react';
 import { toast } from '@/components/ui/toast';
 
 import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
-import { recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
+import type { NoteIdentity } from '@/core/documents/document-key';
+import { getRecentNoteIdentity, recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { TeamSummary } from '@/lib/electron-api';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
 import type { WorkspaceScope } from './types';
 import type { RevealNoteOptions } from './useWorkbenchNavigator';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { recentNoteTargetsScope } from './usePendingRecentNoteRestore';
 
 export type WorkbenchQuickOpenOptions = {
@@ -21,7 +21,7 @@ export type WorkbenchQuickOpenOptions = {
   isWorkspaceLoading: boolean;
   clearPendingRecentNote: () => void;
   queuePendingRecentNote: (note: ElectronRecentNote) => void;
-  removeRecentNoteEntry: (noteId: string, teamPath: string | null) => void;
+  removeRecentNoteEntry: (note: NoteIdentity) => void;
   revealFolderIds: (folderIds: string[]) => void;
   revealNoteEntry: (entry: FolderTreeNote, options?: RevealNoteOptions) => Promise<boolean>;
   scope: WorkspaceScope;
@@ -53,7 +53,7 @@ export function useWorkbenchQuickOpen({
   }, [revealNoteEntry]);
 
   const handleQuickOpenRecentNote = useCallback((entry: ElectronRecentNote, options?: RevealNoteOptions) => {
-    if (entry.teamPath === LOCAL_VAULT_TEAM_PATH && (!localVaultId || entry.vaultId !== localVaultId)) return;
+    if (entry.provider === 'vault' && (!localVaultId || entry.vaultId !== localVaultId)) return;
     const loadedEntry = tree.allNotes.find((candidate) => (
       recentNoteMatches(candidate.note, entry)
     ));
@@ -65,12 +65,12 @@ export function useWorkbenchQuickOpen({
     }
 
     if (recentNoteTargetsScope(entry, scope) && !isWorkspaceLoading && !isWorkspaceFetching) {
-      removeRecentNoteEntry(entry.noteId, entry.teamPath);
+      removeRecentNoteEntry(getRecentNoteIdentity(entry));
       toast.info(`“${entry.title || 'Untitled'}” is no longer available in this workspace.`);
       return;
     }
 
-    if (entry.teamPath === LOCAL_VAULT_TEAM_PATH) {
+    if (entry.provider === 'vault') {
       queuePendingRecentNote(entry);
       setWorkspaceScope({ type: 'local', label: 'Local Vault' });
       toast.info(`Loading Local Vault before opening “${entry.title || 'Untitled'}”.`);
@@ -78,15 +78,15 @@ export function useWorkbenchQuickOpen({
       return;
     }
 
-    if (entry.teamPath) {
-      const team = teams.find((candidate) => candidate.path === entry.teamPath);
+    if (entry.workspace) {
+      const team = teams.find((candidate) => candidate.path === entry.workspace);
       queuePendingRecentNote(entry);
       setWorkspaceScope({
         type: 'team',
-        label: team?.name ?? entry.teamPath,
-        teamPath: entry.teamPath,
+        label: team?.name ?? entry.workspace,
+        teamPath: entry.workspace,
       });
-      toast.info(`Loading ${team?.name ?? entry.teamPath} before opening “${entry.title || 'Untitled'}”.`);
+      toast.info(`Loading ${team?.name ?? entry.workspace} before opening “${entry.title || 'Untitled'}”.`);
       focusNavigator();
       return;
     }

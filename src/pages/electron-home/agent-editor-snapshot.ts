@@ -10,8 +10,7 @@ import type { NoteSearchScope } from '@/lib/note-index';
 import { EDITOR_SELECTOR, editorAt } from '@/core/editors';
 import { formatResourceUri } from '@/core/resource-uri';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
-import type { NoteIdentity, NoteWorkspaceState, OpenNoteTab } from './note-workspace';
+import { toTabNoteIdentity, type NoteIdentity, type NoteWorkspaceState, type OpenNoteTab } from './note-workspace';
 
 /** The active pane's editor, when one is open. */
 export function getActiveEditor() {
@@ -29,8 +28,8 @@ export function readActiveEditorSelection(content: string): AgentEditorSelection
 
 function tabWorkspace(tab: OpenNoteTab, windowScope: NoteSearchScope | null) {
   if (tab.kind === 'draft' || tab.kind === 'blank') return null;
-  if (tab.teamPath === LOCAL_VAULT_TEAM_PATH) return windowScope?.type === 'local' ? formatWorkspaceId(windowScope) : null;
-  return formatWorkspaceId({ type: 'hackmd', teamPath: tab.teamPath });
+  if (tab.provider === 'vault') return windowScope?.type === 'local' ? formatWorkspaceId(windowScope) : null;
+  return formatWorkspaceId({ type: 'hackmd', teamPath: tab.workspace });
 }
 
 /** Where a Local Vault note lives: its folder and its path in that folder. */
@@ -43,16 +42,16 @@ export type LocalNoteLocation = { vaultId: string; relativePath: string };
 export function getTabResourceUri(tab: OpenNoteTab, findLocalNote: (noteId: string) => LocalNoteLocation | null) {
   if (tab.kind === 'blank') return null;
   if (tab.kind === 'draft') return formatResourceUri({ scheme: 'draft', draftId: tab.draftId });
-  return getNoteResourceUri({ id: tab.noteId, workspace: tab.teamPath }, findLocalNote);
+  return getNoteResourceUri(toTabNoteIdentity(tab), findLocalNote);
 }
 
 /** The resource URI of a saved note; null for a Local Vault note whose folder no longer lists it. */
 export function getNoteResourceUri(note: NoteIdentity, findLocalNote: (noteId: string) => LocalNoteLocation | null) {
-  if (note.workspace === LOCAL_VAULT_TEAM_PATH) {
+  if (note.provider === 'vault') {
     const location = findLocalNote(note.id);
     return location ? formatResourceUri({ scheme: 'vault', vaultId: location.vaultId, path: location.relativePath }) : null;
   }
-  return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.workspace ?? null });
+  return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.workspace });
 }
 
 /** What the window shows, for an agent: its tabs pane by pane, and the active note's text and selection. */
