@@ -24,7 +24,7 @@ function compareUpdatedDesc(left: FolderTreeNote, right: FolderTreeNote) {
 
 function getRecentNoteRank(note: FolderTreeNote, recentNotes: ElectronRecentNote[]) {
   const index = recentNotes.findIndex((recent) => (
-    recent.noteId === note.note.id && recent.teamPath === (note.note.teamPath ?? null)
+    recent.noteId === note.note.id && recent.teamPath === (note.note.workspace ?? null)
   ));
   return index === -1 ? Number.POSITIVE_INFINITY : index;
 }
@@ -35,7 +35,7 @@ function getNoteMetadata(entry: FolderTreeNote) {
     entry.note.tags.join(' '),
     entry.note.shortId,
     entry.note.description,
-    entry.note.teamPath,
+    entry.note.workspace,
     entry.note.userPath,
   ];
 }

@@ -45,7 +45,7 @@ function remoteDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'note-1',
     tags: ['plan'],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Source',
     titleUpdatedAtMillis: null,
     updatedAtMillis: 1,
@@ -75,7 +75,7 @@ function snapshotOf(document: LocalDocument): LocalVaultSnapshot {
 
 const LOCAL_NOTE = toDocumentSummary(localDocument(), snapshotOf(localDocument()));
 const PERSONAL_NOTE = remoteDocument();
-const TEAM_NOTE = remoteDocument({ id: 'team-note-1', teamPath: 'team-a' });
+const TEAM_NOTE = remoteDocument({ id: 'team-note-1', workspace: 'team-a' });
 
 /**
  * An Electron API that records every call as [`namespace.method`, ...args] and answers with a
@@ -90,11 +90,11 @@ function createRecordingApi() {
     'localVault.createNote': () => ({ document: createdLocal, snapshot }),
     'localVault.writeNote': () => ({ document: createdLocal, snapshot }),
     'localVault.importAttachment': () => ({ attachment: { link: 'attachments/image.png' }, snapshot }),
-    'hackmd.getNote': (id, teamPath) => ({ source: 'remote', data: remoteDocument({ id: id as string, teamPath: teamPath as string | null }) }),
+    'hackmd.getNote': (id, teamPath) => ({ source: 'remote', data: remoteDocument({ id: id as string, workspace: teamPath as string | null }) }),
     'hackmd.createNote': () => remoteDocument({ id: 'note-new' }),
-    'hackmd.createTeamNote': () => remoteDocument({ id: 'note-new', teamPath: 'team-a' }),
+    'hackmd.createTeamNote': () => remoteDocument({ id: 'note-new', workspace: 'team-a' }),
     'hackmd.updateNote': (id) => remoteDocument({ id: id as string }),
-    'hackmd.updateTeamNote': (teamPath, id) => remoteDocument({ id: id as string, teamPath: teamPath as string }),
+    'hackmd.updateTeamNote': (teamPath, id) => remoteDocument({ id: id as string, workspace: teamPath as string }),
     'providers.call': (scheme, method) => (method === 'moveNote'
       ? scheme === 'vault' ? { kind: 'vault', document: createdLocal, snapshot } : { kind: 'hackmd', document: remoteDocument() }
       : { id: scheme === 'vault' ? 'local-folder:Templates' : 'folder-new' }),
@@ -307,13 +307,13 @@ describe('workspace operations by workspace kind', () => {
   it('move-note: moves it where it lives', async () => {
     const move = (m: Mutations) => m.moveNoteMutation;
     expect(await record('local', move, { note: LOCAL_NOTE, targetFolderId: 'local-folder:Archive' })).toEqual({
-      calls: [['providers.call', 'vault', 'moveNote', { id: 'local-source', teamPath: LOCAL_VAULT_TEAM_PATH }, 'local-folder:Archive']],
+      calls: [['providers.call', 'vault', 'moveNote', { id: 'local-source', workspace: LOCAL_VAULT_TEAM_PATH }, 'local-folder:Archive']],
     });
     expect(await record('personal', move, { note: PERSONAL_NOTE, targetFolderId: null })).toEqual({
-      calls: [['providers.call', 'hackmd', 'moveNote', { id: 'note-1', teamPath: null }, null]],
+      calls: [['providers.call', 'hackmd', 'moveNote', { id: 'note-1', workspace: null }, null]],
     });
     expect(await record('team', move, { note: TEAM_NOTE, targetFolderId: 'folder-2' })).toEqual({
-      calls: [['providers.call', 'hackmd', 'moveNote', { id: 'team-note-1', teamPath: 'team-a' }, 'folder-2']],
+      calls: [['providers.call', 'hackmd', 'moveNote', { id: 'team-note-1', workspace: 'team-a' }, 'folder-2']],
     });
   });
 
@@ -362,19 +362,19 @@ describe('workspace operations by workspace kind', () => {
   it('delete-note: trashes a local note and deletes a remote one where it lives', async () => {
     const remove = (m: Mutations) => m.deleteNoteMutation;
     expect(await record('local', remove, LOCAL_NOTE)).toEqual({
-      calls: [['providers.call', 'vault', 'deleteNote', { id: 'local-source', teamPath: LOCAL_VAULT_TEAM_PATH }]],
+      calls: [['providers.call', 'vault', 'deleteNote', { id: 'local-source', workspace: LOCAL_VAULT_TEAM_PATH }]],
     });
     expect(await record('personal', remove, LOCAL_NOTE)).toEqual({
-      calls: [['providers.call', 'vault', 'deleteNote', { id: 'local-source', teamPath: LOCAL_VAULT_TEAM_PATH }]],
+      calls: [['providers.call', 'vault', 'deleteNote', { id: 'local-source', workspace: LOCAL_VAULT_TEAM_PATH }]],
     });
     expect(await record('personal', remove, PERSONAL_NOTE)).toEqual({
-      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'note-1', teamPath: null }]],
+      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'note-1', workspace: null }]],
     });
     expect(await record('team', remove, TEAM_NOTE)).toEqual({
-      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'team-note-1', teamPath: 'team-a' }]],
+      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'team-note-1', workspace: 'team-a' }]],
     });
     expect(await record('personal', remove, TEAM_NOTE)).toEqual({
-      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'team-note-1', teamPath: 'team-a' }]],
+      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'team-note-1', workspace: 'team-a' }]],
     });
   });
 });

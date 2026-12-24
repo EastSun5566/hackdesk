@@ -26,9 +26,9 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => Partial<P
     notes: main,
     providers: new Map([
       ['hackmd', createHackmdProvider({
-        read: ({ id, teamPath }) => hackmd().getNote(id, teamPath),
-        readIfChanged: ({ id, teamPath }, etag) => hackmd().getNoteIfChanged(id, teamPath, etag),
-        write: ({ id, teamPath }, input) => (teamPath ? hackmd().updateTeamNote(teamPath, id, input) : hackmd().updateNote(id, input)),
+        read: ({ id, workspace: teamPath }) => hackmd().getNote(id, teamPath),
+        readIfChanged: ({ id, workspace: teamPath }, etag) => hackmd().getNoteIfChanged(id, teamPath, etag),
+        write: ({ id, workspace: teamPath }, input) => (teamPath ? hackmd().updateTeamNote(teamPath, id, input) : hackmd().updateNote(id, input)),
         create: (teamPath, input) => (teamPath ? hackmd().createTeamNote(teamPath, input) : hackmd().createNote(input)),
       } as Partial<HackmdNotes> as HackmdNotes)],
       ['vault', createVaultProvider({

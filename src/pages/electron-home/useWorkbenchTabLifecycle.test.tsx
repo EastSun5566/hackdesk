@@ -42,7 +42,7 @@ function createNote(overrides: Partial<NoteSummary> = {}): NoteSummary {
     shortId: 'note-next',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Next note',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,

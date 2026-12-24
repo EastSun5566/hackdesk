@@ -43,16 +43,16 @@ export type LocalNoteLocation = { vaultId: string; relativePath: string };
 export function getTabResourceUri(tab: OpenNoteTab, findLocalNote: (noteId: string) => LocalNoteLocation | null) {
   if (tab.kind === 'blank') return null;
   if (tab.kind === 'draft') return formatResourceUri({ scheme: 'draft', draftId: tab.draftId });
-  return getNoteResourceUri({ id: tab.noteId, teamPath: tab.teamPath }, findLocalNote);
+  return getNoteResourceUri({ id: tab.noteId, workspace: tab.teamPath }, findLocalNote);
 }
 
 /** The resource URI of a saved note; null for a Local Vault note whose folder no longer lists it. */
 export function getNoteResourceUri(note: NoteIdentity, findLocalNote: (noteId: string) => LocalNoteLocation | null) {
-  if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
+  if (note.workspace === LOCAL_VAULT_TEAM_PATH) {
     const location = findLocalNote(note.id);
     return location ? formatResourceUri({ scheme: 'vault', vaultId: location.vaultId, path: location.relativePath }) : null;
   }
-  return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.teamPath ?? null });
+  return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.workspace ?? null });
 }
 
 /** What the window shows, for an agent: its tabs pane by pane, and the active note's text and selection. */

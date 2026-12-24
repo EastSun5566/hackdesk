@@ -132,7 +132,7 @@ export function noteMatchesFinderQuery(entry: FolderTreeNote, query: string) {
     entry.note.title,
     entry.note.description,
     entry.note.shortId,
-    entry.note.teamPath,
+    entry.note.workspace,
     entry.note.userPath,
     entry.folderLabel,
     ...entry.note.tags,

@@ -18,14 +18,14 @@ vi.mock('./plugins', () => ({
   tellPluginsNotesChanged: provided.tell,
 }));
 
-const local = (id: string, path: string) => ({ id, shortId: path, title: id, teamPath: LOCAL_VAULT_TEAM_PATH, localVaultId: 'vault-1', localRelativePath: path }) as Partial<DocumentSummary>;
+const local = (id: string, path: string) => ({ id, shortId: path, title: id, workspace: LOCAL_VAULT_TEAM_PATH, localVaultId: 'vault-1', localRelativePath: path }) as Partial<DocumentSummary>;
 const documents: Record<string, Partial<DocumentSummary>> = {
-  remote: { id: 'long-1', shortId: 'short', permalink: 'hello', userPath: 'me', teamPath: 'team-a' },
+  remote: { id: 'long-1', shortId: 'short', permalink: 'hello', userPath: 'me', workspace: 'team-a' },
   vault: local('v1', 'Notes/a b.md'),
 };
 const listed = [
-  { id: 'mine', shortId: 'short-mine', permalink: null, userPath: 'me', teamPath: null, title: 'Mine' },
-  { id: 'theirs', shortId: 'short-theirs', permalink: null, userPath: null, teamPath: 'team-a', title: 'Theirs' },
+  { id: 'mine', shortId: 'short-mine', permalink: null, userPath: 'me', workspace: null, title: 'Mine' },
+  { id: 'theirs', shortId: 'short-theirs', permalink: null, userPath: null, workspace: 'team-a', title: 'Theirs' },
   local('v2', 'c.md'),
 ] as NoteSummary[];
 const linking: NoteLinkTarget[] = [
@@ -58,7 +58,7 @@ function setup() {
         { paneId: 'right', tabIds: ['vault', 'draft'], activeTabId: 'vault' },
       ],
     },
-    getNoteUri: ({ id, teamPath }) => (teamPath === LOCAL_VAULT_TEAM_PATH
+    getNoteUri: ({ id, workspace: teamPath }) => (teamPath === LOCAL_VAULT_TEAM_PATH
       ? (paths[id] ? `vault://vault-1/${paths[id]}` : null)
       : teamPath ? `hackmd://team/${teamPath}/note/${id}` : `hackmd://note/${id}`),
     getTabUri: (tab) => ({ draft: 'draft://d1', remote: 'hackmd://team/team-a/note/long-1' })[tab.tabId] ?? null,

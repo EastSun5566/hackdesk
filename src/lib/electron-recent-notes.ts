@@ -97,8 +97,8 @@ export function writeRecentNotes(storage: Storage, notes: ElectronRecentNote[]) 
   return trySetStorageItem(storage, ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(normalizeRecentNotes(notes)));
 }
 
-export function upsertRecentNote(notes: ElectronRecentNote[], note: Pick<NoteSummary, 'id' | 'teamPath' | 'title' | 'shortId'> & { localVaultId?: string; accountId?: string }, now = Date.now()) {
-  const teamPath = note.teamPath ?? null;
+export function upsertRecentNote(notes: ElectronRecentNote[], note: Pick<NoteSummary, 'id' | 'workspace' | 'title' | 'shortId'> & { localVaultId?: string; accountId?: string }, now = Date.now()) {
+  const teamPath = note.workspace ?? null;
   const vaultId = teamPath === LOCAL_TEAM_PATH ? note.localVaultId : undefined;
   const accountId = teamPath === LOCAL_TEAM_PATH ? undefined : note.accountId;
   const key = getRecentNoteKey(note.id, teamPath, vaultId, accountId);
@@ -121,6 +121,6 @@ export function removeRecentNote(notes: ElectronRecentNote[], noteId: string, te
   return notes.filter((candidate) => getRecentNoteKey(candidate.noteId, candidate.teamPath, candidate.vaultId, candidate.accountId) !== key);
 }
 
-export function recentNoteMatches(note: Pick<NoteSummary, 'id' | 'teamPath'>, recent: ElectronRecentNote) {
-  return note.id === recent.noteId && (note.teamPath ?? null) === recent.teamPath;
+export function recentNoteMatches(note: Pick<NoteSummary, 'id' | 'workspace'>, recent: ElectronRecentNote) {
+  return note.id === recent.noteId && (note.workspace ?? null) === recent.teamPath;
 }

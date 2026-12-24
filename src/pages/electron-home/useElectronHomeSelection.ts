@@ -97,7 +97,7 @@ export function useElectronHomeSelection({
 
   // A click in the sidebar previews the note; a double-click keeps its tab.
   const handleNoteSelect = useCallback((note: NoteSummary) => {
-    const alreadySelected = selectedNote?.id === note.id && selectedNote.teamPath === note.teamPath;
+    const alreadySelected = selectedNote?.id === note.id && selectedNote.workspace === note.workspace;
     void requestSelectNote(note, { focusEditor: readFocusEditorOnOpen(), trackRecent: true, preview: !alreadySelected })
       .then(() => { if (alreadySelected) keepNoteInWorkspace?.(note); });
   }, [keepNoteInWorkspace, requestSelectNote, selectedNote]);

@@ -29,7 +29,7 @@ function installApi(overrides: Partial<NonNullable<typeof window.hackdeskAPI>['h
     restoreNotes: vi.fn(async (noteIds: string[]): Promise<RestoreTrashResult> => (
       Object.fromEntries(noteIds.map((noteId) => [noteId, { status: 'success' as const }]))
     )),
-    getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { id: noteId, title: 'Roadmap', teamPath: null } })),
+    getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { id: noteId, title: 'Roadmap', workspace: null } })),
     ...overrides,
   };
   window.hackdeskAPI = { hackmd } as unknown as NonNullable<typeof window.hackdeskAPI>;

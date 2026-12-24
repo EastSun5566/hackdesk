@@ -30,7 +30,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
-    teamPath: input.teamPath ?? null,
+    workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
     userPath: null,
@@ -141,7 +141,7 @@ describe('useHomeQuickOpen', () => {
 
   it('opens a listed Local Vault note of another folder than the open one', () => {
     const teamPath = '__hackdesk_local_vault__';
-    const other = note({ id: 'b.md', title: 'B', teamPath });
+    const other = note({ id: 'b.md', title: 'B', workspace: teamPath });
     const options = createOptions({ localVaultId: 'vault-a', listedNotes: [other] });
     const { result } = renderHook(() => useHomeQuickOpen(options));
 
@@ -179,7 +179,7 @@ describe('useHomeQuickOpen', () => {
 
     act(() => result.current.openNoteTarget(recent({ noteId: 'someone-else', shortId: 'abc', title: 'Shared plan' })));
     expect(options.requestSelectNote).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'someone-else', shortId: 'abc', title: 'Shared plan', teamPath: null }),
+      expect.objectContaining({ id: 'someone-else', shortId: 'abc', title: 'Shared plan', workspace: null }),
       { focusEditor: true, trackRecent: true },
     );
     expect(options.setWorkspaceScope).not.toHaveBeenCalled();

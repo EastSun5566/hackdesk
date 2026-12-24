@@ -967,15 +967,15 @@ export function registerIpcHandlers(
     ['hackmd', createHackmdProvider({
       listNotes: (teamPath, signal) => (teamPath ? listTeamNotes(teamPath, signal) : listNotes(signal)),
       listFolders: (teamPath, signal) => (teamPath ? listTeamFolders(teamPath, signal) : listFolders(signal)),
-      read: ({ id, teamPath }) => getNote(id, teamPath),
-      readIfChanged: ({ id, teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
-      write: ({ id, teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
+      read: ({ id, workspace: teamPath }) => getNote(id, teamPath),
+      readIfChanged: ({ id, workspace: teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
+      write: ({ id, workspace: teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
       create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
-      move: ({ id, teamPath }, parentFolderId) => tellOfChange(
+      move: ({ id, workspace: teamPath }, parentFolderId) => tellOfChange(
         teamPath ? updateTeamNote(teamPath, id, { parentFolderId }) : updateNote(id, { parentFolderId }),
         (note) => ({ workspace: teamPath, note }),
       ),
-      remove: ({ id, teamPath }) => tellOfChange(
+      remove: ({ id, workspace: teamPath }) => tellOfChange(
         teamPath ? deleteTeamNote(teamPath, id) : deleteNote(id),
         { workspace: teamPath, lists: ['notes', 'trash'], noteIds: [id] },
       ),

@@ -179,9 +179,9 @@ describe('useHomeLocalVaultActions', () => {
     await act(async () => {
       await result.current.openLocalVault();
     });
-    result.current.revealLocalNote({ id: 'note-1', teamPath: LOCAL_VAULT_TEAM_PATH });
+    result.current.revealLocalNote({ id: 'note-1', workspace: LOCAL_VAULT_TEAM_PATH });
     result.current.revealLocalFolder('local-folder:Projects/Archive');
-    result.current.revealLocalNote({ id: 'remote-note', teamPath: null });
+    result.current.revealLocalNote({ id: 'remote-note', workspace: null });
     result.current.revealLocalFolder('remote-folder');
 
     expect(api.localVault.revealRoot).toHaveBeenCalledOnce();
@@ -330,7 +330,7 @@ describe('useHomeLocalVaultActions', () => {
     vi.mocked(api.localVault.revealNote).mockRejectedValueOnce(new Error('Missing file'));
     const { result } = renderLocalVaultActions(api);
 
-    result.current.revealLocalNote({ id: 'note-1', teamPath: LOCAL_VAULT_TEAM_PATH });
+    result.current.revealLocalNote({ id: 'note-1', workspace: LOCAL_VAULT_TEAM_PATH });
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('Missing file');

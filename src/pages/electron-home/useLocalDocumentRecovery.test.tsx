@@ -121,7 +121,7 @@ describe('useLocalDocumentRecovery', () => {
     await waitFor(() => {
       expect(options.documentQueries.refetchByIdentity).toHaveBeenCalledWith({
         id: 'local-note-1',
-        teamPath: LOCAL_VAULT_TEAM_PATH,
+        workspace: LOCAL_VAULT_TEAM_PATH,
       });
     });
     expect(options.syncNoteSummary).toHaveBeenCalledWith(expect.objectContaining({
@@ -163,7 +163,7 @@ describe('useLocalDocumentRecovery', () => {
     await waitFor(() => {
       expect(options.clearDraft).toHaveBeenCalledWith('tab-1');
     });
-    expect(options.clearSaveFailure).toHaveBeenCalledWith({ id: document.id, teamPath: document.teamPath });
+    expect(options.clearSaveFailure).toHaveBeenCalledWith({ id: document.id, workspace: document.workspace });
   });
 
   it('saves the current draft as a copy in the same local folder', async () => {
@@ -188,7 +188,7 @@ describe('useLocalDocumentRecovery', () => {
     });
     expect(options.openNote).toHaveBeenCalledWith(expect.objectContaining({
       id: 'copy-note',
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      workspace: LOCAL_VAULT_TEAM_PATH,
     }));
     expect(options.trackRecentNote).toHaveBeenCalledWith(expect.objectContaining({
       id: 'copy-note',

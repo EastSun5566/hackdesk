@@ -30,7 +30,7 @@ const toUri = ({ vaultId, relativePath }: NoteFile) => formatResourceUri({ schem
 
 function toWritten(result: LocalVaultDocumentMutationResult): WrittenNote {
   const { document: { id, title, relativePath, revision }, snapshot: { vaultId } } = result;
-  return { note: { id, teamPath: LOCAL_VAULT_TEAM_PATH }, uri: toUri({ vaultId, relativePath }), title, revision, saved: { kind: 'vault', ...result } };
+  return { note: { id, workspace: LOCAL_VAULT_TEAM_PATH }, uri: toUri({ vaultId, relativePath }), title, revision, saved: { kind: 'vault', ...result } };
 }
 
 /** The active folder is that of the window which last opened one, so it is never a stand-in. */
@@ -54,7 +54,7 @@ export function createVaultProvider(vault: VaultNotes): NoteProvider {
     async find(uri) {
       const ref = parseResourceUri(uri);
       const id = ref?.scheme === 'vault' ? await vault.find({ vaultId: ref.vaultId, relativePath: ref.path }) : null;
-      return id === null ? null : { id, teamPath: LOCAL_VAULT_TEAM_PATH };
+      return id === null ? null : { id, workspace: LOCAL_VAULT_TEAM_PATH };
     },
     async getUri({ id }) {
       const file = await vault.locate(id);

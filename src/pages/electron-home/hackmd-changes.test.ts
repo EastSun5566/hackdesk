@@ -11,7 +11,7 @@ import { trashListQueryKey } from './useTrash';
 const personal: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
 const team: WorkspaceScope = { type: 'team', label: 'Team A', teamPath: 'team-a' };
 const noteKey = (id: string, workspace: string | null = null) => ['electron', 'hackmd', 'note', workspace, id];
-const note = (id: string, title = id, teamPath: string | null = null) => ({ id, title, teamPath }) as DocumentSummary;
+const note = (id: string, title = id, teamPath: string | null = null) => ({ id, title, workspace: teamPath }) as DocumentSummary;
 
 let queryClient: QueryClient;
 let tell: (change: HackmdChange) => void;

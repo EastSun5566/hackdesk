@@ -415,7 +415,7 @@ export function mapNote(dto: NoteDto): NoteSummary {
     publishLink: asString(dto.publishLink),
     shortId,
     permalink: asNullableString(dto.permalink),
-    teamPath: asNullableString(dto.teamPath),
+    workspace: asNullableString(dto.teamPath),
     userPath: asNullableString(dto.userPath),
     publishType: toPublishType(dto.publishType),
     readPermission: toPermission(dto.readPermission),
@@ -792,7 +792,7 @@ function createEmptyDocument(input: CreateNoteInput | UpdateNoteInput): Document
     publishLink: '',
     shortId: '',
     permalink: null,
-    teamPath: null,
+    workspace: null,
     userPath: null,
     publishType: 'edit',
     readPermission: input.readPermission ?? 'owner',
@@ -865,7 +865,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
   /** Keeps a note just written or re-read for offline reading; runs after the write's invalidation. */
   function rememberDocument(teamPath: string | null | undefined) {
     return (document: DocumentSummary) => {
-      if (document.id) cache.remember(noteCacheKey(document.id, teamPath ?? document.teamPath), document);
+      if (document.id) cache.remember(noteCacheKey(document.id, teamPath ?? document.workspace), document);
       return document;
     };
   }
@@ -1061,7 +1061,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
      */
     async resolveNote(ref: string, signal?: AbortSignal) {
       const note = mapNote(await requestHackmd<NoteDto>(`/notes/${encodeURIComponent(ref.trim())}`, { signal }, serviceOptions));
-      return { noteId: note.id, teamPath: note.teamPath, title: note.title, shortId: note.shortId };
+      return { noteId: note.id, teamPath: note.workspace, title: note.title, shortId: note.shortId };
     },
 
     /** Reads the note only if it changed since `etag`; resolves null when HackMD answers 304. */

@@ -14,8 +14,8 @@ import type { OpenNoteTarget } from './useNoteLinkOpener';
 
 /** The resource URI of a listed or loaded note; null for a Local Vault note that doesn't say where it is. */
 export function getDocumentUri(note: NoteSummary | DocumentSummary) {
-  if (note.teamPath !== LOCAL_VAULT_TEAM_PATH) {
-    return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.teamPath });
+  if (note.workspace !== LOCAL_VAULT_TEAM_PATH) {
+    return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.workspace });
   }
   const local = getLocalImageContext(note);
   return local && formatResourceUri({ scheme: 'vault', vaultId: local.vaultId, path: local.relativePath });
@@ -25,7 +25,7 @@ export function getDocumentUri(note: NoteSummary | DocumentSummary) {
 function getBacklinksTarget(note: NoteSummary | DocumentSummary): NoteBacklinksInput['target'] {
   const local = getLocalImageContext(note);
   if (local) return { source: 'local', vaultId: local.vaultId, noteId: note.id };
-  const { id, shortId, permalink, userPath, teamPath } = note;
+  const { id, shortId, permalink, userPath, workspace: teamPath } = note;
   return { source: 'hackmd', id, shortId, permalink, userPath, teamPath };
 }
 
@@ -49,7 +49,7 @@ function listLater(listed: readonly NoteSummary[]) {
     }
     made = {
       byUri,
-      notes: [...byUri].map(([uri, { title, teamPath }]) => ({ uri, title, workspace: nameWorkspace(teamPath) })),
+      notes: [...byUri].map(([uri, { title, workspace: teamPath }]) => ({ uri, title, workspace: nameWorkspace(teamPath) })),
     };
     return made;
   };
@@ -75,7 +75,7 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
   /** Local Vault notes that are gone, or in a folder that isn't open, have no URI and can't be shown. */
   function toPluginNote(target: NoteLinkTarget): PluginNote[] {
     const teamPath = target.kind === 'local' ? LOCAL_VAULT_TEAM_PATH : target.teamPath;
-    const uri = getNoteUri({ id: target.noteId, teamPath });
+    const uri = getNoteUri({ id: target.noteId, workspace: teamPath });
     return uri ? [{ uri, title: target.title, workspace: nameWorkspace(teamPath) }] : [];
   }
 
@@ -90,7 +90,7 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
   async function show(uri: string) {
     const note = list().byUri.get(uri);
     if (note) {
-      openNoteTarget({ ...toRecent(note.id, note.teamPath, note.title), shortId: note.shortId, vaultId: getLocalImageContext(note)?.vaultId });
+      openNoteTarget({ ...toRecent(note.id, note.workspace, note.title), shortId: note.shortId, vaultId: getLocalImageContext(note)?.vaultId });
       return;
     }
     // Such as a new note, or one whose file is gone.

@@ -40,7 +40,7 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: overrides.teamPath ?? null,
+    workspace: overrides.workspace ?? null,
     title: overrides.title ?? 'Draft',
     titleUpdatedAtMillis: null,
     updatedAtMillis: 1,
@@ -170,13 +170,13 @@ describe('useElectronNoteMutations saving text', () => {
   });
 
   it('bases text on the note shown when it has no base of its own', async () => {
-    const note = createDocument({ teamPath: 'team-a', title: 'Title', content: 'Base', etag: 'W/"1"' });
+    const note = createDocument({ workspace: 'team-a', title: 'Title', content: 'Base', etag: 'W/"1"' });
     const { save, saveText } = setup(personal, savedAs(note, 'note:team-a:note-1'));
     await save({ note, draft: { title: 'New title', content: 'Base' }, newTitle: 'New title', successMessage: 'Renamed.' });
     expect(saveText).toHaveBeenCalledWith(
       'note:team-a:note-1',
       { title: 'New title', content: 'Base', baseTitle: 'Title', baseContent: 'Base' },
-      { scheme: 'hackmd', note: { id: 'note-1', teamPath: 'team-a' }, revision: 'W/"1"' },
+      { scheme: 'hackmd', note: { id: 'note-1', workspace: 'team-a' }, revision: 'W/"1"' },
       'New title',
     );
     expect(toast.success).toHaveBeenCalledWith('Renamed.');
@@ -186,24 +186,24 @@ describe('useElectronNoteMutations saving text', () => {
     const note = createDocument({ content: 'Newer', etag: 'W/"2"' });
     const { save, saveText } = setup(personal, savedAs(note, 'note:personal:note-1'));
     await save({ note, draft: { title: 'Draft', content: 'Mine', baseTitle: 'Draft', baseContent: 'Base' } });
-    expect(saveText.mock.calls[0]?.[2]).toEqual({ scheme: 'hackmd', note: { id: 'note-1', teamPath: null } });
+    expect(saveText.mock.calls[0]?.[2]).toEqual({ scheme: 'hackmd', note: { id: 'note-1', workspace: null } });
   });
 
   it('keeps the revision the text started from, not the one loaded since', async () => {
     const [original, onDisk] = [{ contentHash: 'original', mtimeMs: 1 }, { contentHash: 'changed', mtimeMs: 2 }];
-    const note = { ...createDocument({ teamPath: LOCAL_VAULT_TEAM_PATH }), localRevision: onDisk };
+    const note = { ...createDocument({ workspace: LOCAL_VAULT_TEAM_PATH }), localRevision: onDisk };
     const { save, saveText } = setup(local, savedAs(note, 'x'));
     await save({ note, draft: { title: 'Draft', content: 'Mine', baseRevision: original } });
     await save({ note, draft: { title: 'Draft', content: 'Mine' } });
     expect(saveText.mock.calls.map(([, { baseRevision }, target]) => [baseRevision, target])).toEqual([
-      [original, { scheme: 'vault', note: { id: 'note-1', teamPath: '__hackdesk_local_vault__' } }], [onDisk, { scheme: 'vault', note: { id: 'note-1', teamPath: '__hackdesk_local_vault__' } }],
+      [original, { scheme: 'vault', note: { id: 'note-1', workspace: '__hackdesk_local_vault__' } }], [onDisk, { scheme: 'vault', note: { id: 'note-1', workspace: '__hackdesk_local_vault__' } }],
     ]);
   });
 
   it('shows the newer note when someone changed it on HackMD', async () => {
-    const latest = createDocument({ teamPath: 'team-a', content: 'Changed elsewhere' });
+    const latest = createDocument({ workspace: 'team-a', content: 'Changed elsewhere' });
     const { options, queryClient, save } = setup(personal, { status: 'changed', latest });
-    const note = createDocument({ teamPath: 'team-a', content: 'Base' });
+    const note = createDocument({ workspace: 'team-a', content: 'Base' });
     expect(await save({ note, draft: { title: 'Draft', content: 'Mine' } })).toBe(HACKMD_NOTE_CHANGED_MESSAGE);
     expect(queryClient.getQueryData(['electron', 'hackmd', 'note', 'team-a', 'note-1'])).toEqual({ source: 'remote', data: latest });
     expect(options.onTextSaved).not.toHaveBeenCalled();
@@ -252,7 +252,7 @@ describe('useElectronNoteMutations delete undo', () => {
   });
 
   it('offers no undo for team notes', async () => {
-    const { api } = setup({ type: 'team', label: 'Team A', teamPath: 'team-a' }, createDocument({ teamPath: 'team-a' }));
+    const { api } = setup({ type: 'team', label: 'Team A', teamPath: 'team-a' }, createDocument({ workspace: 'team-a' }));
     await waitFor(() => expect(api.providers.call).toHaveBeenCalled());
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Note deleted.', undefined));
   });
@@ -288,7 +288,7 @@ describe('useElectronNoteMutations folders', () => {
     const api = { providers: { call: vi.fn(async () => saved) } } as unknown as HackDeskElectronAPI;
     const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });
     const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
-    const note = createDocument({ id: document.id, teamPath: LOCAL_VAULT_TEAM_PATH });
+    const note = createDocument({ id: document.id, workspace: LOCAL_VAULT_TEAM_PATH });
     await act(async () => { await result.current.moveNoteMutation.mutateAsync({ note, targetFolderId: null }); });
     expect(options.onNoteMoved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: document.id, content: null }), null);
   });
@@ -430,7 +430,7 @@ describe('mutation workspace ownership', () => {
     rerender(origin);
     expect(result.current.createNoteMutation.isPending).toBe(true);
     expect(result.current.createNoteMutation.variables).toBe('A');
-    await act(async () => { b.resolve(createDocument({ id: 'b', teamPath: 'b' })); });
+    await act(async () => { b.resolve(createDocument({ id: 'b', workspace: 'b' })); });
     expect(result.current.createNoteMutation.isPending).toBe(true);
     await act(async () => { a.reject(new Error('A failed')); });
     await waitFor(() => expect(result.current.createNoteMutation.isError).toBe(true));
@@ -451,7 +451,7 @@ describe('mutation workspace ownership', () => {
     { type: 'personal', label: 'My Workspace' },
     { type: 'team', label: 'Team A', teamPath: 'team-a' },
   ])('keeps delayed create, save and folder results in $type', async (scope) => {
-    const note = createDocument({ teamPath: scope.type === 'team' ? scope.teamPath : null });
+    const note = createDocument({ workspace: scope.type === 'team' ? scope.teamPath : null });
     const folder = { id: 'folder-a', name: 'A' };
     const created = Promise.withResolvers<DocumentSummary>();
     const saved = Promise.withResolvers<DocumentSummary>();

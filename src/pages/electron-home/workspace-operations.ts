@@ -101,7 +101,7 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
       return createNote({ ...input, ...(parentFolderId ? { parentFolderId } : {}) });
     },
     async duplicateNote(note) {
-      const result = await hackmd.getNote(note.id, note.teamPath ?? null);
+      const result = await hackmd.getNote(note.id, note.workspace ?? null);
       if (result.source === 'error') throw new Error(result.error);
       const source = result.data;
       const parentFolderId = source.folderPaths.at(-1)?.id;
@@ -180,22 +180,22 @@ export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string |
 /** The provider of a note, and what it calls it. */
 export function getNotePlace(scope: WorkspaceScope, note: NoteIdentity): { scheme: string; note: NoteIdentity } {
   return isLocalVaultNote(scope, note)
-    ? { scheme: 'vault', note: { id: note.id, teamPath: LOCAL_VAULT_TEAM_PATH } }
-    : { scheme: 'hackmd', note: { id: note.id, teamPath: note.teamPath ?? null } };
+    ? { scheme: 'vault', note: { id: note.id, workspace: LOCAL_VAULT_TEAM_PATH } }
+    : { scheme: 'hackmd', note: { id: note.id, workspace: note.workspace ?? null } };
 }
 
-export function isLocalVaultNote(scope: WorkspaceScope, note: Pick<NoteSummary, 'teamPath'>) {
-  return scope.type === 'local' || note.teamPath === LOCAL_VAULT_TEAM_PATH;
+export function isLocalVaultNote(scope: WorkspaceScope, note: Pick<NoteSummary, 'workspace'>) {
+  return scope.type === 'local' || note.workspace === LOCAL_VAULT_TEAM_PATH;
 }
 
 /** The backend a note lives in: its Local Vault file, or its HackMD workspace. */
 export function getNoteOperations(
   api: HackDeskElectronAPI,
   scope: WorkspaceScope,
-  note: Pick<NoteSummary, 'teamPath'>,
+  note: Pick<NoteSummary, 'workspace'>,
   cacheSnapshot: LocalSnapshotSink,
 ): NoteOperations {
   return isLocalVaultNote(scope, note)
     ? localVaultBackend(api.localVault, cacheSnapshot)
-    : hackmdBackend(api.hackmd, note.teamPath ?? null);
+    : hackmdBackend(api.hackmd, note.workspace ?? null);
 }

@@ -139,7 +139,7 @@ function documentSummary(overrides: Partial<DocumentSummary> = {}): DocumentSumm
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Hello',
     titleUpdatedAtMillis: null,
     updatedAtMillis: 1_700_000_000_000,
@@ -444,7 +444,7 @@ describe('DocumentDetail', () => {
     renderDocumentDetail({
       actions: { onRevealFolder },
       documentState: {
-        document: documentSummary({ teamPath: LOCAL_VAULT_TEAM_PATH, description: 'Projects/Sub/One.md' }),
+        document: documentSummary({ workspace: LOCAL_VAULT_TEAM_PATH, description: 'Projects/Sub/One.md' }),
         title: 'One',
       },
     });
@@ -455,7 +455,7 @@ describe('DocumentDetail', () => {
   });
 
   it('names a team workspace in the breadcrumb, falling back to its path', () => {
-    const teamDocument = documentSummary({ teamPath: 'acme', title: 'Plan' });
+    const teamDocument = documentSummary({ workspace: 'acme', title: 'Plan' });
     const { actions, ...props } = renderDocumentDetail({ documentState: { document: teamDocument, title: 'Plan' } }).props;
     expect(screen.getByRole('navigation', { name: 'Note location' })).toHaveTextContent('@acme/Plan');
 
@@ -473,7 +473,7 @@ describe('DocumentDetail', () => {
   });
 
   it('shows the final breadcrumb while the note loads, so nothing shifts when it arrives', () => {
-    const summary = documentSummary({ teamPath: 'team', folderPaths: [{ id: 'folder-1', name: 'Specs' }] as DocumentSummary['folderPaths'] });
+    const summary = documentSummary({ workspace: 'team', folderPaths: [{ id: 'folder-1', name: 'Specs' }] as DocumentSummary['folderPaths'] });
     renderDocumentDetail({
       status: { loading: true },
       documentState: { selectedNote: { id: summary.id, title: 'Plan' } },
@@ -653,7 +653,7 @@ describe('DocumentDetail', () => {
     const onSave = vi.fn();
     try {
       const document = documentSummary({
-        teamPath: LOCAL_VAULT_TEAM_PATH,
+        workspace: LOCAL_VAULT_TEAM_PATH,
       });
       renderDocumentDetail({
         actions: { onSave },
@@ -727,7 +727,7 @@ describe('DocumentDetail', () => {
     const onSaveAsCopy = vi.fn();
     const document = documentSummary({
       content: 'Disk content',
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      workspace: LOCAL_VAULT_TEAM_PATH,
       title: 'Disk title',
     });
     renderDocumentDetail({
@@ -765,7 +765,7 @@ describe('DocumentDetail', () => {
       actions: { onReloadFromDisk, onSaveAsCopy, onReadComparison: async () => ({ title: 'Disk title', content: 'External edit' }) },
       documentState: {
         title: 'Draft title', content: 'Recovered edit',
-        document: documentSummary({ title: 'Disk title', content: 'External edit', teamPath: LOCAL_VAULT_TEAM_PATH }),
+        document: documentSummary({ title: 'Disk title', content: 'External edit', workspace: LOCAL_VAULT_TEAM_PATH }),
         recovery: { kind: 'disk_changed', message: 'File changed on disk.' },
       },
     });
@@ -811,7 +811,7 @@ describe('DocumentDetail', () => {
       documentState: {
         document: documentSummary({
           description: 'Projects/Note.md',
-          teamPath: LOCAL_VAULT_TEAM_PATH,
+          workspace: LOCAL_VAULT_TEAM_PATH,
         }),
       },
     });
@@ -834,7 +834,7 @@ describe('DocumentDetail', () => {
             parentId: null,
           }],
           readPermission: 'owner',
-          teamPath: 'team-a',
+          workspace: 'team-a',
           writePermission: 'signed_in',
         }),
       },
@@ -852,7 +852,7 @@ describe('DocumentDetail', () => {
       documentState: {
         document: documentSummary({
           description: 'Projects/Plans/Note.md',
-          teamPath: LOCAL_VAULT_TEAM_PATH,
+          workspace: LOCAL_VAULT_TEAM_PATH,
         }),
         syncState: 'saved',
       },
@@ -994,7 +994,7 @@ describe('DocumentDetail', () => {
   it('offers no version history for local notes', async () => {
     renderDocumentDetail({
       actions: { onVersionsOpenChange: vi.fn() },
-      documentState: { document: documentSummary({ teamPath: LOCAL_VAULT_TEAM_PATH }) },
+      documentState: { document: documentSummary({ workspace: LOCAL_VAULT_TEAM_PATH }) },
     });
 
     fireEvent.pointerDown(screen.getByRole('button', { name: 'More actions' }));
@@ -1008,7 +1008,7 @@ describe('DocumentDetail', () => {
   ])('offers in the menu what a %s note has', async (_, teamPath, offered, left) => {
     renderDocumentDetail({
       actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() },
-      documentState: { document: documentSummary({ teamPath }) },
+      documentState: { document: documentSummary({ workspace: teamPath }) },
     });
     fireEvent.pointerDown(screen.getByRole('button', { name: 'More actions' }));
     const menu = await screen.findByRole('menu');
@@ -1018,7 +1018,7 @@ describe('DocumentDetail', () => {
 
   it.each([['HackMD', null, true], ['Local Vault', LOCAL_VAULT_TEAM_PATH, false]])('shows the dialogs and details of HackMD for a %s note: %s', async (_, teamPath, shown) => {
     window.hackdeskAPI = { hackmd: { listNoteComments: vi.fn(async () => ({ page: 1, comments: [], hasMore: false })), listNoteVersions: vi.fn(async () => []) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
-    const rest = { actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() }, documentState: { document: documentSummary({ teamPath }) } };
+    const rest = { actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() }, documentState: { document: documentSummary({ workspace: teamPath }) } };
     for (const [layout, name] of [[{ shareOpen: true }, /^Share/], [{ versionsOpen: true }, /Version/], [{ noteMetadataOpen: true }, /^Note Settings/]] as const) {
       const { unmount } = renderDocumentDetail({ ...rest, layout });
       if (shown) expect(await screen.findByRole('dialog', { name })).toBeVisible();
@@ -1037,7 +1037,7 @@ describe('DocumentDetail', () => {
       documentState: {
         document: documentSummary({
           description: 'Projects/Note.md',
-          teamPath: LOCAL_VAULT_TEAM_PATH,
+          workspace: LOCAL_VAULT_TEAM_PATH,
         }),
       },
     });

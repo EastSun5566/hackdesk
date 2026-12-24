@@ -20,7 +20,7 @@ afterEach(() => {
 
 const PLACEHOLDER = '![Uploading image 1a2b3c4d...]()';
 const OTHER = '![Uploading image ffffffff...]()';
-const note = (id: string) => ({ id, shortId: id, title: id, content: '', teamPath: null, updatedAtMillis: 1 } as NoteSummary);
+const note = (id: string) => ({ id, shortId: id, title: id, content: '', workspace: null, updatedAtMillis: 1 } as NoteSummary);
 const document = (id: string, content = ''): DocumentSummary => ({ ...note(id), content } as DocumentSummary);
 function imageFile() {
   const file = new File(['image-bytes'], 'diagram.png', { type: 'image/png' });

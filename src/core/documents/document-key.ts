@@ -5,9 +5,9 @@ import type { NoteSummary } from '@/lib/electron-api';
  * there. The same note in another workspace has a text of its own.
  */
 
-export type NoteIdentity = Pick<NoteSummary, 'id' | 'teamPath'>;
+export type NoteIdentity = Pick<NoteSummary, 'id' | 'workspace'>;
 
-export const getNoteIdentityKey = (note: NoteIdentity) => `${note.teamPath ?? 'personal'}:${note.id}`;
+export const getNoteIdentityKey = (note: NoteIdentity) => `${note.workspace ?? 'personal'}:${note.id}`;
 
 /** `draftKey` is `note:<identity>` for a saved note and `draft:<id>` for a new one. */
 export const toDocumentKey = (scopeKey: string, draftKey: string) => JSON.stringify([scopeKey, draftKey]);

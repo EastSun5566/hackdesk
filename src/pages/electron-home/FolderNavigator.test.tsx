@@ -57,7 +57,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: input.tagsUpdatedAtMillis ?? null,
-    teamPath: input.teamPath ?? null,
+    workspace: input.workspace ?? null,
     title: input.title,
     titleUpdatedAtMillis: input.titleUpdatedAtMillis ?? null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -1200,7 +1200,7 @@ describe('FolderNavigator', () => {
   });
 
   it.each([['HackMD', null, true], ['Local Vault', LOCAL_VAULT_TEAM_PATH, false]])('offers in its row menu what a %s note has', async (_, teamPath, onHackmd) => {
-    const tree = buildHackmdFolderTree([note({ id: 'loose-note', title: 'Loose note', teamPath })], []);
+    const tree = buildHackmdFolderTree([note({ id: 'loose-note', title: 'Loose note', workspace: teamPath })], []);
     renderFolderNavigator({ tree, entries: tree.allNotes });
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Loose note' }));
     const menu = await screen.findByRole('menu');

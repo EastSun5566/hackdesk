@@ -26,7 +26,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: input.tagsUpdatedAtMillis ?? null,
-    teamPath: input.teamPath ?? null,
+    workspace: input.workspace ?? null,
     title: input.title,
     titleUpdatedAtMillis: input.titleUpdatedAtMillis ?? null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -86,7 +86,7 @@ describe('useElectronHomeSelection', () => {
       });
     });
 
-    expect(result.current.selectedNote).toEqual({ id: 'note-a', teamPath: 'team-a' });
+    expect(result.current.selectedNote).toEqual({ id: 'note-a', workspace: 'team-a' });
   });
 
   it('opens notes, tracks recent entries, and can skip recent tracking', async () => {

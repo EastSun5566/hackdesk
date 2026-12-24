@@ -27,15 +27,14 @@ export type HackmdNotes = {
 
 const messageOf = (error: unknown) => (error instanceof Error ? ` ${error.message}` : '');
 
-const toUri = ({ id, teamPath }: NoteIdentity) => formatResourceUri({ scheme: 'hackmd', noteId: id, teamPath: teamPath ?? null });
+const toUri = ({ id, workspace }: NoteIdentity) => formatResourceUri({ scheme: 'hackmd', noteId: id, teamPath: workspace });
 
 function toWritten(document: DocumentSummary, content: string): WrittenNote {
-  const { id, title } = document;
-  const teamPath = document.teamPath ?? null;
+  const note = { id: document.id, workspace: document.workspace };
   return {
-    note: { id, teamPath },
-    uri: toUri({ id, teamPath }),
-    title,
+    note,
+    uri: toUri(note),
+    title: document.title,
     saved: { kind: 'hackmd', document: { ...document, content: document.content ?? content } },
   };
 }
@@ -80,7 +79,7 @@ export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
     },
     async find(uri) {
       const ref = parseResourceUri(uri);
-      return ref?.scheme === 'hackmd' ? { id: ref.noteId, teamPath: ref.teamPath } : null;
+      return ref?.scheme === 'hackmd' ? { id: ref.noteId, workspace: ref.teamPath } : null;
     },
     getUri: async (note) => toUri(note),
     async read(note) {

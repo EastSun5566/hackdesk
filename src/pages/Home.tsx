@@ -229,7 +229,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     },
     onDiscardedElsewhere: (note, content) => {
       // The other window may have read a newer note from HackMD. A Local Vault note is read again once its file changes.
-      const queryKey = ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id];
+      const queryKey = ['electron', 'hackmd', 'note', note.workspace ?? null, note.id];
       const known = unwrapRepositoryValue(queryClient.getQueryData<RepositoryValue<DocumentSummary>>(queryKey));
       if (known && known.content !== content) void queryClient.invalidateQueries({ queryKey });
     },
@@ -577,7 +577,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     },
     onNoteDeleted: (note) => {
       dispatchSyncActivity({ type: 'save_abandoned', key: noteSyncKey(note) });
-      removeRecentNoteEntry(note.id, note.teamPath ?? null);
+      removeRecentNoteEntry(note.id, note.workspace ?? null);
       noteWorkspace.closeByNoteIdentity(note);
       if (currentScopeKeyRef.current === scopeStorageKey) overlayControls.set('deleteNote', null);
     },
@@ -805,7 +805,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   });
 
   const findLocalNote = useCallback((noteId: string) => {
-    const owner = snapshotForLocalNote({ id: noteId, teamPath: LOCAL_VAULT_TEAM_PATH });
+    const owner = snapshotForLocalNote({ id: noteId, workspace: LOCAL_VAULT_TEAM_PATH });
     const found = owner?.notes.find((candidate) => candidate.id === noteId);
     return owner && found ? { vaultId: owner.vaultId, relativePath: found.relativePath } : null;
   }, [snapshotForLocalNote]);
@@ -1279,14 +1279,14 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const readBackgroundTabDocument = useCallback(async (originScopeKey: string, tab: OpenNoteTab) => {
     const identity = getSavedTabNoteIdentity(tab);
     if (!api || !identity) return undefined;
-    if (identity.teamPath === LOCAL_VAULT_TEAM_PATH) {
+    if (identity.workspace === LOCAL_VAULT_TEAM_PATH) {
       // Only a note of the scope on screen: any folder of an open set, read from the folder that
       // holds it. A tab left behind in another scope is never read here.
       const owner = snapshotForLocalNote(identity);
       if (!owner || originScopeKey !== currentScopeKeyRef.current) return undefined;
       return toDocumentSummary(await api.localVault.readNote(identity.id), owner);
     }
-    const result = await api.hackmd.getNote(identity.id, identity.teamPath);
+    const result = await api.hackmd.getNote(identity.id, identity.workspace);
     return result.source === 'error' ? undefined : result.data;
   }, [api, snapshotForLocalNote]);
   const { attachImageToTab, cancelImageUpload, uploadingTabIds } = useTabImageUploads({
@@ -1385,10 +1385,10 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
         if (!api) return;
         void (async () => {
           const owner = snapshotForLocalNote(note);
-          if (note.teamPath === LOCAL_VAULT_TEAM_PATH && !owner) throw new Error('The local vault is no longer available.');
+          if (note.workspace === LOCAL_VAULT_TEAM_PATH && !owner) throw new Error('The local vault is no longer available.');
           // A rename writes only the title: a HackMD note renames straight from its summary, while
           // a local write needs the file's content and revision, so only that fetches the document.
-          const result = note.teamPath === LOCAL_VAULT_TEAM_PATH && owner
+          const result = note.workspace === LOCAL_VAULT_TEAM_PATH && owner
             ? toDocumentSummary(await api.localVault.readNote(note.id), owner)
             : note;
           mutations.updateNoteMutation.mutate({ note: result, input: { title: name } });

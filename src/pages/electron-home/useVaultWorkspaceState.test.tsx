@@ -32,7 +32,7 @@ describe('vault workspace isolation', () => {
     const tabId = result.current.activeTab!.tabId;
     const { draftId } = result.current.activeTab as DraftOpenNoteTab;
     act(() => { result.current.updateDraft(tabId, { title: 'Later title', content: 'Later input' }); });
-    const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Submitted body', teamPath: null, updatedAtMillis: 2 } as NoteSummary;
+    const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Submitted body', workspace: null, updatedAtMillis: 2 } as NoteSummary;
     rerender('team:other');
     act(() => { void result.current.openRecoverableDraftNote({ title: 'B', content: 'B body' }); });
     const destination = result.current.state;

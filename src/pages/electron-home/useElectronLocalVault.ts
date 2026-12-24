@@ -28,7 +28,7 @@ export function buildLocalNoteOwners(
 }
 
 export function isLocalNoteIdentity(note: NoteIdentity | null | undefined) {
-  return note?.teamPath === LOCAL_VAULT_TEAM_PATH;
+  return note?.workspace === LOCAL_VAULT_TEAM_PATH;
 }
 
 export function useElectronLocalVault({

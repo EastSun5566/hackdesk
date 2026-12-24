@@ -20,7 +20,7 @@ const NESTED_TEMPLATES = folder('nested', 'Templates', 'projects');
 
 function note(id: string, title: string, folderPaths: FolderPathSummary[], teamPath: string | null = null): NoteSummary {
   return {
-    id, title, folderPaths, teamPath, shortId: id, description: '', tags: [], content: null, publishLink: '', permalink: null, userPath: null,
+    id, title, folderPaths, workspace: teamPath, shortId: id, description: '', tags: [], content: null, publishLink: '', permalink: null, userPath: null,
     publishType: 'edit', readPermission: 'owner', writePermission: 'owner', lastChangeUser: null,
     updatedAtMillis: null, createdAtMillis: null, publishedAtMillis: null, tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null,
   };

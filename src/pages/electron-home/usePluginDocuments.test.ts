@@ -89,8 +89,8 @@ describe('plugin documents', () => {
     rerender({ listed: false });
     rerender({ listed: false });
     expect(provided.documents!.active()).toMatchObject({ uri: 'vault://v2/Plans/A%20b.md', text: 'shown in local' });
-    expect(result.current.getNoteUri({ id: 'l1', teamPath: LOCAL_VAULT_TEAM_PATH })).toBe('vault://v2/Plans/A%20b.md');
-    expect(result.current.getNoteUri({ id: 'never seen', teamPath: LOCAL_VAULT_TEAM_PATH })).toBeNull();
+    expect(result.current.getNoteUri({ id: 'l1', workspace: LOCAL_VAULT_TEAM_PATH })).toBe('vault://v2/Plans/A%20b.md');
+    expect(result.current.getNoteUri({ id: 'never seen', workspace: LOCAL_VAULT_TEAM_PATH })).toBeNull();
   });
 
   it('says why a note cannot be opened', async () => {

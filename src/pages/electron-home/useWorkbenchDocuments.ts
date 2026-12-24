@@ -79,7 +79,7 @@ export function useWorkbenchDocuments({
 }: WorkbenchDocumentsOptions) {
   const getTabIdentity = useCallback((tab: OpenNoteTab): NoteIdentity => ({
     id: getSavedTabNoteIdentity(tab)?.id ?? '',
-    teamPath: getSavedTabNoteIdentity(tab)?.teamPath ?? null,
+    workspace: getSavedTabNoteIdentity(tab)?.workspace ?? null,
   }), []);
 
   // A draft has no note yet, so its progress is kept under the draft; a saved note's under the note.
@@ -373,7 +373,7 @@ export function useWorkbenchDocuments({
     return {
       pane,
       activeTab: tab,
-      selectedNote: tab ? { id: identity?.id, teamPath: identity?.teamPath, title: getTabTitle(tab) } : null,
+      selectedNote: tab ? { id: identity?.id, workspace: identity?.workspace, title: getTabTitle(tab) } : null,
       document: documentValue,
       isBlank: Boolean(tab && isBlankNoteTab(tab)),
       isDraft: Boolean(tab && isDraftNoteTab(tab)),

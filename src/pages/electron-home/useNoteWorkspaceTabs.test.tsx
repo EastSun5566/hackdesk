@@ -7,7 +7,7 @@ import type { NoteSummary } from '@/lib/electron-api';
 
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 
-const note = { id: 'n1', title: 'Note', teamPath: null, content: '', tags: [] } as unknown as NoteSummary;
+const note = { id: 'n1', title: 'Note', workspace: null, content: '', tags: [] } as unknown as NoteSummary;
 
 it('gives a new pane and its tab the same ids each time React works the update out', () => {
   const { result } = renderHook(() => useNoteWorkspaceTabs('test'));

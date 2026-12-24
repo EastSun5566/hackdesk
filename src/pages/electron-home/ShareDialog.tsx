@@ -53,8 +53,8 @@ function getReadSummary(permission: NotePermissionRole) {
   }
 }
 
-function getPermalinkPrefix(document: Pick<DocumentSummary, 'teamPath' | 'userPath'>) {
-  if (document.teamPath) return `hackmd.io/@${document.teamPath}/`;
+function getPermalinkPrefix(document: Pick<DocumentSummary, 'workspace' | 'userPath'>) {
+  if (document.workspace) return `hackmd.io/@${document.workspace}/`;
   if (document.userPath) return `hackmd.io/@${document.userPath}/`;
   return 'hackmd.io/';
 }

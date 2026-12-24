@@ -186,14 +186,14 @@ export function isBlankNoteTab(tab: OpenNoteTab | undefined | null): tab is Blan
 
 export function getSavedTabNoteIdentity(tab: OpenNoteTab | undefined | null): NoteIdentity | null {
   return tab && !isDraftNoteTab(tab) && !isBlankNoteTab(tab)
-    ? { id: tab.noteId, teamPath: tab.teamPath }
+    ? { id: tab.noteId, workspace: tab.teamPath }
     : null;
 }
 
 /** The note a draft key names, or null for a new note. */
 function parseDraftKey(draftKey: string): NoteIdentity | null {
   const [, teamPath, id] = /^note:([^:]*):(.*)$/s.exec(draftKey) ?? [];
-  return id === undefined ? null : { id, teamPath: teamPath === 'personal' ? null : teamPath };
+  return id === undefined ? null : { id, workspace: teamPath === 'personal' ? null : teamPath };
 }
 
 /** The key of the draft a tab shows. Tabs showing the same note, or copies of one new draft, share it. */
@@ -215,7 +215,7 @@ export function noteIdentityMatches(
   left: NoteIdentity | undefined | null,
   right: NoteIdentity | undefined | null,
 ) {
-  return Boolean(left && right && left.id === right.id && (left.teamPath ?? null) === (right.teamPath ?? null));
+  return Boolean(left && right && left.id === right.id && (left.workspace ?? null) === (right.workspace ?? null));
 }
 
 function createInitialPane(paneId = createPaneId()): NotePane {
@@ -314,7 +314,7 @@ function createTabFromNote(note: NoteSummary, tabId = createTabId()): SavedOpenN
   return {
     tabId,
     noteId: note.id,
-    teamPath: note.teamPath ?? null,
+    teamPath: note.workspace ?? null,
     title: getTabTitle(note),
     shortId: note.shortId || null,
     updatedAtMillis: note.updatedAtMillis,
@@ -1588,7 +1588,7 @@ function openKeptDrafts(state: NoteWorkspaceState, kept: KeptDrafts): NoteWorksp
       kind: 'note',
       tabId: createTabId(),
       noteId: identity.id,
-      teamPath: identity.teamPath,
+      teamPath: identity.workspace,
       title: draft.baseTitle ?? draft.title,
       shortId: null,
       updatedAtMillis: null,

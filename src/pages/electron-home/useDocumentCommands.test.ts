@@ -9,9 +9,9 @@ import { useDocumentCommands, type DocumentCommandOptions } from './useDocumentC
 
 vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
-const openNote = { id: 'open', title: 'Open', teamPath: null, content: 'saved body' } as unknown as DocumentSummary;
-const otherNote = { id: 'other', title: 'Other', teamPath: null } as unknown as NoteSummary;
-const localNote = { id: 'local', title: 'Local', teamPath: LOCAL_VAULT_TEAM_PATH } as unknown as NoteSummary;
+const openNote = { id: 'open', title: 'Open', workspace: null, content: 'saved body' } as unknown as DocumentSummary;
+const otherNote = { id: 'other', title: 'Other', workspace: null } as unknown as NoteSummary;
+const localNote = { id: 'local', title: 'Local', workspace: LOCAL_VAULT_TEAM_PATH } as unknown as NoteSummary;
 
 function setup() {
   const writeClipboardText = vi.fn(async () => undefined);
@@ -28,7 +28,7 @@ function setup() {
     duplicateNote: vi.fn(),
     importMarkdownNote: vi.fn(),
     selectedDocument: openNote,
-    selectedNote: { id: 'open', teamPath: null },
+    selectedNote: { id: 'open', workspace: null },
     setDeleteTarget: vi.fn(),
     trackRecentNote: vi.fn(),
   } as unknown as DocumentCommandOptions;

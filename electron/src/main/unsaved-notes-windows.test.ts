@@ -110,7 +110,7 @@ describe('unsaved notes of the windows', () => {
     one.destroy();
     two.heard();
     expect(windows.finishSaves()).not.toBeNull();
-    written.resolve({ id: '1', teamPath: null, title: 'Note', content: 'Text' });
+    written.resolve({ id: '1', workspace: null, title: 'Note', content: 'Text' });
     await save;
     expect(two.heard()).toMatchObject([{ type: 'saved', id: 'b', rest: null, saved: { nextKey: JSON.stringify(['personal', 'note:personal:1']) } }]);
     await vi.waitFor(() => expect(windows.finishSaves()).toBeNull());

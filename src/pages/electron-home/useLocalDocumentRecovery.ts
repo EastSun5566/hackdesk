@@ -78,7 +78,7 @@ export function useLocalDocumentRecovery({
     const revisions = new Map<string, LocalRevision>();
     for (const note of notes as LocalNoteListSummary[]) {
       const revision = getLocalRevision(note);
-      if (note.teamPath === LOCAL_VAULT_TEAM_PATH && revision) {
+      if (note.workspace === LOCAL_VAULT_TEAM_PATH && revision) {
         revisions.set(note.id, revision);
       }
     }
@@ -127,7 +127,7 @@ export function useLocalDocumentRecovery({
       }
 
       reloadingCleanTabsRef.current.add(tab.tabId);
-      void refetchLocalDocument({ id: tab.noteId, teamPath: tab.teamPath })
+      void refetchLocalDocument({ id: tab.noteId, workspace: tab.teamPath })
         .catch((error) => {
           toast.error(error instanceof Error ? error.message : 'Failed to reload note from disk.');
         })
@@ -138,7 +138,7 @@ export function useLocalDocumentRecovery({
   }, [drafts, enabled, latestLocalRevisionByNoteId, refetchLocalDocument, tabs]);
 
   const reloadFromDisk = useCallback((document: DocumentSummary) => {
-    const identity = { id: document.id, teamPath: document.teamPath ?? null };
+    const identity = { id: document.id, workspace: document.workspace ?? null };
     void refetchLocalDocument(identity)
       .then(() => {
         for (const tab of getTabsMatching(identity)) {
@@ -157,7 +157,7 @@ export function useLocalDocumentRecovery({
       return;
     }
 
-    if (document.teamPath !== LOCAL_VAULT_TEAM_PATH) {
+    if (document.workspace !== LOCAL_VAULT_TEAM_PATH) {
       toast.error('Save as copy is only available for local vault notes.');
       return;
     }
@@ -176,7 +176,7 @@ export function useLocalDocumentRecovery({
       openNote(createdSummary);
       trackRecentNote(createdSummary);
       // The edits went to the copy, so the original's failed save is resolved.
-      clearSaveFailure({ id: document.id, teamPath: document.teamPath ?? null });
+      clearSaveFailure({ id: document.id, workspace: document.workspace ?? null });
       toast.success('Saved as a local copy.');
     })().catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to save note as copy.');

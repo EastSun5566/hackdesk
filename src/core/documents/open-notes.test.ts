@@ -44,7 +44,7 @@ describe('opening a note', () => {
     expect(await open('draft://d1')).toMatchObject({ text: 'New' });
     expect(places.hackmd.read).not.toHaveBeenCalled();
     expect(await open('hackmd://team/core/note/1')).toEqual({ title: 'Note', text: 'Base\ntext', unsaved: null });
-    expect(places.hackmd.read).toHaveBeenCalledExactlyOnceWith({ id: '1', teamPath: 'core' });
+    expect(places.hackmd.read).toHaveBeenCalledExactlyOnceWith({ id: '1', workspace: 'core' });
     expect(await open(FILE)).toEqual({ title: 'A', text: 'File', unsaved: null });
   });
 
@@ -87,12 +87,12 @@ describe('editing a note', () => {
     await desk.edit(FILE, await desk.open(FILE), [{ from: 4, insert: '!' }], 'acme.a');
     expect(desk.save.mock.calls).toEqual([[{
       key: inWorkspace('plugins', 'note:personal:1'),
-      target: { scheme: 'hackmd', note: { id: '1', teamPath: null }, revision: 'e1' },
+      target: { scheme: 'hackmd', note: { id: '1', workspace: null }, revision: 'e1' },
       own: { text: '# Base\nwords', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Base\r\ntext' } },
       byPlugin: true,
     }], [{
       key: inWorkspace('plugins', 'note:__hackdesk_local_vault__:local-1'),
-      target: { scheme: 'vault', note: { id: 'local-1', teamPath: '__hackdesk_local_vault__' }, revision },
+      target: { scheme: 'vault', note: { id: 'local-1', workspace: '__hackdesk_local_vault__' }, revision },
       own: { text: 'File!', details: { title: 'A', baseTitle: 'A', baseContent: 'File' } },
       byPlugin: true,
     }]]);
