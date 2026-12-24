@@ -17,7 +17,7 @@ const manifest = parsePluginManifest({
 
 async function start(main: (hd: PluginMainApi) => unknown, data = { settings: {}, storage: {} }) {
   const sent: FromPluginThread[] = [];
-  const thread = createPluginThread({ id: ID, url: 'file:///main.mjs', manifest, data }, {
+  const thread = createPluginThread({ id: ID, url: 'file:///main.mjs', manifest, data, path: null }, {
     send: (message) => sent.push(structuredClone(message)),
     importCode: async () => ({ default: main }),
   });

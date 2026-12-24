@@ -101,6 +101,20 @@ export function buildSearchPath(
   return [...new Set(entries)];
 }
 
+/**
+ * The PATH the user has in a terminal, for a plugin that runs other programs. Null on Windows, where an app has
+ * that one already.
+ */
+export async function readTerminalPath({
+  env = process.env,
+  platform = process.platform,
+  home = homedir(),
+  loginShellPath = () => readLoginShellPath(env, platform),
+}: Omit<LocatorOptions, 'files'> = {}) {
+  if (platform === 'win32') return null;
+  return buildSearchPath(await loginShellPath(), env, platform, home).join(pathDelimiter(platform));
+}
+
 async function isExecutableFile(path: string, platform: NodeJS.Platform) {
   try {
     if (!(await stat(path)).isFile()) return false;

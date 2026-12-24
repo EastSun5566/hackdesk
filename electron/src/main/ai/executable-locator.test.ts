@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { buildSearchPath, childEnvironment, parseCmdShimTarget, parseLoginShellPath, resolveCommand } from './executable-locator';
+import { buildSearchPath, childEnvironment, parseCmdShimTarget, parseLoginShellPath, readTerminalPath, resolveCommand } from './executable-locator';
 
 // What npm's cmd-shim writes for a Node script and for a native binary.
 const SCRIPT_SHIM = [
@@ -54,6 +54,15 @@ describe('executable locator', () => {
     expect(path).toContain('/opt/homebrew/bin');
     expect(path).toContain('/Users/me/.local/bin');
     expect(new Set(path).size).toBe(path.length);
+  });
+
+  it('gives a plugin the PATH of a terminal, except on Windows', async () => {
+    const options = { env: { PATH: '/usr/bin:/bin' }, home: '/Users/me', loginShellPath: async () => '/opt/tools/bin:/usr/bin' };
+    const path = await readTerminalPath({ ...options, platform: 'darwin' });
+    expect(path).toMatch(/^\/opt\/tools\/bin:\/usr\/bin:\/bin:\/opt\/homebrew\/bin:/);
+    // The shell says nothing, or takes too long.
+    expect(await readTerminalPath({ ...options, platform: 'darwin', loginShellPath: async () => null })).toMatch(/^\/usr\/bin:\/bin:\/opt\/homebrew\/bin:/);
+    expect(await readTerminalPath({ ...options, platform: 'win32' })).toBeNull();
   });
 
   it('finds a command a Finder-launched app would miss and prepares its PATH', async () => {

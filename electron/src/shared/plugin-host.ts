@@ -16,6 +16,8 @@ export type PluginThreadData = {
   url: string;
   manifest: PluginManifest;
   data: PluginData;
+  /** The `PATH` it gets, if not HackDesk's own. */
+  path: string | null;
 };
 
 /** `will-save` is before a note is saved, and `did-save` after it. */
