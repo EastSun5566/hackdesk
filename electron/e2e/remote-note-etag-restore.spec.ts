@@ -50,9 +50,10 @@ async function launchWithRemoteNote() {
     replace(channels.hackmdGetNote, () => ({ source: 'remote', data: { ...note } }));
     replace(channels.appConfirm, () => ({ confirmed: true }));
     replace(channels.hackmdDeleteNote, () => { fixture.deleted = true; });
-    replace(channels.hackmdRestoreNote, (_event, noteId: string) => {
+    replace(channels.hackmdRestoreNote, (event, noteId: string) => {
       fixture.restores.push(noteId);
       fixture.deleted = false;
+      event.sender.send(channels.hackmdDidChange, { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] });
     });
     for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
       replace(channel, () => ({ source: 'remote', data: [] }));
