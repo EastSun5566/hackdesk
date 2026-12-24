@@ -36,7 +36,9 @@ export type LaunchOptions = {
   /** Runs the real main process against the in-memory HackMD in fake-hackmd.cjs. */
   fakeHackmd?: boolean;
   /** Notes the fake HackMD starts with, instead of its single default note. */
-  hackmdNotes?: Array<{ id: string; title: string; content: string }>;
+  hackmdNotes?: Array<{ id: string; title: string; content: string; folderId?: string }>;
+  /** Folders of My Workspace. Needs `hackmdNotes`. */
+  hackmdFolders?: Array<{ id: string; name: string; parentId: string | null }>;
   /** Teams the user is in. Needs `hackmdNotes`. */
   hackmdTeams?: Array<{ id: string; path: string; name: string; visibility: string }>;
   /** More command-line arguments, such as the flag a login item starts HackDesk with. */
@@ -49,6 +51,8 @@ export type FakeHackmdFaults = {
   failPatch?: string[];
   /** PATCH requests for these note ids wait this long before they are handled. */
   delayPatchMs?: Record<string, number>;
+  /** Changing the order of folders fails with a server error. */
+  failFolderOrder?: boolean;
   /** Requests with these methods are handled at once, and answered this much later. */
   delayAnswerMs?: Record<string, number>;
   /** POST and PATCH requests in these workspaces, a team's path or `personal`, wait while they are named here. */
@@ -166,7 +170,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
       };
     };
 
-    const prepare = async ({ settings, vault: files, hackmdNotes, hackmdTeams = [] }: LaunchOptions) => {
+    const prepare = async ({ settings, vault: files, hackmdNotes, hackmdFolders = [], hackmdTeams = [] }: LaunchOptions) => {
       const home = await mkdtemp(join(tmpdir(), 'hackdesk-e2e-'));
       const vault = join(home, 'vault');
       await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -195,6 +199,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
           nextId: 1,
           notes: hackmdNotes.map(note => ({ ...note, tags: [], revision: 1 })),
           trash: [],
+          folders: hackmdFolders,
           teams: hackmdTeams,
         }));
       }
