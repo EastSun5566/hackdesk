@@ -29,7 +29,7 @@ export function readActiveEditorSelection(content: string): AgentEditorSelection
 function tabWorkspace(tab: OpenNoteTab, windowScope: NoteSearchScope | null) {
   if (tab.kind === 'draft' || tab.kind === 'blank') return null;
   if (tab.provider === 'vault') return windowScope?.type === 'local' ? formatWorkspaceId(windowScope) : null;
-  return formatWorkspaceId({ type: 'hackmd', teamPath: tab.workspace });
+  return tab.provider === 'hackmd' ? formatWorkspaceId({ type: 'hackmd', teamPath: tab.workspace }) : null;
 }
 
 /** Where a Local Vault note lives: its folder and its path in that folder. */
@@ -51,7 +51,9 @@ export function getNoteResourceUri(note: NoteIdentity, findLocalNote: (noteId: s
     const location = findLocalNote(note.id);
     return location ? formatResourceUri({ scheme: 'vault', vaultId: location.vaultId, path: location.relativePath }) : null;
   }
-  return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.workspace });
+  return formatResourceUri(note.provider === 'hackmd'
+    ? { scheme: 'hackmd', noteId: note.id, teamPath: note.workspace }
+    : { scheme: 'plugin', provider: note.provider, noteId: note.id });
 }
 
 /** What the window shows, for an agent: its tabs pane by pane, and the active note's text and selection. */

@@ -9,7 +9,7 @@ import { readFocusEditorOnOpen } from './note-focus-preference';
 import type { InPlaceTarget, OpenNoteTargetOptions } from './useNoteLinkOpener';
 import type { RevealNoteOptions } from './useWorkbenchNavigator';
 import type { WorkspaceScope } from './types';
-import { usePendingRecentNoteRestore } from './usePendingRecentNoteRestore';
+import { recentNoteTargetsScope, usePendingRecentNoteRestore } from './usePendingRecentNoteRestore';
 import { useWorkbenchQuickOpen } from './useWorkbenchQuickOpen';
 import type { OverlayControls } from './workbench-overlays';
 
@@ -113,12 +113,13 @@ export function useHomeQuickOpen({
   const openNoteTarget = useCallback((entry: ElectronRecentNote, options: OpenNoteTargetOptions = {}) => {
     const inTree = tree.allNotes.some(candidate => recentNoteMatches(candidate.note, entry));
     const inOtherFolder = inTree ? undefined : listedNotes.find(note => recentNoteMatches(note, entry));
-    if (inTree || (entry.provider === 'vault' && !inOtherFolder)) {
+    const isElsewhere = entry.provider === 'vault' ? !inOtherFolder : entry.provider !== 'hackmd' && !recentNoteTargetsScope(entry, scope);
+    if (inTree || isElsewhere) {
       handleQuickOpenRecentNote(entry, { expandNavigator: false, inPlace: options.inPlace });
       return;
     }
     void requestSelectNote(inOtherFolder ?? linkedNoteSummary(entry), { focusEditor: readFocusEditorOnOpen(), trackRecent: true, inPlace: options.inPlace });
-  }, [handleQuickOpenRecentNote, listedNotes, requestSelectNote, tree.allNotes]);
+  }, [handleQuickOpenRecentNote, listedNotes, requestSelectNote, scope, tree.allNotes]);
 
   return {
     quickOpenProps: {

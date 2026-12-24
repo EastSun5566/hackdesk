@@ -10,20 +10,24 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { getProviderName } from '@/core/providers/features';
 import type { FolderTreeNode } from '@/lib/hackmd-folders';
 
 export function DeleteFolderDialog({
   folder,
+  provider,
   isDeleting,
   onCancel,
   onDelete,
 }: {
   folder: FolderTreeNode | null;
+  /** The scheme of what keeps the folder. */
+  provider: string;
   isDeleting: boolean;
   onCancel: () => void;
   onDelete: (folder: FolderTreeNode) => void;
 }) {
-  const isLocalFolder = folder?.id.startsWith('local-folder:') ?? false;
+  const isLocalFolder = provider === 'vault';
 
   return (
     <AlertDialog open={!!folder} onOpenChange={(open) => !open && onCancel()}>
@@ -33,7 +37,7 @@ export function DeleteFolderDialog({
           <AlertDialogDescription>
             {isLocalFolder
               ? `Move “${folder?.name}” and everything inside to the system trash?`
-              : `Delete “${folder?.name}” from HackMD? You cannot undo this in HackDesk. Local files stay unchanged.`}
+              : `Delete “${folder?.name}” from ${getProviderName(provider)}? You cannot undo this in HackDesk.${provider === 'hackmd' ? ' Local files stay unchanged.' : ''}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

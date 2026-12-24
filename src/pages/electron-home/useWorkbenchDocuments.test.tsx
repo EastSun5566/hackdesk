@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, RepositoryValue } from '@/lib/electron-api';
 import type { LocalRevision } from '@/lib/local-vault';
-import { HACKMD_NOTE_CHANGED_MESSAGE, HACKMD_NOTE_NOT_FOUND_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '@/lib/note-errors';
+import { REMOTE_NOTE_CHANGED_MESSAGE, HACKMD_NOTE_NOT_FOUND_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '@/lib/note-errors';
 
 import {
   getDraftKey,
@@ -329,12 +329,12 @@ describe('useWorkbenchDocuments', () => {
     const tab = createTab();
     const other = createTab({ noteId: 'note-2', tabId: 'tab-2' });
     const options = createOptions({
-      syncActivity: failedSave({ provider: tab.provider, workspace: tab.workspace, id: tab.noteId }, new Error(HACKMD_NOTE_CHANGED_MESSAGE)),
+      syncActivity: failedSave({ provider: tab.provider, workspace: tab.workspace, id: tab.noteId }, new Error(REMOTE_NOTE_CHANGED_MESSAGE)),
       tabs: { [tab.tabId]: tab, [other.tabId]: other },
     });
     const { result } = renderHook(() => useWorkbenchDocuments(options));
 
-    expect(result.current.getPaneView(createPane(tab)).recovery).toEqual({ kind: 'remote_changed', message: HACKMD_NOTE_CHANGED_MESSAGE });
+    expect(result.current.getPaneView(createPane(tab)).recovery).toEqual({ kind: 'remote_changed', message: REMOTE_NOTE_CHANGED_MESSAGE });
     expect(result.current.getPaneView(createPane(tab)).syncState).toBe('save_failed');
     expect(result.current.getPaneView(createPane(other)).recovery).toBeNull();
   });

@@ -64,6 +64,25 @@ describe('getNoteOperations', () => {
     expect(restores('vault', null)).toBe(false);
   });
 
+  it('changes the title of a plugin note, and copies one, through its provider', async () => {
+    const boxed = { provider: 'box', workspace: null, id: 'a', title: 'A', folderPaths: [{ id: 'Work' }] } as unknown as DocumentSummary;
+    const document = { ...boxed, title: 'B' };
+    const call = vi.fn(async (_scheme: string, method: string): Promise<unknown> => (method === 'read' ? { title: 'A', content: 'Text', revision: '1' } : { saved: { kind: 'plugin', document } }));
+    const api = { providers: { call } } as unknown as HackDeskElectronAPI;
+    const operations = getNoteOperations(api, boxed, vi.fn());
+    const identity = { provider: 'box', workspace: null, id: 'a' };
+    expect(await operations.updateNote(boxed, { title: 'A' })).toBe(boxed);
+    expect(call).not.toHaveBeenCalled();
+    expect(await operations.updateNote(boxed, { title: 'B' })).toBe(document);
+    expect(call).toHaveBeenLastCalledWith('box', 'write', identity, { title: 'B', content: 'Text', base: { title: 'A', content: 'Text', revision: '1' } });
+
+    await getWorkspaceOperations(api, { type: 'plugin', label: 'Box', provider: 'box' }, null, vi.fn()).duplicateNote(boxed);
+    expect(call).toHaveBeenLastCalledWith('box', 'create', { workspace: null, folder: 'Work' }, { title: 'Copy of A', content: 'Text' });
+
+    call.mockImplementation(async (_scheme, method) => (method === 'read' ? { title: 'A', content: 'Text' } : { changed: document }));
+    await expect(operations.updateNote(boxed, { title: 'B' })).rejects.toThrow('changed');
+  });
+
   it('does not write a local note when its title did not change', async () => {
     const { api, calls } = createApi();
     const operations = getNoteOperations(api, localNote, vi.fn());

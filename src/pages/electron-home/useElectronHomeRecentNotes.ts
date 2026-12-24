@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import type { NoteIdentity } from '@/core/documents/document-key';
+import type { PluginProvider } from '@/core/providers/features';
 import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
 import type { NoteSummary } from '@/lib/electron-api';
 import { restoreToHistory } from '@/lib/history-dismissals';
@@ -12,7 +13,14 @@ import {
   type ElectronRecentNote,
 } from '@/lib/electron-recent-notes';
 
-export function useElectronHomeRecentNotes(storage: Storage = window.localStorage, vaultId: string | null = null, hackmdAccountId: string | null = null) {
+const NO_PROVIDERS: readonly PluginProvider[] = [];
+
+export function useElectronHomeRecentNotes(
+  storage: Storage = window.localStorage,
+  vaultId: string | null = null,
+  hackmdAccountId: string | null = null,
+  pluginProviders: readonly PluginProvider[] = NO_PROVIDERS,
+) {
   const [recentNotes, setRecentNotes] = useState<ElectronRecentNote[]>(() => readRecentNotes(storage));
   const accountId = hackmdAccountId ?? undefined;
 
@@ -30,7 +38,7 @@ export function useElectronHomeRecentNotes(storage: Storage = window.localStorag
     const noteVaultId = (note as Partial<LocalNoteListSummary>).localVaultId;
     if (note.provider === 'vault' && (!vaultId || (noteVaultId && noteVaultId !== vaultId))) return;
     // Opening a note removed from History is a new visit: it shows there again.
-    if (note.provider !== 'vault') restoreToHistory(accountId, note.id);
+    if (note.provider === 'hackmd') restoreToHistory(accountId, note.id);
     updateRecentNotes((current) => upsertRecentNote(current, {
       ...note,
       localVaultId: note.provider === 'vault' ? vaultId ?? undefined : undefined,
@@ -59,10 +67,12 @@ export function useElectronHomeRecentNotes(storage: Storage = window.localStorag
   }, [updateRecentNotes, vaultId]);
 
   return {
-    // Local notes show for their folder, HackMD notes for the account that opened them.
-    recentNotes: recentNotes.filter((note) => (note.provider === 'vault'
-      ? !!vaultId && note.vaultId === vaultId
-      : note.accountId === accountId)).slice(0, 12),
+    // Local notes show for their folder, HackMD notes for the account that opened them, and a plugin's while it is on.
+    recentNotes: recentNotes.filter(({ provider, ...note }) => (
+      provider === 'vault' ? !!vaultId && note.vaultId === vaultId
+        : provider === 'hackmd' ? note.accountId === accountId
+          : pluginProviders.some(({ scheme }) => scheme === provider)
+    )).slice(0, 12),
     removeRecentNoteEntry,
     trackRecentNote,
     syncLocalRecentNotes,

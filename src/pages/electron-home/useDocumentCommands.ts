@@ -18,6 +18,7 @@ import {
 } from '@/lib/electron-note-portability';
 
 import { noteIdentityMatches, type NoteIdentity } from './note-workspace';
+import { readNote } from './read-note';
 import type { OverlayControls } from './workbench-overlays';
 
 /** Puts a note's Markdown on the clipboard and says so. */
@@ -127,7 +128,7 @@ export function useDocumentCommands({
 
     const read = note.provider === 'vault'
       ? api?.localVault.readNote(note.id).then((document) => document.content)
-      : api?.hackmd.getNote(note.id, note.workspace ?? null).then((result) => {
+      : api && readNote(api, note).then((result) => {
         if (result.source === 'error') throw new Error(result.error);
         return result.data.content;
       });

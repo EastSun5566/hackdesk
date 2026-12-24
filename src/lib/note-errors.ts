@@ -3,8 +3,11 @@
 export const LOCAL_NOTE_NOT_FOUND_MESSAGE = 'Local note was not found.';
 export const HACKMD_NOTE_NOT_FOUND_MESSAGE = 'This HackMD note was not found. It may have been deleted, or you may no longer have access.';
 
+const NO_NOTE_AT = 'There is no note at ';
+export const getNoNoteMessage = (uri: string) => `${NO_NOTE_AT}${uri}.`;
+
 export function isNoteNotFoundError(message: string | null | undefined) {
-  return !!message && (message.includes(LOCAL_NOTE_NOT_FOUND_MESSAGE) || message.includes(HACKMD_NOTE_NOT_FOUND_MESSAGE));
+  return !!message && [LOCAL_NOTE_NOT_FOUND_MESSAGE, HACKMD_NOTE_NOT_FOUND_MESSAGE, NO_NOTE_AT].some((part) => message.includes(part));
 }
 
 /** Electron prefixes errors thrown across IPC; drop that prefix for display. */
@@ -15,7 +18,7 @@ export function stripIpcErrorPrefix(message: string) {
 // HackMD's API has no conditional write, so a save compares the latest note
 // with the draft's base just before writing. A change made between that read
 // and the write can still be overwritten.
-export const HACKMD_NOTE_CHANGED_MESSAGE = 'This note changed on HackMD after you started editing, so your draft was not saved.';
+export const REMOTE_NOTE_CHANGED_MESSAGE = 'This note changed after you started editing, so your draft was not saved.';
 export const HACKMD_NOTE_UNCHECKED_MESSAGE = 'Could not check HackMD for newer changes, so your draft was not saved.';
 export const LOCAL_NOTE_CHANGED_MESSAGE = 'File changed on disk. Reload it or save a copy before writing.';
 
@@ -46,5 +49,5 @@ export function isTeamTrashForbiddenError(message: string | null | undefined) {
 }
 
 export function isRemoteNoteChangedError(message: string | null | undefined) {
-  return !!message && message.includes(HACKMD_NOTE_CHANGED_MESSAGE);
+  return !!message && message.includes(REMOTE_NOTE_CHANGED_MESSAGE);
 }

@@ -1,3 +1,6 @@
+import type { NoteIdentity } from '@/core/documents/document-key';
+import { getProviderName } from '@/core/providers/features';
+
 import type { WorkspaceScope } from './types';
 
 /**
@@ -13,8 +16,15 @@ export function workspaceRootLabel(
   if (scope.type === 'personal') return 'My Notes';
   // A named working set is the root; its folders are the rows beneath it.
   if (scope.type === 'local') return localWorkspaceName || localFolderName || scope.label;
+  if (scope.type === 'plugin') return scope.label;
   // Pairs with the "Team Trash" row the way "My Notes" pairs with "My Trash".
   return 'Team Notes';
+}
+
+/** The workspace a note is in. */
+export function noteWorkspaceLabel({ provider, workspace }: Pick<NoteIdentity, 'provider' | 'workspace'>, nameTeam = (path: string) => `@${path}`) {
+  if (provider !== 'hackmd') return getProviderName(provider);
+  return workspace ? nameTeam(workspace) : 'My Workspace';
 }
 
 /** The last path segment: what a vault is called everywhere but its full path. */

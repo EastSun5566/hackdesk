@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { setPluginProviders } from '@/core/providers/features';
 import { toast } from '@/components/ui/toast';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 
@@ -423,19 +424,28 @@ describe('useElectronHomeShellEffects', () => {
 
   it('returns stable quick capture guard reasons without opening other UI', () => {
     expect(getQuickCaptureDraftError({
-      scopeType: 'personal',
+      scope: { type: 'personal', label: 'My Workspace' },
       hasToken: false,
       hasConfiguredLocalVault: false,
     })).toBe('Connect HackMD in Settings before capturing here.');
     expect(getQuickCaptureDraftError({
-      scopeType: 'local',
+      scope: { type: 'local', label: 'Notes' },
       hasToken: false,
       hasConfiguredLocalVault: false,
     })).toBe('Choose a local vault before capturing here.');
     expect(getQuickCaptureDraftError({
-      scopeType: 'team',
+      scope: { type: 'team', label: 'Team', teamPath: 'team' },
       hasToken: true,
       hasConfiguredLocalVault: false,
     })).toBeNull();
+  });
+
+  it('takes a capture into a plugin’s notes only if they can take new ones', () => {
+    const input = { scope: { type: 'plugin', label: 'Box', provider: 'box' }, hasToken: false, hasConfiguredLocalVault: false } as const;
+    setPluginProviders([{ scheme: 'box', title: 'Box', features: [] }]);
+    expect(getQuickCaptureDraftError(input)).toBe('Box can’t take new notes.');
+    setPluginProviders([{ scheme: 'box', title: 'Box', features: ['newNotes'] }]);
+    expect(getQuickCaptureDraftError(input)).toBeNull();
+    setPluginProviders([]);
   });
 });

@@ -25,6 +25,7 @@ export function CreateFolderDialog({
   state,
   scopeLabel,
   parentFolderLabel,
+  hasDetails,
   isCreating,
   onStateChange,
   onCreate,
@@ -32,6 +33,8 @@ export function CreateFolderDialog({
   state: CreateFolderDialogState;
   scopeLabel: string;
   parentFolderLabel: string | null;
+  /** The folder can have more than a name. */
+  hasDetails: boolean;
   isCreating: boolean;
   onStateChange: (state: CreateFolderDialogState) => void;
   onCreate: (input: CreateFolderInput) => void;
@@ -88,24 +91,26 @@ export function CreateFolderDialog({
               aria-describedby={`${CREATE_FOLDER_DIALOG_DESCRIPTION_ID} ${CREATE_FOLDER_LOCATION_ID}`}
             />
           </Field>
-          <Field>
-            <FieldLabel htmlFor={CREATE_FOLDER_DESCRIPTION_ID}>Description</FieldLabel>
-            <Textarea
-              id={CREATE_FOLDER_DESCRIPTION_ID}
-              name="description"
-              value={state.description}
-              onChange={(event) => onStateChange({ ...state, description: event.target.value })}
-              rows={3}
-              placeholder="Active project notes…"
-              spellCheck
+          {hasDetails ? <>
+            <Field>
+              <FieldLabel htmlFor={CREATE_FOLDER_DESCRIPTION_ID}>Description</FieldLabel>
+              <Textarea
+                id={CREATE_FOLDER_DESCRIPTION_ID}
+                name="description"
+                value={state.description}
+                onChange={(event) => onStateChange({ ...state, description: event.target.value })}
+                rows={3}
+                placeholder="Active project notes…"
+                spellCheck
+              />
+            </Field>
+            <FolderAppearanceFields
+              icon={state.icon}
+              color={state.color}
+              onIconChange={(icon) => onStateChange({ ...state, icon })}
+              onColorChange={(color) => onStateChange({ ...state, color })}
             />
-          </Field>
-          <FolderAppearanceFields
-            icon={state.icon}
-            color={state.color}
-            onIconChange={(icon) => onStateChange({ ...state, icon })}
-            onColorChange={(color) => onStateChange({ ...state, color })}
-          />
+          </> : null}
           <DialogFooter>
             <Button
               variant="secondary"

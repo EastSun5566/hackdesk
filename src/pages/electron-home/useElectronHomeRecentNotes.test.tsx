@@ -52,6 +52,20 @@ describe('useElectronHomeRecentNotes', () => {
     expect(readRecentNotes(window.localStorage).find((recent) => recent.noteId === 'mine')?.accountId).toBe('acct-a');
   });
 
+  it('shows the notes of a plugin while it is on', () => {
+    const box = [{ scheme: 'box', title: 'Box', features: null }];
+    const { result, rerender } = renderHook(({ providers }) => (
+      useElectronHomeRecentNotes(window.localStorage, 'vault-a', null, providers)
+    ), { initialProps: { providers: box } });
+    act(() => result.current.trackRecentNote(note({ id: 'boxed', title: 'Boxed', provider: 'box' })));
+    const shown = () => result.current.recentNotes.map((recent) => recent.noteId);
+    expect(shown()).toEqual(['boxed']);
+    rerender({ providers: [] });
+    expect(shown()).toEqual([]);
+    rerender({ providers: box });
+    expect(shown()).toEqual(['boxed']);
+  });
+
   it('tracks and persists recent notes', () => {
     const { result } = renderHook(() => useElectronHomeRecentNotes());
 

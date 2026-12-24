@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { getFeatures } from '@/core/providers/features';
+import { getFeatures, type ProviderFeature } from '@/core/providers/features';
 import {
   APP_ACTIONS,
   getElectronActions,
@@ -356,8 +356,23 @@ describe('electron action registry', () => {
     // The note decides, not the workspace on screen.
     expect(new Set(unavailable({ noteFeatures: vault.noteFeatures }))).toEqual(new Set(ofNotes));
     expect(new Set(unavailable({ workspaceFeatures: vault.workspaceFeatures }))).toEqual(new Set(['reveal-note-in-finder', ...ofWorkspaces]));
-    // One of a plugin, say, with nothing but notes and folders.
-    expect(new Set(unavailable({ workspaceFeatures: [], noteFeatures: [] }))).toEqual(new Set(['reveal-note-in-finder', ...ofNotes, ...ofWorkspaces]));
+    // A plugin's, say, with nothing but notes to open and save.
+    const ofChangeableNotes = ['attach-image', 'move-note-to-folder', 'delete-note'];
+    const ofChangeableWorkspaces = ['new-note', 'new-folder', 'rename-folder', 'delete-folder', 'import-markdown-note', 'new-note-from-template', 'save-as-template', 'duplicate-note'];
+    expect(new Set(unavailable({ canModifySelectedFolder: true, workspaceFeatures: [], noteFeatures: [] })))
+      .toEqual(new Set(['reveal-note-in-finder', ...ofNotes, ...ofWorkspaces, ...ofChangeableNotes, ...ofChangeableWorkspaces]));
+    // Each comes with its own part of it.
+    const comesWith = (features: ProviderFeature[]) => {
+      const missing = new Set(unavailable({ canModifySelectedFolder: true, workspaceFeatures: features, noteFeatures: features }));
+      return [...ofChangeableNotes, ...ofChangeableWorkspaces].filter((id) => !missing.has(id as never));
+    };
+    expect(comesWith(['newNotes'])).toEqual(['new-note', 'import-markdown-note', 'new-note-from-template', 'duplicate-note']);
+    expect(comesWith(['newNotes', 'newFolders'])).toEqual(['new-note', 'new-folder', 'import-markdown-note', 'new-note-from-template', 'save-as-template', 'duplicate-note']);
+    for (const [feature, id] of [['images', 'attach-image'], ['moveNotes', 'move-note-to-folder'], ['deleteNotes', 'delete-note'], ['renameFolders', 'rename-folder'], ['deleteFolders', 'delete-folder']] as const) {
+      expect(comesWith([feature])).toEqual([id]);
+    }
+    // A draft needs no place yet.
+    expect(unavailable({ canStartDraft: true, workspaceFeatures: [], noteFeatures: [] })).not.toContain('new-note');
   });
 
   it('explains when note, tab, book and vault actions do not apply', () => {

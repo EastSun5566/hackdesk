@@ -5,10 +5,12 @@ import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/el
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 import { findTemplatesFolder, listTemplates } from '@/lib/note-templates';
 
-/** A template's text: read from the vault, or from HackMD (its cached copy when offline). */
+import { readNote } from './read-note';
+
+/** A template's text. HackMD gives its cached copy when offline. */
 export async function readTemplateContent(api: HackDeskElectronAPI, note: NoteSummary) {
   if (note.provider === 'vault') return (await api.localVault.readNote(note.id)).content;
-  const result = await api.hackmd.getNote(note.id, note.workspace);
+  const result = await readNote(api, note);
   if (result.source === 'error' && !result.data) throw new Error(result.error);
   return result.data!.content;
 }

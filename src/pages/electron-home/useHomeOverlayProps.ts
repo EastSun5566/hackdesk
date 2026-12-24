@@ -1,3 +1,4 @@
+import { getWorkspaceProvider } from '@/core/providers/features';
 import type { ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
 
 import type { ElectronHomeOverlaysProps } from './ElectronHomeOverlays';
@@ -42,6 +43,7 @@ export function useHomeOverlayProps({
       api,
       folderLabel: selectedFolderLabel,
       scopeLabel: displayScope.label,
+      workspaceProvider: getWorkspaceProvider(displayScope),
       settings,
       localVaultError,
       localVaultSnapshot,

@@ -58,6 +58,7 @@ import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../.
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
 import type { NoteBacklinksInput, NotePassagesInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
+import type { PluginProvider } from '../../../src/core/providers/features';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 
 /** Passes a request's streamed dictation events to `onEvent` until the request settles. */
@@ -316,6 +317,25 @@ const api: HackDeskElectronAPI = {
     listNotes: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listNotes', workspace, options),
     listFolders: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listFolders', workspace, options),
     call: (scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, scheme, method, ...args) as never,
+    onDidChange: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, scheme: string) => {
+        callback(scheme);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.providersDidChange, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.providersDidChange, listener);
+      };
+    },
+    listPlugins: () => ipcRenderer.invoke(ELECTRON_CHANNELS.providersListPlugins),
+    onDidChangePlugins: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, providers: PluginProvider[]) => {
+        callback(providers);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.providersPluginsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.providersPluginsChanged, listener);
+      };
+    },
   },
   unsavedNotes: {
     send: (request: UnsavedNotesRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSend, request),

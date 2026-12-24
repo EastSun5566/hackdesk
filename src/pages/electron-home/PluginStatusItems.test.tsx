@@ -11,7 +11,7 @@ import { KeyHintBar } from './KeyHintBar';
 import { plugins } from './plugins';
 
 const ID = 'acme.timer';
-const actionContext = { canCreate: true, hasToken: true, openTabCount: 1, paneCount: 1 } as unknown as ElectronActionContext;
+const actionContext = { canCreate: true, hasToken: true, openTabCount: 1, paneCount: 1, workspaceFeatures: [], noteFeatures: [] } as unknown as ElectronActionContext;
 const onRunCommand = vi.fn();
 
 function add(setup: (hd: PluginApi) => void) {

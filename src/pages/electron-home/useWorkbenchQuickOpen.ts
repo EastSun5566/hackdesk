@@ -3,6 +3,7 @@ import { toast } from '@/components/ui/toast';
 
 import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { NoteIdentity } from '@/core/documents/document-key';
+import { getProviderName } from '@/core/providers/features';
 import { getRecentNoteIdentity, recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { TeamSummary } from '@/lib/electron-api';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
@@ -74,6 +75,15 @@ export function useWorkbenchQuickOpen({
       queuePendingRecentNote(entry);
       setWorkspaceScope({ type: 'local', label: 'Local Vault' });
       toast.info(`Loading Local Vault before opening “${entry.title || 'Untitled'}”.`);
+      focusNavigator();
+      return;
+    }
+
+    if (entry.provider !== 'hackmd') {
+      const label = getProviderName(entry.provider);
+      queuePendingRecentNote(entry);
+      setWorkspaceScope({ type: 'plugin', label, provider: entry.provider });
+      toast.info(`Loading ${label} before opening “${entry.title || 'Untitled'}”.`);
       focusNavigator();
       return;
     }

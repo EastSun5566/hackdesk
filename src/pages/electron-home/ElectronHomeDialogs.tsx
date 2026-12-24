@@ -1,4 +1,5 @@
 import { toast } from '@/components/ui/toast';
+import { getFeatures } from '@/core/providers/features';
 
 import type {
   DocumentSummary,
@@ -32,6 +33,8 @@ export type ElectronHomeDialogsProps = {
   api?: HackDeskElectronAPI;
   folderLabel: string | null;
   scopeLabel: string;
+  /** The scheme of what keeps the notes of the open workspace. */
+  workspaceProvider: string;
   settings?: ElectronSafeSettings;
   localVaultError?: string | null;
   localVaultSnapshot?: LocalVaultSnapshot | null;
@@ -68,6 +71,7 @@ export function ElectronHomeDialogs({
   api,
   folderLabel,
   scopeLabel,
+  workspaceProvider,
   settings,
   localVaultError,
   localVaultSnapshot,
@@ -109,6 +113,7 @@ export function ElectronHomeDialogs({
   const onDeleteFolderCancel = () => overlayControls.close('deleteFolder');
   const onDeleteNoteCancel = () => overlayControls.close('deleteNote');
   const onSettingsOpenChange = (open: boolean) => (open ? overlayControls.openSettings() : overlayControls.close('settings'));
+  const hasFolderDetails = getFeatures(workspaceProvider).includes('folderDetails');
   const validateToken = (token: string) => {
     if (!api) {
       return Promise.reject(new Error('Electron API is unavailable.'));
@@ -170,6 +175,7 @@ export function ElectronHomeDialogs({
         state={createFolderDialog}
         scopeLabel={scopeLabel}
         parentFolderLabel={folderLabel}
+        hasDetails={hasFolderDetails}
         isCreating={status.creatingFolder}
         onStateChange={onCreateFolderStateChange}
         onCreate={onCreateFolder}
@@ -177,6 +183,7 @@ export function ElectronHomeDialogs({
 
       <RenameFolderDialog
         state={renameFolderDialog}
+        hasDetails={hasFolderDetails}
         isRenaming={status.renamingFolder}
         onStateChange={onRenameFolderStateChange}
         onRename={onRenameFolder}
@@ -184,6 +191,7 @@ export function ElectronHomeDialogs({
 
       <DeleteFolderDialog
         folder={deleteFolderTarget}
+        provider={workspaceProvider}
         isDeleting={status.deletingFolder}
         onCancel={onDeleteFolderCancel}
         onDelete={onDeleteFolder}

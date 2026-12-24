@@ -1,11 +1,13 @@
 import { z } from 'zod';
 
-import type { DocumentSummary, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
+import type { FolderSummary, RepositoryValue } from '@/lib/electron-api';
+import { getNoNoteMessage } from '@/lib/note-errors';
 
 import type { NoteIdentity } from '../documents/document-key';
 import type { ResourceProvider } from '../plugin-main-api';
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
 import type { NoteProvider, WrittenNote } from './note-provider';
+import { toPluginDocument, toPluginNoteSummary } from './plugin-notes';
 
 export type ResourceProviderMethod = keyof ResourceProvider;
 /** Calls the plugin, which starts for it. Fails when the plugin does, or doesn't have the method. */
@@ -46,16 +48,7 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
   const toNote = (id: string): NoteIdentity => ({ provider: scheme, workspace: null, id });
   const toUri = (id: string) => formatResourceUri({ scheme: 'plugin', provider: scheme, noteId: id });
 
-  /** What is not known of a note is as for a file of the user's own. */
-  const toNoteSummary = ({ id, title, updatedAt }: { id: string; title: string; updatedAt?: number | null }, folderPaths: FolderSummary[] = []): NoteSummary => ({
-    ...toNote(id), title, folderPaths,
-    description: '', tags: [], content: null, shortId: id, permalink: null, publishLink: '', userPath: null, lastChangeUser: null,
-    createdAtMillis: null, updatedAtMillis: updatedAt ?? null, publishedAtMillis: null, tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null,
-    publishType: 'view', readPermission: 'owner', writePermission: 'owner',
-  });
-  const toDocument = (id: string, { title, text, revision }: SavedText, summary = toNoteSummary({ id, title })): DocumentSummary => (
-    { ...summary, title, content: text, etag: revision ?? null }
-  );
+  const toDocument = (id: string, { title, text, revision }: SavedText) => toPluginDocument(toNote(id), { title, content: text, revision });
   const toWritten = (id: string, saved: SavedText): WrittenNote => (
     { note: toNote(id), uri: toUri(id), title: saved.title, saved: { kind: 'plugin', document: toDocument(id, saved) } }
   );
@@ -92,12 +85,12 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
 
   async function read(id: string) {
     const saved = await call('read', [id], readSchema);
-    if (!saved) throw new Error(`There is no note at ${toUri(id)}.`);
+    if (!saved) throw new Error(getNoNoteMessage(toUri(id)));
     return saved;
   }
 
   return {
-    listNotes: () => listAs(({ notes, folders }) => notes.map((note) => toNoteSummary(note, getFolderPath(folders, note.folder)))),
+    listNotes: () => listAs(({ notes, folders }) => notes.map((note) => toPluginNoteSummary(toNote(note.id), { ...note, folderPaths: getFolderPath(folders, note.folder) }))),
     listFolders: () => listAs(({ folders }) => folders.map(toFolderSummary)),
     async find(uri) {
       const ref = parseResourceUri(uri);
@@ -130,8 +123,8 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
     async moveNote({ id }, folder) {
       await change('moveNote', [id, folder], z.unknown());
       const [saved, { notes, folders }] = await Promise.all([read(id), list()]);
-      const { updatedAt = null, folder: now = null } = notes.find((note) => note.id === id) ?? {};
-      return { kind: 'plugin', document: toDocument(id, saved, toNoteSummary({ id, title: saved.title, updatedAt }, getFolderPath(folders, now))) };
+      const { updatedAt = null, folder: now } = notes.find((note) => note.id === id) ?? {};
+      return { kind: 'plugin', document: { ...toDocument(id, saved), updatedAtMillis: updatedAt, folderPaths: getFolderPath(folders, now) } };
     },
     async deleteNote({ id }) {
       await change('delete', [id], z.unknown());

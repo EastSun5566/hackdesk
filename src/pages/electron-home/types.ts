@@ -15,7 +15,9 @@ export type WorkspaceScope =
   /** workspaceId is set while the folder is open as part of a named set: the set owns the tabs. */
   | { type: 'local'; label: string; vaultId?: string; workspaceId?: string }
   | { type: 'personal'; label: string }
-  | { type: 'team'; label: string; teamPath: string };
+  | { type: 'team'; label: string; teamPath: string }
+  /** The notes a plugin provides, by the scheme of their URIs. */
+  | { type: 'plugin'; label: string; provider: string };
 
 /** What the folder picker acts on: the note or folder being moved, or New Note's title while its location is chosen. */
 export type FolderPickerTarget =

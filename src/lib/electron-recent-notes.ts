@@ -6,7 +6,7 @@ import { trySetStorageItem } from './storage';
 
 export type ElectronRecentNote = {
   vaultId?: string;
-  /** The HackMD account that opened the note; local notes have none. */
+  /** The HackMD account that opened the note; other notes have none. */
   accountId?: string;
   noteId: string;
   provider: string;
@@ -23,7 +23,7 @@ export const getRecentNoteIdentity = ({ provider, workspace, noteId }: ElectronR
 
 /** The same note opened in another folder, or by another account, is another entry. */
 const getOwner = ({ provider, vaultId, accountId }: Pick<ElectronRecentNote, 'provider' | 'vaultId' | 'accountId'>) => (
-  provider === 'vault' ? vaultId ?? 'unknown' : accountId ?? ''
+  provider === 'vault' ? vaultId ?? 'unknown' : provider === 'hackmd' ? accountId ?? '' : ''
 );
 const getRecentNoteKey = (note: ElectronRecentNote) => `${getOwner(note)}:${getNoteIdentityKey(getRecentNoteIdentity(note))}`;
 
@@ -54,7 +54,7 @@ export function normalizeRecentNotes(value: unknown): ElectronRecentNote[] {
     const { provider } = candidate;
     const noteId = candidate.noteId.trim();
     const vaultId = provider === 'vault' ? normalizeName(candidate.vaultId) : null;
-    const accountId = provider === 'vault' ? null : normalizeName(candidate.accountId);
+    const accountId = provider === 'hackmd' ? normalizeName(candidate.accountId) : null;
     const note: ElectronRecentNote = {
       noteId,
       ...(vaultId ? { vaultId } : {}),
@@ -102,10 +102,11 @@ export function writeRecentNotes(storage: Storage, notes: ElectronRecentNote[]) 
 export function upsertRecentNote(notes: ElectronRecentNote[], note: Pick<NoteSummary, keyof NoteIdentity | 'title' | 'shortId'> & { localVaultId?: string; accountId?: string }, now = Date.now()) {
   const { provider, workspace, localVaultId, accountId } = note;
   const isLocal = provider === 'vault';
+  const isHackmd = provider === 'hackmd';
   const recent: ElectronRecentNote = {
     noteId: note.id,
     ...(isLocal && localVaultId ? { vaultId: localVaultId } : {}),
-    ...(!isLocal && accountId ? { accountId } : {}),
+    ...(isHackmd && accountId ? { accountId } : {}),
     provider,
     workspace,
     title: normalizeTitle(note.title),

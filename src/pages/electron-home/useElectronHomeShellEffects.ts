@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { toast } from '@/components/ui/toast';
+import { workspaceHas } from '@/core/providers/features';
 import type { AgentEditorSnapshot, AgentProposalInput, AgentProposalShown } from '@/lib/agent-bridge';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI, HackDeskOpenTarget } from '@/lib/electron-api';
 
+import type { WorkspaceScope } from './types';
 import {
   FOLDER_EXPANDED_PREFIX,
   writeStringArrayStorage,
@@ -14,21 +16,23 @@ export type QuickCaptureDraftResult =
   | { accepted: true }
   | { accepted: false; error: string };
 
-export function getQuickCaptureDraftError(input: {
-  scopeType: 'local' | 'personal' | 'team';
+export function getQuickCaptureDraftError({ scope, ...input }: {
+  scope: WorkspaceScope;
   hasToken: boolean;
   hasConfiguredLocalVault: boolean;
   isLocalVaultReady?: boolean;
 }) {
-  if (input.scopeType === 'local' && !input.hasConfiguredLocalVault) {
+  if (scope.type === 'plugin') return workspaceHas(scope, 'newNotes') ? null : `${scope.label} can’t take new notes.`;
+
+  if (scope.type === 'local' && !input.hasConfiguredLocalVault) {
     return 'Choose a local vault before capturing here.';
   }
 
-  if (input.scopeType === 'local' && input.isLocalVaultReady === false) {
+  if (scope.type === 'local' && input.isLocalVaultReady === false) {
     return 'Local Vault is still loading. Your text is still here.';
   }
 
-  if (!input.hasToken && input.scopeType !== 'local') {
+  if (!input.hasToken && scope.type !== 'local') {
     return 'Connect HackMD in Settings before capturing here.';
   }
 

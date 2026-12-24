@@ -192,7 +192,7 @@ describe('the thread of a plugin\'s main.ts', () => {
       expect(() => hd.resources.registerProvider('timers', { ...provider, write: undefined as never })).toThrow('The provider of timers needs write.');
       hd.resources.registerProvider('timers', provider);
     });
-    expect(take()).toEqual([{ type: 'started' }]);
+    expect(take()).toEqual([{ type: 'provides', scheme: 'timers', methods: ['list', 'read', 'write'] }, { type: 'started' }]);
     const ask = async (request: number, method: 'read' | 'write' | 'create', ...args: unknown[]) => {
       await receive({ type: 'provider', request, scheme: 'timers', method, args });
       return take();

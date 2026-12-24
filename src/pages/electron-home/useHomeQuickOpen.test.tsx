@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 
+import { setPluginProviders } from '@/core/providers/features';
 import type { NoteSummary, TeamSummary } from '@/lib/electron-api';
 import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
@@ -151,6 +152,24 @@ describe('useHomeQuickOpen', () => {
 
     act(() => { result.current.openNoteTarget(recent({ noteId: 'closed.md', provider: 'vault', workspace: null, vaultId: 'vault-c' })); });
     expect(options.requestSelectNote).toHaveBeenCalledOnce();
+  });
+
+  it('queues a note of a plugin before its workspace opens, and opens a link in it directly', () => {
+    const box = { type: 'plugin', label: 'Box', provider: 'box' } as const;
+    setPluginProviders([{ scheme: 'box', title: 'Box', features: null }]);
+    const entry = recent({ noteId: 'a', provider: 'box' });
+    const options = createOptions();
+    const { result } = renderHook(() => useHomeQuickOpen(options));
+    act(() => result.current.openNoteTarget(entry));
+    expect(options.setWorkspaceScope).toHaveBeenCalledWith(box);
+    expect(options.requestSelectNote).not.toHaveBeenCalled();
+
+    const inBox = createOptions({ scope: box });
+    const { result: opened } = renderHook(() => useHomeQuickOpen(inBox));
+    act(() => opened.current.openNoteTarget(entry));
+    expect(inBox.requestSelectNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', provider: 'box' }), expect.anything());
+    expect(inBox.setWorkspaceScope).not.toHaveBeenCalled();
+    setPluginProviders([]);
   });
 
   it('queues a team recent note before switching scope', () => {

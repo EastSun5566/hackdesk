@@ -8,7 +8,7 @@ import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
 import type { DocumentSummary, ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
+import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
 import type { NoteDocumentDraft } from './note-workspace';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
@@ -204,10 +204,10 @@ describe('useElectronNoteMutations saving text', () => {
     const latest = createDocument({ workspace: 'team-a', content: 'Changed elsewhere' });
     const { options, queryClient, save } = setup(personal, { status: 'changed', latest });
     const note = createDocument({ workspace: 'team-a', content: 'Base' });
-    expect(await save({ note, draft: { title: 'Draft', content: 'Mine' } })).toBe(HACKMD_NOTE_CHANGED_MESSAGE);
+    expect(await save({ note, draft: { title: 'Draft', content: 'Mine' } })).toBe(REMOTE_NOTE_CHANGED_MESSAGE);
     expect(queryClient.getQueryData(['electron', 'hackmd', 'note', 'team-a', 'note-1'])).toEqual({ source: 'remote', data: latest });
     expect(options.onTextSaved).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(HACKMD_NOTE_CHANGED_MESSAGE);
+    expect(toast.error).toHaveBeenCalledWith(REMOTE_NOTE_CHANGED_MESSAGE);
   });
 
   it('is done when nothing was left to save', async () => {

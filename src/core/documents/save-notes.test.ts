@@ -392,5 +392,5 @@ it('saves to any provider, and to none that is not there', async () => {
   const edited = { text: 'Two', details: BASE };
   await saver.save({ key: KEY, target: { note, revision: '7' }, own: edited });
   expect(gists.write).toHaveBeenCalledExactlyOnceWith(note, { title: 'Note', content: 'Two', base: { title: 'Note', content: 'Base', revision: '7' } });
-  await expect(saver.save({ key: KEY, target: { note: { ...note, provider: 'other' } }, own: edited })).rejects.toThrow('Nothing keeps notes at other://.');
+  await expect(saver.save({ key: KEY, target: { note: { ...note, provider: 'other' } }, own: edited })).rejects.toThrow('No plugin that is on has notes at other://.');
 });

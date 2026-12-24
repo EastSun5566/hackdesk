@@ -36,6 +36,8 @@ import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
 import { runPluginCommand } from './electron-home/plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { usePluginNotes } from './electron-home/usePluginNotes';
+import { usePluginProviders } from './electron-home/usePluginProviders';
+import { readNote as readRemoteNote } from './electron-home/read-note';
 import { usePluginWorkbench } from './electron-home/usePluginWorkbench';
 import { useUserPlugins } from './electron-home/user-plugins';
 import { getActionCommands, getChoiceCommands } from './electron-home/workbench-commands';
@@ -107,7 +109,7 @@ import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
 import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
 import { closedSyncKeys, draftSyncKey, EMPTY_SYNC_ACTIVITY, isSyncSaving, noteSyncKey, syncActivityReducer } from './electron-home/note-sync-activity';
-import { EMPTY_FOLDERS, EMPTY_NOTES, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
+import { EMPTY_FOLDERS, EMPTY_NOTES, getNoteQueryKey, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
 import {
   DEFAULT_WORKSPACE_SCOPE,
   getInitialWorkspaceScope,
@@ -135,12 +137,15 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const queryClient = useQueryClient();
   const rawApi = getDesktopAPI();
   const settingsQuery = useElectronSettings(rawApi);
+  const initialWorkspaceScope = useMemo(() => getInitialWorkspaceScope(), []);
+  const { pluginProviders, isLoadingPluginProviders } = usePluginProviders(rawApi);
   // Launch to workspace: drafts before setup, the first save, the initial workspace (workbench-startup).
   // The steps live in a store that records them as they are taken, not in useReducer alone: a
   // command's own update can render first (TanStack Query's mutation state renders synchronously),
   // running the driver again before a dispatched step reaches React, which would repeat the step.
   const [startupStore] = useState(() => createStartupStore(createStartupState(
     Object.keys(peekWorkspace(unsavedNotes, INITIAL_DRAFT_SCOPE_KEY)?.tabs ?? {}).length > 0,
+    initialWorkspaceScope,
   )));
   // React state follows the store, so a step renders together with the state updates it comes with
   // (moving the drafts also switches the scope). A useSyncExternalStore read would render the step on
@@ -161,9 +166,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const folderPicker = useFolderPicker(rawApi);
   const vaultSession = useLocalVaultSession(rawApi, settingsQuery.data, beforeVaultChange, folderPicker.pickFolder);
   const api = vaultSession.api;
-  const initialWorkspaceScope = useMemo(() => getInitialWorkspaceScope(), []);
   const hackmdAccountId = settingsQuery.data?.hackmdAccounts?.activeAccountId ?? null;
-  const { recentNotes, removeRecentNoteEntry, trackRecentNote, syncLocalRecentNotes } = useElectronHomeRecentNotes(window.localStorage, vaultSession.vaultId, hackmdAccountId);
+  const { recentNotes, removeRecentNoteEntry, trackRecentNote, syncLocalRecentNotes } = useElectronHomeRecentNotes(window.localStorage, vaultSession.vaultId, hackmdAccountId, pluginProviders);
   const selectionRefs = useElectronHomeSelectionRefs();
   const panelState = useWorkbenchPanelState();
   const { store: overlayStore, overlays, controls: overlayControls, closeTopOverlay } = useWorkbenchOverlays();
@@ -228,8 +232,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       clearSaveFailure(identity);
     },
     onDiscardedElsewhere: (note, content) => {
-      // The other window may have read a newer note from HackMD. A Local Vault note is read again once its file changes.
-      const queryKey = ['electron', 'hackmd', 'note', note.workspace, note.id];
+      // The other window may have read a newer note. A Local Vault note is read again once its file changes.
+      const queryKey = getNoteQueryKey(note);
       const known = unwrapRepositoryValue(queryClient.getQueryData<RepositoryValue<DocumentSummary>>(queryKey));
       if (known && known.content !== content) void queryClient.invalidateQueries({ queryKey });
     },
@@ -299,7 +303,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     setNavigatorCollapsed,
   });
   const setWorkspaceScope = useCallback((nextScope: WorkspaceScope) => {
-    if (usingInitialDrafts) {
+    // Drafts wait for a workspace of HackMD's or a local folder; a plugin's leaves them where they are.
+    if (usingInitialDrafts && nextScope.type !== 'plugin') {
       const configured = queryClient.getQueryData<ElectronSafeSettings>(['electron', 'settings']);
       const next = nextScope.type === 'local' ? { ...nextScope, vaultId: nextScope.vaultId ?? vaultSession.vaultId ?? undefined } : nextScope;
       const targetKey = next.type === 'local' || configured?.hasHackmdApiToken
@@ -310,6 +315,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     } else {
       flushWorkspace();
     }
+    startupStore.dispatch({ type: 'scope_opened', scope: nextScope });
     setWorkspaceScopeState(nextScope);
   }, [flushWorkspace, transferInitialDrafts, queryClient, setWorkspaceScopeState, startup.pendingSave, startupStore, usingInitialDrafts, vaultSession.vaultId]);
   const handleOnboardingConnected = useCallback(() => {
@@ -385,6 +391,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   } = useElectronHackmdQueries({
     api,
     settingsQuery,
+    pluginProviders,
+    isLoadingPluginProviders,
     scope,
     selectedNote,
     activeDocumentNotes,
@@ -442,10 +450,17 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     : queries.notesQuery.isFetching;
   const isWorkspaceLoading = scope.type === 'local'
     ? vaultSession.isLoading || localVault.snapshotQuery.isError || !!vaultSession.error
-    : queries.notesQuery.isLoading;
+    : queries.notesQuery.isLoading || (scope.type === 'plugin' && isLoadingPluginProviders);
   const hasConfiguredLocalVault = settings?.hasLocalVault === true;
-  const canUseCurrentWorkspace = !usingInitialDrafts && (scope.type === 'local' ? !!vaultSession.snapshot && !vaultSession.isChanging : hasToken);
-  const workspaceProblem = canUseCurrentWorkspace ? null : scope.type === 'local' ? 'Local Vault is not open.' : 'Connect HackMD in Settings first.';
+  const canUseCurrentWorkspace = !usingInitialDrafts && (
+    scope.type === 'local' ? !!vaultSession.snapshot && !vaultSession.isChanging
+      : scope.type === 'plugin' ? pluginProviders.some(({ scheme }) => scheme === scope.provider)
+        : hasToken
+  );
+  const workspaceProblem = canUseCurrentWorkspace ? null
+    : scope.type === 'local' ? 'Local Vault is not open.'
+      : scope.type === 'plugin' ? `${scope.label} is turned off.`
+        : 'Connect HackMD in Settings first.';
   const handleHackmdDisconnected = useCallback(() => {
     if (settings?.hasLocalVault) {
       const activePath = getActiveLocalVaultPath(settings);
@@ -799,7 +814,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       focusZone('editor');
     },
     openTemplatePicker: () => noteTemplates.setPickerOpen(true),
-    scopeType: scope.type,
+    scope,
     setSelectedFolderId,
     overlayControls,
   });
@@ -1112,7 +1127,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     }
 
     const guardError = getQuickCaptureDraftError({
-      scopeType: scope.type,
+      scope,
       hasToken,
       hasConfiguredLocalVault,
       isLocalVaultReady: !!vaultSession.vaultId && !vaultSession.isChanging,
@@ -1135,7 +1150,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     noteWorkspace,
     vaultSession.vaultId,
     vaultSession.isChanging,
-    scope.type,
+    scope,
   ]);
 
   // Folders start collapsed, so open the ones above the open note: it stays visible in the tree.
@@ -1286,7 +1301,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       if (!owner || originScopeKey !== currentScopeKeyRef.current) return undefined;
       return toDocumentSummary(await api.localVault.readNote(identity.id), owner);
     }
-    const result = await api.hackmd.getNote(identity.id, identity.workspace);
+    const result = await readRemoteNote(api, identity);
     return result.source === 'error' ? undefined : result.data;
   }, [api, snapshotForLocalNote]);
   const { attachImageToTab, cancelImageUpload, uploadingTabIds } = useTabImageUploads({
@@ -1306,6 +1321,9 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     isLocalVaultLoading: vaultSession.isLoading,
     isLocalVaultFetching: vaultSession.snapshotQuery.isFetching || vaultSession.isChanging,
     canCreate: usingInitialDrafts || canUseCurrentWorkspace,
+    features: getWorkspaceFeatures(scope),
+    isWorkspaceLoading,
+    workspaceProblem,
     finderActive,
     hasLocalVault: hasConfiguredLocalVault,
     hasToken: canUseCurrentWorkspace,
@@ -1350,6 +1368,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     revealFolder,
     saveAsTemplate: () => noteTemplates.saveDocumentAsTemplate(selectedDocument, { title: documentTitle, content: documentContent }),
     localVaultId: vaultSession.vaultId,
+    pluginProviders,
     workspaceFolders,
     uploadingTabIds,
     actions: {

@@ -14,6 +14,7 @@ import { NoteIcon } from './note-kind';
 import { PickerDialog, type PickerItem } from './PickerDialog';
 import { usePluginContributions } from './plugins';
 import type { PickerState, WorkspaceScope } from './types';
+import { noteWorkspaceLabel } from './workspace-root-labels';
 
 type ItemWithAction = PickerItem & { onPick: () => void };
 
@@ -105,9 +106,7 @@ export function WorkbenchPicker({
     group: 'Recent notes',
     icon: <History className="h-4 w-4" />,
     title: entry.title || 'Untitled',
-    detail: entry.provider === 'vault'
-      ? 'Local Vault'
-      : entry.workspace ? `Team: ${entry.workspace}` : 'My Workspace',
+    detail: noteWorkspaceLabel(entry, (team) => `Team: ${team}`),
     current: selectedNoteId === entry.noteId ? 'Current note' : undefined,
     onPick: () => onSelectRecentNote(entry),
   });

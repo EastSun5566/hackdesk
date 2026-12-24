@@ -90,6 +90,7 @@ const pluginHost = createPluginHost({
   runInWindow,
   addToLog: entry => plugins.log(entry),
   onDidChange: () => { void plugins.refresh(); },
+  onDidChangeProviders: providers => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersPluginsChanged, providers),
   log: (message, error) => writeLog('plugins', message, error, 'warn'),
 });
 const plugins = createUserPlugins({

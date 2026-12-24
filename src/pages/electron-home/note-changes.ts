@@ -2,7 +2,7 @@ import type { Mutation, QueryClient } from '@tanstack/react-query';
 
 import type { HackDeskElectronAPI, HackmdChange, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 
-import { getFoldersQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
+import { getFoldersQueryKey, getNoteQueryKey, getPluginNotesQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 import { cacheSavedNote } from './useElectronNoteMutations';
 import { trashListQueryKey } from './useTrash';
@@ -26,30 +26,35 @@ function applyChange(queryClient: QueryClient, { workspace, note, lists = [], no
     ...(readsNotes ? [notesKey] : []),
     ...(lists.includes('folders') ? [getFoldersQueryKey(scope)] : []),
     ...(lists.includes('trash') ? [trashListQueryKey(workspace), historyQueryKey] : []),
-    ...noteIds.map((id) => ['electron', 'hackmd', 'note', workspace, id]),
+    ...noteIds.map((id) => getNoteQueryKey({ provider: 'hackmd', workspace, id })),
   ];
 }
 
 /**
- * Shows what this window or another one changed on HackMD. The main process tells every window, so nothing
+ * Shows what this window or another one changed on HackMD or in a plugin's notes. The main process tells every window, so nothing
  * that makes a change needs to know which lists show it. Returns the unsubscribe.
  */
-export function watchHackmdChanges(queryClient: QueryClient, hackmd: HackDeskElectronAPI['hackmd']): () => void {
-  let waiting: HackmdChange[] = [];
+export function watchNoteChanges(queryClient: QueryClient, { hackmd, providers }: Pick<HackDeskElectronAPI, 'hackmd' | 'providers'>): () => void {
+  let waiting: (() => (readonly unknown[])[])[] = [];
   const apply = () => {
     if (waiting.length === 0 || queryClient.isMutating({ predicate: holdsChanges }) > 0) return;
     const changes = waiting;
     waiting = [];
-    const queryKeys = new Map(changes.flatMap((change) => applyChange(queryClient, change)).map((key) => [JSON.stringify(key), key]));
+    const queryKeys = new Map(changes.flatMap((apply) => apply()).map((key) => [JSON.stringify(key), key]));
     for (const queryKey of queryKeys.values()) void queryClient.invalidateQueries({ queryKey });
   };
   const stopChanges = hackmd.onDidChange?.((change) => {
-    waiting.push(change);
+    waiting.push(() => applyChange(queryClient, change));
+    apply();
+  });
+  const stopPluginChanges = providers?.onDidChange?.((scheme) => {
+    waiting.push(() => [getPluginNotesQueryKey(scheme)]);
     apply();
   });
   const stopMutations = queryClient.getMutationCache().subscribe(apply);
   return () => {
     stopChanges?.();
+    stopPluginChanges?.();
     stopMutations();
   };
 }

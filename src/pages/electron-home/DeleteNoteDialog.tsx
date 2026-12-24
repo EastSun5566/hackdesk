@@ -1,6 +1,6 @@
 import { Loader2, Trash2 } from 'lucide-react';
 
-import { noteHas } from '@/core/providers/features';
+import { getProviderName, noteHas } from '@/core/providers/features';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,6 +12,8 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import type { DocumentSummary } from '@/lib/electron-api';
+
+import { noteWorkspaceLabel } from './workspace-root-labels';
 
 export function DeleteNoteDialog({
   note,
@@ -34,6 +36,8 @@ export function DeleteNoteDialog({
           <AlertDialogDescription>
             {isFile
               ? 'Moves the Markdown file to the system trash.'
+              : note && note.provider !== 'hackmd'
+                ? `Deletes the note from ${getProviderName(note.provider)}. You cannot undo this in HackDesk.`
               : note?.workspace
                 ? 'Deletes the HackMD note. You cannot undo this in HackDesk. Local files stay unchanged.'
                 : 'Moves the note to HackMD trash. You can undo this right after deleting. Local files stay unchanged.'}
@@ -43,7 +47,7 @@ export function DeleteNoteDialog({
           <div className="space-y-5">
             <div className="rounded border border-border-default bg-background-muted px-2.5 py-2 text-sm">
               <p className="truncate font-medium">{note.title || 'Untitled'}</p>
-              <p className="mt-1 text-xs text-text-subtle">{isFile ? 'Local Vault' : note.workspace ? `@${note.workspace}` : 'My Workspace'}</p>
+              <p className="mt-1 text-xs text-text-subtle">{noteWorkspaceLabel(note)}</p>
             </div>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={isDeleting}>
