@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 
 import { isSettingValue } from './plugin-settings';
+import { isPluginScheme } from './resource-uri';
 
 /**
  * `plugin.json`, as RFC 0001 describes it. Only the parts HackDesk can act on are accepted: a field
@@ -102,6 +103,14 @@ const fenceSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
 });
 
+/** A place with notes of its own. The plugin's `main.ts` reads and writes them (`hd.resources.registerProvider`). */
+const providerSchema = z.strictObject({
+  /** What the addresses of its notes start with, as in `gist://note/<id>`. */
+  scheme: z.string().refine(isPluginScheme, 'Use 2 to 20 lowercase letters, and not a name that means something else, like https.'),
+  /** What people see, such as "GitHub Gist". */
+  title: z.string().trim().min(1).max(80),
+});
+
 /** What HackDesk shows of a setting. */
 const settingText = {
   title: z.string().trim().min(1).max(80),
@@ -144,9 +153,10 @@ const manifestSchema = z.strictObject({
     views: z.array(viewSchema).max(50).default([]),
     fences: z.array(fenceSchema).max(50).default([]),
     editors: z.array(editorSchema).max(1).default([]),
+    providers: z.array(providerSchema).max(10).default([]),
     /** By the name the plugin reads each with. */
     settings: z.record(z.string(), settingSchema).default({}),
-  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], settings: {} }),
+  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], providers: [], settings: {} }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
 });
@@ -197,10 +207,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     });
   }
 
-  const languages = manifest.contributes.fences.map(({ language }) => language);
-  languages.forEach((language, index) => {
-    if (languages.indexOf(language) < index) throw issue(['contributes', 'fences', index, 'language'], `${language} is declared twice.`);
+  const checkOnce = (kind: 'fences' | 'providers', field: string, names: string[]) => names.forEach((name, index) => {
+    if (names.indexOf(name) < index) throw issue(['contributes', kind, index, field], `${name} is declared twice.`);
   });
+  checkOnce('fences', 'language', manifest.contributes.fences.map(({ language }) => language));
+  checkOnce('providers', 'scheme', manifest.contributes.providers.map(({ scheme }) => scheme));
 
   for (const [name, setting] of Object.entries(manifest.contributes.settings)) {
     const path = ['contributes', 'settings', name];

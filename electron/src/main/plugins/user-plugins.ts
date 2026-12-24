@@ -189,10 +189,12 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     const plugins = await Promise.all(Object.entries(state).map(async ([id, { on, build }]): Promise<RunningPlugin[]> => {
       const built = on ? await readBuild(id, build) : null;
       if (!built) return [];
+      const { manifest } = built;
       return [{
         id,
         build,
-        manifest: built.manifest,
+        // A build from before there were providers has none.
+        manifest: { ...manifest, contributes: { ...manifest.contributes, providers: manifest.contributes.providers ?? [] } },
         codeUrl: built.hasUi === false ? null : getPluginFileUrl(id, build, 'ui.js'),
         styleUrl: built.hasStyles ? getPluginFileUrl(id, build, 'ui.css') : null,
         packages: built.packages,

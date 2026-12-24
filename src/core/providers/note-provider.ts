@@ -51,8 +51,8 @@ export type FolderMove = {
   siblings?: string[];
 };
 
-/** By the scheme of their URIs. */
-export type NoteProviders = ReadonlyMap<string, NoteProvider>;
+/** By the scheme of their URIs. Those of plugins come and go. */
+export type NoteProviders = Pick<ReadonlyMap<string, NoteProvider>, 'get'>;
 
 /** Says which version of a note it is. Only its provider reads it. */
 export type Revision = string | LocalRevision;
@@ -75,7 +75,7 @@ export type WrittenNote = {
 
 /** A saved note, as the place that keeps it returned it. */
 export type SavedNote =
-  | { kind: 'hackmd'; document: DocumentSummary }
+  | { kind: 'hackmd' | 'plugin'; document: DocumentSummary }
   | { kind: 'vault' } & LocalVaultDocumentMutationResult;
 
 export const getUriScheme = (uri: string) => /^([a-z]+):\/\//.exec(uri)?.[1] ?? '';

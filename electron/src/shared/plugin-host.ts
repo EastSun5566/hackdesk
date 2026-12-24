@@ -1,6 +1,7 @@
 import type { OpenedText } from '../../../src/core/documents/open-notes';
 import type { PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import type { PluginManifest } from '../../../src/core/plugin-manifest';
+import type { ResourceProviderMethod } from '../../../src/core/providers/plugin-provider';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginLogEntry } from '../../../src/lib/user-plugins';
 
 /**
@@ -22,6 +23,7 @@ export type NoteEvent = 'will-save' | 'did-save';
 
 export type ToPluginThread =
   | { type: 'command'; request: number; commandId: string; args: unknown }
+  | { type: 'provider'; request: number; scheme: string; method: ResourceProviderMethod; args: unknown[] }
   /** The answer to `will-save` has what to change in the note. */
   | { type: 'note-event'; request: number; event: NoteEvent; note: PluginDocument }
   | { type: 'answer'; request: number; value?: unknown; error?: string }

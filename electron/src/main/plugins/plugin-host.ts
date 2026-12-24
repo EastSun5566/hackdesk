@@ -2,6 +2,8 @@ import { pathToFileURL } from 'node:url';
 
 import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { PluginDocument } from '../../../../src/core/plugin-api';
+import type { NoteProvider } from '../../../../src/core/providers/note-provider';
+import { createPluginProvider, type ResourceProviderMethod } from '../../../../src/core/providers/plugin-provider';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
 import type { FromPluginHost, FromPluginThread, NoteEvent, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
 
@@ -9,6 +11,8 @@ import type { FromPluginHost, FromPluginThread, NoteEvent, ToPluginHost, ToPlugi
 const START_WITHIN_MS = 30_000;
 /** How long a plugin that is turned off has to clean up. */
 const STOP_WITHIN_MS = 2_000;
+/** How long a provider has to answer, such as to save a note. */
+const PROVIDER_WITHIN_MS = 30_000;
 /** A host that stops again this soon stays stopped. */
 const STOPPED_AGAIN_MS = 60_000;
 
@@ -90,6 +94,10 @@ export function createPluginHost(options: PluginHostOptions) {
   const runsByKey = new Map<number, Run>();
   /** Why a plugin's `main.ts` doesn't run, by id. */
   const problems = new Map<string, string>();
+  /** The plugins with a scheme that an earlier one has already. */
+  let conflicts = new Map<string, string>();
+  /** By scheme. */
+  let providers = new Map<string, NoteProvider>();
   let host: HostProcess | null = null;
   let crashedAt = -Infinity;
   let lastKey = 0;
@@ -286,6 +294,37 @@ export function createPluginHost(options: PluginHostOptions) {
     return done.handled ? done : null;
   }
 
+  async function callProvider(plugin: RunningPlugin, scheme: string, method: ResourceProviderMethod, args: unknown[]) {
+    if (plugins.get(plugin.id)?.build !== plugin.build) throw new Error(`${plugin.manifest.title} was turned off or reloaded.`);
+    const run = runs.get(plugin.id) ?? start(plugin);
+    await run.ready.promise;
+    const answer = ask(run, (request) => ({ type: 'provider', request, scheme, method, args }));
+    const late = deferred<never>();
+    const timer = setTimeout(() => late.reject(new Error(`${plugin.manifest.title} did not answer within ${PROVIDER_WITHIN_MS / 1000} seconds.`)), PROVIDER_WITHIN_MS);
+    try {
+      return (await Promise.race([answer, late.promise])).value;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function findProviders() {
+    const owners = new Map<string, string>();
+    providers = new Map();
+    conflicts = new Map();
+    for (const plugin of plugins.values()) {
+      for (const { scheme } of plugin.manifest.contributes.providers) {
+        const owner = owners.get(scheme);
+        if (owner !== undefined) {
+          conflicts.set(plugin.id, `${owner} already has the notes at ${scheme}://.`);
+          continue;
+        }
+        owners.set(scheme, plugin.id);
+        providers.set(scheme, createPluginProvider(scheme, (method, args) => callProvider(plugin, scheme, method, args)));
+      }
+    }
+  }
+
   /** Runs any command: one a `main.ts` handles, or else in a window. */
   async function runAnywhere(commandId: string, args: unknown) {
     const done = await runInBackground(commandId, args);
@@ -298,6 +337,7 @@ export function createPluginHost(options: PluginHostOptions) {
       const next = new Map(running.filter(({ hasMain }) => hasMain).map((plugin) => [plugin.id, plugin]));
       const before = plugins;
       plugins = next;
+      findProviders();
       for (const [id, { build }] of before) {
         if (next.get(id)?.build === build) continue;
         problems.delete(id);
@@ -318,7 +358,7 @@ export function createPluginHost(options: PluginHostOptions) {
       const known = problems.get(id);
       if (known !== undefined && !runs.has(id)) return { problem: known };
       const run = runs.get(id) ?? start(plugin);
-      return run.ready.promise.then(() => ({ problem: null }), (error: Error) => ({ problem: error.message }));
+      return run.ready.promise.then(() => ({ problem: conflicts.get(id) ?? null }), (error: Error) => ({ problem: error.message }));
     },
     runAnywhere,
     runInBackground,
@@ -343,7 +383,9 @@ export function createPluginHost(options: PluginHostOptions) {
         },
       }];
     }),
-    getProblem: (id: string) => problems.get(id) ?? null,
+    getProblem: (id: string) => problems.get(id) ?? conflicts.get(id) ?? null,
+    /** What gives the notes of a scheme, if a plugin that is on does. */
+    getProvider: (scheme: string) => providers.get(scheme),
     /** Follows a change to what a plugin keeps. */
     receiveData(change: PluginDataChange) {
       const run = runs.get(change.id);

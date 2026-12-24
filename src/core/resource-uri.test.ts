@@ -8,6 +8,7 @@ describe('resource URIs', () => {
     [{ scheme: 'hackmd', noteId: 'abc123', teamPath: 'atlas' }, 'hackmd://team/atlas/note/abc123'],
     [{ scheme: 'vault', vaultId: 'v-1', path: 'Projects/plan.md' }, 'vault://v-1/Projects/plan.md'],
     [{ scheme: 'draft', draftId: 'draft-7' }, 'draft://draft-7'],
+    [{ scheme: 'plugin', provider: 'gist', noteId: 'a/b' }, 'gist://note/a%2Fb'],
   ];
 
   it.each(cases)('formats %j as %s and reads it back', (ref, uri) => {
@@ -45,6 +46,11 @@ describe('resource URIs', () => {
     'draft://a/b',
     'draft://%E0%A4%A',
     'HACKMD://note/abc',
+    'gist://abc',
+    'gist://folder/abc',
+    'gist://note/a/b',
+    'https://note/abc',
+    'a://note/abc',
   ])('reads %s as no resource', (uri) => {
     expect(parseResourceUri(uri)).toBeNull();
   });

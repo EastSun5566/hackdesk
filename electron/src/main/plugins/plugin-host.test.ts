@@ -6,11 +6,11 @@ import type { PluginData, RunningPlugin } from '../../../../src/lib/user-plugins
 import type { FromPluginHost, FromPluginThread, ToPluginHost } from '../../shared/plugin-host';
 import { createPluginHost } from './plugin-host';
 
-const plugin = (id: string, build = '1', { startup = true, hasMain = true } = {}): RunningPlugin => ({
+const plugin = (id: string, build = '1', { startup = true, hasMain = true, schemes = [] as string[] } = {}): RunningPlugin => ({
   id, build, codeUrl: null, styleUrl: null, packages: [], hasMain,
   manifest: parsePluginManifest({
     id, version: '1.0.0', api: '1', title: id, permissions: ['background'], activation: startup ? ['startup'] : [],
-    contributes: { commands: [{ id: `${id}.run`, title: 'Run' }] },
+    contributes: { commands: [{ id: `${id}.run`, title: 'Run' }], providers: schemes.map((scheme) => ({ scheme, title: scheme })) },
   }, { builtIn: false }),
 });
 
@@ -336,5 +336,76 @@ describe('the plugin host', () => {
       { key: 1, message: { type: 'answer', request: 2, error: 'The note has changed.' } },
     ]);
     expect(opener.edit).toHaveBeenCalledExactlyOnceWith('hackmd://note/1', opened, [{ from: 0, to: 4 }], 'acme.timer');
+  });
+
+  describe('with a plugin that has notes', () => {
+    const A = { provider: 'gist', workspace: null, id: 'a' };
+    const gists = (build = '1') => plugin('acme.gists', build, { startup: false, schemes: ['gist'] });
+    const requestOf = (sent: ToPluginHost) => (sent as { message: { request: number } }).message.request;
+
+    it('starts it for the first note that is asked for, and gives what it answers', async () => {
+      const host = create();
+      host.run([gists()]);
+      await settle();
+      expect(processes).toHaveLength(0);
+      expect(host.getProvider('other')).toBeUndefined();
+      const read = host.getProvider('gist')!.read(A);
+      await settle();
+      const [child] = processes;
+      child.say(1, { type: 'started' });
+      child.take();
+      await settle();
+      const [sent] = child.take();
+      expect(sent).toEqual({ key: 1, message: { type: 'provider', request: expect.any(Number), scheme: 'gist', method: 'read', args: ['a'] } });
+      child.say(1, { type: 'done', request: requestOf(sent), handled: true, value: { title: 'Plan', text: 'Text' } });
+      expect(await read).toEqual({ title: 'Plan', content: 'Text' });
+    });
+
+    it('waits 30 seconds for an answer, and gives none once the plugin is off', async () => {
+      const host = create();
+      host.run([gists()]);
+      const provider = host.getProvider('gist')!;
+      const read = provider.read(A);
+      const late = expect(read).rejects.toThrow('acme.gists did not answer within 30 seconds.');
+      await settle();
+      const [child] = processes;
+      child.say(1, { type: 'started' });
+      await vi.advanceTimersByTimeAsync(29_999);
+      const request = requestOf(child.received.at(-1)!);
+      await vi.advanceTimersByTimeAsync(1);
+      await late;
+      // An answer that comes after all is for no one.
+      child.say(1, { type: 'done', request, handled: true, value: null });
+
+      const cut = expect(provider.read(A)).rejects.toThrow('acme.gists was turned off or reloaded.');
+      await settle();
+      host.run([]);
+      child.end(1);
+      await cut;
+      expect(host.getProvider('gist')).toBeUndefined();
+      await expect(provider.read(A)).rejects.toThrow('acme.gists was turned off or reloaded.');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('takes the first of two plugins with one scheme, and says so of the other until it is alone', async () => {
+      const host = create();
+      const other = plugin('acme.other', '1', { schemes: ['gist'] });
+      host.run([gists(), other]);
+      await settle();
+      expect([host.getProblem('acme.gists'), host.getProblem('acme.other')]).toEqual([null, 'acme.gists already has the notes at gist://.']);
+      const [child] = processes;
+      child.say(1, { type: 'started' });
+      expect(await host.start('acme.other')).toEqual({ problem: 'acme.gists already has the notes at gist://.' });
+      const read = expect(host.getProvider('gist')!.read(A)).rejects.toThrow('turned off');
+      await settle();
+      expect(child.started().map(([, id]) => id)).toEqual(['acme.other', 'acme.gists']);
+      host.run([other]);
+      child.end(2);
+      await read;
+      expect(host.getProblem('acme.other')).toBeNull();
+      void host.getProvider('gist')!.read(A).catch(() => undefined);
+      await settle();
+      expect(child.received.at(-1)).toMatchObject({ key: 1, message: { type: 'provider' } });
+    });
   });
 });
