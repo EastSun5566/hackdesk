@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { LOCAL_VAULT_TEAM_PATH, type LocalNoteListSummary } from './local-vault-adapter';
+import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
 import type { NoteSummary } from '@/lib/electron-api';
 import { restoreToHistory } from '@/lib/history-dismissals';
 import {

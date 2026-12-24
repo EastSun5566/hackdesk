@@ -1,13 +1,16 @@
-import type { CreateFolderInput, DocumentSummary, FolderOrder, RepositoryValue, UpdateFolderInput } from '@/lib/electron-api';
+import type { CreateFolderInput, DocumentSummary, FolderOrder, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput } from '@/lib/electron-api';
 import { HACKMD_NOTE_UNCHECKED_MESSAGE } from '@/lib/note-errors';
 
 import type { NoteIdentity } from '../documents/document-key';
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
-import { placeFolder } from './folder-order';
+import { orderFolders, placeFolder } from './folder-order';
 import type { BaseNote, FolderMove, NoteProvider, WrittenNote } from './note-provider';
 
 /** What HackMD is asked for. */
 export type HackmdNotes = {
+  listNotes: (teamPath: string | null, signal?: AbortSignal) => Promise<RepositoryValue<NoteSummary[]>>;
+  /** By name. */
+  listFolders: (teamPath: string | null, signal?: AbortSignal) => Promise<RepositoryValue<FolderSummary[]>>;
   read: (note: NoteIdentity) => Promise<RepositoryValue<DocumentSummary>>;
   /** Null when the note is still the one `etag` names. */
   readIfChanged: (note: NoteIdentity, etag: string) => Promise<DocumentSummary | null>;
@@ -18,7 +21,7 @@ export type HackmdNotes = {
   createFolder: (teamPath: string | null, input: CreateFolderInput) => Promise<{ id: string }>;
   updateFolder: (teamPath: string | null, folderId: string, input: UpdateFolderInput) => Promise<{ id: string }>;
   removeFolder: (teamPath: string | null, folderId: string) => Promise<void>;
-  readFolderOrder: (teamPath: string | null) => Promise<RepositoryValue<FolderOrder>>;
+  readFolderOrder: (teamPath: string | null, signal?: AbortSignal) => Promise<RepositoryValue<FolderOrder>>;
   writeFolderOrder: (teamPath: string | null, order: FolderOrder) => Promise<void>;
 };
 
@@ -67,6 +70,14 @@ export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
   const lastMoves = new Map<string | null, Promise<unknown>>();
 
   return {
+    listNotes: (workspace, signal) => hackmd.listNotes(workspace, signal),
+    async listFolders(workspace, signal) {
+      const [folders, order] = await Promise.all([hackmd.listFolders(workspace, signal), hackmd.readFolderOrder(workspace, signal)]);
+      if (!folders.data) return folders;
+      const data = orderFolders(folders.data, order.data ?? {});
+      // Without a new order the folders still show, with why.
+      return folders.source !== 'error' && order.source === 'error' ? { ...order, data } : { ...folders, data };
+    },
     async find(uri) {
       const ref = parseResourceUri(uri);
       return ref?.scheme === 'hackmd' ? { id: ref.noteId, teamPath: ref.teamPath } : null;

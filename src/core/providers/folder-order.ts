@@ -1,5 +1,5 @@
-import type { FolderOrder } from '@/lib/electron-api';
-import { ROOT_FOLDER_ORDER_KEY } from '@/lib/hackmd-folders';
+import type { FolderOrder, FolderPathSummary } from '@/lib/electron-api';
+import { compareFolderNames, ROOT_FOLDER_ORDER_KEY } from '@/lib/hackmd-folders';
 
 import type { FolderMove } from './note-provider';
 
@@ -19,4 +19,38 @@ export function placeFolder(order: FolderOrder, folder: string, { to, siblings }
   if (before !== undefined) level.splice(level.indexOf(before) + 1, 0, folder);
   else level.splice(after === undefined ? level.length : level.indexOf(after), 0, folder);
   return { ...next, [to ?? ROOT_FOLDER_ORDER_KEY]: level };
+}
+
+/** The key of the folders among which each folder shows. One whose parent isn't in the list is at the top. */
+function getLevels(folders: FolderPathSummary[]) {
+  const ids = new Set(folders.map(({ id }) => id));
+  return ({ id, parentId }: FolderPathSummary) => (parentId && parentId !== id && ids.has(parentId) ? parentId : ROOT_FOLDER_ORDER_KEY);
+}
+
+/** Sorts folders as `order` has them. The ones it doesn't have come last, as they are. */
+export function orderFolders<Folder extends FolderPathSummary>(folders: Folder[], order: FolderOrder): Folder[] {
+  const levelOf = getLevels(folders);
+  const placeOf = (folder: Folder) => {
+    const place = order[levelOf(folder)]?.indexOf(folder.id) ?? -1;
+    return place < 0 ? Number.MAX_SAFE_INTEGER : place;
+  };
+  const places = new Map(folders.map((folder) => [folder, placeOf(folder)]));
+  return [...folders].sort((left, right) => places.get(left)! - places.get(right)!);
+}
+
+/** Moves a folder in a list that is in order. The list can have the move already. */
+export function moveListedFolder<Folder extends FolderPathSummary>(folders: Folder[], id: string, move: FolderMove): Folder[] {
+  const folder = folders.find((candidate) => candidate.id === id);
+  if (!folder || (!move.siblings && folder.parentId === move.to)) return folders;
+  const moved = { ...folder, parentId: move.to };
+  const list = [...folders.filter((candidate) => candidate !== folder), moved];
+  const level = move.to ?? ROOT_FOLDER_ORDER_KEY;
+  const levelOf = getLevels(list);
+  const others = list.filter((candidate) => candidate !== moved && levelOf(candidate) === level);
+  // With no place given, the order won't have it there, so it is among the last ones, which go by name.
+  let at = others.length;
+  while (at > 0 && compareFolderNames(moved, others[at - 1]) < 0) at -= 1;
+  const ids = others.map((candidate) => candidate.id);
+  const siblings = move.siblings ?? [...ids.slice(0, at), id, ...ids.slice(at)];
+  return orderFolders(list, placeFolder({ [level]: ids }, id, { ...move, siblings }));
 }

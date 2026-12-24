@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { DocumentSummary, FolderOrder, RepositoryValue } from '@/lib/electron-api';
-import type { LocalVaultDocumentMutationResult } from '@/lib/local-vault';
+import type { DocumentSummary, FolderOrder, FolderSummary, RepositoryValue } from '@/lib/electron-api';
+import type { LocalVaultDocumentMutationResult, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { createHackmdProvider, type HackmdNotes } from './hackmd-provider';
 import { createVaultProvider, type VaultNotes } from './vault-provider';
@@ -30,6 +30,67 @@ describe('the HackMD provider', () => {
     const written = await hackmd.create({ workspace: null, folder: null }, { title: 'Plan', content: 'Text' });
     expect(create).toHaveBeenCalledExactlyOnceWith(null, { title: 'Plan', content: 'Text' });
     expect(written).toMatchObject({ uri: 'hackmd://note/made', title: 'Plan', saved: { document: { content: 'Text' } } });
+  });
+});
+
+describe('the lists of a HackMD workspace', () => {
+  const folders = ['a', 'b', 'c'].map((id) => ({ id, name: id, parentId: null }) as FolderSummary);
+  const remote = <T>(data: T): RepositoryValue<T> => ({ source: 'remote', data });
+  const offline = { source: 'error', error: 'Offline' } as const;
+  const setup = (answers: { folders?: RepositoryValue<FolderSummary[]>; order?: RepositoryValue<FolderOrder> }) => {
+    const ports = {
+      listNotes: vi.fn(async () => remote([])),
+      listFolders: vi.fn(async () => answers.folders ?? remote(folders)),
+      readFolderOrder: vi.fn(async () => answers.order ?? remote({ root: ['c', 'a'] })),
+    };
+    return { ports, provider: createHackmdProvider(ports as Partial<HackmdNotes> as HackmdNotes) };
+  };
+  const inOrder = (...ids: string[]) => ids.map((id) => expect.objectContaining({ id }) as FolderSummary);
+
+  it.each<[string, Parameters<typeof setup>[0], RepositoryValue<FolderSummary[]>]>([
+    ['in the order HackMD has, then by name', {}, { source: 'remote', data: inOrder('c', 'a', 'b') }],
+    ['by name, with why, when the order cannot be read', { order: offline }, { ...offline, data: inOrder('a', 'b', 'c') }],
+    ['in the last order it knows, with why', { order: { ...offline, data: { root: ['b'] } } }, { ...offline, data: inOrder('b', 'a', 'c') }],
+    ['as it last knew them, with why', { folders: { source: 'error', error: 'Too many requests', data: folders }, order: offline }, { source: 'error', error: 'Too many requests', data: inOrder('a', 'b', 'c') }],
+    ['not at all when it knows none', { folders: offline }, offline],
+  ])('gives the folders %s', async (_name, answers, expected) => {
+    expect(await setup(answers).provider.listFolders(null)).toEqual(expected);
+  });
+
+  it('reads the folders and their order at the same time, and stops both', async () => {
+    const { ports, provider } = setup({});
+    const { signal } = new AbortController();
+    const { promise, resolve } = Promise.withResolvers<RepositoryValue<FolderSummary[]>>();
+    ports.listFolders.mockReturnValueOnce(promise);
+    const listed = provider.listFolders('team-a', signal);
+    expect(ports.readFolderOrder).toHaveBeenCalledExactlyOnceWith('team-a', signal);
+    expect(ports.listFolders).toHaveBeenCalledExactlyOnceWith('team-a', signal);
+    resolve(remote([]));
+    expect(await listed).toEqual(remote([]));
+    await provider.listNotes('team-a', signal);
+    expect(ports.listNotes).toHaveBeenCalledExactlyOnceWith('team-a', signal);
+  });
+});
+
+describe('the lists of a Local Vault folder', () => {
+  const entry = (relativePath: string) => ({ id: `local-folder:${relativePath}`, name: relativePath.split('/').at(-1), relativePath, parentPath: relativePath.split('/').slice(0, -1).join('/') || null });
+  const scan = vi.fn<VaultNotes['scan']>(async (vaultId) => ({
+    vaultId, folders: ['b', 'B2', 'a', 'b/z', 'b/c'].map(entry), notes: [{ ...entry('b/Plan.md'), id: 'plan', title: 'Plan', tags: [] }],
+  }) as unknown as LocalVaultSnapshot);
+  const vault = createVaultProvider({ scan } as Partial<VaultNotes> as VaultNotes);
+
+  it('gives its notes, and its folders by name', async () => {
+    const { data: folders } = await vault.listFolders('vault-1');
+    expect(folders?.map(({ id, parentId }) => [id, parentId])).toEqual([
+      ['local-folder:a', null], ['local-folder:b', null], ['local-folder:B2', null], ['local-folder:b/c', 'local-folder:b'], ['local-folder:b/z', 'local-folder:b'],
+    ]);
+    const { data: notes } = await vault.listNotes('vault-1');
+    expect(notes).toMatchObject([{ id: 'plan', title: 'Plan', teamPath: LOCAL, folderPaths: [{ id: 'local-folder:b' }] }]);
+    expect(scan.mock.calls).toEqual([['vault-1'], ['vault-1']]);
+  });
+
+  it('never takes the folder another window shows', async () => {
+    await expect(vault.listNotes(null)).rejects.toThrow('The Local Vault needs its folder.');
   });
 });
 

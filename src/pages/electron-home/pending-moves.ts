@@ -1,11 +1,11 @@
 import { useMemo } from 'react';
 import { useMutationState, type QueryClient } from '@tanstack/react-query';
 
-import { placeFolder } from '@/core/providers/folder-order';
-import type { FolderOrder, FolderPathSummary, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
+import { moveListedFolder } from '@/core/providers/folder-order';
+import type { FolderPathSummary, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 
-import { getFolderOrderQueryKey, getFoldersQueryKey, getScopeStorageKey, getWorkspaceQueryKey } from './repository';
+import { getFoldersQueryKey, getScopeStorageKey, getWorkspaceQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 
 export type NoteMove = { note: NoteSummary; targetFolderId: string | null };
@@ -16,7 +16,6 @@ export type PendingMove = { name: 'move-note'; variables: NoteMove } | { name: '
 type Lists = {
   notes?: RepositoryValue<NoteSummary[]>;
   folders?: RepositoryValue<FolderSummary[]>;
-  folderOrder?: RepositoryValue<FolderOrder>;
 };
 
 function withData<T>(value: RepositoryValue<T> | undefined, change: (data: T) => T) {
@@ -36,11 +35,7 @@ function getFolderPaths(folders: FolderPathSummary[], folderId: string | null) {
 function applyMove(lists: Lists, move: PendingMove): Lists {
   if (move.name === 'move-folder') {
     const { folderId, ...place } = move.variables;
-    return {
-      ...lists,
-      folders: withData(lists.folders, (folders) => folders.map((folder) => (folder.id === folderId ? { ...folder, parentId: place.to } : folder))),
-      folderOrder: withData(lists.folderOrder, (order) => placeFolder(order, folderId, place)),
-    };
+    return { ...lists, folders: withData(lists.folders, (folders) => moveListedFolder(folders, folderId, place)) };
   }
   const { note: { id }, targetFolderId } = move.variables;
   const folderPaths = getFolderPaths(lists.folders?.data ?? [], targetFolderId);
@@ -48,7 +43,7 @@ function applyMove(lists: Lists, move: PendingMove): Lists {
 }
 
 /** The lists HackMD gave, with this window's moves that aren't done yet. A move that fails just stops being shown. */
-export function useListsWithMoves(scope: WorkspaceScope, { notes, folders, folderOrder }: Lists): Lists {
+export function useListsWithMoves(scope: WorkspaceScope, { notes, folders }: Lists): Lists {
   const moves = useMutationState({
     filters: { status: 'pending', predicate: ({ options: { mutationKey } }) => mutationKey?.[1] === 'workspace-mutation' && (mutationKey[2] === 'move-note' || mutationKey[2] === 'move-folder') },
     select: ({ options: { mutationKey }, state }) => ({
@@ -58,18 +53,16 @@ export function useListsWithMoves(scope: WorkspaceScope, { notes, folders, folde
   });
   const scopeKey = getScopeStorageKey(scope);
   return useMemo(() => (
-    moves.filter((entry) => entry.scopeKey === scopeKey).reduce<Lists>((lists, { move }) => applyMove(lists, move), { notes, folders, folderOrder })
-  ), [moves, scopeKey, notes, folders, folderOrder]);
+    moves.filter((entry) => entry.scopeKey === scopeKey).reduce<Lists>((lists, { move }) => applyMove(lists, move), { notes, folders })
+  ), [moves, scopeKey, notes, folders]);
 }
 
 /** Keeps a finished move in the lists until HackMD gives newer ones. */
 export function keepMove(queryClient: QueryClient, scope: WorkspaceScope, move: PendingMove) {
-  const keys = { notes: getWorkspaceQueryKey(scope), folders: getFoldersQueryKey(scope), folderOrder: getFolderOrderQueryKey(scope) };
-  const before: Lists = {
-    notes: queryClient.getQueryData(keys.notes), folders: queryClient.getQueryData(keys.folders), folderOrder: queryClient.getQueryData(keys.folderOrder),
-  };
+  const keys = { notes: getWorkspaceQueryKey(scope), folders: getFoldersQueryKey(scope) };
+  const before: Lists = { notes: queryClient.getQueryData(keys.notes), folders: queryClient.getQueryData(keys.folders) };
   const after = applyMove(before, move);
-  for (const name of ['notes', 'folders', 'folderOrder'] as const) {
+  for (const name of ['notes', 'folders'] as const) {
     if (after[name] !== before[name]) queryClient.setQueryData(keys[name], after[name]);
   }
 }

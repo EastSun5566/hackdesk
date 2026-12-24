@@ -860,7 +860,10 @@ export async function readLocalVaultIdentity(path: string): Promise<{ rootPath: 
 
 /** The snapshot of the folder a window shows, by its manifest id; without one, the active folder's. */
 export async function getLocalVaultSnapshotFor(vaultId: string | undefined) {
-  if (!vaultId) return getActiveLocalVaultSnapshot();
+  return vaultId ? scanLocalVaultFolder(vaultId) : getActiveLocalVaultSnapshot();
+}
+
+export async function scanLocalVaultFolder(vaultId: string) {
   return scanLocalVault(await requireTargetVaultRoot(vaultId));
 }
 

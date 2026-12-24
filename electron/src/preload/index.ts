@@ -107,17 +107,7 @@ const api: HackDeskElectronAPI = {
     validateToken: (token: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdValidateToken, token, options),
     getCurrentUser: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetCurrentUser, options),
     listTeams: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeams, options),
-    listNotes: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListNotes, options),
-    listTeamNotes: (teamPath: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeamNotes, teamPath, options),
     listHistory: (limit?: number, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListHistory, limit, options),
-    listFolders: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListFolders, options),
-    listTeamFolders: (teamPath: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeamFolders, teamPath, options),
-    getFolder: (folderId: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetFolder, folderId, options),
-    getTeamFolder: (teamPath: string, folderId: string, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetTeamFolder, teamPath, folderId, options)
-    ),
-    getFolderOrder: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetFolderOrder, options),
-    getTeamFolderOrder: (teamPath: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetTeamFolderOrder, teamPath, options),
     getNote: (noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetNote, noteId, teamPath, options)
     ),
@@ -323,6 +313,8 @@ const api: HackDeskElectronAPI = {
     },
   },
   providers: {
+    listNotes: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listNotes', workspace, options),
+    listFolders: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listFolders', workspace, options),
     call: (scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, scheme, method, ...args) as never,
   },
   unsavedNotes: {

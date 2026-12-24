@@ -1,13 +1,12 @@
 import { useEffect, useMemo } from 'react';
 
-import type { FolderOrder, FolderSummary, NoteSummary, TeamSummary } from '@/lib/electron-api';
+import type { FolderSummary, NoteSummary, TeamSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 
 import type { WorkspaceScope } from './types';
 import { localVaultFolderName } from './workspace-root-labels';
 
 export type ElectronHomeModelOptions = {
-  currentFolderOrder?: FolderOrder;
   currentFolders: FolderSummary[];
   currentNotes: NoteSummary[];
   scope: WorkspaceScope;
@@ -20,7 +19,6 @@ export type ElectronHomeModelOptions = {
 };
 
 export function useElectronHomeModel({
-  currentFolderOrder,
   currentFolders,
   currentNotes,
   scope,
@@ -49,8 +47,8 @@ export function useElectronHomeModel({
   }, [scope, teams, localVaultPath, localWorkspaceName]);
 
   const folderTree = useMemo(
-    () => buildHackmdFolderTree(currentNotes, currentFolders, currentFolderOrder),
-    [currentFolderOrder, currentFolders, currentNotes],
+    () => buildHackmdFolderTree(currentNotes, currentFolders),
+    [currentFolders, currentNotes],
   );
 
   useEffect(() => {

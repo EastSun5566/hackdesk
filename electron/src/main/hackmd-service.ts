@@ -152,11 +152,9 @@ type CacheKey =
   | `history:${number}`
   | 'folders'
   | 'folderOrder'
-  | `folder:${string}`
   | `team:${string}:notes`
   | `team:${string}:folders`
   | `team:${string}:folderOrder`
-  | `team:${string}:folder:${string}`
   | `note:${string}`
   | `team:${string}:note:${string}`;
 
@@ -1021,30 +1019,6 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
       );
     },
 
-    getFolder(folderId: string, signal?: AbortSignal) {
-      const normalizedFolderId = folderId.trim();
-
-      return withCache(
-        `folder:${normalizedFolderId}`,
-        requestHackmd<FolderDto>(`/folders/${encodePathSegment(normalizedFolderId)}`, { signal }, serviceOptions)
-          .then((folder) => mapFolder(normalizeHackmdResponse(folder) as FolderDto)),
-      );
-    },
-
-    getTeamFolder(teamPath: string, folderId: string, signal?: AbortSignal) {
-      const normalizedTeamPath = teamPath.trim();
-      const normalizedFolderId = folderId.trim();
-
-      return withCache(
-        `team:${normalizedTeamPath}:folder:${normalizedFolderId}`,
-        requestHackmd<FolderDto>(
-          `/teams/${encodePathSegment(normalizedTeamPath)}/folders/${encodePathSegment(normalizedFolderId)}`,
-          { signal },
-          serviceOptions,
-        ).then((folder) => mapFolder(normalizeHackmdResponse(folder) as FolderDto)),
-      );
-    },
-
     getFolderOrder(signal?: AbortSignal) {
       return withCache(
         'folderOrder',
@@ -1123,7 +1097,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
     },
 
     updateFolder(folderId: string, input: UpdateFolderInput) {
-      return writing(keyIn('folders', `folder:${folderId}`), () => createOrUpdateFolder(
+      return writing(keyIn('folders'), () => createOrUpdateFolder(
         `/folders/${encodePathSegment(folderId)}`,
         'PATCH',
         input,
@@ -1132,7 +1106,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
     },
 
     updateTeamFolder(teamPath: string, folderId: string, input: UpdateFolderInput) {
-      return writing(keyIn(`team:${teamPath}:folders`, `team:${teamPath}:folder:${folderId}`), () => createOrUpdateFolder(
+      return writing(keyIn(`team:${teamPath}:folders`), () => createOrUpdateFolder(
         `/teams/${encodePathSegment(teamPath)}/folders/${encodePathSegment(folderId)}`,
         'PATCH',
         input,
@@ -1209,14 +1183,14 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
 
     deleteFolder(folderId: string) {
       return writing(
-        keyIn('folders', 'notes', `folder:${folderId}`),
+        keyIn('folders', 'notes'),
         () => requestHackmd<void>(`/folders/${encodePathSegment(folderId)}`, { method: 'DELETE' }, serviceOptions),
       );
     },
 
     deleteTeamFolder(teamPath: string, folderId: string) {
       return writing(
-        keyIn(`team:${teamPath}:folders`, `team:${teamPath}:notes`, `team:${teamPath}:folder:${folderId}`),
+        keyIn(`team:${teamPath}:folders`, `team:${teamPath}:notes`),
         () => requestHackmd<void>(
           `/teams/${encodePathSegment(teamPath)}/folders/${encodePathSegment(folderId)}`,
           { method: 'DELETE' },
@@ -1389,8 +1363,6 @@ export const listHistory = defaultHackmdService.listHistory;
 export const listTeamNotes = defaultHackmdService.listTeamNotes;
 export const listFolders = defaultHackmdService.listFolders;
 export const listTeamFolders = defaultHackmdService.listTeamFolders;
-export const getFolder = defaultHackmdService.getFolder;
-export const getTeamFolder = defaultHackmdService.getTeamFolder;
 export const getFolderOrder = defaultHackmdService.getFolderOrder;
 export const getTeamFolderOrder = defaultHackmdService.getTeamFolderOrder;
 export const getNote = defaultHackmdService.getNote;

@@ -50,7 +50,7 @@ async function launchWithTrash() {
       id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
     } }));
     replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-    replace(channels.hackmdListNotes, () => ({ source: 'remote', data: notes.map((note) => ({ ...note })) }));
+    replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? notes.map((note) => ({ ...note })) : [] }));
     replace(channels.hackmdGetNote, (_event, noteId: string) => {
       const note = notes.find((candidate) => candidate.id === noteId);
       return note ? { source: 'remote', data: { ...note } } : { source: 'error', error: 'HackMD could not find this note.' };
@@ -67,10 +67,7 @@ async function launchWithTrash() {
         return [noteId, { status: 'success' }];
       }));
     });
-    for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
-      replace(channel, () => ({ source: 'remote', data: [] }));
-    }
-    replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
+    replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
   }, { channels: ELECTRON_CHANNELS, settings: defaultSettings });
   await page.reload();
   return { app, page };

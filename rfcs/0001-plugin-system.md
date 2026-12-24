@@ -159,6 +159,9 @@ draws nothing, and what it can't do, such as moving a note, isn't offered. The w
 which one it is. A provider lists what it has besides notes and folders, such as `history`, `versions` or `sharing`. The
 list is data, so the window needn't wait for the provider to run.
 
+The provider gives the notes and the folders separately, so the window shows whichever comes first. The folders come in
+the order to show them in, so the window needn't know how that order is kept.
+
 The window asks the provider for each change, such as "move this folder here", and never sends a whole list it made. So
 a change someone else made meanwhile stays. Until the provider is done, the window shows the list it has with the change
 in it. A change that fails just stops showing.

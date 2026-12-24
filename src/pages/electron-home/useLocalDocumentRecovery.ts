@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
 import { toast } from '@/components/ui/toast';
 
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary, UpdateNoteInput } from '@/lib/electron-api';
@@ -12,7 +13,6 @@ import {
   localRevisionsEqual,
   toDocumentSummary,
   type LocalDocumentSummary,
-  type LocalNoteListSummary,
 } from './local-vault-adapter';
 import { getTabDraft, isBlankNoteTab, isDraftNoteTab, type NoteDocumentDraft, type NoteIdentity, type OpenNoteTab } from './note-workspace';
 import {

@@ -379,7 +379,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     teams,
     currentNotes: remoteNotes,
     currentFolders: remoteFolders,
-    currentFolderOrder: remoteFolderOrder,
     documentsByKey: remoteDocumentsByKey,
     documentQueries: remoteDocumentQueries,
     queries: remoteQueries,
@@ -434,7 +433,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   /** The notes of every folder in the sidebar; `currentNotes` has the open folder's. */
   const listedNotes = scope.type === 'local' && !usingInitialDrafts ? workspaceLocalNotes : currentNotes;
   const currentFolders = usingInitialDrafts ? EMPTY_FOLDERS : scope.type === 'local' ? localVault.currentFolders : remoteFolders;
-  const currentFolderOrder = scope.type === 'local' ? undefined : remoteFolderOrder;
   const documentsByKey = scope.type === 'local' ? localVault.documentsByKey : remoteDocumentsByKey;
   useEffect(() => { syncLocalRecentNotes(localVault.currentNotes); }, [localVault.currentNotes, syncLocalRecentNotes]);
   const documentQueries = scope.type === 'local' ? localVault.documentQueries : remoteDocumentQueries;
@@ -468,7 +466,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     folderTree,
     selectedParentFolderIdForMutation,
   } = useElectronHomeModel({
-    currentFolderOrder,
     currentFolders,
     currentNotes,
     scope,

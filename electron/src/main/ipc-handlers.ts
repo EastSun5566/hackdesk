@@ -24,7 +24,7 @@ import type {
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import { createHackmdProvider } from '../../../src/core/providers/hackmd-provider';
-import { callProvider, type NoteProviders } from '../../../src/core/providers/note-provider';
+import { callProvider, requireProvider, type NoteProviders } from '../../../src/core/providers/note-provider';
 import { createVaultProvider } from '../../../src/core/providers/vault-provider';
 import type {
   LocalVaultCreateNoteInput,
@@ -47,12 +47,10 @@ import {
   deleteTeamFolder,
   deleteTeamNote,
   getCurrentUser,
-  getFolder,
   getFolderOrder,
   getNote,
   getNoteIfChanged,
   resolveNote,
-  getTeamFolder,
   getTeamFolderOrder,
   listFolders,
   listHistory,
@@ -102,6 +100,7 @@ import {
   createLocalNote,
   getActiveLocalVaultSnapshot,
   getLocalVaultSnapshotFor,
+  scanLocalVaultFolder,
   LOCAL_VAULT_SIZE_LIMIT,
   measureLocalVaultFolder,
   readLocalVaultIdentity,
@@ -178,6 +177,7 @@ import {
   pluginPermissionsSchema,
   presentationDeckSchema,
   providerCallSchema,
+  providerListSchema,
   quickCaptureContentSchema,
   quickCapturePinnedSchema,
   quickCaptureSubmissionAckSchema,
@@ -703,29 +703,8 @@ export function registerIpcHandlers(
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdGetCurrentUser, (event, options?: HackmdRequestOptions) => runRequest(event, options, getCurrentUser, []));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeams, (event, options?: HackmdRequestOptions) => runRequest(event, options, listTeams, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListNotes, (event, options?: HackmdRequestOptions) => runRequest(event, options, listNotes, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeamNotes, (event, teamPath: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listTeamNotes, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdListTeamNotes, teamPath)])
-  ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdListHistory, (event, limit?: number, options?: HackmdRequestOptions) => (
     runRequest(event, options, listHistory, [validateOptionalNumber(ELECTRON_CHANNELS.hackmdListHistory, limit)])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListFolders, (event, options?: HackmdRequestOptions) => runRequest(event, options, listFolders, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeamFolders, (event, teamPath: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listTeamFolders, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdListTeamFolders, teamPath)])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetFolder, (event, folderId: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getFolder, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetFolder, folderId)])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetTeamFolder, (event, teamPath: string, folderId: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getTeamFolder, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetTeamFolder, teamPath),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetTeamFolder, folderId),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetFolderOrder, (event, options?: HackmdRequestOptions) => runRequest(event, options, getFolderOrder, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetTeamFolderOrder, (event, teamPath: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getTeamFolderOrder, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetTeamFolderOrder, teamPath)])
   ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNote, (event, noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
     runRequest(event, options, getNote, [
@@ -986,6 +965,8 @@ export function registerIpcHandlers(
   const isSnapshot = (snapshot: LocalVaultSnapshot) => snapshot;
   const providers: NoteProviders = new Map([
     ['hackmd', createHackmdProvider({
+      listNotes: (teamPath, signal) => (teamPath ? listTeamNotes(teamPath, signal) : listNotes(signal)),
+      listFolders: (teamPath, signal) => (teamPath ? listTeamFolders(teamPath, signal) : listFolders(signal)),
       read: ({ id, teamPath }) => getNote(id, teamPath),
       readIfChanged: ({ id, teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
       write: ({ id, teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
@@ -1011,13 +992,14 @@ export function registerIpcHandlers(
         teamPath ? deleteTeamFolder(teamPath, id) : deleteFolder(id),
         { workspace: teamPath, lists: ['notes', 'folders'] },
       ),
-      readFolderOrder: (teamPath) => (teamPath ? getTeamFolderOrder(teamPath) : getFolderOrder()),
+      readFolderOrder: (teamPath, signal) => (teamPath ? getTeamFolderOrder(teamPath, signal) : getFolderOrder(signal)),
       writeFolderOrder: (teamPath, order) => tellOfChange(
         teamPath ? updateTeamFolderOrder(teamPath, order) : updateFolderOrder(order),
         { workspace: teamPath, lists: ['folders'] },
       ),
     })],
     ['vault', createVaultProvider({
+      scan: scanLocalVaultFolder,
       find: findLocalNoteId,
       locate: locateLocalNote,
       read: readLocalNote,
@@ -1031,6 +1013,11 @@ export function registerIpcHandlers(
       removeFolder: (input) => changeLocalVault(() => trashLocalFolder(input, shell.trashItem), isSnapshot),
     })],
   ]);
+  ipcMain.handle(ELECTRON_CHANNELS.providersList, (event, ...input: unknown[]) => {
+    const [scheme, method, workspace, options] = validateIpcInput(ELECTRON_CHANNELS.providersList, providerListSchema, input);
+    const provider = requireProvider(providers, scheme);
+    return runRequest<[string | null], unknown>(event, options, provider[method], [workspace]);
+  });
   ipcMain.handle(ELECTRON_CHANNELS.providersCall, (_event, scheme: unknown, method: unknown, ...args: unknown[]) => (
     callProvider(providers, validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, { scheme, method, args }))
   ));

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary, HackDeskElectronAPI, HackmdChange, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 
 import { watchHackmdChanges } from './hackmd-changes';
-import { getFolderOrderQueryKey, getFoldersQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
+import { getFoldersQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 import { trashListQueryKey } from './useTrash';
 
@@ -32,9 +32,9 @@ afterEach(() => {
 
 /** Every list and note of both workspaces, read already. */
 const keys = {
-  notes: getWorkspaceQueryKey(personal), folders: getFoldersQueryKey(personal), order: getFolderOrderQueryKey(personal),
+  notes: getWorkspaceQueryKey(personal), folders: getFoldersQueryKey(personal),
   trash: trashListQueryKey(null), history: historyQueryKey, 'note a': noteKey('a'), 'note b': noteKey('b'),
-  'team notes': getWorkspaceQueryKey(team), 'team folders': getFoldersQueryKey(team), 'team order': getFolderOrderQueryKey(team),
+  'team notes': getWorkspaceQueryKey(team), 'team folders': getFoldersQueryKey(team),
   'team trash': trashListQueryKey('team-a'), 'team note a': noteKey('a', 'team-a'),
 };
 const readAll = () => Object.values(keys).forEach((key) => queryClient.setQueryData(key, { source: 'remote', data: [] }));
@@ -51,10 +51,10 @@ function begin(name: string) {
 
 describe('watchHackmdChanges', () => {
   it.each<[HackmdChange, string[]]>([
-    [{ workspace: null, lists: ['folders'] }, ['folders', 'order']],
-    [{ workspace: null, lists: ['notes', 'folders'] }, ['notes', 'folders', 'order']],
+    [{ workspace: null, lists: ['folders'] }, ['folders']],
+    [{ workspace: null, lists: ['notes', 'folders'] }, ['notes', 'folders']],
     [{ workspace: null, lists: ['notes', 'trash'], noteIds: ['a'] }, ['notes', 'trash', 'history', 'note a']],
-    [{ workspace: 'team-a', lists: ['notes', 'folders'] }, ['team notes', 'team folders', 'team order']],
+    [{ workspace: 'team-a', lists: ['notes', 'folders'] }, ['team notes', 'team folders']],
     [{ workspace: 'team-a', lists: ['notes', 'trash'], noteIds: ['a'] }, ['history', 'team notes', 'team trash', 'team note a']],
   ])('reads again what %o changed', (change, expected) => {
     readAll();
@@ -102,9 +102,9 @@ describe('watchHackmdChanges', () => {
     await first.end();
     expect(invalidate).not.toHaveBeenCalled();
     await second.end(new Error('The second one failed'));
-    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([keys.folders, keys.order]);
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([keys.folders]);
     await begin(name).end();
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expect(invalidate).toHaveBeenCalledOnce();
   });
 
   it('waits for no other request of this window', () => {

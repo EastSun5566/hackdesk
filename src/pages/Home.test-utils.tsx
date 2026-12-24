@@ -285,9 +285,10 @@ export async function selectCurrentFolderScope() {
   fireEvent.click(screen.getByRole('menuitem', { name: 'Current Folder' }));
 }
 
-export type HackDeskElectronAPIOverrides = Partial<Omit<HackDeskElectronAPI, 'settings' | 'hackmd' | 'shell' | 'app' | 'localVault'>> & {
+export type HackDeskElectronAPIOverrides = Partial<Omit<HackDeskElectronAPI, 'settings' | 'hackmd' | 'providers' | 'shell' | 'app' | 'localVault'>> & {
   settings?: Partial<HackDeskElectronAPI['settings']>;
   hackmd?: Partial<HackDeskElectronAPI['hackmd']>;
+  providers?: Partial<HackDeskElectronAPI['providers']>;
   shell?: Partial<HackDeskElectronAPI['shell']>;
   app?: Partial<HackDeskElectronAPI['app']>;
   localVault?: Partial<HackDeskElectronAPI['localVault']>;
@@ -348,15 +349,7 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
         },
       })),
       listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-      listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note] })),
-      listTeamNotes: vi.fn(),
       listHistory: vi.fn(),
-      listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-      listTeamFolders: vi.fn(),
-      getFolder: vi.fn(async () => ({ source: 'remote' as const, data: folder })),
-      getTeamFolder: vi.fn(),
-      getFolderOrder: vi.fn(async () => ({ source: 'remote' as const, data: {} })),
-      getTeamFolderOrder: vi.fn(async () => ({ source: 'remote' as const, data: {} })),
       getNoteIfChanged: vi.fn(async () => null),
       restoreNote: vi.fn(async () => undefined),
       listTrash: vi.fn(async () => []),
@@ -382,6 +375,8 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
       }),
     },
     providers: {
+      listNotes: vi.fn(async (_scheme: string, workspace: string | null) => ({ source: 'remote' as const, data: workspace ? [] : [note] })),
+      listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
       call: vi.fn(async (_scheme: string, method: string) => (
         method === 'createFolder' || method === 'updateFolder' ? { id: folder.id } : method === 'moveNote' ? { kind: 'hackmd', document } : undefined
       )) as unknown as HackDeskElectronAPI['providers']['call'],
@@ -448,6 +443,7 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
     ...overrides,
     settings: { ...base.settings, ...overrides.settings },
     hackmd: { ...base.hackmd, ...overrides.hackmd },
+    providers: { ...base.providers, ...overrides.providers },
     localVault: { ...base.localVault, ...overrides.localVault },
     shell: { ...base.shell, ...overrides.shell },
     app: { ...base.app, ...overrides.app },

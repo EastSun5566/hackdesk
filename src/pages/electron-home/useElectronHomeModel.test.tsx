@@ -2,7 +2,7 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { FolderSummary, NoteSummary, TeamSummary } from '@/lib/electron-api';
-import { ROOT_FOLDER_ORDER_KEY, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
+import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 
 import type { WorkspaceScope } from './types';
 import { useElectronHomeModel } from './useElectronHomeModel';
@@ -116,7 +116,6 @@ describe('useElectronHomeModel', () => {
     ];
     const syncOpenNoteSummaries = vi.fn();
     const { result } = renderHook(() => useElectronHomeModel({
-      currentFolderOrder: { [ROOT_FOLDER_ORDER_KEY]: ['project'] },
       currentFolders: [projectFolder],
       currentNotes: notes,
       scope: { type: 'personal', label: 'My Workspace' },
