@@ -448,6 +448,7 @@ export default definePlugin((hd) => {
 `main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.resources`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
 
 - **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
+- **Other programs**: with the `shell` permission, `main.ts` finds the programs a terminal finds, also when HackDesk was opened from the Dock.
 - **Clean up**: timers and servers end with the plugin. Use `hd.onStop` for what would stay, such as a file; it has 2 seconds.
 - **Start**: the function you export has 30 seconds. Don't wait in it for what takes longer.
 - **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
@@ -612,7 +613,6 @@ export default definePlugin((hd) => {
 - **`id`** always stays the same, also when the title changes.
 - **`revision`** is anything that changes with the note: a hash, a date, a version. Without it, HackDesk reads the note before it saves and compares the text, which takes longer.
 - **Errors**: throw one with a message for the user. HackDesk shows it and keeps the unsaved text. A call that takes 30 seconds fails.
-- **Other programs**: with the `shell` permission, `main.ts` finds the programs a terminal finds, also when HackDesk was opened from the Dock.
 - **Start**: call `registerProvider` before the function you export ends. HackDesk starts the plugin when it needs its notes, so it needs no `"activation"`.
 
 ## When a note is saved
