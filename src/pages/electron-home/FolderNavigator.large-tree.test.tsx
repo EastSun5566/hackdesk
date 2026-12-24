@@ -32,7 +32,7 @@ function buildLargeTree() {
       notes.push({
         content: null, createdAtMillis: null, description: '', folderPaths: path, id, lastChangeUser: null,
         permalink: null, publishLink: `https://hackmd.io/${id}`, publishedAtMillis: null, publishType: 'edit',
-        readPermission: 'owner', shortId: id, tags: [], tagsUpdatedAtMillis: null, workspace: null, title: id,
+        readPermission: 'owner', shortId: id, tags: [], tagsUpdatedAtMillis: null, provider: 'hackmd', workspace: null, title: id,
         titleUpdatedAtMillis: null, updatedAtMillis: null, userPath: null, writePermission: 'owner',
       });
     }

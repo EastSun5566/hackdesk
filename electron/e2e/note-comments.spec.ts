@@ -29,7 +29,7 @@ async function launchWithComments() {
     };
     const content = ['# Roadmap', '', 'The ship date moves to Q4.', '', 'Teh launch checklist is ready.'].join('\n');
     const note = {
-      id: 'roadmap', shortId: 'roadmap', title: 'Roadmap', content, workspace: null,
+      id: 'roadmap', shortId: 'roadmap', title: 'Roadmap', content, provider: 'hackmd', workspace: null,
       tags: [], description: '', permalink: null, publishLink: 'https://hackmd.io/roadmap', folderPaths: [],
       readPermission: 'owner', writePermission: 'owner', createdAtMillis: null, updatedAtMillis: 1,
       lastChangeUser: null, publishedAtMillis: null, publishType: 'edit', tagsUpdatedAtMillis: null,

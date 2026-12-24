@@ -8,15 +8,14 @@ import { createVaultProvider, type VaultNotes } from './vault-provider';
 
 /** How they save and read is tested with the notes: `documents/save-notes.test.ts` and `open-notes.test.ts`. */
 
-const LOCAL = '__hackdesk_local_vault__';
 
 describe('the HackMD provider', () => {
   const create = vi.fn<HackmdNotes['create']>(async (teamPath, { title }) => ({ id: 'made', workspace: teamPath, title }) as DocumentSummary);
   const hackmd = createHackmdProvider({ create } as Partial<HackmdNotes> as HackmdNotes);
 
   it.each([
-    ['hackmd://note/1', { id: '1', workspace: null }],
-    ['hackmd://team/core/note/1', { id: '1', workspace: 'core' }],
+    ['hackmd://note/1', { provider: 'hackmd', workspace: null, id: '1' }],
+    ['hackmd://team/core/note/1', { provider: 'hackmd', workspace: 'core', id: '1' }],
   ])('names the note at %s', async (uri, note) => {
     expect(await hackmd.find(uri)).toEqual(note);
     expect(await hackmd.getUri(note)).toBe(uri);
@@ -85,7 +84,7 @@ describe('the lists of a Local Vault folder', () => {
       ['local-folder:a', null], ['local-folder:b', null], ['local-folder:B2', null], ['local-folder:b/c', 'local-folder:b'], ['local-folder:b/z', 'local-folder:b'],
     ]);
     const { data: notes } = await vault.listNotes('vault-1');
-    expect(notes).toMatchObject([{ id: 'plan', title: 'Plan', workspace: LOCAL, folderPaths: [{ id: 'local-folder:b' }] }]);
+    expect(notes).toMatchObject([{ id: 'plan', title: 'Plan', provider: 'vault', workspace: null, folderPaths: [{ id: 'local-folder:b' }] }]);
     expect(scan.mock.calls).toEqual([['vault-1'], ['vault-1']]);
   });
 
@@ -187,10 +186,10 @@ describe('the Local Vault provider', () => {
   const provider = createVaultProvider(vault as Partial<VaultNotes> as VaultNotes);
 
   it('names the note in a file', async () => {
-    expect(await provider.find('vault://v/Plans/A%20b.md')).toEqual({ id: 'n1', workspace: LOCAL });
-    expect(await provider.getUri({ id: 'n1', workspace: LOCAL })).toBe('vault://v/Plans/A%20b.md');
+    expect(await provider.find('vault://v/Plans/A%20b.md')).toEqual({ provider: 'vault', workspace: null, id: 'n1' });
+    expect(await provider.getUri({ provider: 'vault', workspace: null, id: 'n1' })).toBe('vault://v/Plans/A%20b.md');
     expect(await provider.find('vault://v/Gone.md')).toBeNull();
-    expect(await provider.getUri({ id: 'gone', workspace: LOCAL })).toBeNull();
+    expect(await provider.getUri({ provider: 'vault', workspace: null, id: 'gone' })).toBeNull();
     expect(await provider.find('hackmd://note/n1')).toBeNull();
   });
 

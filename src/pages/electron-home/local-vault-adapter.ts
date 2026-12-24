@@ -1,10 +1,8 @@
 import { listVaultFolders, listVaultNotes, toNoteSummary, type LocalNoteListSummary } from '@/core/providers/vault-lists';
 import type { DocumentSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
-import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalRevision, type LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalDocument, LocalRevision, LocalVaultSnapshot } from '@/lib/local-vault';
 import type { LocalImageContext } from '@/lib/local-image';
 import { isHiddenLocalPath } from './hidden-files-preference';
-
-export { LOCAL_VAULT_TEAM_PATH };
 
 export type LocalDocumentSummary = DocumentSummary & {
   localVaultId: string;
@@ -63,8 +61,8 @@ export function getLocalRevision(value: unknown): LocalRevision | null {
     : null;
 }
 
-export function getLocalImageContext(document: Pick<NoteSummary, 'id' | 'workspace'> | undefined): LocalImageContext | null {
-  if (document?.workspace !== LOCAL_VAULT_TEAM_PATH) return null;
+export function getLocalImageContext(document: Pick<NoteSummary, 'id' | 'provider'> | undefined): LocalImageContext | null {
+  if (document?.provider !== 'vault') return null;
   const local = document as Partial<LocalDocumentSummary>;
   return local.localVaultId && local.localRelativePath
     ? { vaultId: local.localVaultId, noteId: document.id, relativePath: local.localRelativePath }

@@ -21,6 +21,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
+    provider: input.provider ?? 'hackmd',
     workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,

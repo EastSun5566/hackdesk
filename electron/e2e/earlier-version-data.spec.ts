@@ -76,7 +76,7 @@ async function startWith(desk: HackDesk, scopeKey: string, { tabs, texts, recent
 /** Every tab is there once with its unsaved text, which it can save. */
 async function expectTabs({ page, home }: HackDesk, titles: string[], readSaved: (title: string) => Promise<string | undefined>) {
   await expect(page.getByRole('tab')).toHaveCount(titles.length);
-  expect(await readUnsavedTexts(home)).toEqual(titles.map(typed).sort());
+  for (const folder of ['unsaved-notes', 'unsaved-notes-before-rename-v1']) expect(await readUnsavedTexts(home, folder)).toEqual(titles.map(typed).sort());
   for (const title of titles) {
     await page.getByRole('tab', { name: new RegExp(`^${title}\\b`) }).click();
     await expect(editor(page)).toContainText(`${title} body typed before`);

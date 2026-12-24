@@ -19,6 +19,7 @@ import {
   focusNotePane,
   getActiveTab,
   getPaneActiveTab,
+  getSavedTabNoteIdentity,
   getTabPane,
   getVisibleActiveTabs,
   moveActiveTabToOtherPane,
@@ -424,10 +425,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
   const getTabHostPane = useCallback((tabId: string) => getTabPane(state, tabId), [state]);
 
   const getTabsMatching = useCallback((note: NoteIdentity) => (
-    Object.values(state.tabs).filter((tab) => noteIdentityMatches(
-      'noteId' in tab ? { id: tab.noteId, workspace: tab.teamPath } : null,
-      note,
-    ))
+    Object.values(state.tabs).filter((tab) => noteIdentityMatches(getSavedTabNoteIdentity(tab), note))
   ), [state.tabs]);
 
   return {

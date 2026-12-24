@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import type { DocumentSummary } from '@/lib/electron-api';
 
-
 export function DeleteNoteDialog({
   note,
   isDeleting,
@@ -44,7 +43,7 @@ export function DeleteNoteDialog({
           <div className="space-y-5">
             <div className="rounded border border-border-default bg-background-muted px-2.5 py-2 text-sm">
               <p className="truncate font-medium">{note.title || 'Untitled'}</p>
-              <p className="mt-1 text-xs text-text-subtle">{note.workspace ? `@${note.workspace}` : 'My Workspace'}</p>
+              <p className="mt-1 text-xs text-text-subtle">{isFile ? 'Local Vault' : note.workspace ? `@${note.workspace}` : 'My Workspace'}</p>
             </div>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={isDeleting}>

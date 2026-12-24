@@ -1,4 +1,5 @@
 import { parseDocumentKey, toDocumentKey } from '@/core/documents/document-key';
+import { readStoredLayout } from '@/core/documents/earlier-note-names';
 import { trySetStorageItem } from '@/lib/storage';
 
 import type { UnsavedNotesConnection } from './unsaved-notes-connection';
@@ -40,7 +41,7 @@ function getKeptDrafts(notes: UnsavedNotesConnection | null, scopeKey: string) {
 
 function readLayout(scopeKey: string): unknown {
   try {
-    return JSON.parse(readStorage(scopeKey) ?? 'null');
+    return readStoredLayout(readStorage(scopeKey));
   } catch {
     // Tabs that can't be read are none.
     return null;

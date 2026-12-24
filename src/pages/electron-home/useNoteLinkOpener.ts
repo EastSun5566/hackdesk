@@ -8,7 +8,7 @@ import { parseHackmdUrl } from '@/lib/note-links';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { getHackmdNoteUrl } from '@/lib/electron-note-links';
 
-import { getLocalImageContext, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { getLocalImageContext } from './local-vault-adapter';
 
 export type OpenNoteTarget = (target: ElectronRecentNote, options?: OpenNoteTargetOptions) => void;
 
@@ -24,7 +24,7 @@ export type OpenNoteTargetOptions = { inPlace?: InPlaceTarget };
 /** What a link in `document` is resolved against; null for a draft that has no identity yet. */
 export function getNoteLinkSource(document: DocumentSummary | undefined): NoteLinkSource | null {
   if (!document?.id) return null;
-  if (document.workspace === LOCAL_VAULT_TEAM_PATH) {
+  if (document.provider === 'vault') {
     const local = getLocalImageContext(document);
     return local ? { source: 'local', vaultId: local.vaultId, noteId: document.id } : null;
   }
@@ -33,8 +33,8 @@ export function getNoteLinkSource(document: DocumentSummary | undefined): NoteLi
 
 export function toRecentNote(target: NoteLinkTarget): ElectronRecentNote {
   return target.kind === 'local'
-    ? { vaultId: target.vaultId, noteId: target.noteId, teamPath: LOCAL_VAULT_TEAM_PATH, title: target.title, shortId: target.noteId, lastOpenedAtMillis: Date.now() }
-    : { noteId: target.noteId, teamPath: target.teamPath, title: target.title, shortId: target.shortId, lastOpenedAtMillis: Date.now() };
+    ? { vaultId: target.vaultId, noteId: target.noteId, provider: 'vault', workspace: null, title: target.title, shortId: target.noteId, lastOpenedAtMillis: Date.now() }
+    : { noteId: target.noteId, provider: 'hackmd', workspace: target.teamPath, title: target.title, shortId: target.shortId, lastOpenedAtMillis: Date.now() };
 }
 
 const hasScheme = (value: string) => /^[a-z][a-z0-9+.-]*:/i.test(value);
@@ -57,7 +57,7 @@ export async function openNoteLink({ target, kind = 'url', document, openNoteTar
   const api = getHackDeskAPI();
   const hackmd = kind === 'embed' || parseHackmdUrl(target) !== null;
   const relative = kind === 'url' && !hackmd && !hasScheme(target) && !target.startsWith('#');
-  if (relative && document && document.workspace !== LOCAL_VAULT_TEAM_PATH) {
+  if (relative && document && document.provider !== 'vault') {
     // In a HackMD note, a relative link means what it means on hackmd.io.
     openExternal(new URL(target, getHackmdNoteUrl(document)).toString());
     return null;
@@ -79,7 +79,8 @@ export async function openNoteLink({ target, kind = 'url', document, openNoteTar
 
   if (hackmd && api?.hackmd.resolveNote) {
     try {
-      const note = { ...await api.hackmd.resolveNote(target), lastOpenedAtMillis: Date.now() };
+      const { teamPath, ...found } = await api.hackmd.resolveNote(target);
+      const note = { ...found, provider: 'hackmd', workspace: teamPath, lastOpenedAtMillis: Date.now() };
       openNoteTarget(note);
       return note;
     } catch {

@@ -31,6 +31,7 @@ export const note: NoteSummary = {
   publishLink: 'https://hackmd.io/s/note-1',
   shortId: 'note-1',
   permalink: null,
+  provider: 'hackmd',
   workspace: null,
   userPath: 'michael',
   publishType: 'edit',

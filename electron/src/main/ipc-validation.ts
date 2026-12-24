@@ -507,18 +507,17 @@ export const saveRequestSchema = z.strictObject({
   key: z.string().min(1),
   target: z.union([
     z.strictObject({
-      scheme: nonEmptyStringSchema,
-      note: z.strictObject({ id: nonEmptyStringSchema, workspace: nameOrNoneSchema }),
+      note: z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: nonEmptyStringSchema }),
       revision: z.union([nonEmptyStringSchema, localVaultRevisionSchema]).optional(),
     }),
-    z.strictObject({ scheme: nonEmptyStringSchema, workspace: nameOrNoneSchema, folder: z.string().nullable() }),
+    z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, folder: z.string().nullable() }),
   ]),
   own: z.strictObject({ text: z.string(), details: unsavedNoteDetailsSchema }).optional(),
 });
 
 // Not trimmed: a Local Vault folder's id has its path, and a name can end in a space.
 const idSchema = z.string().min(1);
-const providerNoteSchema = z.strictObject({ id: idSchema, workspace: nameOrNoneSchema });
+const providerNoteSchema = z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: idSchema });
 const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<Parameters<NoteProvider[Method]>> } = {
   moveNote: z.tuple([providerNoteSchema, idSchema.nullable()]),
   deleteNote: z.tuple([providerNoteSchema]),

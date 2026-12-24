@@ -10,14 +10,13 @@ import { createNoteSaver, type SaveEvents, type SaveRequest } from './save-notes
 import { createUnsavedNotes, type SavedText, type UnsavedNoteDetails } from './unsaved-notes';
 
 const noteKey = (note: string) => JSON.stringify(['personal', note]);
-const KEY = noteKey('note:personal:1');
-const HACKMD: SaveRequest = { key: KEY, target: { scheme: 'hackmd', note: { id: '1', workspace: null } } };
-const LOCAL = '__hackdesk_local_vault__';
+const KEY = noteKey('note:["hackmd",null,"1"]');
+const HACKMD: SaveRequest = { key: KEY, target: { note: { provider: 'hackmd', workspace: null, id: '1' } } };
 const DRAFT = noteKey('draft:d1');
 const BASE = { title: 'Note', baseTitle: 'Note', baseContent: 'Base' };
 const revision = { contentHash: 'hash', mtimeMs: 1 };
 
-const inHackmd = (content: string, more: Partial<DocumentSummary> = {}) => ({ id: '1', workspace: null, title: 'Note', content, ...more }) as DocumentSummary;
+const inHackmd = (content: string, more: Partial<DocumentSummary> = {}) => ({ id: '1', provider: 'hackmd', workspace: null, title: 'Note', content, ...more }) as DocumentSummary;
 const inVault = (content: string, more: object = {}) => ({
   document: { id: 'local-1', title: 'Note', content, relativePath: 'Note.md', revision: { contentHash: 'next', mtimeMs: 2 }, ...more }, snapshot: { vaultId: 'v' },
 }) as unknown as LocalVaultDocumentMutationResult;
@@ -66,7 +65,7 @@ describe('saving a note', () => {
   it('writes its text and tells what was written', async () => {
     const { places, notes, saved, saver } = setup([{ key: KEY, text: 'Edited' }]);
     const result = await saver.save(HACKMD);
-    expect(places.hackmd.write).toHaveBeenCalledExactlyOnceWith({ id: '1', workspace: null }, { title: 'Note', content: 'Edited' });
+    expect(places.hackmd.write).toHaveBeenCalledExactlyOnceWith({ provider: 'hackmd', workspace: null, id: '1' }, { title: 'Note', content: 'Edited' });
     expect(result).toEqual({ status: 'saved', saved: {
       key: KEY, nextKey: KEY, title: 'Note', text: 'Edited',
       details: { title: 'Note', baseTitle: 'Note', baseContent: 'Edited' },
@@ -110,13 +109,13 @@ describe('saving a note', () => {
   });
 
   it('does not keep another note waiting', async () => {
-    const other = noteKey('note:personal:2');
+    const other = noteKey('note:["hackmd",null,"2"]');
     const { places, saver } = setup([{ key: KEY, text: 'One' }, { key: other, text: 'Two' }]);
     const never = new Promise<never>(() => undefined);
     places.hackmd.write.mockImplementationOnce(() => never);
     void saver.save(HACKMD);
     await vi.waitFor(() => expect(places.hackmd.write).toHaveBeenCalledOnce());
-    await expect(saver.save({ key: other, target: { scheme: 'hackmd', note: { id: '2', workspace: null } } })).resolves.toMatchObject({ status: 'saved' });
+    await expect(saver.save({ key: other, target: { note: { provider: 'hackmd', workspace: null, id: '2' } } })).resolves.toMatchObject({ status: 'saved' });
   });
 
   it('saves the text of a window that does not share it', async () => {
@@ -147,10 +146,10 @@ describe('a note on HackMD that changed', () => {
     expect(result.status).toBe(status);
     expect(written()).toEqual(status === 'saved' ? ['Edited'] : []);
     if (result.status === 'changed') expect(result.latest.content).toBe(latest);
-    expect(places.hackmd.read).toHaveBeenCalledWith({ id: '1', workspace: null });
+    expect(places.hackmd.read).toHaveBeenCalledWith({ provider: 'hackmd', workspace: null, id: '1' });
   });
 
-  const withEtag: SaveRequest = { key: KEY, target: { scheme: 'hackmd', note: { id: '1', workspace: null }, revision: 'W/"1"' } };
+  const withEtag: SaveRequest = { key: KEY, target: { note: { provider: 'hackmd', workspace: null, id: '1' }, revision: 'W/"1"' } };
 
   it.each([
     ['nothing', null, 'saved'],
@@ -160,7 +159,7 @@ describe('a note on HackMD that changed', () => {
     const { places, saver } = setup([{ key: KEY, text: 'Edited' }]);
     places.hackmd.readIfChanged.mockResolvedValue(latest);
     expect((await saver.save(withEtag)).status).toBe(status);
-    expect(places.hackmd.readIfChanged).toHaveBeenCalledWith({ id: '1', workspace: null }, 'W/"1"');
+    expect(places.hackmd.readIfChanged).toHaveBeenCalledWith({ provider: 'hackmd', workspace: null, id: '1' }, 'W/"1"');
     expect(places.hackmd.read).not.toHaveBeenCalled();
   });
 
@@ -184,7 +183,7 @@ describe('saving a new note', () => {
     ['', '', 'Untitled'],
   ])('is named %j with %j: %s', async (title, text, expected) => {
     const { places, saver } = setup([{ key: DRAFT, text, details: { title } }]);
-    await saver.save({ key: DRAFT, target: { scheme: 'hackmd', workspace: 'team', folder: 'folder' } });
+    await saver.save({ key: DRAFT, target: { provider: 'hackmd', workspace: 'team', folder: 'folder' } });
     expect(places.hackmd.create).toHaveBeenCalledWith('team', { title: expected, content: text, parentFolderId: 'folder' });
   });
 
@@ -192,22 +191,22 @@ describe('saving a new note', () => {
     const { saver, append, notes, places } = setup([{ key: DRAFT, text: '# Plan', details: { title: 'Untitled' } }]);
     const made = Promise.withResolvers<DocumentSummary>();
     places.hackmd.create.mockReturnValue(made.promise);
-    const save = saver.save({ key: DRAFT, target: { scheme: 'hackmd', workspace: null, folder: null } });
+    const save = saver.save({ key: DRAFT, target: { provider: 'hackmd', workspace: null, folder: null } });
     await vi.waitFor(() => expect(places.hackmd.create).toHaveBeenCalled());
     append(' more');
     made.resolve(inHackmd('# Plan', { id: 'made', title: 'Plan' }));
-    const nextKey = noteKey('note:personal:made');
+    const nextKey = noteKey('note:["hackmd",null,"made"]');
     expect(await save).toMatchObject({ saved: { key: DRAFT, nextKey, title: 'Untitled', details: { title: 'Plan', baseTitle: 'Plan', baseContent: '# Plan' } } });
     expect(notes.find(nextKey)).toMatchObject({ text: '# Plan more', details: { title: 'Plan', baseContent: '# Plan' } });
   });
 
   it.each<[string, SaveRequest['target'], string]>([
-    ['HackMD', { scheme: 'hackmd', workspace: null, folder: null }, 'note:personal:made'],
-    ['a Local Vault', { scheme: 'vault', workspace: 'vault-1', folder: 'local-folder:Plans' }, 'note:__hackdesk_local_vault__:made'],
+    ['HackMD', { provider: 'hackmd', workspace: null, folder: null }, 'note:["hackmd",null,"made"]'],
+    ['a Local Vault', { provider: 'vault', workspace: 'vault-1', folder: 'local-folder:Plans' }, 'note:["vault",null,"made"]'],
   ])('is made once in %s, also when it is saved again before a window knows', async (_name, target, nextNote) => {
     const { saver, append, places } = setup([{ key: DRAFT, text: 'One', details: { title: 'Plan' } }]);
     places.hackmd.read.mockResolvedValue({ source: 'remote', data: inHackmd('One') });
-    const [create, write] = target.scheme === 'vault' ? [places.vault.create, places.vault.write] : [places.hackmd.create, places.hackmd.write];
+    const [create, write] = 'folder' in target && target.provider === 'vault' ? [places.vault.create, places.vault.write] : [places.hackmd.create, places.hackmd.write];
     const made = Promise.withResolvers<void>();
     places.hackmd.create.mockImplementationOnce(async () => { await made.promise; return inHackmd('One', { id: 'made', title: 'Plan' }); });
     places.vault.create.mockImplementationOnce(async () => { await made.promise; return inVault('One', { id: 'made', title: 'Plan' }); });
@@ -220,14 +219,14 @@ describe('saving a new note', () => {
     expect(await second).toMatchObject({ saved: { key: noteKey(nextNote), text: 'One two' } });
     expect(await saver.save({ key: DRAFT, target })).toEqual({ status: 'saved', saved: null });
     expect(create).toHaveBeenCalledOnce();
-    if (target.scheme === 'vault') expect(create).toHaveBeenCalledWith({ title: 'Plan', content: 'One', vaultId: 'vault-1', parentPath: 'Plans' });
+    if ('folder' in target && target.provider === 'vault') expect(create).toHaveBeenCalledWith({ title: 'Plan', content: 'One', vaultId: 'vault-1', parentPath: 'Plans' });
     expect(write).toHaveBeenCalledOnce();
     expect(JSON.stringify(write.mock.calls[0])).toContain('One two');
   });
 });
 
 describe('saving a file', () => {
-  const VAULT: SaveRequest = { key: KEY, target: { scheme: 'vault', note: { id: 'local-1', workspace: LOCAL } } };
+  const VAULT: SaveRequest = { key: KEY, target: { note: { provider: 'vault', workspace: null, id: 'local-1' } } };
 
   it.each([
     ['its text alone', 'Note', {}],
@@ -300,11 +299,11 @@ describe('what plugins do with a save', () => {
     events.willSave.mockImplementation(async (getUri) => { before.push(await getUri()); });
     const save = (key: string, target: SaveRequest['target']) => saver.save({ key, target }).catch(() => undefined);
     places.hackmd.write.mockRejectedValueOnce(new Error('Offline'));
-    await save(KEY, { scheme: 'hackmd', note: { id: '1', workspace: 'core' } });
+    await save(KEY, { note: { provider: 'hackmd', workspace: 'core', id: '1' } });
     places.vault.write.mockRejectedValueOnce(new Error('Gone'));
-    await save(KEY, { scheme: 'vault', note: { id: 'gone', workspace: LOCAL } });
-    await save(KEY, { scheme: 'vault', note: { id: 'local-1', workspace: LOCAL } });
-    await save(DRAFT, { scheme: 'hackmd', workspace: 'core', folder: null });
+    await save(KEY, { note: { provider: 'vault', workspace: null, id: 'gone' } });
+    await save(KEY, { note: { provider: 'vault', workspace: null, id: 'local-1' } });
+    await save(DRAFT, { provider: 'hackmd', workspace: 'core', folder: null });
     expect(before).toEqual(['hackmd://team/core/note/1', null, 'vault://v/Plans/A%20b.md', 'draft://d1']);
     // A file may have a new name by then, and a new note a place.
     expect(events.didSave.mock.calls.map(([{ uri }]) => uri)).toEqual(['vault://v/Note.md', 'hackmd://team/core/note/made']);
@@ -370,7 +369,7 @@ it('saves a note once at a time, also from two workspaces', async () => {
   const answers: (() => void)[] = [];
   places.hackmd.write.mockImplementation((_note, { title, content }) => new Promise((resolve) => { answers.push(() => resolve(inHackmd(content, { title }))); }));
   const first = saver.save({ ...HACKMD, own: { text: 'one', details: BASE } });
-  const second = saver.save({ ...HACKMD, key: JSON.stringify(['plugins', 'note:personal:1']), own: { text: 'two', details: BASE } });
+  const second = saver.save({ ...HACKMD, key: JSON.stringify(['plugins', 'note:["hackmd",null,"1"]']), own: { text: 'two', details: BASE } });
   await vi.waitFor(() => expect(answers).toHaveLength(1));
   await new Promise((resolve) => { setTimeout(resolve, 10); });
   expect(answers).toHaveLength(1);
@@ -382,16 +381,16 @@ it('saves a note once at a time, also from two workspaces', async () => {
 });
 
 it('saves to any provider, and to none that is not there', async () => {
-  const note = { id: 'g1', workspace: 'gists' };
+  const note = { provider: 'gist', workspace: 'gists', id: 'g1' };
   const written = { note, uri: 'gist://g1', title: 'Plan', saved: { kind: 'hackmd' as const, document: inHackmd('One') } };
   const gists = { write: vi.fn<NoteProvider['write']>(async () => written), create: vi.fn<NoteProvider['create']>(async () => written) };
   const notes = createUnsavedNotes(() => undefined);
   const saver = createNoteSaver({ notes, providers: new Map([['gist', gists as unknown as NoteProvider]]) });
   const own = { text: 'One', details: { title: 'Plan' } };
-  await saver.save({ key: DRAFT, target: { scheme: 'gist', workspace: 'mine', folder: null }, own });
-  expect(gists.create).toHaveBeenCalledExactlyOnceWith({ scheme: 'gist', workspace: 'mine', folder: null }, { title: 'Plan', content: 'One' });
+  await saver.save({ key: DRAFT, target: { provider: 'gist', workspace: 'mine', folder: null }, own });
+  expect(gists.create).toHaveBeenCalledExactlyOnceWith({ provider: 'gist', workspace: 'mine', folder: null }, { title: 'Plan', content: 'One' });
   const edited = { text: 'Two', details: BASE };
-  await saver.save({ key: KEY, target: { scheme: 'gist', note, revision: '7' }, own: edited });
+  await saver.save({ key: KEY, target: { note, revision: '7' }, own: edited });
   expect(gists.write).toHaveBeenCalledExactlyOnceWith(note, { title: 'Note', content: 'Two', base: { title: 'Note', content: 'Base', revision: '7' } });
-  await expect(saver.save({ key: KEY, target: { scheme: 'other', note }, own: edited })).rejects.toThrow('HackDesk has nowhere to save notes at other://.');
+  await expect(saver.save({ key: KEY, target: { note: { ...note, provider: 'other' } }, own: edited })).rejects.toThrow('Nothing keeps notes at other://.');
 });

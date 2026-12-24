@@ -32,13 +32,13 @@ describe('vault workspace isolation', () => {
     const tabId = result.current.activeTab!.tabId;
     const { draftId } = result.current.activeTab as DraftOpenNoteTab;
     act(() => { result.current.updateDraft(tabId, { title: 'Later title', content: 'Later input' }); });
-    const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Submitted body', workspace: null, updatedAtMillis: 2 } as NoteSummary;
+    const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Submitted body', provider: 'hackmd', workspace: null, updatedAtMillis: 2 } as NoteSummary;
     rerender('team:other');
     act(() => { void result.current.openRecoverableDraftNote({ title: 'B', content: 'B body' }); });
     const destination = result.current.state;
     main.saved(toDocumentKey(scopeKey, `draft:${draftId}`), note, { title: 'Submitted', text: 'Submitted body' });
     expect(result.current.state).toEqual(destination);
-    expect(main.unsaved().find(({ key }) => key === toDocumentKey(scopeKey, 'note:personal:saved'))).toMatchObject({
+    expect(main.unsaved().find(({ key }) => key === toDocumentKey(scopeKey, 'note:["hackmd",null,"saved"]'))).toMatchObject({
       text: 'Later input', details: { title: 'Later title', baseTitle: 'Submitted', baseContent: 'Submitted body' },
     });
     rerender(scopeKey);
@@ -46,7 +46,7 @@ describe('vault workspace isolation', () => {
     act(() => { result.current.splitActiveTab(); });
     const stateBeforeSave = result.current.state;
     rerender('team:other');
-    main.saved(toDocumentKey(scopeKey, 'note:personal:saved'), note);
+    main.saved(toDocumentKey(scopeKey, 'note:["hackmd",null,"saved"]'), note);
     expect(result.current.state).toEqual(destination);
     rerender(scopeKey);
     expect(result.current.state.backStack).toEqual(stateBeforeSave.backStack);

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useMutation, useMutationState, useQueryClient, type MutationState, type QueryClient } from '@tanstack/react-query';
 import { toast } from '@/components/ui/toast';
+import { isSameNote, toDraftKey, toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
 import { toNoteSummary } from '@/core/providers/vault-lists';
 
@@ -16,7 +17,7 @@ import type {
   UploadNoteImageInput,
 } from '@/lib/electron-api';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
-import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
 import { getLocalRevision, type LocalDocumentSummary } from './local-vault-adapter';
@@ -28,11 +29,11 @@ import {
 } from './repository';
 import { noteVersionsKeys } from './useNoteVersions';
 import { noteCommentsKeys } from './useNoteComments';
-import { getNoteIdentityKey, type NoteDocumentDraft, type NoteIdentity } from './note-workspace';
+import type { NoteDocumentDraft } from './note-workspace';
 import { draftSyncKey, noteSyncKey, type SyncActivityEvent, type SyncKey } from './note-sync-activity';
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { createQuickNoteContent } from './ui';
-import { getNewNoteTarget, getNoteOperations, getNotePlace, getWorkspaceCapabilities, getWorkspaceOperations, getWorkspacePlace, isLocalVaultNote } from './workspace-operations';
+import { getNewNoteTarget, getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, getWorkspacePlace } from './workspace-operations';
 import { keepMove, type NoteMove } from './pending-moves';
 import { toSavedInWorkspace } from './useUnsavedNotes';
 
@@ -154,13 +155,8 @@ function withSavedBase(draft: NoteDocumentDraft, note: DocumentSummary): NoteDoc
   return { ...draft, baseTitle: draft.baseTitle ?? note.title, baseContent: draft.baseContent ?? note.content, ...(baseRevision ? { baseRevision } : {}) };
 }
 
-function getSaveTarget(scope: WorkspaceScope, note: DocumentSummary, { baseContent = note.content }: NoteDocumentDraft): SaveTarget {
-  if (isLocalVaultNote(scope, note)) return { scheme: 'vault', note: { id: note.id, workspace: LOCAL_VAULT_TEAM_PATH } };
-  return {
-    scheme: 'hackmd',
-    note: { id: note.id, workspace: note.workspace ?? null },
-    ...(note.etag && note.content === baseContent ? { revision: note.etag } : {}),
-  };
+function getSaveTarget(note: DocumentSummary, { baseContent = note.content }: NoteDocumentDraft): SaveTarget {
+  return { note: toNoteIdentity(note), ...(note.etag && note.content === baseContent ? { revision: note.etag } : {}) };
 }
 
 function upsertNoteInRepositoryValue(
@@ -170,7 +166,7 @@ function upsertNoteInRepositoryValue(
   const data = current?.data ?? [];
   const nextData = [
     note,
-    ...data.filter((candidate) => candidate.id !== note.id || (candidate.workspace ?? null) !== (note.workspace ?? null)),
+    ...data.filter((candidate) => !isSameNote(candidate, note)),
   ];
 
   return {
@@ -215,21 +211,21 @@ function localDocumentFromSummary(
  * the open workspace, or null when the note was saved in one that isn't open here.
  */
 export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope | null, savedNote: NoteSummary, note: NoteIdentity) {
-  if (savedNote.workspace === LOCAL_VAULT_TEAM_PATH || scope?.type === 'local') {
+  if (savedNote.provider === 'vault') {
     queryClient.setQueryData<LocalDocument | undefined>(
       getLocalVaultDocumentQueryKey(savedNote.id, (savedNote as LocalDocumentSummary).localVaultId),
       (current) => localDocumentFromSummary(current, savedNote as LocalDocumentSummary),
     );
     return;
   }
-  if (scope) {
+  if (scope && scope.type !== 'local') {
     queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
       getWorkspaceQueryKey(scope),
       (current) => upsertNoteInRepositoryValue(current, savedNote),
     );
   }
   queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
-    ['electron', 'hackmd', 'note', note.workspace ?? null, note.id],
+    ['electron', 'hackmd', 'note', note.workspace, note.id],
     (current) => repositoryDocumentValue(current, savedNote as DocumentSummary),
   );
   // HackMD may save a version with each write. Refresh only version views that are open.
@@ -252,9 +248,7 @@ function removeNoteFromRepositoryValue(
 
   return {
     ...current,
-    data: current.data.filter((candidate) => (
-      candidate.id !== note.id || (candidate.workspace ?? null) !== (note.workspace ?? null)
-    )),
+    data: current.data.filter((candidate) => !isSameNote(candidate, note)),
   };
 }
 
@@ -309,7 +303,7 @@ export function useElectronNoteMutations({
     return api;
   };
   const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, localVaultId, cacheLocalVaultSnapshot);
-  const noteOperations = (note: Pick<NoteSummary, 'workspace'>) => getNoteOperations(requireApi(), scope, note, cacheLocalVaultSnapshot);
+  const noteOperations = (note: NoteIdentity) => getNoteOperations(requireApi(), note, cacheLocalVaultSnapshot);
   const { listsFromSnapshot } = getWorkspaceCapabilities(scope);
 
   const clearHackmdQueryCache = useCallback(() => {
@@ -322,7 +316,7 @@ export function useElectronNoteMutations({
       (current) => upsertNoteInRepositoryValue(current, note),
     );
     queryClient.setQueryData(
-      ['electron', 'hackmd', 'note', note.workspace ?? null, note.id],
+      ['electron', 'hackmd', 'note', note.workspace, note.id],
       { source: 'remote', data: note },
     );
   }, [queryClient, scope]);
@@ -415,16 +409,16 @@ export function useElectronNoteMutations({
     mutationFn: async ({ note, draftId, draft, newTitle }: SaveNoteVariables) => {
       if (!saveText) throw new Error('Electron API is unavailable.');
       const result = await saveText(
-        note ? `note:${getNoteIdentityKey(note)}` : `draft:${draftId}`,
+        note ? toDraftKey(note) : `draft:${draftId}`,
         note ? withSavedBase(draft, note) : draft,
-        note ? getSaveTarget(scope, note, draft) : getNewNoteTarget(scope, selectedParentFolderId, localVaultId),
+        note ? getSaveTarget(note, draft) : getNewNoteTarget(scope, selectedParentFolderId, localVaultId),
         newTitle,
       );
       if (result.status === 'saved') return result.saved && toSavedInWorkspace(result.saved).note;
       // Shows the newer version so it can be compared.
       const { latest } = result;
       queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
-        ['electron', 'hackmd', 'note', latest.workspace ?? null, latest.id],
+        ['electron', 'hackmd', 'note', latest.workspace, latest.id],
         { source: 'remote', data: latest },
       );
       throw new Error(HACKMD_NOTE_CHANGED_MESSAGE);
@@ -475,8 +469,8 @@ export function useElectronNoteMutations({
 
   const createFolderMutation = useWorkspaceMutation(scope, 'create-folder', {
     mutationFn: async (input: Omit<CreateFolderInput, 'parentFolderId'>) => {
-      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
-      return requireApi().providers.call(scheme, 'createFolder', workspace, { ...input, parent: selectedParentFolderId || null });
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      return requireApi().providers.call(provider, 'createFolder', workspace, { ...input, parent: selectedParentFolderId || null });
     },
     onSuccess: (createdFolder) => {
       onFolderCreated(createdFolder);
@@ -505,9 +499,9 @@ export function useElectronNoteMutations({
       noteOperations(note).uploadImage(note, input, signal)
     ),
     onSuccess: (_uploadedImage, { note }) => {
-      if (!isLocalVaultNote(scope, note)) {
+      if (note.provider === 'hackmd') {
         void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.workspace ?? null, note.id],
+          queryKey: ['electron', 'hackmd', 'note', note.workspace, note.id],
         });
       }
     },
@@ -516,8 +510,7 @@ export function useElectronNoteMutations({
   const deleteNoteMutation = useWorkspaceMutation(scope, 'delete-note', {
     sync: { kind: 'delete', key: (note) => noteSyncKey(note), report: onSyncActivity },
     mutationFn: async (note: DocumentSummary) => {
-      const place = getNotePlace(scope, note);
-      await requireApi().providers.call(place.scheme, 'deleteNote', place.note);
+      await requireApi().providers.call(note.provider, 'deleteNote', toNoteIdentity(note));
       return note;
     },
     onSuccess: (note) => {
@@ -552,8 +545,7 @@ export function useElectronNoteMutations({
 
   const moveNoteMutation = useWorkspaceMutation(scope, 'move-note', {
     mutationFn: async ({ note, targetFolderId }: NoteMove) => {
-      const place = getNotePlace(scope, note);
-      const saved = await requireApi().providers.call(place.scheme, 'moveNote', place.note, targetFolderId);
+      const saved = await requireApi().providers.call(note.provider, 'moveNote', toNoteIdentity(note), targetFolderId);
       // Moving a file saves no text, so the tab keeps the revision its text is based on.
       return { note: saved.kind === 'vault' ? toNoteSummary(saved.document, saved.snapshot) : saved.document, targetFolderId };
     },
@@ -582,8 +574,8 @@ export function useElectronNoteMutations({
       if (!name) {
         throw new Error('Folder name is required.');
       }
-      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
-      return requireApi().providers.call(scheme, 'updateFolder', workspace, folderId, { ...input, name });
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      return requireApi().providers.call(provider, 'updateFolder', workspace, folderId, { ...input, name });
     },
     onSuccess: (updatedFolder) => {
       onFolderRenamed(updatedFolder);
@@ -593,8 +585,8 @@ export function useElectronNoteMutations({
 
   const deleteFolderMutation = useWorkspaceMutation(scope, 'delete-folder', {
     mutationFn: async ({ folderId, parentFolderId }: { folderId: string; parentFolderId: string | null }) => {
-      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
-      await requireApi().providers.call(scheme, 'deleteFolder', workspace, folderId);
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      await requireApi().providers.call(provider, 'deleteFolder', workspace, folderId);
       return { folderId, parentFolderId };
     },
     onSuccess: ({ folderId, parentFolderId }) => {
@@ -606,8 +598,8 @@ export function useElectronNoteMutations({
 
   const moveFolderMutation = useWorkspaceMutation(scope, 'move-folder', {
     mutationFn: async ({ folderId, ...move }: FolderDropOperation) => {
-      const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
-      await requireApi().providers.call(scheme, 'moveFolder', workspace, folderId, move);
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      await requireApi().providers.call(provider, 'moveFolder', workspace, folderId, move);
     },
     onSuccess: (_moved, variables) => {
       if (!listsFromSnapshot) keepMove(queryClient, scope, { name: 'move-folder', variables });

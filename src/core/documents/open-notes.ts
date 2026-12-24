@@ -4,7 +4,7 @@ import type { TextEdit } from '../plugin-api';
 import { getUriScheme, type NoteProvider, type NoteProviders } from '../providers/note-provider';
 import { parseResourceUri } from '../resource-uri';
 import { toDocumentText } from './document';
-import { getNoteIdentityKey, toDocumentKey, type NoteIdentity } from './document-key';
+import { toDocumentKey, toDraftKey, type NoteIdentity } from './document-key';
 import type { SaveRequest, SaveResult } from './save-notes';
 import type { OpenUnsavedText } from './unsaved-notes';
 
@@ -22,7 +22,7 @@ export type OpenedText = {
 };
 
 /** The note at a URI. A new note is kept nowhere yet. */
-type Found = { draftKey: string; kept: { scheme: string; provider: NoteProvider; note: NoteIdentity } | null };
+type Found = { draftKey: string; kept: { provider: NoteProvider; note: NoteIdentity } | null };
 
 const CHANGED_MESSAGE = 'The note has changed since it was opened. Open it again.';
 /** No window has this workspace, so each one takes in the save as another's. */
@@ -42,19 +42,18 @@ export function createNoteOpener({ notes, providers, save }: {
   async function find(uri: string): Promise<Found> {
     const ref = parseResourceUri(uri);
     if (ref?.scheme === 'draft') return { draftKey: `draft:${ref.draftId}`, kept: null };
-    const scheme = getUriScheme(uri);
-    const provider = providers.get(scheme);
+    const provider = providers.get(getUriScheme(uri));
     const note = await provider?.find(uri);
     if (!provider || !note) throw new Error(`There is no note at ${uri}.`);
-    return { draftKey: `note:${getNoteIdentityKey(note)}`, kept: { scheme, provider, note } };
+    return { draftKey: toDraftKey(note), kept: { provider, note } };
   }
 
   async function readSaved(uri: string, kept: Found['kept']) {
     // A new note that was saved or discarded has another address or none.
     if (!kept) throw new Error(`There is no note at ${uri}.`);
-    const { scheme, provider, note } = kept;
+    const { provider, note } = kept;
     const { title, content, revision } = await provider.read(note);
-    return { title, content, target: { scheme, note, ...(revision ? { revision } : {}) } };
+    return { title, content, target: { note, ...(revision ? { revision } : {}) } };
   }
 
   const toOpenedText = ({ id, version, title, text }: OpenUnsavedText): OpenedText => ({ title, text, unsaved: { id, version } });

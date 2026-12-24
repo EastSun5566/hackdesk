@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 
 import type { KeptNote } from '../../../src/core/documents/unsaved-notes';
@@ -140,6 +140,20 @@ export function createUnsavedNotesFiles({ folder, read, onFailed, log }: Unsaved
           return [];
         }
       });
+    },
+
+    /** Copies every file to a folder beside this one, unless that is there already. */
+    copyTo(name: string) {
+      const copy = join(dirname(folder), name);
+      if (existsSync(copy)) return;
+      const unfinished = `${copy}${TEMPORARY}${randomUUID()}`;
+      try {
+        cpSync(folder, unfinished, { recursive: true });
+        renameSync(unfinished, copy);
+      } catch (error) {
+        log('the unsaved notes could not be copied', error);
+        rmSync(unfinished, { recursive: true, force: true });
+      }
     },
 
     /** The note changed, was saved, or is no longer wanted. */

@@ -6,7 +6,6 @@ import type { NoteSummary } from '@/lib/electron-api';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { usePendingRecentNoteRestore } from './usePendingRecentNoteRestore';
 
 vi.mock('@/components/ui/toast', () => ({
@@ -30,6 +29,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: [],
     tagsUpdatedAtMillis: null,
+    provider: input.provider ?? 'hackmd',
     workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -44,7 +44,8 @@ function recent(overrides: Partial<ElectronRecentNote> = {}): ElectronRecentNote
     lastOpenedAtMillis: 1,
     noteId: 'note-1',
     shortId: 'note-1',
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Recent note',
     ...overrides,
   };
@@ -95,7 +96,7 @@ describe('usePendingRecentNoteRestore', () => {
     });
 
     await waitFor(() => {
-      expect(removeRecentNoteEntry).toHaveBeenCalledWith('missing', null);
+      expect(removeRecentNoteEntry).toHaveBeenCalledWith({ provider: 'hackmd', workspace: null, id: 'missing' });
     });
     expect(toast.info).toHaveBeenCalledWith('“Missing note” is no longer available in this workspace.');
     expect(result.current.getPendingRecentNote()).toBeNull();
@@ -114,7 +115,7 @@ describe('usePendingRecentNoteRestore', () => {
     }));
 
     act(() => {
-      result.current.queuePendingRecentNote(recent({ noteId: 'team-note', teamPath: 'team-one' }));
+      result.current.queuePendingRecentNote(recent({ noteId: 'team-note', workspace: 'team-one' }));
     });
 
     expect(revealNoteEntry).not.toHaveBeenCalled();
@@ -122,11 +123,11 @@ describe('usePendingRecentNoteRestore', () => {
   });
 
   it('waits for the Local Vault snapshot before restoring a local recent note', async () => {
-    const localRecent = recent({ noteId: 'local-note', vaultId: 'vault-a', teamPath: LOCAL_VAULT_TEAM_PATH });
+    const localRecent = recent({ noteId: 'local-note', vaultId: 'vault-a', provider: 'vault', workspace: null });
     const loadedTree = buildHackmdFolderTree([note({
       id: 'local-note',
       title: 'Local note',
-      workspace: LOCAL_VAULT_TEAM_PATH,
+      provider: 'vault', workspace: null,
     })]);
     const revealNoteEntry = vi.fn(async () => true);
     const removeRecentNoteEntry = vi.fn();
@@ -159,7 +160,7 @@ describe('usePendingRecentNoteRestore', () => {
     const loadedTree = buildHackmdFolderTree([note({
       id: 'local-note',
       title: 'Local note',
-      workspace: LOCAL_VAULT_TEAM_PATH,
+      provider: 'vault', workspace: null,
     })]);
     const revealNoteEntry = vi.fn(async () => true);
     const removeRecentNoteEntry = vi.fn();
@@ -176,7 +177,7 @@ describe('usePendingRecentNoteRestore', () => {
       result.current.queuePendingRecentNote(recent({
         vaultId: 'vault-a',
         noteId: 'local-note',
-        teamPath: LOCAL_VAULT_TEAM_PATH,
+        provider: 'vault', workspace: null,
       }));
     });
 

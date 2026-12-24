@@ -88,7 +88,7 @@ async function launchFixture(editorMode: EditorMode = 'helix', navigationFixture
       const remoteNote = {
         id: 'remote-ui', shortId: 'remote-ui', title: 'Remote UI fixture', content: '# Remote UI fixture\n\nTest note for layout checks.',
         tags: ['playground'], description: 'Fixture description', permalink: null, publishLink: 'https://hackmd.io/remote-ui',
-        folderPaths: [], workspace: null, readPermission: 'owner', writePermission: 'owner',
+        folderPaths: [], provider: 'hackmd', workspace: null, readPermission: 'owner', writePermission: 'owner',
         createdAtMillis: null, updatedAtMillis: null, lastChangeUser: null, publishedAtMillis: null, publishType: 'edit',
         tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, userPath: null,
       };

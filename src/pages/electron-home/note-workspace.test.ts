@@ -68,6 +68,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     publishLink: `https://hackmd.io/${input.id}`,
     shortId: input.shortId ?? input.id,
     permalink: null,
+    provider: input.provider ?? 'hackmd',
     workspace: input.workspace ?? null,
     userPath: null,
     publishType: 'edit',
@@ -87,7 +88,7 @@ function draftIdOf(state: NoteWorkspaceState, tabId: string) {
 
 describe('note workspace tabs', () => {
   it.each([['Original', 'Renamed'], ['My title', 'My title']])('syncs all matching panes after a local rename, and a draft titled %s becomes %s', (title, renamedTitle) => {
-    const original = { ...note({ id: 'local-note', title: 'Original', shortId: 'Original.md', workspace: '__hackdesk_local_vault__' }), localRevision: { contentHash: 'base', mtimeMs: 1 } };
+    const original = { ...note({ id: 'local-note', title: 'Original', shortId: 'Original.md', provider: 'vault', workspace: null }), localRevision: { contentHash: 'base', mtimeMs: 1 } };
     const state = splitActiveTabRight(openNoteTab(createEmptyNoteWorkspaceState('local:A'), original));
     const [left, right] = Object.keys(state.tabs);
     const draft = { title: 'Original', content: 'My draft', baseTitle: 'Original', baseContent: 'Body', baseRevision: original.localRevision };
@@ -110,8 +111,8 @@ describe('note workspace tabs', () => {
   });
 
   it('does not guess a missing draft baseline or rebase remote drafts during summary updates', () => {
-    for (const teamPath of [null, '__hackdesk_local_vault__']) {
-      const original = note({ id: 'note', title: 'Original', shortId: 'Original.md', workspace: teamPath });
+    for (const provider of ['hackmd', 'vault']) {
+      const original = note({ id: 'note', title: 'Original', shortId: 'Original.md', provider });
       const opened = openNoteTab(createEmptyNoteWorkspaceState('scope'), original);
       const tabId = Object.keys(opened.tabs)[0];
       const draft = { title: 'Unknown title', content: 'Body' };
@@ -211,7 +212,8 @@ describe('note workspace tabs', () => {
     expect(materialized.tabs[draftTabId]).toMatchObject({
       noteId: 'note-1',
       title: 'Saved title',
-      teamPath: null,
+      provider: 'hackmd',
+      workspace: null,
     });
     expect(draftOf(materialized, draftTabId)).toBeUndefined();
     expect(getActiveTab(materialized)?.tabId).toBe(draftTabId);
@@ -534,7 +536,7 @@ describe('note workspace tabs', () => {
   it('closes every tab for a deleted note identity', () => {
     const state = splitActiveTabRight(openNoteTab(createEmptyNoteWorkspaceState('personal'), note({ id: 'note-1', title: 'Alpha' })));
     const closedOnce = closeNoteTab(state, state.panes[0].tabIds[0]);
-    const closed = closeTabsByNoteIdentity(closedOnce, { id: 'note-1', workspace: null });
+    const closed = closeTabsByNoteIdentity(closedOnce, { provider: 'hackmd', workspace: null, id: 'note-1' });
 
     expect(Object.values(closed.tabs)).toHaveLength(0);
     expect(closed.panes).toHaveLength(1);
@@ -571,7 +573,7 @@ describe('note workspace tabs', () => {
     const tabId = getActiveTab(state)!.tabId;
     const draft = { title: 'Original', content: 'Changed', baseTitle: 'Original', baseContent: 'Base' };
     const edited = updateNoteTabDraft(state, tabId, draft);
-    const saved = reconcileSavedNote(edited, { identity: { id: 'note-1', workspace: null }, submittedDraft: draft, note: note({ id: 'note-1', title: 'Original', content: 'Changed' }) });
+    const saved = reconcileSavedNote(edited, { identity: { provider: 'hackmd', workspace: null, id: 'note-1' }, submittedDraft: draft, note: note({ id: 'note-1', title: 'Original', content: 'Changed' }) });
     expect(toPersistedNoteWorkspaceLayout(saved).drafts).toEqual({});
     expect(toPersistedNoteWorkspaceLayout(updateNoteTabDraft(state, tabId, { ...draft, content: 'Base' })).drafts).toEqual({});
   });

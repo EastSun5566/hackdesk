@@ -30,6 +30,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
+    provider: input.provider ?? 'hackmd',
     workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -59,7 +60,8 @@ function recent(overrides: Partial<ElectronRecentNote> = {}): ElectronRecentNote
     lastOpenedAtMillis: 1,
     noteId: 'note-1',
     shortId: 'note-1',
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Recent note',
     ...overrides,
   };
@@ -140,15 +142,14 @@ describe('useHomeQuickOpen', () => {
   });
 
   it('opens a listed Local Vault note of another folder than the open one', () => {
-    const teamPath = '__hackdesk_local_vault__';
-    const other = note({ id: 'b.md', title: 'B', workspace: teamPath });
+    const other = note({ id: 'b.md', title: 'B', provider: 'vault', workspace: null });
     const options = createOptions({ localVaultId: 'vault-a', listedNotes: [other] });
     const { result } = renderHook(() => useHomeQuickOpen(options));
 
-    act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', teamPath, vaultId: 'vault-b' })); });
+    act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', provider: 'vault', workspace: null, vaultId: 'vault-b' })); });
     expect(options.requestSelectNote).toHaveBeenCalledExactlyOnceWith(other, expect.objectContaining({ trackRecent: true }));
 
-    act(() => { result.current.openNoteTarget(recent({ noteId: 'closed.md', teamPath, vaultId: 'vault-c' })); });
+    act(() => { result.current.openNoteTarget(recent({ noteId: 'closed.md', provider: 'vault', workspace: null, vaultId: 'vault-c' })); });
     expect(options.requestSelectNote).toHaveBeenCalledOnce();
   });
 
@@ -159,7 +160,8 @@ describe('useHomeQuickOpen', () => {
     act(() => {
       result.current.quickOpenProps.onSelectRecentNote(recent({
         noteId: 'team-note',
-        teamPath: 'team-one',
+        provider: 'hackmd',
+        workspace: 'team-one',
         title: 'Team note',
       }));
     });

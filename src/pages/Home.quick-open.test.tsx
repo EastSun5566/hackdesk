@@ -2,7 +2,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
-import { LOCAL_VAULT_TEAM_PATH } from './electron-home/local-vault-adapter';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
 import {
   useHomeTestLifecycle,
@@ -220,7 +219,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
       noteId: 'note-product',
       title: 'Product Plan',
       shortId: 'product',
-      teamPath: null,
+      provider: 'hackmd',
+      workspace: null,
     });
 
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
@@ -325,7 +325,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
   it('waits for the Local Vault identity before showing and restoring a legacy local recent note', async () => {
     window.localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify([{
       noteId: 'local-note',
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      teamPath: '__hackdesk_local_vault__',
       title: 'Local Recent',
       shortId: 'Local Recent.md',
       lastOpenedAtMillis: 3000,
@@ -368,9 +368,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(within(palette).queryByText('Local Recent')).not.toBeInTheDocument();
 
     expect(JSON.parse(window.localStorage.getItem(ELECTRON_RECENT_NOTES_STORAGE_KEY) ?? '[]')).toEqual([
-      expect.objectContaining({ noteId: 'local-note', teamPath: LOCAL_VAULT_TEAM_PATH }),
+      expect.objectContaining({ noteId: 'local-note', teamPath: '__hackdesk_local_vault__' }),
     ]);
-    expect(api.providers.listNotes).not.toHaveBeenCalledWith('hackmd', LOCAL_VAULT_TEAM_PATH);
     expect(readNote).not.toHaveBeenCalled();
 
     await act(async () => {

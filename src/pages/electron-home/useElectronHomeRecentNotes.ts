@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import type { NoteIdentity } from '@/core/documents/document-key';
 import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
 import type { NoteSummary } from '@/lib/electron-api';
 import { restoreToHistory } from '@/lib/history-dismissals';
@@ -28,28 +28,28 @@ export function useElectronHomeRecentNotes(storage: Storage = window.localStorag
 
   const trackRecentNote = useCallback((note: NoteSummary) => {
     const noteVaultId = (note as Partial<LocalNoteListSummary>).localVaultId;
-    if (note.workspace === LOCAL_VAULT_TEAM_PATH && (!vaultId || (noteVaultId && noteVaultId !== vaultId))) return;
+    if (note.provider === 'vault' && (!vaultId || (noteVaultId && noteVaultId !== vaultId))) return;
     // Opening a note removed from History is a new visit: it shows there again.
-    if (note.workspace !== LOCAL_VAULT_TEAM_PATH) restoreToHistory(accountId, note.id);
+    if (note.provider !== 'vault') restoreToHistory(accountId, note.id);
     updateRecentNotes((current) => upsertRecentNote(current, {
       ...note,
-      localVaultId: note.workspace === LOCAL_VAULT_TEAM_PATH ? vaultId ?? undefined : undefined,
+      localVaultId: note.provider === 'vault' ? vaultId ?? undefined : undefined,
       accountId,
     }));
   }, [updateRecentNotes, vaultId, accountId]);
 
-  const removeRecentNoteEntry = useCallback((noteId: string, teamPath: string | null) => {
-    updateRecentNotes((current) => removeRecentNote(current, noteId, teamPath, vaultId ?? undefined, accountId));
+  const removeRecentNoteEntry = useCallback((note: NoteIdentity) => {
+    updateRecentNotes((current) => removeRecentNote(current, note, vaultId ?? undefined, accountId));
   }, [updateRecentNotes, vaultId, accountId]);
 
   const syncLocalRecentNotes = useCallback((notes: NoteSummary[]) => {
     if (!vaultId) return;
-    const byId = new Map(notes.filter((note) => note.workspace === LOCAL_VAULT_TEAM_PATH
+    const byId = new Map(notes.filter((note) => note.provider === 'vault'
       && (note as Partial<LocalNoteListSummary>).localVaultId === vaultId).map((note) => [note.id, note]));
     updateRecentNotes((current) => {
       let changed = false;
       const next = current.map((recent) => {
-        const note = recent.teamPath === LOCAL_VAULT_TEAM_PATH && recent.vaultId === vaultId ? byId.get(recent.noteId) : undefined;
+        const note = recent.provider === 'vault' && recent.vaultId === vaultId ? byId.get(recent.noteId) : undefined;
         if (!note || (note.title === recent.title && note.shortId === recent.shortId)) return recent;
         changed = true;
         return { ...recent, title: note.title, shortId: note.shortId };
@@ -60,7 +60,7 @@ export function useElectronHomeRecentNotes(storage: Storage = window.localStorag
 
   return {
     // Local notes show for their folder, HackMD notes for the account that opened them.
-    recentNotes: recentNotes.filter((note) => (note.teamPath === LOCAL_VAULT_TEAM_PATH
+    recentNotes: recentNotes.filter((note) => (note.provider === 'vault'
       ? !!vaultId && note.vaultId === vaultId
       : note.accountId === accountId)).slice(0, 12),
     removeRecentNoteEntry,

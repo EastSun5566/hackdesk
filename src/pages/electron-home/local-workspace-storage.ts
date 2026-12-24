@@ -1,6 +1,6 @@
+import { readStoredLayout } from '@/core/documents/earlier-note-names';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY, normalizeRecentNotes } from '@/lib/electron-recent-notes';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { UnsavedNotesConnection } from './unsaved-notes-connection';
 import { withKeptDrafts } from './workspace-storage';
 
@@ -40,7 +40,7 @@ export function migrateLocalWorkspaceStorage(storage: Storage, snapshot: LocalVa
     try { parsed = JSON.parse(recent); } catch { parsed = []; }
     const ids = new Set(snapshot.notes.map((note) => note.id));
     storage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(normalizeRecentNotes(parsed).map((note) => (
-      note.teamPath === LOCAL_VAULT_TEAM_PATH && !note.vaultId && ids.has(note.noteId)
+      note.provider === 'vault' && !note.vaultId && ids.has(note.noteId)
         ? { ...note, vaultId: snapshot.vaultId }
         : note
     ))));
@@ -58,7 +58,7 @@ export function seedLocalWorkspaceStorage(storage: Storage, workspaceKey: string
     if (storage.getItem(tabsKey) !== null) return;
     const folderTabs = storage.getItem(`hackdesk_note_workspace:${folderKey}`);
     if (folderTabs !== null) {
-      const layout = JSON.parse(folderTabs);
+      const layout = readStoredLayout(folderTabs);
       if (layout && typeof layout === 'object') storage.setItem(tabsKey, JSON.stringify({ ...withKeptDrafts(notes, folderKey, layout), scopeKey: workspaceKey }));
     }
     const finderKey = `hackdesk_note_finder:${workspaceKey}`;

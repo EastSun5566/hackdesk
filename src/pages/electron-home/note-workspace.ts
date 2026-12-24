@@ -1,4 +1,4 @@
-import { getNoteIdentityKey, type NoteIdentity } from '@/core/documents/document-key';
+import { getNoteIdentityKey, isSameNote, parseDraftKey, toDraftKey, type NoteIdentity } from '@/core/documents/document-key';
 import type { NoteSummary } from '@/lib/electron-api';
 import type { LocalRevision } from '@/lib/local-vault';
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
@@ -20,6 +20,9 @@ import {
 
 export { getNoteIdentityKey, type NoteIdentity };
 
+/** What a tab shows: its title, and its note once it is saved. */
+export type SelectedNote = { title: string } & (NoteIdentity | { [Key in keyof NoteIdentity]?: undefined });
+
 /** How a tab shows its note, saved with the layout (RFC 0001, Views and tabs). */
 type NoteTabView = {
   /** The plugin view the tab shows its note in; without one, the editor. */
@@ -32,7 +35,8 @@ export type SavedOpenNoteTab = NoteTabView & {
   kind?: 'note';
   tabId: string;
   noteId: string;
-  teamPath: string | null;
+  provider: string;
+  workspace: string | null;
   title: string;
   shortId: string | null;
   updatedAtMillis: number | null;
@@ -184,23 +188,17 @@ export function isBlankNoteTab(tab: OpenNoteTab | undefined | null): tab is Blan
   return tab?.kind === 'blank';
 }
 
-export function getSavedTabNoteIdentity(tab: OpenNoteTab | undefined | null): NoteIdentity | null {
-  return tab && !isDraftNoteTab(tab) && !isBlankNoteTab(tab)
-    ? { id: tab.noteId, workspace: tab.teamPath }
-    : null;
-}
+export const toTabNoteIdentity = ({ provider, workspace, noteId }: SavedOpenNoteTab): NoteIdentity => ({ provider, workspace, id: noteId });
 
-/** The note a draft key names, or null for a new note. */
-function parseDraftKey(draftKey: string): NoteIdentity | null {
-  const [, teamPath, id] = /^note:([^:]*):(.*)$/s.exec(draftKey) ?? [];
-  return id === undefined ? null : { id, workspace: teamPath === 'personal' ? null : teamPath };
+export function getSavedTabNoteIdentity(tab: OpenNoteTab | undefined | null): NoteIdentity | null {
+  return tab && !isDraftNoteTab(tab) && !isBlankNoteTab(tab) ? toTabNoteIdentity(tab) : null;
 }
 
 /** The key of the draft a tab shows. Tabs showing the same note, or copies of one new draft, share it. */
 export function getDraftKey(tab: OpenNoteTab | undefined | null): string | null {
   if (isDraftNoteTab(tab)) return `draft:${tab.draftId}`;
   const identity = getSavedTabNoteIdentity(tab);
-  return identity && `note:${getNoteIdentityKey(identity)}`;
+  return identity && toDraftKey(identity);
 }
 
 export function getTabDraft(
@@ -215,7 +213,7 @@ export function noteIdentityMatches(
   left: NoteIdentity | undefined | null,
   right: NoteIdentity | undefined | null,
 ) {
-  return Boolean(left && right && left.id === right.id && (left.workspace ?? null) === (right.workspace ?? null));
+  return Boolean(left && right && isSameNote(left, right));
 }
 
 function createInitialPane(paneId = createPaneId()): NotePane {
@@ -314,7 +312,8 @@ function createTabFromNote(note: NoteSummary, tabId = createTabId()): SavedOpenN
   return {
     tabId,
     noteId: note.id,
-    teamPath: note.workspace ?? null,
+    provider: note.provider,
+    workspace: note.workspace,
     title: getTabTitle(note),
     shortId: note.shortId || null,
     updatedAtMillis: note.updatedAtMillis,
@@ -755,7 +754,7 @@ export function materializeDraftNoteTab(state: NoteWorkspaceState, draftId: stri
   const drafts = { ...state.drafts };
   const currentDraft = getTabDraft(state, draftTabs[0]);
   if (submittedDraft && currentDraft && !isSameDraft(currentDraft, submittedDraft)) {
-    drafts[`note:${getNoteIdentityKey(note)}`] = {
+    drafts[toDraftKey(note)] = {
       ...currentDraft,
       title: currentDraft.title === submittedDraft.title ? getTabTitle(note) : currentDraft.title,
       baseTitle: getTabTitle(note),
@@ -777,7 +776,7 @@ export function getNoteTabEditorKey(tab: OpenNoteTab) {
   if (isBlankNoteTab(tab)) return `${tab.tabId}:`;
   if (isDraftNoteTab(tab)) return `${tab.tabId}:draft:${tab.draftId}`;
   if (tab.createdFromDraftId) return `${tab.tabId}:draft:${tab.createdFromDraftId}`;
-  return `${tab.tabId}:${tab.teamPath ?? ''}:${tab.noteId}`;
+  return `${tab.tabId}:${getNoteIdentityKey(toTabNoteIdentity(tab))}`;
 }
 
 export function selectNoteTab(state: NoteWorkspaceState, paneId: string, tabId: string) {
@@ -1433,7 +1432,7 @@ export function reconcileSavedNote(
     return state;
   }
 
-  const key = `note:${getNoteIdentityKey(identity)}`;
+  const key = toDraftKey(identity);
   const drafts = { ...state.drafts };
   const currentDraft = drafts[key];
   if (currentDraft && isSameDraft(currentDraft, submittedDraft)) {
@@ -1472,7 +1471,7 @@ function withNoteSummary(tabs: NoteWorkspaceState['tabs'], matching: SavedOpenNo
 export function syncNoteTabSummary(state: NoteWorkspaceState, note: NoteSummary) {
   const matching = savedTabsOf(state, note);
   if (!matching.length) return state;
-  const key = `note:${getNoteIdentityKey(note)}`;
+  const key = toDraftKey(note);
   const draft = state.drafts[key];
   const renamedFile = getNoteLocalRevision(note) && matching.some((tab) => tab.shortId !== note.shortId);
   const drafts = renamedFile && typeof draft?.baseTitle === 'string'
@@ -1588,7 +1587,8 @@ function openKeptDrafts(state: NoteWorkspaceState, kept: KeptDrafts): NoteWorksp
       kind: 'note',
       tabId: createTabId(),
       noteId: identity.id,
-      teamPath: identity.workspace,
+      provider: identity.provider,
+      workspace: identity.workspace,
       title: draft.baseTitle ?? draft.title,
       shortId: null,
       updatedAtMillis: null,
@@ -1646,7 +1646,8 @@ function readNoteWorkspaceLayout(scopeKey: string, layout: unknown, kept: KeptDr
         && typeof tab.tabId === 'string'
         && tab.tabId === tabId
         && typeof tab.noteId === 'string'
-        && (typeof tab.teamPath === 'string' || tab.teamPath === null)
+        && typeof tab.provider === 'string'
+        && (typeof tab.workspace === 'string' || tab.workspace === null)
         && typeof tab.title === 'string'
         && (tab.localRevision === undefined || (
           typeof tab.localRevision.contentHash === 'string'

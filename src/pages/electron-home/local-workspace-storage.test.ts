@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY, readRecentNotes } from '@/lib/electron-recent-notes';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { createEmptyNoteWorkspaceState, openDraftNoteTab } from './note-workspace';
 import { readStoredWorkspace, storeWorkspace } from './note-workspace.test-utils';
 import { LOCAL_WORKSPACE_BACKUP_KEY, LOCAL_WORKSPACE_MIGRATION_KEY, migrateLocalWorkspaceStorage } from './local-workspace-storage';
@@ -59,11 +58,11 @@ describe('legacy Local workspace migration', () => {
   });
 
   it('assigns only recent note IDs confirmed in the snapshot; keeps unknown records', () => {
-    const entries = ['known', 'unknown'].map((noteId) => ({ noteId, teamPath: LOCAL_VAULT_TEAM_PATH, title: noteId, shortId: noteId, lastOpenedAtMillis: 1 }));
-    localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(entries));
+    const entries = ['known', 'unknown'].map((noteId) => ({ noteId, title: noteId, shortId: noteId, lastOpenedAtMillis: 1 }));
+    localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(entries.map((entry) => ({ ...entry, teamPath: '__hackdesk_local_vault__' }))));
     const current = snapshot();
     current.notes = [{ id: 'known' } as LocalVaultSnapshot['notes'][number]];
     migrateLocalWorkspaceStorage(localStorage, current);
-    expect(readRecentNotes(localStorage)).toEqual([{ ...entries[0], vaultId: 'A' }, entries[1]]);
+    expect(readRecentNotes(localStorage)).toEqual([{ ...entries[0], provider: 'vault', workspace: null, vaultId: 'A' }, { ...entries[1], provider: 'vault', workspace: null }]);
   });
 });

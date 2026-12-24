@@ -36,20 +36,20 @@ function setup(unsaved: { key: string; text: string }[] = []) {
 describe('opening a note', () => {
   it('gives its unsaved text, or else what is saved', async () => {
     const { open, places } = setup([
-      { key: inWorkspace('personal', 'note:personal:1'), text: 'First' },
-      { key: inWorkspace('team:a', 'note:personal:1'), text: 'Second' },
+      { key: inWorkspace('personal', 'note:["hackmd",null,"1"]'), text: 'First' },
+      { key: inWorkspace('team:a', 'note:["hackmd",null,"1"]'), text: 'Second' },
       { key: inWorkspace('personal', 'draft:d1'), text: 'New' },
     ]);
     expect(await open(URI)).toEqual({ title: 'Unsaved', text: 'Second', unsaved: { id: '1', version: 0 } });
     expect(await open('draft://d1')).toMatchObject({ text: 'New' });
     expect(places.hackmd.read).not.toHaveBeenCalled();
     expect(await open('hackmd://team/core/note/1')).toEqual({ title: 'Note', text: 'Base\ntext', unsaved: null });
-    expect(places.hackmd.read).toHaveBeenCalledExactlyOnceWith({ id: '1', workspace: 'core' });
+    expect(places.hackmd.read).toHaveBeenCalledExactlyOnceWith({ provider: 'hackmd', workspace: 'core', id: '1' });
     expect(await open(FILE)).toEqual({ title: 'A', text: 'File', unsaved: null });
   });
 
   it('gives the unsaved text of a file', async () => {
-    const { open } = setup([{ key: inWorkspace('local:v', 'note:__hackdesk_local_vault__:local-1'), text: 'Edited' }]);
+    const { open } = setup([{ key: inWorkspace('local:v', 'note:["vault",null,"local-1"]'), text: 'Edited' }]);
     expect(await open(FILE)).toMatchObject({ text: 'Edited' });
   });
 
@@ -66,7 +66,7 @@ describe('opening a note', () => {
 
 describe('editing a note', () => {
   let desk: ReturnType<typeof setup>;
-  const key = inWorkspace('personal', 'note:personal:1');
+  const key = inWorkspace('personal', 'note:["hackmd",null,"1"]');
   const type = (version: number, text: string, length: number) => desk.notes.receive('one', { type: 'edit', id: '0', replicaId: 'r', version, changes: [[0, text], length], origin: 'editor' });
 
   beforeEach(() => { desk = setup([{ key, text: 'Text' }]); });
@@ -86,13 +86,13 @@ describe('editing a note', () => {
     expect(await desk.edit(URI, opened, [{ from: 5, to: 9, insert: 'words' }, { from: 0, insert: '# ' }], 'acme.a')).toEqual({ title: 'Note', text: '# Base\nwords', unsaved: null });
     await desk.edit(FILE, await desk.open(FILE), [{ from: 4, insert: '!' }], 'acme.a');
     expect(desk.save.mock.calls).toEqual([[{
-      key: inWorkspace('plugins', 'note:personal:1'),
-      target: { scheme: 'hackmd', note: { id: '1', workspace: null }, revision: 'e1' },
+      key: inWorkspace('plugins', 'note:["hackmd",null,"1"]'),
+      target: { note: { provider: 'hackmd', workspace: null, id: '1' }, revision: 'e1' },
       own: { text: '# Base\nwords', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Base\r\ntext' } },
       byPlugin: true,
     }], [{
-      key: inWorkspace('plugins', 'note:__hackdesk_local_vault__:local-1'),
-      target: { scheme: 'vault', note: { id: 'local-1', workspace: '__hackdesk_local_vault__' }, revision },
+      key: inWorkspace('plugins', 'note:["vault",null,"local-1"]'),
+      target: { note: { provider: 'vault', workspace: null, id: 'local-1' }, revision },
       own: { text: 'File!', details: { title: 'A', baseTitle: 'A', baseContent: 'File' } },
       byPlugin: true,
     }]]);
@@ -111,7 +111,7 @@ describe('editing a note', () => {
     // Saved then, and typed in since.
     const opened = { title: 'Note', text: 'Base', unsaved: null };
     await expect(desk.edit(URI, opened, edits, 'acme.a')).rejects.toThrow(changed);
-    expect(desk.notes.peek('note:personal:1')).toMatchObject({ text: 'Text' });
+    expect(desk.notes.peek('note:["hackmd",null,"1"]')).toMatchObject({ text: 'Text' });
     // The window has it open but nothing was typed.
     expect(await desk.edit(URI, { ...opened, text: 'Text' }, edits, 'acme.a')).toMatchObject({ text: '!Text' });
 

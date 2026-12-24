@@ -66,6 +66,7 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
+    provider: 'hackmd',
     workspace: null,
     title: 'Note',
     titleUpdatedAtMillis: null,

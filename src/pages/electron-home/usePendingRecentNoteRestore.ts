@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { toast } from '@/components/ui/toast';
 
+import type { NoteIdentity } from '@/core/documents/document-key';
 import {
+  getRecentNoteIdentity,
   recentNoteMatches,
   type ElectronRecentNote,
 } from '@/lib/electron-recent-notes';
@@ -9,27 +11,26 @@ import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
 import type { WorkspaceScope } from './types';
 import type { RevealNoteOptions } from './useWorkbenchNavigator';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 
 export type PendingRecentNoteRestoreOptions = {
   isWorkspaceFetching: boolean;
   isWorkspaceLoading: boolean;
-  removeRecentNoteEntry: (noteId: string, teamPath: string | null) => void;
+  removeRecentNoteEntry: (note: NoteIdentity) => void;
   revealNoteEntry: (entry: FolderTreeNote, options?: RevealNoteOptions) => Promise<boolean>;
   scope: WorkspaceScope;
   tree: FolderTree;
 };
 
 export function recentNoteTargetsScope(note: ElectronRecentNote, scope: WorkspaceScope) {
-  if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
+  if (note.provider === 'vault') {
     return scope.type === 'local' && !!scope.vaultId && note.vaultId === scope.vaultId;
   }
 
-  if (note.teamPath === null) {
+  if (note.workspace === null) {
     return scope.type === 'personal';
   }
 
-  return scope.type === 'team' && scope.teamPath === note.teamPath;
+  return scope.type === 'team' && scope.teamPath === note.workspace;
 }
 
 export type PendingRecentNoteRestoreController = {
@@ -70,7 +71,7 @@ export function usePendingRecentNoteRestore({
     }
 
     if (!recentNoteTargetsScope(pendingRecentNote, scope)) {
-      if (scope.type === 'local' && pendingRecentNote.teamPath === LOCAL_VAULT_TEAM_PATH) pendingRecentNoteRef.current = null;
+      if (scope.type === 'local' && pendingRecentNote.provider === 'vault') pendingRecentNoteRef.current = null;
       return;
     }
 
@@ -86,7 +87,7 @@ export function usePendingRecentNoteRestore({
     }
 
     pendingRecentNoteRef.current = null;
-    removeRecentNoteEntryRef.current(pendingRecentNote.noteId, pendingRecentNote.teamPath);
+    removeRecentNoteEntryRef.current(getRecentNoteIdentity(pendingRecentNote));
     toast.info(`“${pendingRecentNote.title || 'Untitled'}” is no longer available in this workspace.`);
   }, [isWorkspaceFetching, isWorkspaceLoading, scope, tree.allNotes]);
 

@@ -44,7 +44,7 @@ function workbenchActions(overrides: Partial<WorkbenchDocumentActions> = {}): Wo
   };
 }
 
-const TAB: OpenNoteTab = { tabId: 'tab-1', noteId: 'note-1', shortId: 'short-1', teamPath: null, title: 'Plan', updatedAtMillis: null };
+const TAB: OpenNoteTab = { tabId: 'tab-1', noteId: 'note-1', shortId: 'short-1', provider: 'hackmd', workspace: null, title: 'Plan', updatedAtMillis: null };
 
 /** Renders `hook` under the workbench provider whose value `rerender(next)` replaces, as the workbench does. */
 function renderUnderWorkbench<T>(hook: () => T, initial: WorkbenchDocumentActions, pane?: { tab: OpenNoteTab | null; paneId: string }) {

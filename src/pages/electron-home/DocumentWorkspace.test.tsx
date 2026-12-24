@@ -112,7 +112,8 @@ function createView(candidate: NotePane): DocumentPaneView {
       noteId: `${tabId}-note`,
       shortId: `${tabId}-short`,
       tabId,
-      teamPath: null,
+      provider: 'hackmd',
+      workspace: null,
       title: candidate.paneId === 'pane-a' ? 'Left note' : 'Right note',
       updatedAtMillis: null,
     },
@@ -423,13 +424,13 @@ describe('DocumentWorkspace', () => {
     ));
     const props = createWorkspaceProps();
     const { rerender } = render(<DocumentWorkspace {...props} />);
-    expect(documentKeys()).toEqual(['["personal","note:personal:tab-a-note"]', '["personal","note:personal:tab-b-note"]']);
+    expect(documentKeys()).toEqual(['["personal","note:[\\"hackmd\\",null,\\"tab-a-note\\"]"]', '["personal","note:[\\"hackmd\\",null,\\"tab-b-note\\"]"]']);
 
     rerender(<DocumentWorkspace {...props} getPaneView={(candidate) => {
       const view = createView(candidate);
       return { ...view, activeTab: view.activeTab && { ...view.activeTab, noteId: 'same-note' } };
     }} />);
-    expect(documentKeys()).toEqual(['["personal","note:personal:same-note"]', '["personal","note:personal:same-note"]']);
+    expect(documentKeys()).toEqual(['["personal","note:[\\"hackmd\\",null,\\"same-note\\"]"]', '["personal","note:[\\"hackmd\\",null,\\"same-note\\"]"]']);
   });
 
   it('labels the split pane resize separator', () => {

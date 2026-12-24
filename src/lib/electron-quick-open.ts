@@ -1,5 +1,5 @@
 import { sortNoteFinderEntries } from './electron-note-finder';
-import type { ElectronRecentNote } from './electron-recent-notes';
+import { recentNoteMatches, type ElectronRecentNote } from './electron-recent-notes';
 import { createFuzzySearch } from './fuzzy-search';
 import type { FolderTree, FolderTreeNode, FolderTreeNote } from './hackmd-folders';
 import { UNFILED_FOLDER_ID } from './hackmd-folders';
@@ -23,9 +23,7 @@ function compareUpdatedDesc(left: FolderTreeNote, right: FolderTreeNote) {
 }
 
 function getRecentNoteRank(note: FolderTreeNote, recentNotes: ElectronRecentNote[]) {
-  const index = recentNotes.findIndex((recent) => (
-    recent.noteId === note.note.id && recent.teamPath === (note.note.workspace ?? null)
-  ));
+  const index = recentNotes.findIndex((recent) => recentNoteMatches(note.note, recent));
   return index === -1 ? Number.POSITIVE_INFINITY : index;
 }
 

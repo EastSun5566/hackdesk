@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary } from '@/lib/electron-api';
 
 import { DeleteNoteDialog } from './DeleteNoteDialog';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 
 function createNote(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
   return {
@@ -22,6 +21,7 @@ function createNote(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
+    provider: 'hackmd',
     workspace: null,
     title: 'Project Plan',
     titleUpdatedAtMillis: null,
@@ -89,12 +89,13 @@ describe('DeleteNoteDialog', () => {
         id: 'local-note:Projects/plan.md',
         publishLink: 'file:///Projects/plan.md',
         shortId: 'local-note-1',
-        workspace: LOCAL_VAULT_TEAM_PATH,
+        provider: 'vault', workspace: null,
       }),
     });
 
     const dialog = screen.getByRole('alertdialog', { name: 'Move Note to Trash' });
     expect(within(dialog).getByText(/Markdown file to the system trash/i)).toBeVisible();
+    expect(within(dialog).getByText('Local Vault')).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Move to Trash' })).toBeVisible();
   });
 

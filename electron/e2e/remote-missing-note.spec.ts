@@ -29,7 +29,7 @@ test('keeps a remote draft reachable when HackMD reports the note missing, ignor
         ipcMain.handle(channel, handler);
       };
       const note = {
-        id: 'remote-note', shortId: 'remote-note', title: 'Remote', content: 'Saved remote body', workspace: null,
+        id: 'remote-note', shortId: 'remote-note', title: 'Remote', content: 'Saved remote body', provider: 'hackmd', workspace: null,
         tags: [], description: '', permalink: null, publishLink: 'https://hackmd.io/remote-note', folderPaths: [],
         readPermission: 'owner', writePermission: 'owner', createdAtMillis: null, updatedAtMillis: 1,
         lastChangeUser: null, publishedAtMillis: null, publishType: 'edit', tagsUpdatedAtMillis: null,

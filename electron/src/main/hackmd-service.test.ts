@@ -244,6 +244,7 @@ describe('hackmd-service DTO mapping', () => {
       publishLink: 'https://hackmd.io/s/note-id',
       shortId: 'short-id',
       permalink: 'https://hackmd.io/@team/short-id',
+      provider: 'hackmd',
       workspace: 'engineering',
       userPath: 'michael',
       publishType: 'view',
@@ -420,6 +421,7 @@ describe('hackmd-service request mapping', () => {
       id: 'team-note',
       title: 'Team Note',
       content: '# Team Note',
+      provider: 'hackmd',
       workspace: 'engineering',
     });
   });

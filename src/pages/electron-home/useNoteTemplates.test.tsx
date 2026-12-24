@@ -5,7 +5,6 @@ import type { FolderPathSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import { findTemplatesFolder, listTemplates } from '@/lib/note-templates';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { TemplatePickerDialog } from './TemplatePickerDialog';
 import { useNoteTemplates } from './useNoteTemplates';
 
@@ -18,9 +17,9 @@ const MEETINGS = folder('meetings', 'Meetings', 'templates');
 const PROJECTS = folder('projects', 'Projects');
 const NESTED_TEMPLATES = folder('nested', 'Templates', 'projects');
 
-function note(id: string, title: string, folderPaths: FolderPathSummary[], teamPath: string | null = null): NoteSummary {
+function note(id: string, title: string, folderPaths: FolderPathSummary[], provider = 'hackmd'): NoteSummary {
   return {
-    id, title, folderPaths, workspace: teamPath, shortId: id, description: '', tags: [], content: null, publishLink: '', permalink: null, userPath: null,
+    id, title, folderPaths, provider, workspace: null, shortId: id, description: '', tags: [], content: null, publishLink: '', permalink: null, userPath: null,
     publishType: 'edit', readPermission: 'owner', writePermission: 'owner', lastChangeUser: null,
     updatedAtMillis: null, createdAtMillis: null, publishedAtMillis: null, tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null,
   };
@@ -57,7 +56,7 @@ describe('templates', () => {
     expect(openDraftNote).toHaveBeenCalledWith({ title: 'Weekly sync', content: '# Weekly sync\n\n## Agenda' });
     expect(result.current.pickerOpen).toBe(false);
 
-    const vaultTemplate = { note: note('Templates/vault.md', 'Vault', [], LOCAL_VAULT_TEAM_PATH), folderLabel: '', folderPath: [] };
+    const vaultTemplate = { note: note('Templates/vault.md', 'Vault', [], 'vault'), folderLabel: '', folderPath: [] };
     await act(() => result.current.chooseTemplate(vaultTemplate));
     expect(readNote).toHaveBeenCalledWith('Templates/vault.md');
     expect(openDraftNote).toHaveBeenLastCalledWith({ title: 'Vault', content: '# Vault template' });

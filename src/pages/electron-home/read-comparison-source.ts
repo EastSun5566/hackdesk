@@ -1,12 +1,12 @@
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
-import { LOCAL_VAULT_TEAM_PATH, type LocalDocumentSummary } from './local-vault-adapter';
+import { type LocalDocumentSummary } from './local-vault-adapter';
 
 /** Uses the session-guarded Vault API; never writes the editor's query cache or baseline. */
 export async function readComparisonSource(api: HackDeskElectronAPI | undefined, document: DocumentSummary, signal: AbortSignal, vaultId?: string | null) {
   if (!api) throw new Error('Comparison needs the HackDesk desktop app.');
   signal.throwIfAborted();
-  if (document.workspace === LOCAL_VAULT_TEAM_PATH) {
+  if (document.provider === 'vault') {
     if (!vaultId || (document as Partial<LocalDocumentSummary>).localVaultId !== vaultId) throw new Error('The active Local Vault changed. Reopen the comparison.');
     const current = await api.localVault.readNote(document.id);
     signal.throwIfAborted();

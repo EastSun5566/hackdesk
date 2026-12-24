@@ -1,6 +1,6 @@
 import type { FolderSummary, NoteSummary } from '@/lib/electron-api';
 import { compareFolderNames } from '@/lib/hackmd-folders';
-import { LOCAL_VAULT_TEAM_PATH, type LocalFolder, type LocalNoteSummary, type LocalRevision, type LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalFolder, LocalNoteSummary, LocalRevision, LocalVaultSnapshot } from '@/lib/local-vault';
 
 export type LocalNoteListSummary = NoteSummary & {
   localVaultId: string;
@@ -66,7 +66,9 @@ export function toNoteSummary(note: LocalNoteSummary, snapshot: LocalVaultSnapsh
     publishLink: '',
     shortId: note.relativePath,
     permalink: null,
-    workspace: LOCAL_VAULT_TEAM_PATH,
+    provider: 'vault',
+    // The id is enough: HackDesk looks for it in every folder.
+    workspace: null,
     userPath: null,
     publishType: 'view',
     readPermission: 'owner',

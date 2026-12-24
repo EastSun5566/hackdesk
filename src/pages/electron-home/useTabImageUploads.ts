@@ -4,7 +4,7 @@ import { toast } from '@/components/ui/toast';
 import { formatMarkdownImage } from '@/lib/markdown-image';
 import type { DocumentSummary, UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
 
-import { getLocalRevision, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { getLocalRevision } from './local-vault-adapter';
 import { getDraftKey, getTabDraft, type NoteWorkspaceState, type OpenNoteTab, type SavedNoteDocument } from './note-workspace';
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
@@ -49,7 +49,7 @@ export function useTabImageUploads(options: TabImageUploadOptions) {
       const document = getTabDocument(tab);
       if (!document) throw new Error('Save the draft before attaching images.');
       if (file.size > MAX_IMAGE_BYTES) throw new Error('Images cannot exceed 25 MiB.');
-      if (document.workspace !== LOCAL_VAULT_TEAM_PATH) {
+      if (document.provider !== 'vault') {
         controller = new AbortController();
         const controllers = pending.current.get(requestKey) ?? new Set<AbortController>();
         controllers.add(controller);

@@ -127,7 +127,8 @@ function tab(overrides: Partial<SavedOpenNoteTab> = {}): SavedOpenNoteTab {
   return {
     tabId: 'tab-a',
     noteId: 'note-a',
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Features',
     shortId: 'short-a',
     updatedAtMillis: 1,

@@ -1,7 +1,7 @@
 import type { DocumentSummary } from '@/lib/electron-api';
 
 import type { PluginDocument } from '../plugin-api';
-import type { NewNotePlace, NoteProviders, Revision, WrittenNote } from '../providers/note-provider';
+import { requireProvider, type NewNotePlace, type NoteProviders, type Revision, type WrittenNote } from '../providers/note-provider';
 import { formatResourceUri } from '../resource-uri';
 import { parseDocumentKey, toSavedNoteKey, type NoteIdentity } from './document-key';
 import { deriveNoteTitle } from './note-title';
@@ -13,12 +13,11 @@ import type { NoteToSave, SavedText, UnsavedNoteDetails, UnsavedText } from './u
  * a newer one, and the window that asked may close meanwhile.
  */
 
-/** The saved note to write, or where to make a new one. `scheme` says which provider keeps it. */
-export type SaveTarget = { scheme: string } & (
+/** The saved note to write, or where to make a new one. */
+export type SaveTarget =
   /** `revision` is of the copy the text started from, unless the text says so itself. */
   | { note: NoteIdentity; revision?: Revision }
-  | NewNotePlace
-);
+  | { provider: string } & NewNotePlace;
 
 export type SaveRequest = {
   key: string;
@@ -56,11 +55,7 @@ export function createNoteSaver({ notes, providers, events }: {
   /** The new notes that have been saved. A window can ask again before it knows. */
   const made = new Map<string, { key: string; target: SaveTarget }>();
 
-  function getProvider({ scheme }: SaveTarget) {
-    const provider = providers.get(scheme);
-    if (!provider) throw new Error(`HackDesk has nowhere to save notes at ${scheme}://.`);
-    return provider;
-  }
+  const getProvider = (target: SaveTarget) => requireProvider(providers, 'note' in target ? target.note.provider : target.provider);
 
   async function getUri(key: string, target: SaveTarget) {
     return 'note' in target
@@ -91,7 +86,7 @@ export function createNoteSaver({ notes, providers, events }: {
 
     const isNew = !('note' in target);
     const nextKey = isNew ? toSavedNoteKey(key, result.note) : key;
-    if (isNew) made.set(key, { key: nextKey, target: { scheme: target.scheme, note: result.note } });
+    if (isNew) made.set(key, { key: nextKey, target: { note: result.note } });
     const title = isNew ? result.title.trim() || 'Untitled' : unsaved.details.title;
     const saved: SavedText = {
       key,

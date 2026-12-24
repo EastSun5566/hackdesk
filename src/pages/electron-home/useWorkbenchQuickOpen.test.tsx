@@ -7,7 +7,6 @@ import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { useWorkbenchQuickOpen, type WorkbenchQuickOpenOptions } from './useWorkbenchQuickOpen';
 
 vi.mock('@/components/ui/toast', () => ({
@@ -31,6 +30,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
+    provider: input.provider ?? 'hackmd',
     workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -60,7 +60,8 @@ function recent(overrides: Partial<ElectronRecentNote> = {}): ElectronRecentNote
     lastOpenedAtMillis: 1,
     noteId: 'note-1',
     shortId: 'note-1',
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Recent note',
     ...overrides,
   };
@@ -96,7 +97,7 @@ describe('useWorkbenchQuickOpen', () => {
     const options = createOptions();
     const { result } = renderHook(() => useWorkbenchQuickOpen(options));
     for (const vaultId of ['other-vault', undefined]) {
-      result.current.handleQuickOpenRecentNote(recent({ teamPath: LOCAL_VAULT_TEAM_PATH, vaultId }));
+      result.current.handleQuickOpenRecentNote(recent({ provider: 'vault', workspace: null, vaultId }));
     }
     expect(options.revealNoteEntry).not.toHaveBeenCalled();
     expect(options.queuePendingRecentNote).not.toHaveBeenCalled();
@@ -120,14 +121,14 @@ describe('useWorkbenchQuickOpen', () => {
 
     result.current.handleQuickOpenRecentNote(recent({ noteId: 'missing', title: 'Missing note' }));
 
-    expect(options.removeRecentNoteEntry).toHaveBeenCalledWith('missing', null);
+    expect(options.removeRecentNoteEntry).toHaveBeenCalledWith({ provider: 'hackmd', workspace: null, id: 'missing' });
     expect(toast.info).toHaveBeenCalledWith('“Missing note” is no longer available in this workspace.');
     expect(options.setWorkspaceScope).not.toHaveBeenCalled();
   });
 
   it('switches to a team scope before opening a team recent note', () => {
     const options = createOptions();
-    const entry = recent({ noteId: 'team-note', teamPath: 'team-one', title: 'Team note' });
+    const entry = recent({ noteId: 'team-note', workspace: 'team-one', title: 'Team note' });
     const { result } = renderHook(() => useWorkbenchQuickOpen(options));
 
     result.current.handleQuickOpenRecentNote(entry);
@@ -143,7 +144,7 @@ describe('useWorkbenchQuickOpen', () => {
 
   it('switches to Local Vault before opening a local recent note', () => {
     const options = createOptions();
-    const entry = recent({ noteId: 'local-note', vaultId: 'vault-a', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'Local note' });
+    const entry = recent({ noteId: 'local-note', vaultId: 'vault-a', provider: 'vault', workspace: null, title: 'Local note' });
     const { result } = renderHook(() => useWorkbenchQuickOpen(options));
 
     result.current.handleQuickOpenRecentNote(entry);

@@ -85,7 +85,8 @@ import {
   formatDate,
   HACK_MODE_HIDDEN_CLASS,
 } from './ui';
-import { getLocalImageContext, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { getLocalImageContext } from './local-vault-adapter';
+import type { SelectedNote } from './note-workspace';
 import {
   INSPECTOR_WIDTH_DEFAULT,
 } from './ui-preferences';
@@ -110,7 +111,7 @@ export type DocumentDetailDocumentState = {
     kind: 'disk_changed' | 'remote_changed' | 'save_failed';
     message: string;
   } | null;
-  selectedNote?: Pick<NoteSummary, 'title'> & Partial<Pick<NoteSummary, 'id' | 'workspace'>> | null;
+  selectedNote?: SelectedNote | null;
   syncState: DocumentSyncState;
   title: string;
 };
@@ -411,12 +412,12 @@ function LoadingDocumentDetail({
   // nothing shifts when the content arrives; only the body waits.
   const lookupTeamName = useTeamNameLookup();
   const localVaultName = useContext(LocalVaultNameContext);
-  const path = summary ? getDocumentHeaderPath(summary, summary.workspace === LOCAL_VAULT_TEAM_PATH, summary.workspace ? lookupTeamName(summary.workspace) : undefined, localVaultName) : [];
+  const path = summary ? getDocumentHeaderPath(summary, summary.provider === 'vault', summary.workspace ? lookupTeamName(summary.workspace) : undefined, localVaultName) : [];
   // A chapter loading in the book's tab already shows its book as its place, as it will once loaded.
   const bookSession = useBookSessionContext();
   const paneTabId = usePaneTabId();
   const bookPosition = bookSession?.book && selectedNote?.id
-    ? bookSession.positionOfNote({ id: selectedNote.id, workspace: selectedNote.workspace ?? summary?.workspace ?? null }, paneTabId)
+    ? bookSession.positionOfNote(selectedNote, paneTabId)
     : null;
   const chapterOf = bookSession?.book && bookPosition && !bookPosition.isBook
     ? { title: bookSession.book.title, onOpenContents: bookSession.openContentsPage }
@@ -434,7 +435,7 @@ function LoadingDocumentDetail({
           titleElement="div"
         />
       ) : null}
-      {selectedNote?.workspace !== LOCAL_VAULT_TEAM_PATH && summary?.workspace !== LOCAL_VAULT_TEAM_PATH ? <div role="status" aria-busy="true" aria-label="Loading note" className="mx-auto box-border flex min-h-0 w-(--placeholder-width) max-w-(--placeholder-max-width) flex-1 flex-col gap-4 px-(--placeholder-padding) pt-6 text-(length:--font-size-editor)" style={{ '--placeholder-width': EDITOR_CONTENT_WIDTH, '--placeholder-max-width': EDITOR_CONTENT_MAX_WIDTH, '--placeholder-padding': EDITOR_SIDE_PADDING } as CSSProperties}>
+      {selectedNote?.provider !== 'vault' && summary?.provider !== 'vault' ? <div role="status" aria-busy="true" aria-label="Loading note" className="mx-auto box-border flex min-h-0 w-(--placeholder-width) max-w-(--placeholder-max-width) flex-1 flex-col gap-4 px-(--placeholder-padding) pt-6 text-(length:--font-size-editor)" style={{ '--placeholder-width': EDITOR_CONTENT_WIDTH, '--placeholder-max-width': EDITOR_CONTENT_MAX_WIDTH, '--placeholder-padding': EDITOR_SIDE_PADDING } as CSSProperties}>
         <div className="h-4 w-2/3 animate-pulse rounded bg-background-hover motion-reduce:animate-none" />
         <div className="h-4 w-1/2 animate-pulse rounded bg-background-hover motion-reduce:animate-none" />
         <div className="mt-4 space-y-3">
@@ -498,7 +499,7 @@ function ActiveDocumentDetail({
     // Rename Note is unavailable for a draft, which takes its title from its first line on save.
     if (documentState.document) setRenameOpen(true);
   }, [documentState.document, layout, renameRequestId]);
-  const isTeamNote = Boolean(documentState.document?.workspace) && documentState.document?.workspace !== LOCAL_VAULT_TEAM_PATH;
+  const isTeamNote = Boolean(documentState.document?.workspace);
   const ai = useAiInline({ noteTitle: documentState.title, isTeamNote });
   const openAiMenu = ai?.openMenu;
   const openAiAssist = useCallback(() => {
@@ -724,7 +725,7 @@ function ActiveDocumentDetail({
         </p>
       ) : null}
       <DocumentRecoveryBanner
-        key={`${documentState.document?.workspace}:${documentState.document?.id}:${getLocalImageContext(documentState.document)?.vaultId ?? ''}`}
+        key={`${documentState.document?.provider}:${documentState.document?.workspace}:${documentState.document?.id}:${getLocalImageContext(documentState.document)?.vaultId ?? ''}`}
         documentState={documentState}
       />
 
@@ -883,7 +884,7 @@ function DocumentRecoveryBanner({
         )}
       </div>
       {comparing ? <ConflictComparison
-        key={`${document.workspace}:${document.id}:${getLocalImageContext(document)?.vaultId ?? ''}`}
+        key={`${document.provider}:${document.workspace}:${document.id}:${getLocalImageContext(document)?.vaultId ?? ''}`}
         document={document} draftTitle={documentState.title} draftContent={documentState.content}
         source={source} onClose={() => setComparing(false)} readSource={actions.onReadComparison}
       /> : null}
@@ -932,7 +933,7 @@ function DocumentHeader({
   const lookupTeamName = useTeamNameLookup();
   const localVaultName = useContext(LocalVaultNameContext);
   const workspace = documentState.document?.workspace;
-  const path = documentState.document ? getDocumentHeaderPath(documentState.document, workspace === LOCAL_VAULT_TEAM_PATH, workspace ? lookupTeamName(workspace) : undefined, localVaultName) : [];
+  const path = documentState.document ? getDocumentHeaderPath(documentState.document, documentState.document.provider === 'vault', workspace ? lookupTeamName(workspace) : undefined, localVaultName) : [];
   const bookSession = useBookSessionContext();
   const paneTabId = usePaneTabId();
   const bookPosition = bookSession?.book ? bookSession.positionOf(documentState.document, paneTabId) : null;

@@ -1,10 +1,10 @@
 import { useCallback, useEffect } from 'react';
 
 import type { NoteSummary, TeamSummary } from '@/lib/electron-api';
+import type { NoteIdentity } from '@/core/documents/document-key';
 import { recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { readFocusEditorOnOpen } from './note-focus-preference';
 import type { InPlaceTarget, OpenNoteTargetOptions } from './useNoteLinkOpener';
 import type { RevealNoteOptions } from './useWorkbenchNavigator';
@@ -23,7 +23,7 @@ export type HomeQuickOpenOptions = {
   isWorkspaceFetching: boolean;
   isWorkspaceLoading: boolean;
   recentNotes: ElectronRecentNote[];
-  removeRecentNoteEntry: (noteId: string, teamPath: string | null) => void;
+  removeRecentNoteEntry: (note: NoteIdentity) => void;
   requestSelectNote: (note: NoteSummary, options?: { focusEditor?: boolean; trackRecent?: boolean; inPlace?: InPlaceTarget }) => Promise<boolean>;
   revealFolderIds: (folderIds: string[]) => void;
   revealNoteEntry: (entry: FolderTreeNote, options?: RevealNoteOptions) => Promise<boolean>;
@@ -113,7 +113,7 @@ export function useHomeQuickOpen({
   const openNoteTarget = useCallback((entry: ElectronRecentNote, options: OpenNoteTargetOptions = {}) => {
     const inTree = tree.allNotes.some(candidate => recentNoteMatches(candidate.note, entry));
     const inOtherFolder = inTree ? undefined : listedNotes.find(note => recentNoteMatches(note, entry));
-    if (inTree || (entry.teamPath === LOCAL_VAULT_TEAM_PATH && !inOtherFolder)) {
+    if (inTree || (entry.provider === 'vault' && !inOtherFolder)) {
       handleQuickOpenRecentNote(entry, { expandNavigator: false, inPlace: options.inPlace });
       return;
     }
@@ -153,7 +153,8 @@ function linkedNoteSummary(entry: ElectronRecentNote): NoteSummary {
     publishLink: '',
     shortId: entry.shortId,
     permalink: null,
-    workspace: entry.teamPath,
+    provider: entry.provider,
+    workspace: entry.workspace,
     userPath: null,
     publishType: 'edit',
     readPermission: 'owner',
