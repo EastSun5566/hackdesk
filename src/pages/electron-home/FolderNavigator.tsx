@@ -243,6 +243,8 @@ export type FolderNavigatorStatus = {
   hasToken: boolean;
   /** The plugin with the workspace's notes is. */
   isTurnedOff?: boolean;
+  /** Its notes could not be read, so there may be some. */
+  couldNotLoad?: boolean;
   isCreating: boolean;
   isFetching: boolean;
   isLoading: boolean;
@@ -876,6 +878,9 @@ function NavigatorEmptyAction({
     );
   }
 
+  const refresh = <Button onClick={actions.onRefresh}>Refresh</Button>;
+  if (status.couldNotLoad) return refresh;
+
   if (isFinderMode) {
     return (
       <Button
@@ -899,11 +904,7 @@ function NavigatorEmptyAction({
     );
   }
 
-  return (
-    <Button onClick={actions.onRefresh}>
-      Refresh
-    </Button>
-  );
+  return refresh;
 }
 
 function finderResultId(entry: FolderTreeNote) {
