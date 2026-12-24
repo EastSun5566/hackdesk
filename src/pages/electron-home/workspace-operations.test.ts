@@ -25,7 +25,6 @@ const scopes = {
   local: { type: 'local', label: 'Local Vault' },
   personal: { type: 'personal', label: 'My Workspace' },
   team: { type: 'team', label: 'Team A', teamPath: 'team-a' },
-  history: { type: 'history', label: 'Recent' },
 } satisfies Record<string, WorkspaceScope>;
 
 function createApi(responses: Record<string, unknown> = {}) {
@@ -78,8 +77,8 @@ describe('getNoteOperations', () => {
       getNoteOperations(api, scope, note, vi.fn()).restoresFromTrash
     );
     expect(restores(scopes.personal, { teamPath: null })).toBe(true);
-    expect(restores(scopes.history, { teamPath: null })).toBe(true);
-    expect(restores(scopes.history, { teamPath: 'team-a' })).toBe(false);
+    expect(restores(scopes.personal, { teamPath: null })).toBe(true);
+    expect(restores(scopes.personal, { teamPath: 'team-a' })).toBe(false);
     expect(restores(scopes.personal, localNote)).toBe(false);
     expect(restores(scopes.local, { teamPath: null })).toBe(false);
   });
@@ -95,10 +94,9 @@ describe('getNoteOperations', () => {
 
 describe('getWorkspaceCapabilities', () => {
   it.each([
-    ['local', { listsFromSnapshot: true, hasFolders: true }],
-    ['personal', { listsFromSnapshot: false, hasFolders: true }],
-    ['team', { listsFromSnapshot: false, hasFolders: true }],
-    ['history', { listsFromSnapshot: false, hasFolders: false }],
+    ['local', { listsFromSnapshot: true }],
+    ['personal', { listsFromSnapshot: false }],
+    ['team', { listsFromSnapshot: false }],
   ] as const)('%s', (scope, expected) => {
     expect(getWorkspaceCapabilities(scopes[scope])).toEqual(expected);
   });
@@ -108,16 +106,6 @@ describe('getWorkspaceOperations', () => {
   it('does not touch disk when a local folder only changes order', async () => {
     const { api, calls } = createApi();
     await getWorkspaceOperations(api, scopes.local, vi.fn()).moveFolder(move({ orderChanged: true, order: { root: ['a'] } }));
-    expect(calls).toEqual([]);
-  });
-
-  it('refuses each History change with its own reason', async () => {
-    const { api, calls } = createApi();
-    const history = getWorkspaceOperations(api, scopes.history, vi.fn());
-    await expect(history.moveFolder(move({ orderChanged: true }))).rejects.toThrow('before changing folder order.');
-    await expect(history.moveFolder(move({ parentChanged: true, orderChanged: true }))).rejects.toThrow('before changing folders.');
-    await expect(history.moveFolder(move({}))).resolves.toBeUndefined();
-    await expect(history.saveTemplate({ title: 'T', content: '', templatesFolderId: 'f' })).rejects.toThrow('before saving templates.');
     expect(calls).toEqual([]);
   });
 

@@ -38,13 +38,13 @@ describe('window workspace scope', () => {
   it('rejects workspace ids on non-local scopes', () => {
     expect(decodeWindowWorkspaceScope(encodeURIComponent(JSON.stringify({ type: 'team', label: 'A', teamPath: 'a', workspaceId: 'ws' })))).toBeNull();
     expect(decodeWindowWorkspaceScope(encodeURIComponent(JSON.stringify({ type: 'personal', label: 'P', workspaceId: 'ws' })))).toBeNull();
-    expect(() => encodeWindowWorkspaceScope({ type: 'history', label: 'H', workspaceId: 'ws' })).toThrow('invalid workspace scope');
+    expect(() => encodeWindowWorkspaceScope({ type: 'personal', label: 'H', workspaceId: 'ws' })).toThrow('invalid workspace scope');
   });
 
   it('rejects vault ids on non-local scopes', () => {
     expect(decodeWindowWorkspaceScope(encodeURIComponent(JSON.stringify({ type: 'team', label: 'A', teamPath: 'a', vaultId: 'v' })))).toBeNull();
     expect(decodeWindowWorkspaceScope(encodeURIComponent(JSON.stringify({ type: 'personal', label: 'P', vaultId: 'v' })))).toBeNull();
-    expect(() => encodeWindowWorkspaceScope({ type: 'history', label: 'H', vaultId: 'v' })).toThrow('invalid workspace scope');
+    expect(() => encodeWindowWorkspaceScope({ type: 'personal', label: 'H', vaultId: 'v' })).toThrow('invalid workspace scope');
   });
 
   it('rejects scopes that name no workspace', () => {
@@ -69,7 +69,7 @@ describe('window workspace scope', () => {
   });
 
   it('appends the scope without touching the entry route', () => {
-    const scope: WindowWorkspaceScope = { type: 'history', label: 'History' };
+    const scope: WindowWorkspaceScope = { type: 'personal', label: 'My Workspace' };
     expect(appendWindowWorkspaceToUrl('hackdesk://renderer/index.html#/electron', scope)).toBe(
       `hackdesk://renderer/index.html#/electron?workspace=${encodeWindowWorkspaceScope(scope)}`,
     );

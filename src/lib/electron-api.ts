@@ -853,7 +853,7 @@ export type PresentedDeck = PresentationDeck & { fullScreen: boolean };
 
 /** A workspace a new window boots into. A local scope may name a vault or a named workspace to activate; without either it means the active vault. */
 export type NewWindowWorkspaceScope = {
-  type: 'local' | 'personal' | 'history' | 'team';
+  type: 'local' | 'personal' | 'team';
   label: string;
   teamPath?: string;
   vaultId?: string;

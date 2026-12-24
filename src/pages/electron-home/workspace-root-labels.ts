@@ -10,7 +10,6 @@ export function workspaceRootLabel(
   localFolderName?: string | null,
   localWorkspaceName?: string | null,
 ) {
-  if (scope.type === 'history') return null;
   if (scope.type === 'personal') return 'My Notes';
   // A named working set is the root; its folders are the rows beneath it.
   if (scope.type === 'local') return localWorkspaceName || localFolderName || scope.label;

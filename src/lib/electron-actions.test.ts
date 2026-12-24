@@ -351,7 +351,7 @@ describe('electron action registry', () => {
     expect(reason('reveal-note-in-finder')).toBe('Only Local Vault notes are files on this computer.');
     expect(reason('reveal-note-in-finder', { scopeType: 'local' })).toBeNull();
     expect(reason('share-note', { scopeType: 'local' })).toBe('Sharing is only available for HackMD notes.');
-    expect(reason('move-note-to-folder', { scopeType: 'history' })).toBe('Choose My Workspace or a team first.');
+    expect(reason('move-note-to-folder', { scopeType: 'local', canCreate: false })).toBe('Local Vault is not open.');
     expect(reason('duplicate-note', { selectedNoteId: null })).toBe('Select a note first.');
     expect(reason('rename-note')).toBeNull();
     expect(reason('rename-note', { selectedNoteId: null })).toBe('Save the draft first; its first line becomes the title.');
@@ -389,9 +389,9 @@ describe('electron action registry', () => {
     })).toBe('Connect HackMD in Settings first.');
     expect(getActionDisabledReason(getElectronAction('import-markdown-note'), {
       ...baseContext,
-      scopeType: 'history',
+      scopeType: 'local',
       canCreate: false,
-    })).toBe('Choose My Workspace or a team first.');
+    })).toBe('Local Vault is not open.');
     expect(getActionDisabledReason(getElectronAction('hackdesk.export.markdown'), {
       ...baseContext,
       selectedNoteId: null,

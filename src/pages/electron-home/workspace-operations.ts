@@ -27,9 +27,8 @@ import {
 import type { WorkspaceScope } from './types';
 
 /**
- * What each workspace operation sends to the backend that stores it: a Local Vault folder on disk,
- * a HackMD workspace (My Workspace or a team), or nothing for History, which has no place of its
- * own to put notes or folders in.
+ * What each workspace operation sends to the backend that stores it: a Local Vault folder on disk or
+ * a HackMD workspace (My Workspace or a team).
  *
  * Operations on the workspace (create, folders, moves) follow the workspace on screen. Operations
  * on one note (save, upload, delete) follow where that note lives, whatever is on screen.
@@ -217,33 +216,6 @@ function withComposedOperations(backend: Backend): WorkspaceOperations {
   };
 }
 
-function refuse(action: string) {
-  return async (): Promise<never> => {
-    throw new Error(`Choose My Workspace or a team before ${action}.`);
-  };
-}
-
-/**
- * History lists notes from every workspace and has none of its own. A quick note made there goes
- * to My Workspace; everything else that needs a place to put something is refused.
- */
-function historyOperations(hackmd: HackDeskElectronAPI['hackmd']): WorkspaceOperations {
-  return {
-    createNote: hackmdBackend(hackmd, null).createNote,
-    duplicateNote: refuse('duplicating notes'),
-    saveTemplate: refuse('saving templates'),
-    importNote: refuse('importing notes'),
-    createFolder: refuse('creating a folder'),
-    renameFolder: refuse('changing folders'),
-    deleteFolder: refuse('deleting folders'),
-    async moveFolder(operation) {
-      if (operation.parentChanged) return refuse('changing folders')();
-      if (operation.orderChanged) return refuse('changing folder order')();
-    },
-    moveNote: refuse('moving notes'),
-  };
-}
-
 /** What a workspace has, for the cache and UI work around its operations. */
 export type WorkspaceCapabilities = {
   /**
@@ -251,14 +223,11 @@ export type WorkspaceCapabilities = {
    * as it arrives. Otherwise they come from HackMD queries that a change seeds and refreshes.
    */
   readonly listsFromSnapshot: boolean;
-  /** It has folders of its own. History lists notes from every workspace and has none. */
-  readonly hasFolders: boolean;
 };
 
 export function getWorkspaceCapabilities(scope: WorkspaceScope): WorkspaceCapabilities {
   return {
     listsFromSnapshot: scope.type === 'local',
-    hasFolders: scope.type !== 'history',
   };
 }
 
@@ -274,8 +243,6 @@ export function getWorkspaceOperations(
       return withComposedOperations(hackmdBackend(api.hackmd, null));
     case 'team':
       return withComposedOperations(hackmdBackend(api.hackmd, scope.teamPath));
-    case 'history':
-      return historyOperations(api.hackmd);
   }
 }
 
@@ -285,7 +252,6 @@ export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string |
     if (!localVaultId) throw new Error('Local Vault is still loading. Try again when it is ready.');
     return { scheme: 'vault', workspace: localVaultId, folder: getLocalFolderPathFromFolderId(parentFolderId) };
   }
-  if (scope.type === 'history') throw new Error('Choose My Workspace or a team before creating notes.');
   return { scheme: 'hackmd', workspace: scope.type === 'team' ? scope.teamPath : null, folder: parentFolderId || null };
 }
 

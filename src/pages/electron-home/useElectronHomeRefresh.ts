@@ -32,11 +32,8 @@ export function useElectronHomeRefresh({
     void queries.userQuery.refetch();
     void queries.teamsQuery.refetch();
     void queries.notesQuery.refetch();
-
-    if (scopeType !== 'history') {
-      void queries.foldersQuery.refetch();
-      void queries.folderOrderQuery.refetch();
-    }
+    void queries.foldersQuery.refetch();
+    void queries.folderOrderQuery.refetch();
   }, [
     localVaultQuery,
     queries.folderOrderQuery,

@@ -39,8 +39,11 @@ export function getWorkspaceQueryKey(scope: WorkspaceScope) {
     return ['electron', 'hackmd', 'team-notes', scope.teamPath] as const;
   }
 
-  return ['electron', 'hackmd', scope.type === 'history' ? 'history' : 'notes'] as const;
+  return ['electron', 'hackmd', 'notes'] as const;
 }
+
+/** The notes of the History panel. */
+export const historyQueryKey = ['electron', 'hackmd', 'history'] as const;
 
 export function getFoldersQueryKey(scope: WorkspaceScope) {
   if (scope.type === 'local') {

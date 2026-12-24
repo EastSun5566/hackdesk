@@ -4,7 +4,7 @@ import { getHackDeskAPI, type RestoreTrashResult, type TrashedNoteSummary } from
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 
-import { getWorkspaceQueryKey } from './repository';
+import { getWorkspaceQueryKey, historyQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 
 /** The most note ids one restore request carries. A larger selection is sent in batches. */
@@ -82,7 +82,7 @@ export function useRestoreNotes(scope: WorkspaceScope) {
       if (scope.type === 'personal' || scope.type === 'team') {
         void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
       }
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey({ type: 'history', label: 'History' }) });
+      void queryClient.invalidateQueries({ queryKey: historyQueryKey });
       for (const noteId of restored) {
         const noteTeamPath = scope.type === 'team' ? scope.teamPath : null;
         void queryClient.invalidateQueries({ queryKey: ['electron', 'hackmd', 'note', noteTeamPath, noteId] });

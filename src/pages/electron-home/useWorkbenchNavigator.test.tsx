@@ -51,14 +51,12 @@ function createOptions(overrides: Partial<WorkbenchNavigatorOptions> = {}): Work
   ], [folderA]);
 
   return {
-    canUseHackmd: true,
     deferredFinderState: DEFAULT_NOTE_FINDER_STATE,
     expandNavigator: vi.fn(),
     finderActive: false,
     focusNavigator: vi.fn(),
     moveNote: vi.fn(),
     requestSelectNote: vi.fn(async () => true),
-    scopeType: 'personal',
     selectedFolderId: null,
     setCollapsedFolderIds: vi.fn(),
     setFinderState: vi.fn(),

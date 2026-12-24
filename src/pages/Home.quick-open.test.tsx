@@ -494,19 +494,4 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(screen.getByRole('button', { name: 'Switch workspace, current: My Workspace' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to notes' })).toBeInTheDocument();
   });
-
-  it('restores the last active history workspace on startup', async () => {
-    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'history', label: 'History' }));
-    const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
-        listHistory: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-      },
-    });
-
-    renderHome(api);
-
-    await waitFor(() => expect(api.hackmd.listHistory).toHaveBeenCalledWith(40));
-    expect(await screen.findByText('No history yet')).toBeInTheDocument();
-  });
 });

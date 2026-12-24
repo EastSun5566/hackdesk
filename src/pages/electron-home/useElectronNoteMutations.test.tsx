@@ -175,12 +175,6 @@ describe('useElectronNoteMutations saving text', () => {
     expect(saveText).not.toHaveBeenCalled();
   });
 
-  it('makes no note in the history', async () => {
-    const { save, saveText } = setup({ type: 'history', label: 'Recent' }, new Error('unused'));
-    expect(await save({ draftId: 'd1', draft: { title: 'Note', content: '' } })).toBe('Choose My Workspace or a team before creating notes.');
-    expect(saveText).not.toHaveBeenCalled();
-  });
-
   it('bases text on the note shown when it has no base of its own', async () => {
     const note = createDocument({ teamPath: 'team-a', title: 'Title', content: 'Base', etag: 'W/"1"' });
     const { save, saveText } = setup(personal, savedAs(note, 'note:team-a:note-1'));

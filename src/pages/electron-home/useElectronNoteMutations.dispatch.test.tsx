@@ -25,7 +25,6 @@ const SCOPES = {
   local: { type: 'local', label: 'Local Vault', vaultId: 'vault-1' },
   personal: { type: 'personal', label: 'My Workspace' },
   team: { type: 'team', label: 'Team A', teamPath: 'team-a' },
-  history: { type: 'history', label: 'Recent' },
 } satisfies Record<string, WorkspaceScope>;
 
 type ScopeName = keyof typeof SCOPES;
@@ -196,10 +195,6 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('team', create, 'Plan')).toEqual({
       calls: [['hackmd.createTeamNote', 'team-a', { title: 'Plan', content }]],
     });
-    // History has no guard here: the note lands in My Workspace.
-    expect(await record('history', create, 'Plan')).toEqual({
-      calls: [['hackmd.createNote', { title: 'Plan', content }]],
-    });
   });
 
   it('duplicate-note: copies the note next to the original', async () => {
@@ -224,10 +219,6 @@ describe('workspace operations by workspace kind', () => {
     });
     expect(await record('team', duplicate, TEAM_NOTE)).toEqual({
       calls: [['hackmd.getNote', 'team-note-1', 'team-a'], ['hackmd.createTeamNote', 'team-a', copy]],
-    });
-    expect(await record('history', duplicate, PERSONAL_NOTE)).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before duplicating notes.',
     });
   });
 
@@ -259,10 +250,6 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('personal', save, { ...missing, templatesFolderId: 'folder-t' })).toEqual({
       calls: [['hackmd.createNote', { ...note, parentFolderId: 'folder-t' }]],
     });
-    expect(await record('history', save, missing)).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before saving templates.',
-    });
   });
 
   it('import-note: imports into the folder the import names', async () => {
@@ -278,10 +265,6 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('team', importNote, input)).toEqual({
       calls: [['hackmd.createTeamNote', 'team-a', input]],
     });
-    expect(await record('history', importNote, input)).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before importing notes.',
-    });
   });
 
   it('create-folder: creates a folder in the selected folder', async () => {
@@ -295,10 +278,6 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('team', create, { name: 'Specs' })).toEqual({
       calls: [['hackmd.createTeamFolder', 'team-a', { name: 'Specs' }]],
     });
-    expect(await record('history', create, { name: 'Specs' })).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before creating a folder.',
-    });
   });
 
   it('rename-folder: trims the name and requires one', async () => {
@@ -311,10 +290,6 @@ describe('workspace operations by workspace kind', () => {
     });
     expect(await record('team', rename, { folderId: 'folder-1', input: { name: 'Plans' } })).toEqual({
       calls: [['hackmd.updateTeamFolder', 'team-a', 'folder-1', { name: 'Plans' }]],
-    });
-    expect(await record('history', rename, { folderId: 'folder-1', input: { name: 'Plans' } })).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before changing folders.',
     });
     expect(await record('personal', rename, { folderId: 'folder-1', input: { name: '  ' } })).toEqual({
       calls: [],
@@ -332,10 +307,6 @@ describe('workspace operations by workspace kind', () => {
     });
     expect(await record('team', remove, { folderId: 'folder-1', parentFolderId: null })).toEqual({
       calls: [['hackmd.deleteTeamFolder', 'team-a', 'folder-1']],
-    });
-    expect(await record('history', remove, { folderId: 'folder-1', parentFolderId: null })).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before deleting folders.',
     });
   });
 
@@ -366,10 +337,6 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('team', move, { ...operation, parentChanged: false })).toEqual({
       calls: [['hackmd.updateTeamFolderOrder', 'team-a', order]],
     });
-    expect(await record('history', move, operation)).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before changing folders.',
-    });
     expect(await record('personal', move, { ...operation, changed: false })).toEqual({ calls: [] });
   });
 
@@ -390,10 +357,6 @@ describe('workspace operations by workspace kind', () => {
     });
     expect(await record('team', move, { note: TEAM_NOTE, targetFolderId: 'folder-2' })).toEqual({
       calls: [['hackmd.updateTeamNote', 'team-a', 'team-note-1', { parentFolderId: 'folder-2' }]],
-    });
-    expect(await record('history', move, { note: PERSONAL_NOTE, targetFolderId: null })).toEqual({
-      calls: [],
-      error: 'Choose My Workspace or a team before moving notes.',
     });
   });
 
@@ -417,7 +380,7 @@ describe('workspace operations by workspace kind', () => {
       calls: [['hackmd.updateNote', 'note-1', { tags: ['a'] }]],
     });
     // An empty title becomes Untitled.
-    expect(await record('history', update, { note: TEAM_NOTE, input: { title: '  ' } })).toEqual({
+    expect(await record('personal', update, { note: TEAM_NOTE, input: { title: '  ' } })).toEqual({
       calls: [['hackmd.updateTeamNote', 'team-a', 'team-note-1', { title: 'Untitled' }]],
     });
   });
@@ -434,7 +397,7 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('team', upload, { note: TEAM_NOTE, input })).toEqual({
       calls: [['hackmd.uploadNoteImage', 'team-note-1', input]],
     });
-    expect(await record('history', upload, { note: PERSONAL_NOTE, input })).toEqual({
+    expect(await record('personal', upload, { note: PERSONAL_NOTE, input })).toEqual({
       calls: [['hackmd.uploadNoteImage', 'note-1', input]],
     });
   });
@@ -453,7 +416,7 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('team', remove, TEAM_NOTE)).toEqual({
       calls: [['hackmd.deleteTeamNote', 'team-a', 'team-note-1']],
     });
-    expect(await record('history', remove, TEAM_NOTE)).toEqual({
+    expect(await record('personal', remove, TEAM_NOTE)).toEqual({
       calls: [['hackmd.deleteTeamNote', 'team-a', 'team-note-1']],
     });
   });

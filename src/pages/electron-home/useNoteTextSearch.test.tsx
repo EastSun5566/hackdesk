@@ -26,7 +26,6 @@ describe('useNoteTextSearch', () => {
     expect(getNoteSearchScope({ type: 'local', label: 'Vault' })).toBeNull();
     expect(getNoteSearchScope({ type: 'personal', label: 'Me' })).toEqual({ type: 'hackmd', teamPath: null });
     expect(getNoteSearchScope({ type: 'team', label: 'Team', teamPath: 'team-a' })).toEqual({ type: 'hackmd', teamPath: 'team-a' });
-    expect(getNoteSearchScope({ type: 'history', label: 'History' })).toBeNull();
   });
 
   it('searches once typing pauses, and never shows results for an older query', async () => {

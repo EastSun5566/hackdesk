@@ -13,6 +13,7 @@ import {
 import { getFolderStateStorageKey, getScopeStorageKey } from './repository';
 import { seedLocalWorkspaceStorage } from './local-workspace-storage';
 import { getLastWorkspaceScopeKey, migrateAccountWorkspaceStorage } from './account-workspace-storage';
+import { moveHistoryWorkspace } from './history-workspace-storage';
 import { INITIAL_DRAFT_SCOPE_KEY } from './initial-draft-workspace';
 import type { UnsavedNotesConnection } from './unsaved-notes-connection';
 
@@ -87,6 +88,7 @@ export function useWorkbenchWorkspaceState({
     setScopeAccountId(hackmdAccountId);
     if (hackmdAccountId && typeof window !== 'undefined') {
       migrateAccountWorkspaceStorage(window.localStorage, hackmdAccountId, unsavedNotes);
+      moveHistoryWorkspace(window.localStorage, hackmdAccountId);
       const keepWindowScope = scopeAccountId === undefined && hasWindowWorkspaceScope();
       if (storedScope.type !== 'local' && !keepWindowScope) {
         const remembered = readWorkspaceScopeStorage(

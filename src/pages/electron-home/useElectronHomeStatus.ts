@@ -63,22 +63,18 @@ export function useElectronHomeStatus({
       ? 'Connect HackMD'
       : finderActive
         ? 'No matching notes'
-        : scope.type === 'history'
-          ? 'No history yet'
-          : selectedFolder
-            ? 'No notes in this folder'
-            : 'No notes in this workspace';
+        : selectedFolder
+          ? 'No notes in this folder'
+          : 'No notes in this workspace';
     const emptyDescription = scope.type === 'local' && !hasLocalVault
       ? 'Choose a folder to store plain Markdown notes on this device.'
       : !hasToken
       ? 'Add an API token to load your notes and teams.'
       : finderActive
         ? 'Try a different search, sort, or filter.'
-        : scope.type === 'history'
-          ? 'Your HackMD history appears after your first successful sync.'
-          : selectedFolder
-            ? 'Create a note here or choose another folder.'
-            : 'Create a note or refresh after another client changes HackMD.';
+        : selectedFolder
+          ? 'Create a note here or choose another folder.'
+          : 'Create a note or refresh after another client changes HackMD.';
 
     return {
       emptyState: {

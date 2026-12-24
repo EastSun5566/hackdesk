@@ -27,7 +27,6 @@ function setup() {
     documentTitle: 'Open',
     duplicateNote: vi.fn(),
     importMarkdownNote: vi.fn(),
-    scopeType: 'personal',
     selectedDocument: openNote,
     selectedNote: { id: 'open', teamPath: null },
     setDeleteTarget: vi.fn(),

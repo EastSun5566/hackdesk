@@ -18,7 +18,6 @@ import {
 } from '@/lib/electron-note-portability';
 
 import { noteIdentityMatches, type NoteIdentity } from './note-workspace';
-import type { WorkspaceScope } from './types';
 import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { OverlayControls } from './workbench-overlays';
 
@@ -42,7 +41,6 @@ export type DocumentCommandOptions = {
   documentContent: string;
   duplicateNote: (note: NoteSummary) => void;
   importMarkdownNote: (input: CreateNoteInput) => void;
-  scopeType: WorkspaceScope['type'];
   selectedDocument?: DocumentSummary;
   selectedNote: NoteIdentity | null;
   selectedParentFolderId?: string;
@@ -55,7 +53,6 @@ export function useDocumentCommands({
   documentContent,
   duplicateNote,
   importMarkdownNote,
-  scopeType,
   selectedDocument,
   selectedNote,
   selectedParentFolderId,
@@ -64,11 +61,6 @@ export function useDocumentCommands({
 }: DocumentCommandOptions) {
   const handleImportMarkdownNote = useCallback(() => {
     if (!api) {
-      return;
-    }
-
-    if (scopeType === 'history') {
-      toast.info('Choose My Workspace or a team before importing notes.');
       return;
     }
 
@@ -86,7 +78,7 @@ export function useDocumentCommands({
     }).catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to import markdown note.');
     });
-  }, [api, importMarkdownNote, scopeType, selectedParentFolderId]);
+  }, [api, importMarkdownNote, selectedParentFolderId]);
 
   const handleDeleteRequest = useCallback((note: NoteSummary) => {
     const deleteTarget = createDeleteNoteTarget(note);

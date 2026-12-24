@@ -624,7 +624,7 @@ describe('Home startup, onboarding and accounts', () => {
   });
 
   it('switches to Local Vault after disconnecting HackMD when a vault is configured', async () => {
-    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'history', label: 'History' }));
+    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'personal', label: 'My Workspace' }));
     const updateSettings = vi.fn(async () => createSafeSettings({
       hasHackmdApiToken: false,
       hackmdAccounts: { accounts: [], activeAccountId: null },
@@ -640,9 +640,6 @@ describe('Home startup, onboarding and accounts', () => {
           localVault: { vaults: [{ id: 'vault-notes', path: '/Users/michael/Notes' }], activeVaultId: 'vault-notes', workspaces: [], activeWorkspaceId: null },
         })),
         update: updateSettings,
-      },
-      hackmd: {
-        listHistory: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
       },
     });
 

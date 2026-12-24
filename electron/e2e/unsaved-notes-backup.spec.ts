@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, primary, runCommand, test, type HackDesk } from './fixtures/hackdesk';
@@ -105,6 +105,43 @@ test('text kept by an earlier version moves over once', async ({ hackdesk }) => 
   await expect(editor(page)).toContainText('Alpha body before');
   await expect(page.getByRole('tab', { name: /^Alpha\b/ })).toHaveCount(1);
   expect(await readUnsavedTexts(home)).toEqual([alpha(' before')]);
+});
+
+test('the tabs and unsaved text of the former History workspace are in My Workspace', async ({ hackdesk }) => {
+  const hackmdNotes = ['Alpha', 'Beta'].map((title) => ({ id: `note-${title.toLowerCase()}`, title, content: `# ${title}\n\n${title} body` }));
+  const desk = await hackdesk({ settings: { hackmdApiToken: 'fake-hackmd-token' }, fakeHackmd: true, hackmdNotes });
+  await typeInto(desk.page, 'Beta', '');
+  await typeInto(desk.page, 'Alpha', ' one');
+  await expect.poll(() => readUnsavedTexts(desk.home)).toEqual([alpha(' one')]);
+  const [{ scopeKey }] = await readUnsavedNotes(desk.home);
+  const historyKey = scopeKey.replace('personal@', 'history@');
+  expect(historyKey).not.toBe(scopeKey);
+  await expect.poll(() => desk.page.evaluate((key) => Object.keys(JSON.parse(localStorage.getItem(key)!).tabs).length, `hackdesk_note_workspace:${scopeKey}`)).toBe(2);
+  // Puts it all where an earlier version had it for someone who worked in History.
+  await desk.page.evaluate(([home, history]) => {
+    const prefix = 'hackdesk_note_workspace:';
+    const layout = JSON.parse(localStorage.getItem(`${prefix}${home}`)!);
+    localStorage.setItem(`${prefix}${history}`, JSON.stringify({ ...layout, scopeKey: history }));
+    localStorage.removeItem(`${prefix}${home}`);
+    for (const key of ['hackdesk_last_workspace_scope', `hackdesk_last_workspace_scope:${history.slice('history@'.length)}`]) {
+      localStorage.setItem(key, JSON.stringify({ type: 'history', label: 'History' }));
+    }
+    Storage.prototype.setItem = () => undefined;
+  }, [scopeKey, historyKey]);
+  const folder = unsavedNotesFolder(desk.home);
+  const [name] = (await readdir(folder)).filter((file) => file.endsWith('.json'));
+  const kept = JSON.parse(await readFile(join(folder, name), 'utf8')) as { key: string };
+  await writeFile(join(folder, name), JSON.stringify({ ...kept, key: kept.key.replace(scopeKey, historyKey) }));
+  // Chromium writes localStorage a moment later.
+  await desk.app.evaluate(async ({ session }) => { session.defaultSession.flushStorageData(); await new Promise((resolve) => { setTimeout(resolve, 1000); }); });
+
+  const { page, home } = await desk.crash();
+  await expect(page.getByRole('button', { name: 'Switch workspace, current: My Workspace' })).toBeVisible();
+  await expect(editor(page)).toContainText('Alpha body one');
+  await expect(page.getByRole('tab')).toHaveCount(2);
+  await expect.poll(async () => (await readUnsavedNotes(home)).map((note) => note.scopeKey)).toEqual([scopeKey]);
+  await page.keyboard.press(`${primary}+s`);
+  await expect.poll(() => readUnsavedTexts(home)).toEqual([]);
 });
 
 test('starts when a kept note is damaged, and puts it aside', async ({ hackdesk }) => {

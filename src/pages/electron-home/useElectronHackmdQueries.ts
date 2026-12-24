@@ -4,7 +4,6 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
-import { useHistoryDismissals, withoutDismissedHistory } from '@/lib/history-dismissals';
 
 import { pickDocumentQueryStates } from './document-query-states';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
@@ -66,7 +65,7 @@ export function useElectronHackmdQueries({
   });
 
   const {
-    data: fetchedNotesData,
+    data: notesData,
     isFetching: notesIsFetching,
     isLoading: notesIsLoading,
     refetch: refetchNotes,
@@ -81,22 +80,12 @@ export function useElectronHackmdQueries({
         return runHackmdRequest(api.hackmd, signal, api.hackmd.listTeamNotes, [scope.teamPath]);
       }
 
-      return scope.type === 'history'
-        ? runHackmdRequest(api.hackmd, signal, api.hackmd.listHistory, [40])
-        : runHackmdRequest(api.hackmd, signal, api.hackmd.listNotes, []);
+      return runHackmdRequest(api.hackmd, signal, api.hackmd.listNotes, []);
     },
     enabled: !!api && hasToken && remoteScope,
     // Changes made in HackMD's web app arrive when you come back to the window.
     refetchOnWindowFocus: true,
   });
-
-  // Notes removed from History stay in HackMD's history, so they are hidden here.
-  const historyDismissals = useHistoryDismissals(settings?.hackmdAccounts?.activeAccountId);
-  const notesData = useMemo(() => (
-    scope.type === 'history' && fetchedNotesData?.data
-      ? { ...fetchedNotesData, data: withoutDismissedHistory(fetchedNotesData.data, historyDismissals) }
-      : fetchedNotesData
-  ), [fetchedNotesData, historyDismissals, scope.type]);
 
   const {
     data: foldersData,
@@ -116,7 +105,7 @@ export function useElectronHackmdQueries({
 
       return runHackmdRequest(api.hackmd, signal, api.hackmd.listFolders, []);
     },
-    enabled: !!api && hasToken && remoteScope && scope.type !== 'history',
+    enabled: !!api && hasToken && remoteScope,
     refetchOnWindowFocus: true,
   });
 
@@ -138,7 +127,7 @@ export function useElectronHackmdQueries({
 
       return runHackmdRequest(api.hackmd, signal, api.hackmd.getFolderOrder, []);
     },
-    enabled: !!api && hasToken && remoteScope && scope.type !== 'history',
+    enabled: !!api && hasToken && remoteScope,
     refetchOnWindowFocus: true,
   });
 
