@@ -12,13 +12,13 @@ vi.mock('@/components/ui/toast', () => ({ toast: { error: toastError } }));
 
 function note(overrides: Partial<NoteSummary>): NoteSummary {
   return {
-    id: 'note-1', shortId: 'note-1', title: 'Note', permalink: null, userPath: null, teamPath: null, ...overrides,
+    id: 'note-1', shortId: 'note-1', title: 'Note', permalink: null, userPath: null, workspace: null, ...overrides,
   } as NoteSummary;
 }
 
 function vaultNote(relativePath: string) {
   return {
-    ...note({ id: relativePath, shortId: relativePath, title: relativePath, teamPath: LOCAL_VAULT_TEAM_PATH }),
+    ...note({ id: relativePath, shortId: relativePath, title: relativePath, workspace: LOCAL_VAULT_TEAM_PATH }),
     localVaultId: 'vault-1',
     localRelativePath: relativePath,
   } as unknown as DocumentSummary;

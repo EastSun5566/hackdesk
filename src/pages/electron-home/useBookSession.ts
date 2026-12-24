@@ -4,6 +4,7 @@ import { parseBook, type Book } from '@/lib/book';
 import { getHackDeskAPI, type DocumentSummary } from '@/lib/electron-api';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { getHackmdNoteUrl } from '@/lib/electron-note-links';
+import type { NoteIdentity } from '@/core/documents/document-key';
 
 import { getLocalImageContext, LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { getNoteLinkSource, openNoteLink, toRecentNote, type OpenNoteTarget } from './useNoteLinkOpener';
@@ -27,7 +28,7 @@ export type BookSession = {
    */
   positionOf: (document: DocumentSummary | undefined, tabId: string | null | undefined) => BookPosition | null;
   /** As positionOf, for a note known only by ID (a tab's). */
-  positionOfNote: (note: { id: string; teamPath: string | null }, tabId: string | null | undefined) => BookPosition | null;
+  positionOfNote: (note: NoteIdentity, tabId: string | null | undefined) => BookPosition | null;
   /** The tab the book is read in, while a book is open. */
   tabId: string | null;
 };
@@ -49,7 +50,7 @@ function noteKey(note: { noteId: string; teamPath: string | null; vaultId?: stri
 }
 
 function documentKey(document: DocumentSummary) {
-  return noteKey({ noteId: document.id, teamPath: document.teamPath, vaultId: getLocalImageContext(document)?.vaultId });
+  return noteKey({ noteId: document.id, teamPath: document.workspace, vaultId: getLocalImageContext(document)?.vaultId });
 }
 
 const recentNoteKey = (note: ElectronRecentNote) => noteKey(note);
@@ -66,7 +67,7 @@ function sameOccurrence(previous: Book, index: number, next: Book) {
 
 /** A chapter link as a full address: HackMD books use links relative to hackmd.io, vault books relative paths. */
 export function chapterTarget(book: DocumentSummary, target: string) {
-  if (book.teamPath === LOCAL_VAULT_TEAM_PATH || /^[a-z][a-z0-9+.-]*:/i.test(target)) return target;
+  if (book.workspace === LOCAL_VAULT_TEAM_PATH || /^[a-z][a-z0-9+.-]*:/i.test(target)) return target;
   return new URL(target, getHackmdNoteUrl(book)).toString();
 }
 
@@ -189,7 +190,7 @@ export function useBookSession({ document, activeTabId, tabs, openNoteTarget, op
     const vaultId = getLocalImageContext(book)?.vaultId;
     openNoteTarget(vaultId
       ? { vaultId, noteId: book.id, teamPath: LOCAL_VAULT_TEAM_PATH, title: book.title, shortId: book.id, lastOpenedAtMillis: Date.now() }
-      : { noteId: book.id, teamPath: book.teamPath, title: book.title, shortId: book.shortId, lastOpenedAtMillis: Date.now() },
+      : { noteId: book.id, teamPath: book.workspace, title: book.title, shortId: book.shortId, lastOpenedAtMillis: Date.now() },
     { inPlace: state.tabId ? { tabId: state.tabId } : true });
   }, [openNoteTarget, state]);
 
@@ -203,10 +204,10 @@ export function useBookSession({ document, activeTabId, tabs, openNoteTarget, op
     return chapterIndex >= 0 ? { isBook: false, chapterIndex } : null;
   }, [state]);
 
-  const positionOfNote = useCallback((note: { id: string; teamPath: string | null }, tabId: string | null | undefined): BookPosition | null => {
+  const positionOfNote = useCallback((note: NoteIdentity, tabId: string | null | undefined): BookPosition | null => {
     if (!state || !tabId || tabId !== state.tabId) return null;
     // Tabs carry no vault ID; a tab's notes all come from the open vault, so the ID and team suffice.
-    const key = withoutVault(noteKey({ noteId: note.id, teamPath: note.teamPath, vaultId: '' }));
+    const key = withoutVault(noteKey({ noteId: note.id, teamPath: note.workspace, vaultId: '' }));
     if (key === withoutVault(documentKey(state.document))) return { isBook: true, chapterIndex: null };
     const keys = state.chapterNotes.map(known => (known ? withoutVault(known) : null));
     const chapterIndex = state.lastChapter !== null && keys[state.lastChapter] === key ? state.lastChapter : keys.indexOf(key);

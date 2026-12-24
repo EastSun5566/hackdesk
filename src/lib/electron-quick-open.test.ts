@@ -23,7 +23,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     publishLink: input.publishLink ?? '',
     shortId: input.shortId ?? input.id,
     permalink: input.permalink ?? null,
-    teamPath: input.teamPath ?? null,
+    workspace: input.workspace ?? null,
     userPath: input.userPath ?? null,
     publishType: input.publishType ?? 'edit',
     readPermission: input.readPermission ?? 'owner',

@@ -44,7 +44,7 @@ function documentSummary(overrides: Partial<DocumentSummary> = {}): DocumentSumm
     shortId: 'note-1',
     tags: ['old'],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Hello',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,
@@ -157,7 +157,7 @@ describe('NoteDetails', () => {
     const { container } = renderNoteDetails({
       content: 'Single',
       document: {
-        ...documentSummary({ teamPath: LOCAL_VAULT_TEAM_PATH }),
+        ...documentSummary({ workspace: LOCAL_VAULT_TEAM_PATH }),
         localVaultId: 'vault-1',
         localRelativePath: 'Notes/note 1.md',
       } as DocumentSummary,

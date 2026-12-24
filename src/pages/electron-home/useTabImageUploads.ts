@@ -49,7 +49,7 @@ export function useTabImageUploads(options: TabImageUploadOptions) {
       const document = getTabDocument(tab);
       if (!document) throw new Error('Save the draft before attaching images.');
       if (file.size > MAX_IMAGE_BYTES) throw new Error('Images cannot exceed 25 MiB.');
-      if (document.teamPath !== LOCAL_VAULT_TEAM_PATH) {
+      if (document.workspace !== LOCAL_VAULT_TEAM_PATH) {
         controller = new AbortController();
         const controllers = pending.current.get(requestKey) ?? new Set<AbortController>();
         controllers.add(controller);

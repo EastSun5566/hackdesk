@@ -125,13 +125,13 @@ export function useElectronHackmdQueries({
 
   const documentQueryResults = useQueries({
     queries: selectedDocumentNotes.map((note) => ({
-      queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+      queryKey: ['electron', 'hackmd', 'note', note.workspace ?? null, note.id],
       queryFn: ({ signal }) => {
         if (!api) {
           throw new Error('Electron API is unavailable.');
         }
 
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.getNote, [note.id, note.teamPath]);
+        return runHackmdRequest(api.hackmd, signal, api.hackmd.getNote, [note.id, note.workspace]);
       },
       enabled: !!api && hasToken && !!note,
     })),
@@ -170,7 +170,7 @@ export function useElectronHackmdQueries({
       return Promise.reject(new Error('Electron API is unavailable.'));
     }
 
-    return api.hackmd.getNote(note.id, note.teamPath);
+    return api.hackmd.getNote(note.id, note.workspace);
   }, [api, documentQueriesByKey]);
   const refetchSelectedDocument = useCallback(() => {
     if (!selectedNote) {
@@ -189,7 +189,7 @@ export function useElectronHackmdQueries({
 
   // The cache as it is now, which can be ahead of documentsByKey until the next render.
   const readLatestDocument = useCallback((note: NoteIdentity) => (
-    queryClient.getQueryData<RepositoryValue<DocumentSummary>>(['electron', 'hackmd', 'note', note.teamPath ?? null, note.id])
+    queryClient.getQueryData<RepositoryValue<DocumentSummary>>(['electron', 'hackmd', 'note', note.workspace ?? null, note.id])
   ), [queryClient]);
 
   const documentQueries = useMemo(() => ({

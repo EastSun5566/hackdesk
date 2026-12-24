@@ -16,7 +16,7 @@ import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { toSavedInWorkspace } from './useUnsavedNotes';
 import { finishMove } from './workspace-storage';
 
-const note = { id: 'n1', title: 'Note', teamPath: null, content: 'Saved', tags: [], updatedAtMillis: 1 } as unknown as NoteSummary;
+const note = { id: 'n1', title: 'Note', workspace: null, content: 'Saved', tags: [], updatedAtMillis: 1 } as unknown as NoteSummary;
 const base = { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' };
 const key = (scopeKey: string, draftKey = 'note:personal:n1') => JSON.stringify([scopeKey, draftKey]);
 
@@ -95,7 +95,7 @@ describe('unsaved notes shared with other windows', () => {
     expect(page.workspace.state.drafts['note:personal:n1'].content).toBe('Saved there!');
     page.other({ type: 'discard', id: 'a', replicaId: 'r', version: 1 });
     expect(page.workspace.state.drafts).toEqual({});
-    expect(page.onDiscardedElsewhere.mock.calls).toEqual([[{ id: 'n1', teamPath: null }, 'Saved there!']]);
+    expect(page.onDiscardedElsewhere.mock.calls).toEqual([[{ id: 'n1', workspace: null }, 'Saved there!']]);
   });
 
   it('takes in what was saved, whichever window asked for it', () => {
@@ -106,7 +106,7 @@ describe('unsaved notes shared with other windows', () => {
     expect(page.workspace.state.drafts).toEqual({});
     expect(page.workspace.activeTab).toMatchObject({ noteId: 'n1', updatedAtMillis: 2 });
     expect(page.onSaved.mock.calls).toEqual([[{
-      scopeKey: 'home', identity: { id: 'n1', teamPath: null }, submittedDraft: { title: 'Note', content: 'New' },
+      scopeKey: 'home', identity: { id: 'n1', workspace: null }, submittedDraft: { title: 'Note', content: 'New' },
       note: { ...note, content: 'New', updatedAtMillis: 2 },
     }]]);
     expect(page.unsaved()).toEqual([]);
@@ -138,7 +138,7 @@ describe('unsaved notes shared with other windows', () => {
     const vaultKey = key('home', `note:${LOCAL_VAULT_TEAM_PATH}:n1`);
     expect(toSavedInWorkspace({
       key: vaultKey, nextKey: vaultKey, title: 'Note', text: 'New', details: { title: 'Note' }, note: { kind: 'vault', document, snapshot },
-    })).toMatchObject({ snapshot, identity: { id: 'n1', teamPath: LOCAL_VAULT_TEAM_PATH }, note: { localVaultId: 'vault', localRevision: document.revision } });
+    })).toMatchObject({ snapshot, identity: { id: 'n1', workspace: LOCAL_VAULT_TEAM_PATH }, note: { localVaultId: 'vault', localRevision: document.revision } });
   });
 
   it('keeps the drafts from before HackDesk is set up, and moves them to the first workspace', () => {
@@ -356,7 +356,7 @@ describe('unsaved notes shared with other windows', () => {
 
 describe('saving from a window', () => {
   const saveKey = key('home');
-  const target = { scheme: 'hackmd', note: { id: 'n1', teamPath: null } } as const;
+  const target = { scheme: 'hackmd', note: { id: 'n1', workspace: null } } as const;
   const draft = { ...base, content: 'Mine' };
 
   function setup() {

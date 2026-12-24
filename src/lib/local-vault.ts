@@ -32,7 +32,7 @@ export type LocalVaultSkippedFile = {
   reason: string;
 };
 
-/** The `teamPath` of a note in a Local Vault, which has no team. */
+/** The `workspace` of a note in a Local Vault: its folder is found by the note's id. */
 export const LOCAL_VAULT_TEAM_PATH = '__hackdesk_local_vault__';
 
 /** The path in a Local Vault folder's id, or null for any other id. */

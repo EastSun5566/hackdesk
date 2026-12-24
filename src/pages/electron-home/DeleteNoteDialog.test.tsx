@@ -22,7 +22,7 @@ function createNote(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Project Plan',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,
@@ -77,7 +77,7 @@ describe('DeleteNoteDialog', () => {
   });
 
   it('says team notes cannot be undone', () => {
-    renderDeleteNoteDialog({ note: createNote({ teamPath: 'engineering' }) });
+    renderDeleteNoteDialog({ note: createNote({ workspace: 'engineering' }) });
 
     const dialog = screen.getByRole('alertdialog', { name: 'Delete Note' });
     expect(within(dialog).getByText(/Deletes the HackMD note.*cannot undo this in HackDesk/i)).toBeVisible();
@@ -89,7 +89,7 @@ describe('DeleteNoteDialog', () => {
         id: 'local-note:Projects/plan.md',
         publishLink: 'file:///Projects/plan.md',
         shortId: 'local-note-1',
-        teamPath: LOCAL_VAULT_TEAM_PATH,
+        workspace: LOCAL_VAULT_TEAM_PATH,
       }),
     });
 

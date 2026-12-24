@@ -49,11 +49,11 @@ function createApi(responses: Record<string, unknown> = {}) {
 
 describe('getNoteOperations', () => {
   it('keeps a Local Vault note on disk whatever workspace is shown', async () => {
-    expect(getNotePlace(scopes.team, localNote)).toEqual({ scheme: 'vault', note: { id: 'local-1', teamPath: localNote.teamPath } });
-    expect(getNotePlace(scopes.personal, { id: 'a', teamPath: 'team-a' })).toEqual({ scheme: 'hackmd', note: { id: 'a', teamPath: 'team-a' } });
+    expect(getNotePlace(scopes.team, localNote)).toEqual({ scheme: 'vault', note: { id: 'local-1', workspace: localNote.workspace } });
+    expect(getNotePlace(scopes.personal, { id: 'a', workspace: 'team-a' })).toEqual({ scheme: 'hackmd', note: { id: 'a', workspace: 'team-a' } });
     expect(isLocalVaultNote(scopes.team, localNote)).toBe(true);
-    expect(isLocalVaultNote(scopes.team, { teamPath: 'team-a' })).toBe(false);
-    expect(isLocalVaultNote(scopes.local, { teamPath: null })).toBe(true);
+    expect(isLocalVaultNote(scopes.team, { workspace: 'team-a' })).toBe(false);
+    expect(isLocalVaultNote(scopes.local, { workspace: null })).toBe(true);
 
     const { api, calls } = createApi({ 'localVault.importAttachment': { attachment: { link: 'image.png' }, snapshot } });
     const cacheSnapshot = vi.fn();
@@ -64,14 +64,14 @@ describe('getNoteOperations', () => {
 
   it('offers Undo only for personal HackMD notes, which go to a trash they can come back from', () => {
     const { api } = createApi();
-    const restores = (scope: WorkspaceScope, note: { teamPath: string | null }) => (
+    const restores = (scope: WorkspaceScope, note: { workspace: string | null }) => (
       getNoteOperations(api, scope, note, vi.fn()).restoresFromTrash
     );
-    expect(restores(scopes.personal, { teamPath: null })).toBe(true);
-    expect(restores(scopes.personal, { teamPath: null })).toBe(true);
-    expect(restores(scopes.personal, { teamPath: 'team-a' })).toBe(false);
+    expect(restores(scopes.personal, { workspace: null })).toBe(true);
+    expect(restores(scopes.personal, { workspace: null })).toBe(true);
+    expect(restores(scopes.personal, { workspace: 'team-a' })).toBe(false);
     expect(restores(scopes.personal, localNote)).toBe(false);
-    expect(restores(scopes.local, { teamPath: null })).toBe(false);
+    expect(restores(scopes.local, { workspace: null })).toBe(false);
   });
 
   it('does not write a local note when its title did not change', async () => {
@@ -96,7 +96,7 @@ describe('getWorkspaceCapabilities', () => {
 describe('getWorkspaceOperations', () => {
   it('fails a duplicate when HackMD cannot read the original', async () => {
     const { api, calls } = createApi({ 'hackmd.getNote': { source: 'error', error: 'Note not found.' } });
-    const note = { id: 'note-1', teamPath: 'team-a' } as DocumentSummary;
+    const note = { id: 'note-1', workspace: 'team-a' } as DocumentSummary;
     await expect(getWorkspaceOperations(api, scopes.team, 'vault-1', vi.fn()).duplicateNote(note)).rejects.toThrow('Note not found.');
     expect(calls).toEqual(['hackmd.getNote']);
   });
@@ -112,7 +112,7 @@ describe('getWorkspaceOperations', () => {
   });
 
   it('creates notes in the team the workspace shows, not the note it copies', async () => {
-    const source = { id: 'note-1', teamPath: null } as DocumentSummary;
+    const source = { id: 'note-1', workspace: null } as DocumentSummary;
     const { api } = createApi({
       'hackmd.getNote': { source: 'remote', data: { title: 'A', content: '', description: '', tags: [], folderPaths: [] } },
     });

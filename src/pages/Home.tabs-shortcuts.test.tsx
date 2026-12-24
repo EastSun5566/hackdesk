@@ -740,7 +740,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     });
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'deleteNote', { id: 'note-1', teamPath: null }));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'deleteNote', { id: 'note-1', workspace: null }));
     await waitFor(() => expect(screen.queryByRole('tab', { name: /^Test note(?:, .+)?$/ })).not.toBeInTheDocument());
   });
 });

@@ -37,7 +37,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
-    teamPath: input.teamPath ?? null,
+    workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
     userPath: null,
@@ -137,7 +137,7 @@ describe('WorkbenchPicker', () => {
   });
 
   it('labels local recent and search results without exposing the internal team marker', () => {
-    const localNote = note({ id: 'local-1', title: 'Local plan', teamPath: LOCAL_VAULT_TEAM_PATH });
+    const localNote = note({ id: 'local-1', title: 'Local plan', workspace: LOCAL_VAULT_TEAM_PATH });
     const recent = { lastOpenedAtMillis: 500, noteId: localNote.id, shortId: localNote.shortId, teamPath: LOCAL_VAULT_TEAM_PATH, vaultId: 'vault-1', title: localNote.title };
     const props = renderPicker({
       scope: { type: 'local', label: 'Local Vault' },

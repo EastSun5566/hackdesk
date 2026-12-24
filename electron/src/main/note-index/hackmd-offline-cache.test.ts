@@ -31,6 +31,45 @@ function restart(store: ReturnType<typeof openNoteStore>, fetcher: typeof fetch)
 }
 
 describe('HackMD offline cache', () => {
+  it('reads what earlier versions left on disk, and leaves it the way they read it', async () => {
+    const store = openNoteStore(':memory:');
+    // HackMD's own name for the workspace, in its answers and on disk.
+    const stored = { ...note('t1', ''), shortId: 's1', permalink: 'plan', userPath: null, teamPath: 'atlas' };
+    store.putResponse('team:atlas:notes', [stored]);
+    store.putResponse('history:20', [stored]);
+    store.putNote({ source: 'hackmd', workspace: 'atlas', noteId: 't1', title: 'Title t1', content: 'Old text', revision: null, meta: JSON.stringify(stored) });
+
+    const api = fakeHackmd({
+      'GET /teams/atlas/notes': [stored],
+      'GET /history': [stored],
+      'GET /teams/atlas/notes/t1': { ...stored, content: 'New text' },
+    });
+    api.state.online = false;
+    const offline = restart(store, api.fetcher).service;
+    for (const value of [await offline.listTeamNotes('atlas'), await offline.listHistory(20)]) {
+      expect(value).toMatchObject({ source: 'error', data: [{ id: 't1', workspace: 'atlas' }] });
+      expect((value.data as object[])[0]).not.toHaveProperty('teamPath');
+    }
+    expect(await offline.getNote('t1', 'atlas')).toMatchObject({ source: 'error', data: { id: 't1', workspace: 'atlas', content: 'Old text' } });
+
+    api.state.online = true;
+    const online = restart(store, api.fetcher).service;
+    await online.listTeamNotes('atlas');
+    await online.listHistory(20);
+    await online.getNote('t1', 'atlas');
+    const written = [
+      (store.getResponse('team:atlas:notes') as object[])[0]!,
+      (store.getResponse('history:20') as object[])[0]!,
+      JSON.parse(store.getNote('hackmd', 'atlas', 't1')!.meta!) as object,
+    ];
+    for (const onDisk of written) {
+      expect(onDisk).toMatchObject({ id: 't1', teamPath: 'atlas' });
+      expect(onDisk).not.toHaveProperty('workspace');
+    }
+    expect(store.getNote('hackmd', 'atlas', 't1')?.content).toBe('New text');
+    expect(store.findHackmdNote({ kind: 'named', owner: 'atlas', slug: 'plan' })).toMatchObject({ noteId: 't1', teamPath: 'atlas' });
+  });
+
   it('serves opened notes and lists after a restart without a connection', async () => {
     const store = openNoteStore(':memory:');
     const api = fakeHackmd({

@@ -38,7 +38,7 @@ export function toSavedInWorkspace({ key, nextKey, title, text, note: saved }: S
   const submittedDraft = { title, content: text };
   return {
     scopeKey, note, submittedDraft, ...(snapshot ? { snapshot } : {}),
-    ...(key === nextKey ? { identity: { id: note.id, teamPath: note.teamPath } } : { draftId: draftKey.slice('draft:'.length) }),
+    ...(key === nextKey ? { identity: { id: note.id, workspace: note.workspace } } : { draftId: draftKey.slice('draft:'.length) }),
   };
 }
 

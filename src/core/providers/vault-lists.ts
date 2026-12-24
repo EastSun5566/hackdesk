@@ -66,7 +66,7 @@ export function toNoteSummary(note: LocalNoteSummary, snapshot: LocalVaultSnapsh
     publishLink: '',
     shortId: note.relativePath,
     permalink: null,
-    teamPath: LOCAL_VAULT_TEAM_PATH,
+    workspace: LOCAL_VAULT_TEAM_PATH,
     userPath: null,
     publishType: 'view',
     readPermission: 'owner',

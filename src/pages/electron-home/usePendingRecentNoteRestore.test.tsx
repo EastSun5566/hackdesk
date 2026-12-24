@@ -30,7 +30,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: input.teamPath ?? null,
+    workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
     userPath: null,
@@ -110,7 +110,7 @@ describe('usePendingRecentNoteRestore', () => {
       removeRecentNoteEntry: vi.fn(),
       revealNoteEntry,
       scope: { type: 'personal', label: 'My Workspace' },
-      tree: buildHackmdFolderTree([note({ id: 'team-note', title: 'Team note', teamPath: 'team-one' })]),
+      tree: buildHackmdFolderTree([note({ id: 'team-note', title: 'Team note', workspace: 'team-one' })]),
     }));
 
     act(() => {
@@ -126,7 +126,7 @@ describe('usePendingRecentNoteRestore', () => {
     const loadedTree = buildHackmdFolderTree([note({
       id: 'local-note',
       title: 'Local note',
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      workspace: LOCAL_VAULT_TEAM_PATH,
     })]);
     const revealNoteEntry = vi.fn(async () => true);
     const removeRecentNoteEntry = vi.fn();
@@ -159,7 +159,7 @@ describe('usePendingRecentNoteRestore', () => {
     const loadedTree = buildHackmdFolderTree([note({
       id: 'local-note',
       title: 'Local note',
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      workspace: LOCAL_VAULT_TEAM_PATH,
     })]);
     const revealNoteEntry = vi.fn(async () => true);
     const removeRecentNoteEntry = vi.fn();

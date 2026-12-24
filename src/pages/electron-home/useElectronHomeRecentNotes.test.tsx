@@ -23,7 +23,7 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: input.tagsUpdatedAtMillis ?? null,
-    teamPath: input.teamPath ?? null,
+    workspace: input.workspace ?? null,
     title: input.title,
     titleUpdatedAtMillis: input.titleUpdatedAtMillis ?? null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -42,7 +42,7 @@ describe('useElectronHomeRecentNotes', () => {
       useElectronHomeRecentNotes(window.localStorage, 'vault-a', accountId)
     ), { initialProps: { accountId: 'acct-a' } });
     act(() => result.current.trackRecentNote(note({ id: 'mine', title: 'Mine' })));
-    act(() => result.current.trackRecentNote(note({ id: 'local', title: 'Local', teamPath: LOCAL_VAULT_TEAM_PATH })));
+    act(() => result.current.trackRecentNote(note({ id: 'local', title: 'Local', workspace: LOCAL_VAULT_TEAM_PATH })));
 
     rerender({ accountId: 'acct-b' });
     expect(result.current.recentNotes.map((recent) => recent.noteId)).toEqual(['local']);
@@ -71,8 +71,8 @@ describe('useElectronHomeRecentNotes', () => {
     const { result } = renderHook(() => useElectronHomeRecentNotes());
 
     act(() => {
-      result.current.trackRecentNote(note({ id: 'note-a', title: 'Alpha', teamPath: 'team-a' }));
-      result.current.trackRecentNote(note({ id: 'note-a', title: 'Renamed Alpha', teamPath: 'team-a' }));
+      result.current.trackRecentNote(note({ id: 'note-a', title: 'Alpha', workspace: 'team-a' }));
+      result.current.trackRecentNote(note({ id: 'note-a', title: 'Renamed Alpha', workspace: 'team-a' }));
     });
 
     expect(result.current.recentNotes).toHaveLength(1);
@@ -98,7 +98,7 @@ describe('useElectronHomeRecentNotes', () => {
     ];
     localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(records));
     const { result } = renderHook(() => useElectronHomeRecentNotes(localStorage, 'A'));
-    const moved = { ...note({ id: 'note', title: 'Moved', shortId: 'Folder/Moved.md', teamPath: LOCAL_VAULT_TEAM_PATH }), localVaultId: 'A' };
+    const moved = { ...note({ id: 'note', title: 'Moved', shortId: 'Folder/Moved.md', workspace: LOCAL_VAULT_TEAM_PATH }), localVaultId: 'A' };
     act(() => result.current.syncLocalRecentNotes([moved, { ...moved, id: 'new' }]));
     expect(readRecentNotes(localStorage)).toEqual([
       { ...records[0], title: 'Moved', shortId: 'Folder/Moved.md' }, records[1], records[2],
@@ -111,15 +111,15 @@ describe('useElectronHomeRecentNotes', () => {
   it('keeps matching IDs from different vaults separate, hides unknown entries and preserves other vault records', () => {
     localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify([{ noteId: 'unknown', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'Unknown', shortId: 'unknown', lastOpenedAtMillis: 0 }]));
     const { result, rerender } = renderHook((vaultId: string | null) => useElectronHomeRecentNotes(localStorage, vaultId), { initialProps: 'A' as string | null });
-    act(() => { result.current.trackRecentNote(note({ id: 'same-id', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'A note' })); });
+    act(() => { result.current.trackRecentNote(note({ id: 'same-id', workspace: LOCAL_VAULT_TEAM_PATH, title: 'A note' })); });
     rerender('B');
     expect(result.current.recentNotes).toEqual([]);
-    act(() => { result.current.trackRecentNote(note({ id: 'same-id', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'B note' })); });
+    act(() => { result.current.trackRecentNote(note({ id: 'same-id', workspace: LOCAL_VAULT_TEAM_PATH, title: 'B note' })); });
     expect(result.current.recentNotes).toEqual([expect.objectContaining({ vaultId: 'B', title: 'B note' })]);
     act(() => { result.current.removeRecentNoteEntry('same-id', LOCAL_VAULT_TEAM_PATH); });
     expect(readRecentNotes(localStorage)).toEqual(expect.arrayContaining([expect.objectContaining({ vaultId: 'A' }), expect.objectContaining({ noteId: 'unknown' })]));
     act(() => {
-      for (let i = 0; i < 14; i++) result.current.trackRecentNote(note({ id: `B-${i}`, teamPath: LOCAL_VAULT_TEAM_PATH, title: `B ${i}` }));
+      for (let i = 0; i < 14; i++) result.current.trackRecentNote(note({ id: `B-${i}`, workspace: LOCAL_VAULT_TEAM_PATH, title: `B ${i}` }));
     });
     rerender('A');
     expect(result.current.recentNotes).toEqual([expect.objectContaining({ vaultId: 'A', title: 'A note' })]);

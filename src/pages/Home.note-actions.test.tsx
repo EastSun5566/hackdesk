@@ -47,7 +47,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: null }, 'folder-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: null }, 'folder-1'));
   });
 
   it('moves a personal note to root from the note context menu', async () => {
@@ -74,7 +74,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: null }, null));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: null }, null));
   });
 
   it('copies a HackMD link from the note context menu', async () => {
@@ -191,13 +191,13 @@ describe('Home note context menu actions', () => {
   it('moves a team note from the note context menu', async () => {
     const teamNote = {
       ...note,
-      teamPath: team.path,
+      workspace: team.path,
       userPath: null,
       folderPaths: [],
     };
     const movedDocument = {
       ...document,
-      teamPath: team.path,
+      workspace: team.path,
       userPath: null,
       folderPaths: [folder],
     };
@@ -238,19 +238,19 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: 'team-workspace' }, 'folder-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: 'team-workspace' }, 'folder-1'));
   });
 
   it('moves a team note to root from the note context menu', async () => {
     const teamNote = {
       ...note,
-      teamPath: team.path,
+      workspace: team.path,
       userPath: null,
       folderPaths: [folder],
     };
     const movedDocument = {
       ...document,
-      teamPath: team.path,
+      workspace: team.path,
       userPath: null,
       folderPaths: [],
     };
@@ -291,19 +291,19 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', teamPath: 'team-workspace' }, null));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { id: 'note-1', workspace: 'team-workspace' }, null));
   });
 
   it('duplicates a team note through the team create endpoint from the note context menu', async () => {
     const teamNote = {
       ...note,
-      teamPath: team.path,
+      workspace: team.path,
       userPath: null,
       folderPaths: [folder],
     };
     const teamDocument = {
       ...document,
-      teamPath: team.path,
+      workspace: team.path,
       userPath: null,
       folderPaths: [folder],
     };
@@ -366,7 +366,7 @@ describe('Home note context menu actions', () => {
       id: 'team-imported-note',
       title: 'Team Imported',
       shortId: 'team-imported-note',
-      teamPath: team.path,
+      workspace: team.path,
       userPath: null,
       content: '# Team Imported',
     };

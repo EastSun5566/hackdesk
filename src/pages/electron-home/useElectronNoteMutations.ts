@@ -155,10 +155,10 @@ function withSavedBase(draft: NoteDocumentDraft, note: DocumentSummary): NoteDoc
 }
 
 function getSaveTarget(scope: WorkspaceScope, note: DocumentSummary, { baseContent = note.content }: NoteDocumentDraft): SaveTarget {
-  if (isLocalVaultNote(scope, note)) return { scheme: 'vault', note: { id: note.id, teamPath: LOCAL_VAULT_TEAM_PATH } };
+  if (isLocalVaultNote(scope, note)) return { scheme: 'vault', note: { id: note.id, workspace: LOCAL_VAULT_TEAM_PATH } };
   return {
     scheme: 'hackmd',
-    note: { id: note.id, teamPath: note.teamPath ?? null },
+    note: { id: note.id, workspace: note.workspace ?? null },
     ...(note.etag && note.content === baseContent ? { revision: note.etag } : {}),
   };
 }
@@ -170,7 +170,7 @@ function upsertNoteInRepositoryValue(
   const data = current?.data ?? [];
   const nextData = [
     note,
-    ...data.filter((candidate) => candidate.id !== note.id || (candidate.teamPath ?? null) !== (note.teamPath ?? null)),
+    ...data.filter((candidate) => candidate.id !== note.id || (candidate.workspace ?? null) !== (note.workspace ?? null)),
   ];
 
   return {
@@ -215,7 +215,7 @@ function localDocumentFromSummary(
  * the open workspace, or null when the note was saved in one that isn't open here.
  */
 export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope | null, savedNote: NoteSummary, note: NoteIdentity) {
-  if (savedNote.teamPath === LOCAL_VAULT_TEAM_PATH || scope?.type === 'local') {
+  if (savedNote.workspace === LOCAL_VAULT_TEAM_PATH || scope?.type === 'local') {
     queryClient.setQueryData<LocalDocument | undefined>(
       getLocalVaultDocumentQueryKey(savedNote.id, (savedNote as LocalDocumentSummary).localVaultId),
       (current) => localDocumentFromSummary(current, savedNote as LocalDocumentSummary),
@@ -229,7 +229,7 @@ export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope |
     );
   }
   queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
-    ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+    ['electron', 'hackmd', 'note', note.workspace ?? null, note.id],
     (current) => repositoryDocumentValue(current, savedNote as DocumentSummary),
   );
   // HackMD may save a version with each write. Refresh only version views that are open.
@@ -253,7 +253,7 @@ function removeNoteFromRepositoryValue(
   return {
     ...current,
     data: current.data.filter((candidate) => (
-      candidate.id !== note.id || (candidate.teamPath ?? null) !== (note.teamPath ?? null)
+      candidate.id !== note.id || (candidate.workspace ?? null) !== (note.workspace ?? null)
     )),
   };
 }
@@ -309,7 +309,7 @@ export function useElectronNoteMutations({
     return api;
   };
   const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, localVaultId, cacheLocalVaultSnapshot);
-  const noteOperations = (note: Pick<NoteSummary, 'teamPath'>) => getNoteOperations(requireApi(), scope, note, cacheLocalVaultSnapshot);
+  const noteOperations = (note: Pick<NoteSummary, 'workspace'>) => getNoteOperations(requireApi(), scope, note, cacheLocalVaultSnapshot);
   const { listsFromSnapshot } = getWorkspaceCapabilities(scope);
 
   const clearHackmdQueryCache = useCallback(() => {
@@ -322,7 +322,7 @@ export function useElectronNoteMutations({
       (current) => upsertNoteInRepositoryValue(current, note),
     );
     queryClient.setQueryData(
-      ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+      ['electron', 'hackmd', 'note', note.workspace ?? null, note.id],
       { source: 'remote', data: note },
     );
   }, [queryClient, scope]);
@@ -424,7 +424,7 @@ export function useElectronNoteMutations({
       // Shows the newer version so it can be compared.
       const { latest } = result;
       queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
-        ['electron', 'hackmd', 'note', latest.teamPath ?? null, latest.id],
+        ['electron', 'hackmd', 'note', latest.workspace ?? null, latest.id],
         { source: 'remote', data: latest },
       );
       throw new Error(HACKMD_NOTE_CHANGED_MESSAGE);
@@ -507,7 +507,7 @@ export function useElectronNoteMutations({
     onSuccess: (_uploadedImage, { note }) => {
       if (!isLocalVaultNote(scope, note)) {
         void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+          queryKey: ['electron', 'hackmd', 'note', note.workspace ?? null, note.id],
         });
       }
     },

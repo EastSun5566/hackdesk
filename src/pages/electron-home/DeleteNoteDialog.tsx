@@ -35,7 +35,7 @@ export function DeleteNoteDialog({
           <AlertDialogDescription>
             {isFile
               ? 'Moves the Markdown file to the system trash.'
-              : note?.teamPath
+              : note?.workspace
                 ? 'Deletes the HackMD note. You cannot undo this in HackDesk. Local files stay unchanged.'
                 : 'Moves the note to HackMD trash. You can undo this right after deleting. Local files stay unchanged.'}
           </AlertDialogDescription>
@@ -44,7 +44,7 @@ export function DeleteNoteDialog({
           <div className="space-y-5">
             <div className="rounded border border-border-default bg-background-muted px-2.5 py-2 text-sm">
               <p className="truncate font-medium">{note.title || 'Untitled'}</p>
-              <p className="mt-1 text-xs text-text-subtle">{note.teamPath ? `@${note.teamPath}` : 'My Workspace'}</p>
+              <p className="mt-1 text-xs text-text-subtle">{note.workspace ? `@${note.workspace}` : 'My Workspace'}</p>
             </div>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={isDeleting}>

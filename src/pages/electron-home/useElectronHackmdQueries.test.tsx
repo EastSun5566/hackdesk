@@ -8,7 +8,7 @@ import type { FolderSummary, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { WorkspaceScope } from './types';
 import { useElectronHackmdQueries } from './useElectronHackmdQueries';
 
-const note = { id: 'note-1', teamPath: null };
+const note = { id: 'note-1', workspace: null };
 
 function renderQueries(providers: Partial<HackDeskElectronAPI['providers']> = {}, initialScope: WorkspaceScope = { type: 'personal', label: 'My Workspace' }) {
   const getNote = vi.fn(async () => ({ source: 'remote', data: { id: 'note-1', title: 'Alpha', content: '# Alpha' } }));

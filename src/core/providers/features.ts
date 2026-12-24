@@ -35,12 +35,12 @@ const NONE: readonly ProviderFeature[] = [];
 export const getFeatures = (scheme: string) => FEATURES[scheme] ?? NONE;
 
 type Workspace = { type: 'local' | 'personal' | 'team' };
-type Note = Pick<NoteIdentity, 'teamPath'>;
+type Note = Pick<NoteIdentity, 'workspace'>;
 
 export const getWorkspaceFeatures = ({ type }: Workspace) => getFeatures(type === 'local' ? 'vault' : 'hackmd');
 /** Of the place that keeps the note, whichever workspace is open. No note has no features. */
 export const getNoteFeatures = (note: Note | null | undefined) => (
-  note ? getFeatures(note.teamPath === LOCAL_VAULT_TEAM_PATH ? 'vault' : 'hackmd') : NONE
+  note ? getFeatures(note.workspace === LOCAL_VAULT_TEAM_PATH ? 'vault' : 'hackmd') : NONE
 );
 
 export const workspaceHas = (workspace: Workspace, feature: ProviderFeature) => getWorkspaceFeatures(workspace).includes(feature);

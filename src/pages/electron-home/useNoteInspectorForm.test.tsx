@@ -55,7 +55,7 @@ function documentSummary(overrides: Partial<DocumentSummary> = {}): DocumentSumm
     shortId: 'note-1',
     tags: ['old'],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Hello',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,

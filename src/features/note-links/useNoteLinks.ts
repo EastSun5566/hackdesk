@@ -17,18 +17,18 @@ import { noteEmbeds, type NoteEmbedCard } from './embed-cards';
 /** The other notes in this workspace, written as links from `document`. */
 export function getNoteLinkCandidates(document: DocumentSummary | undefined, notes: NoteSummary[]): NoteLinkCandidate[] {
   if (!document) return [];
-  if (document.teamPath === LOCAL_VAULT_TEAM_PATH) {
+  if (document.workspace === LOCAL_VAULT_TEAM_PATH) {
     const fromPath = getLocalImageContext(document)?.relativePath;
     if (!fromPath) return [];
     return notes
-      .filter(note => note.teamPath === LOCAL_VAULT_TEAM_PATH && note.id !== document.id)
+      .filter(note => note.workspace === LOCAL_VAULT_TEAM_PATH && note.id !== document.id)
       // A vault note's short ID is its path inside the vault.
       .map(note => ({ title: note.title, detail: note.shortId, link: relativeVaultLink(fromPath, note.shortId), embedRef: null }));
   }
   return notes
-    .filter(note => note.teamPath !== LOCAL_VAULT_TEAM_PATH && note.id !== document.id)
+    .filter(note => note.workspace !== LOCAL_VAULT_TEAM_PATH && note.id !== document.id)
     .map((note) => {
-      const embedRef = hackmdEmbedRef(note);
+      const embedRef = hackmdEmbedRef({ ...note, teamPath: note.workspace });
       return { title: note.title, detail: embedRef, link: getHackmdNoteUrl(note), embedRef };
     });
 }
@@ -88,7 +88,7 @@ export function useNoteLinks({ document, notes, openLink }: {
     titleForUrl: async url => (await latest.current.resolve(url, 'url'))?.title ?? null,
     tags: () => getWorkspaceTags(latest.current.notes),
     userName: () => {
-      if (latest.current.document?.teamPath === LOCAL_VAULT_TEAM_PATH) return null;
+      if (latest.current.document?.workspace === LOCAL_VAULT_TEAM_PATH) return null;
       const user = unwrapRepositoryValue(queryClient?.getQueryData<RepositoryValue<UserSummary>>(['electron', 'hackmd', 'current-user']));
       return user?.name || null;
     },

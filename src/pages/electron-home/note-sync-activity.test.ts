@@ -14,8 +14,8 @@ import {
   type SyncActivityState,
 } from './note-sync-activity';
 
-const a = noteSyncKey({ id: 'note-a', teamPath: null });
-const b = noteSyncKey({ id: 'note-b', teamPath: null });
+const a = noteSyncKey({ id: 'note-a', workspace: null });
+const b = noteSyncKey({ id: 'note-b', workspace: null });
 const failure = new Error('Simulated failure');
 
 const started = (key: string, requestId: number): SyncActivityEvent => ({ type: 'save_started', key, requestId });

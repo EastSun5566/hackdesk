@@ -425,7 +425,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
 
   const getTabsMatching = useCallback((note: NoteIdentity) => (
     Object.values(state.tabs).filter((tab) => noteIdentityMatches(
-      'noteId' in tab ? { id: tab.noteId, teamPath: tab.teamPath } : null,
+      'noteId' in tab ? { id: tab.noteId, workspace: tab.teamPath } : null,
       note,
     ))
   ), [state.tabs]);

@@ -99,7 +99,7 @@ describe('note index service', () => {
 
   it('resolves HackMD embeds from local data only, and only while HackMD notes are kept', async () => {
     const { index } = await service();
-    index.hackmdFallback.write('notes', [{ id: 'n2', shortId: 'plan2', permalink: 'plan', userPath: 'me', teamPath: null, title: 'Plan' }]);
+    index.hackmdFallback.write('notes', [{ id: 'n2', shortId: 'plan2', permalink: 'plan', userPath: 'me', workspace: null, title: 'Plan' }]);
     index.hackmdFallback.write('note:n1', { id: 'n1', shortId: 's1', title: 'Embedding', content: '{%hackmd @me/plan %}', etag: null });
     const from = { source: 'hackmd', teamPath: null, noteId: 'n1' } as const;
 

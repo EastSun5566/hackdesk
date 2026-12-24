@@ -83,7 +83,7 @@ describe('workspace backup failures', () => {
     const origin = result.current;
     rerender('B');
     const storage = failWrites();
-    const note = { id: 'made', shortId: 'made', title: 'Made', teamPath: null, updatedAtMillis: 2 } as NoteSummary;
+    const note = { id: 'made', shortId: 'made', title: 'Made', workspace: null, updatedAtMillis: 2 } as NoteSummary;
     expect(() => act(() => { origin.openNote(note); })).not.toThrow();
     expect(result.current.state.scopeKey).toBe('B');
     expect(result.current.backupFailed).toBe(true);
@@ -130,7 +130,7 @@ describe('workspace backup failures', () => {
   it('keeps recent notes in memory when they cannot be written', () => {
     const { result } = renderHook(() => useElectronHomeRecentNotes(localStorage, null));
     failWrites();
-    const note = { id: 'n1', title: 'Recent', shortId: 'n1', teamPath: null } as NoteSummary;
+    const note = { id: 'n1', title: 'Recent', shortId: 'n1', workspace: null } as NoteSummary;
     expect(() => act(() => { result.current.trackRecentNote(note); })).not.toThrow();
     expect(result.current.recentNotes.map((recent) => recent.noteId)).toEqual(['n1']);
     vi.restoreAllMocks();

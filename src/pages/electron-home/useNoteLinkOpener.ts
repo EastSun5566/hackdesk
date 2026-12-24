@@ -24,11 +24,11 @@ export type OpenNoteTargetOptions = { inPlace?: InPlaceTarget };
 /** What a link in `document` is resolved against; null for a draft that has no identity yet. */
 export function getNoteLinkSource(document: DocumentSummary | undefined): NoteLinkSource | null {
   if (!document?.id) return null;
-  if (document.teamPath === LOCAL_VAULT_TEAM_PATH) {
+  if (document.workspace === LOCAL_VAULT_TEAM_PATH) {
     const local = getLocalImageContext(document);
     return local ? { source: 'local', vaultId: local.vaultId, noteId: document.id } : null;
   }
-  return { source: 'hackmd', teamPath: document.teamPath, noteId: document.id };
+  return { source: 'hackmd', teamPath: document.workspace, noteId: document.id };
 }
 
 export function toRecentNote(target: NoteLinkTarget): ElectronRecentNote {
@@ -57,7 +57,7 @@ export async function openNoteLink({ target, kind = 'url', document, openNoteTar
   const api = getHackDeskAPI();
   const hackmd = kind === 'embed' || parseHackmdUrl(target) !== null;
   const relative = kind === 'url' && !hackmd && !hasScheme(target) && !target.startsWith('#');
-  if (relative && document && document.teamPath !== LOCAL_VAULT_TEAM_PATH) {
+  if (relative && document && document.workspace !== LOCAL_VAULT_TEAM_PATH) {
     // In a HackMD note, a relative link means what it means on hackmd.io.
     openExternal(new URL(target, getHackmdNoteUrl(document)).toString());
     return null;

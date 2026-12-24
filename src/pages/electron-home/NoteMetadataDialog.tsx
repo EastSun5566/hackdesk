@@ -49,7 +49,7 @@ export function NoteMetadataDialog(props: NoteMetadataDialogProps) {
 }
 
 function getLocationLabel(document: DocumentSummary) {
-  const workspace = document.teamPath ? `@${document.teamPath}` : 'My Workspace';
+  const workspace = document.workspace ? `@${document.workspace}` : 'My Workspace';
   if (!document.folderPaths.length) return workspace;
   return `${workspace} / ${document.folderPaths.map((folder) => folder.name).join(' / ')}`;
 }

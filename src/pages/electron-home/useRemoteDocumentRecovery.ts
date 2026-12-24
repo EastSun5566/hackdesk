@@ -39,7 +39,7 @@ export function useRemoteDocumentRecovery({
   const queryClient = useQueryClient();
 
   const reloadFromHackmd = useCallback((document: DocumentSummary) => {
-    const identity = { id: document.id, teamPath: document.teamPath ?? null };
+    const identity = { id: document.id, workspace: document.workspace ?? null };
     void (async () => {
       const { value, fromQuery } = getRefetchedRemoteDocument(await documentQueries.refetchByIdentity(identity));
       if (value?.source !== 'remote') {
@@ -47,7 +47,7 @@ export function useRemoteDocumentRecovery({
         throw new Error(`Could not load the latest note from HackMD, so your draft was kept.${reason}`);
       }
       if (!fromQuery) {
-        queryClient.setQueryData(['electron', 'hackmd', 'note', identity.teamPath, identity.id], value);
+        queryClient.setQueryData(['electron', 'hackmd', 'note', identity.workspace, identity.id], value);
       }
       for (const tab of getTabsMatching(identity)) {
         clearDraft(tab.tabId);

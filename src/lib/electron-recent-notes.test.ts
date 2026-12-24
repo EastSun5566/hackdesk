@@ -27,8 +27,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id'>): NoteSummar
     publishLink: `https://hackmd.io/${input.id}`,
     shortId: input.shortId ?? input.id,
     permalink: null,
-    teamPath: input.teamPath ?? null,
-    userPath: input.teamPath ? null : 'michael',
+    workspace: input.workspace ?? null,
+    userPath: input.workspace ? null : 'michael',
     publishType: 'edit',
     readPermission: 'guest',
     writePermission: 'owner',
@@ -59,17 +59,17 @@ describe('electron recent notes', () => {
   });
 
   it('stores notes in MRU order and matches personal/team scopes separately', () => {
-    const first = upsertRecentNote([], note({ id: 'note-1', title: 'Personal', teamPath: null }), 1000);
-    const second = upsertRecentNote(first, note({ id: 'note-1', title: 'Team', teamPath: 'team' }), 2000);
-    const third = upsertRecentNote(second, note({ id: 'note-2', title: '', shortId: '', teamPath: null }), 3000);
+    const first = upsertRecentNote([], note({ id: 'note-1', title: 'Personal', workspace: null }), 1000);
+    const second = upsertRecentNote(first, note({ id: 'note-1', title: 'Team', workspace: 'team' }), 2000);
+    const third = upsertRecentNote(second, note({ id: 'note-2', title: '', shortId: '', workspace: null }), 3000);
 
     expect(third.map((entry) => [entry.noteId, entry.teamPath, entry.title, entry.shortId])).toEqual([
       ['note-2', null, 'Untitled', 'note-2'],
       ['note-1', 'team', 'Team', 'note-1'],
       ['note-1', null, 'Personal', 'note-1'],
     ]);
-    expect(recentNoteMatches(note({ id: 'note-1', teamPath: 'team' }), third[1])).toBe(true);
-    expect(recentNoteMatches(note({ id: 'note-1', teamPath: null }), third[1])).toBe(false);
+    expect(recentNoteMatches(note({ id: 'note-1', workspace: 'team' }), third[1])).toBe(true);
+    expect(recentNoteMatches(note({ id: 'note-1', workspace: null }), third[1])).toBe(false);
   });
 
   it('reads, writes, and removes recent notes from storage', () => {

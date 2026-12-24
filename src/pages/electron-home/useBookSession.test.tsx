@@ -10,7 +10,7 @@ import { chapterTarget, useBookSession, type BookSession } from './useBookSessio
 
 function hackmdNote(overrides: Partial<DocumentSummary>): DocumentSummary {
   return {
-    id: 'note', shortId: 'note', title: 'Note', content: '', teamPath: null, userPath: 'me', permalink: null, publishType: 'edit',
+    id: 'note', shortId: 'note', title: 'Note', content: '', workspace: null, userPath: 'me', permalink: null, publishType: 'edit',
     description: '', tags: [], folderPaths: [], publishLink: '', readPermission: 'owner', writePermission: 'owner', lastChangeUser: null,
     createdAtMillis: null, updatedAtMillis: null, publishedAtMillis: null, tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null,
     ...overrides,
@@ -72,8 +72,8 @@ describe('useBookSession', () => {
     expect(result.current.positionOf(TOOLS, TAB)).toBeNull();
     // The same notes in any other tab are regular notes.
     expect(result.current.positionOf(BOOK, 'other-tab')).toBeNull();
-    expect(result.current.positionOfNote({ id: BOOK.id, teamPath: BOOK.teamPath }, 'other-tab')).toBeNull();
-    expect(result.current.positionOfNote({ id: BOOK.id, teamPath: BOOK.teamPath }, TAB)).toEqual({ isBook: true, chapterIndex: null });
+    expect(result.current.positionOfNote({ id: BOOK.id, workspace: BOOK.workspace }, 'other-tab')).toBeNull();
+    expect(result.current.positionOfNote({ id: BOOK.id, workspace: BOOK.workspace }, TAB)).toEqual({ isBook: true, chapterIndex: null });
   });
 
   it('learns a chapter when opening it asks HackMD, and sends new-tab links to the browser', async () => {
@@ -186,7 +186,7 @@ describe('useBookSession', () => {
   });
 
   it('reads vault book links as vault paths', () => {
-    const vaultBook = hackmdNote({ id: 'index.md', teamPath: LOCAL_VAULT_TEAM_PATH });
+    const vaultBook = hackmdNote({ id: 'index.md', workspace: LOCAL_VAULT_TEAM_PATH });
     expect(chapterTarget(vaultBook, './a.md')).toBe('./a.md');
     expect(chapterTarget(BOOK, '/tools-short')).toBe('https://hackmd.io/tools-short');
   });

@@ -22,7 +22,7 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'short-1',
     tags: ['old'],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Hello',
     titleUpdatedAtMillis: null,
     updatedAtMillis: Date.UTC(2026, 9, 12),

@@ -42,7 +42,7 @@ const note: NoteSummary = {
   publishLink: 'https://hackmd.io/s/note-1',
   shortId: 'note-1',
   permalink: null,
-  teamPath: null,
+  workspace: null,
   userPath: 'michael',
   publishType: 'edit',
   readPermission: 'guest',

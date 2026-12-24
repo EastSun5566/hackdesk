@@ -9,8 +9,8 @@ import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 
 /** A template's text: read from the vault, or from HackMD (its cached copy when offline). */
 export async function readTemplateContent(api: HackDeskElectronAPI, note: NoteSummary) {
-  if (note.teamPath === LOCAL_VAULT_TEAM_PATH) return (await api.localVault.readNote(note.id)).content;
-  const result = await api.hackmd.getNote(note.id, note.teamPath);
+  if (note.workspace === LOCAL_VAULT_TEAM_PATH) return (await api.localVault.readNote(note.id)).content;
+  const result = await api.hackmd.getNote(note.id, note.workspace);
   if (result.source === 'error' && !result.data) throw new Error(result.error);
   return result.data!.content;
 }

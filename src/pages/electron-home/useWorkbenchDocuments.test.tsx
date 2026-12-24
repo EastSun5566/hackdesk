@@ -40,7 +40,7 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'short-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Document title',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,
@@ -89,7 +89,7 @@ function failedSave(identity: NoteIdentity, error: unknown = new Error('Save fai
 function createOptions(overrides: Partial<WorkbenchDocumentsOptions> = {}): WorkbenchDocumentsOptions {
   const tab = createTab();
   const document = createDocument();
-  const identity: NoteIdentity = { id: tab.noteId, teamPath: tab.teamPath };
+  const identity: NoteIdentity = { id: tab.noteId, workspace: tab.teamPath };
 
   return {
     activeTab: tab,
@@ -107,7 +107,7 @@ function createOptions(overrides: Partial<WorkbenchDocumentsOptions> = {}): Work
 describe('useWorkbenchDocuments', () => {
   it('clears recovered drafts only when a completed fresh read matches both title and content', () => {
     const tab = createTab();
-    const key = getNoteIdentityKey({ id: tab.noteId, teamPath: tab.teamPath });
+    const key = getNoteIdentityKey({ id: tab.noteId, workspace: tab.teamPath });
     const clearDraft = vi.fn();
     const document = createDocument();
     const options = createOptions({
@@ -199,7 +199,7 @@ describe('useWorkbenchDocuments', () => {
 
   it('derives loading, cached, save failed, and saved sync states', () => {
     const tab = createTab();
-    const identity = { id: tab.noteId, teamPath: tab.teamPath };
+    const identity = { id: tab.noteId, workspace: tab.teamPath };
     const key = getNoteIdentityKey(identity);
     const { result, rerender } = renderHook((props: WorkbenchDocumentsOptions) => useWorkbenchDocuments(props), {
       initialProps: createOptions({
@@ -243,7 +243,7 @@ describe('useWorkbenchDocuments', () => {
   it('keeps the active editor mounted during background document refetches', () => {
     const tab = createTab();
     const pane = createPane(tab);
-    const identity = { id: tab.noteId, teamPath: tab.teamPath };
+    const identity = { id: tab.noteId, workspace: tab.teamPath };
     const key = getNoteIdentityKey(identity);
     const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
       documentQueriesByKey: new Map([[key, { isFetching: true, isLoading: false }]]),
@@ -274,7 +274,7 @@ describe('useWorkbenchDocuments', () => {
   it('builds pane view with active document and mutation flags', () => {
     const tab = createTab();
     const pane = createPane(tab);
-    const identity = { id: tab.noteId, teamPath: tab.teamPath };
+    const identity = { id: tab.noteId, workspace: tab.teamPath };
     const key = noteSyncKey(identity);
     const syncActivity = ([
       { type: 'save_started', key, requestId: 1 },
@@ -303,7 +303,7 @@ describe('useWorkbenchDocuments', () => {
   it('exposes disk changed recovery only for matching failed local saves', () => {
     const tab = createTab();
     const pane = createPane(tab);
-    const identity = { id: tab.noteId, teamPath: tab.teamPath };
+    const identity = { id: tab.noteId, workspace: tab.teamPath };
     const { result, rerender } = renderHook((props: WorkbenchDocumentsOptions) => useWorkbenchDocuments(props), {
       initialProps: createOptions({
         syncActivity: failedSave(identity, new Error('File changed on disk. Reload it or save a copy before writing.')),
@@ -328,7 +328,7 @@ describe('useWorkbenchDocuments', () => {
     const tab = createTab();
     const other = createTab({ noteId: 'note-2', tabId: 'tab-2' });
     const options = createOptions({
-      syncActivity: failedSave({ id: tab.noteId, teamPath: tab.teamPath }, new Error(HACKMD_NOTE_CHANGED_MESSAGE)),
+      syncActivity: failedSave({ id: tab.noteId, workspace: tab.teamPath }, new Error(HACKMD_NOTE_CHANGED_MESSAGE)),
       tabs: { [tab.tabId]: tab, [other.tabId]: other },
     });
     const { result } = renderHook(() => useWorkbenchDocuments(options));
@@ -346,11 +346,11 @@ describe('useWorkbenchDocuments', () => {
       teamPath: LOCAL_VAULT_TEAM_PATH,
     });
     const pane = createPane(tab);
-    const identity = { id: tab.noteId, teamPath: tab.teamPath };
+    const identity = { id: tab.noteId, workspace: tab.teamPath };
     const key = getNoteIdentityKey(identity);
     const document = createDocument({
       id: tab.noteId,
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      workspace: LOCAL_VAULT_TEAM_PATH,
     }) as DocumentSummary & { localRevision: LocalRevision };
     document.localRevision = baseRevision;
     const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
@@ -443,7 +443,7 @@ describe('useWorkbenchDocuments', () => {
 
   describe('unavailable original notes', () => {
     const tab = createTab({ teamPath: LOCAL_VAULT_TEAM_PATH });
-    const key = getNoteIdentityKey({ id: tab.noteId, teamPath: tab.teamPath });
+    const key = getNoteIdentityKey({ id: tab.noteId, workspace: tab.teamPath });
     const draft = { title: 'Edited title', content: 'Edited body', baseTitle: 'Document title', baseContent: 'Body' };
     const optionsWith = (result: RepositoryValue<DocumentSummary> | undefined, query = { isFetching: false, isLoading: false }) => createOptions({
       activeTab: tab,
@@ -458,7 +458,7 @@ describe('useWorkbenchDocuments', () => {
       ['remote missing note', HACKMD_NOTE_NOT_FOUND_MESSAGE],
     ])('treats %s as missing, ignores cached content and keeps the draft', (_, error) => {
       const clearDraft = vi.fn();
-      const document = createDocument({ teamPath: tab.teamPath });
+      const document = createDocument({ workspace: tab.teamPath });
       const options = { ...optionsWith({ source: 'error' as const, error: `Error invoking remote method: Error: ${error}`, data: document }), clearDraft };
       const { result } = renderHook(() => useWorkbenchDocuments(options));
       const view = result.current.getPaneView(createPane(tab));
@@ -474,7 +474,7 @@ describe('useWorkbenchDocuments', () => {
       expect(failed.result.current.getPaneView(createPane(tab)).unavailable).toEqual({
         kind: 'read_error', message: 'EACCES: permission denied', hasDraft: true, isRetrying: false,
       });
-      const cached = renderHook(() => useWorkbenchDocuments(optionsWith({ source: 'error' as const, error: 'offline', data: createDocument({ teamPath: tab.teamPath }) })));
+      const cached = renderHook(() => useWorkbenchDocuments(optionsWith({ source: 'error' as const, error: 'offline', data: createDocument({ workspace: tab.teamPath }) })));
       expect(cached.result.current.getPaneView(createPane(tab))).toMatchObject({ unavailable: null, document: { id: 'note-1' } });
     });
 
@@ -485,7 +485,7 @@ describe('useWorkbenchDocuments', () => {
 
     it('keeps independent drafts for two missing notes', () => {
       const second = createTab({ tabId: 'tab-2', noteId: 'note-2', teamPath: LOCAL_VAULT_TEAM_PATH });
-      const secondKey = getNoteIdentityKey({ id: second.noteId, teamPath: second.teamPath });
+      const secondKey = getNoteIdentityKey({ id: second.noteId, workspace: second.teamPath });
       const missing: RepositoryValue<DocumentSummary> = { source: 'error' as const, error: LOCAL_NOTE_NOT_FOUND_MESSAGE };
       const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
         activeTab: tab,

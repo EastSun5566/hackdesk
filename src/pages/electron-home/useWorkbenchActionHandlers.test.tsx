@@ -25,7 +25,7 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    workspace: null,
     title: 'Note',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,

@@ -4,6 +4,7 @@ import type { NoteProvider, WorkspaceMethod } from '@/core/providers/note-provid
 import type { PluginPermission } from '@/core/plugin-manifest';
 
 import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
+import type { HackmdNotePathInput } from './hackmd-path';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
@@ -174,7 +175,8 @@ export type NoteSummary = {
   publishLink: string;
   shortId: string;
   permalink: string | null;
-  teamPath: string | null;
+  /** The team's path on HackMD. Null is My Workspace. */
+  workspace: string | null;
   userPath: string | null;
   publishType: NotePublishType;
   readPermission: NotePermissionRole;
@@ -343,10 +345,7 @@ export type UploadNoteImageResult = {
   link: string;
 };
 
-export type OpenHackmdEditorInput = Pick<
-  NoteSummary,
-  'publishType' | 'shortId' | 'userPath' | 'teamPath' | 'permalink' | 'publishLink'
->;
+export type OpenHackmdEditorInput = HackmdNotePathInput;
 
 export type ConfirmDialogOptions = {
   title?: string;

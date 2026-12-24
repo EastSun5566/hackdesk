@@ -127,9 +127,9 @@ export function useDocumentCommands({
       return;
     }
 
-    const read = note.teamPath === LOCAL_VAULT_TEAM_PATH
+    const read = note.workspace === LOCAL_VAULT_TEAM_PATH
       ? api?.localVault.readNote(note.id).then((document) => document.content)
-      : api?.hackmd.getNote(note.id, note.teamPath ?? null).then((result) => {
+      : api?.hackmd.getNote(note.id, note.workspace ?? null).then((result) => {
         if (result.source === 'error') throw new Error(result.error);
         return result.data.content;
       });

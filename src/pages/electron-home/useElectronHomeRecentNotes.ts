@@ -28,12 +28,12 @@ export function useElectronHomeRecentNotes(storage: Storage = window.localStorag
 
   const trackRecentNote = useCallback((note: NoteSummary) => {
     const noteVaultId = (note as Partial<LocalNoteListSummary>).localVaultId;
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH && (!vaultId || (noteVaultId && noteVaultId !== vaultId))) return;
+    if (note.workspace === LOCAL_VAULT_TEAM_PATH && (!vaultId || (noteVaultId && noteVaultId !== vaultId))) return;
     // Opening a note removed from History is a new visit: it shows there again.
-    if (note.teamPath !== LOCAL_VAULT_TEAM_PATH) restoreToHistory(accountId, note.id);
+    if (note.workspace !== LOCAL_VAULT_TEAM_PATH) restoreToHistory(accountId, note.id);
     updateRecentNotes((current) => upsertRecentNote(current, {
       ...note,
-      localVaultId: note.teamPath === LOCAL_VAULT_TEAM_PATH ? vaultId ?? undefined : undefined,
+      localVaultId: note.workspace === LOCAL_VAULT_TEAM_PATH ? vaultId ?? undefined : undefined,
       accountId,
     }));
   }, [updateRecentNotes, vaultId, accountId]);
@@ -44,7 +44,7 @@ export function useElectronHomeRecentNotes(storage: Storage = window.localStorag
 
   const syncLocalRecentNotes = useCallback((notes: NoteSummary[]) => {
     if (!vaultId) return;
-    const byId = new Map(notes.filter((note) => note.teamPath === LOCAL_VAULT_TEAM_PATH
+    const byId = new Map(notes.filter((note) => note.workspace === LOCAL_VAULT_TEAM_PATH
       && (note as Partial<LocalNoteListSummary>).localVaultId === vaultId).map((note) => [note.id, note]));
     updateRecentNotes((current) => {
       let changed = false;

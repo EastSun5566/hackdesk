@@ -174,7 +174,7 @@ export type PaneHeaderPlacement = { topRow: boolean; leading: boolean; trailing:
 export type DocumentPaneView = {
   pane: NotePane;
   activeTab: OpenNoteTab | null;
-  selectedNote: Pick<NoteSummary, 'title'> & Partial<Pick<NoteSummary, 'id' | 'teamPath'>> | null;
+  selectedNote: Pick<NoteSummary, 'title'> & Partial<Pick<NoteSummary, 'id' | 'workspace'>> | null;
   document?: DocumentSummary;
   isBlank: boolean;
   isDraft: boolean;

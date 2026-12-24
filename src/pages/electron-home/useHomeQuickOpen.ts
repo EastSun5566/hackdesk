@@ -153,7 +153,7 @@ function linkedNoteSummary(entry: ElectronRecentNote): NoteSummary {
     publishLink: '',
     shortId: entry.shortId,
     permalink: null,
-    teamPath: entry.teamPath,
+    workspace: entry.teamPath,
     userPath: null,
     publishType: 'edit',
     readPermission: 'owner',

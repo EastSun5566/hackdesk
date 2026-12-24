@@ -8,7 +8,7 @@ import { readStoredWorkspace, storeWorkspace } from './note-workspace.test-utils
 
 const HISTORY = 'history@one';
 const HOME = 'personal@one';
-const note = (id: string, teamPath: string | null = null) => ({ id, title: id, teamPath, content: 'Saved', tags: [], updatedAtMillis: 1 }) as unknown as NoteSummary;
+const note = (id: string, workspace: string | null = null) => ({ id, title: id, workspace, content: 'Saved', tags: [], updatedAtMillis: 1 }) as unknown as NoteSummary;
 const open = (state: NoteWorkspaceState, ...notes: NoteSummary[]) => notes.reduce((current, next) => openNoteTab(current, next), state);
 const type = (state: NoteWorkspaceState, draftKey: string, content: string) => ({
   ...state, drafts: { ...state.drafts, [draftKey]: { title: 'T', content, baseTitle: 'T', baseContent: 'Saved' } },
