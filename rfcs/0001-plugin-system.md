@@ -159,6 +159,10 @@ draws nothing, and what it can't do, such as moving a note, isn't offered. The w
 which one it is. A provider lists what it has besides notes and folders, such as `history`, `versions` or `sharing`. The
 list is data, so the window needn't wait for the provider to run.
 
+The window asks the provider for each change, such as "move this folder here", and never sends a whole list it made. So
+a change someone else made meanwhile stays. Until the provider is done, the window shows the list it has with the change
+in it. A change that fails just stops showing.
+
 When notes or folders change, the main process tells every window: it sends the note as it is now, or says which lists to
 read again. What makes a change needn't know who shows it.
 
