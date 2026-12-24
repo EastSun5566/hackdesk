@@ -92,14 +92,9 @@ async function launchFixture(editorMode: EditorMode = 'helix', navigationFixture
         createdAtMillis: null, updatedAtMillis: null, lastChangeUser: null, publishedAtMillis: null, publishType: 'edit',
         tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, userPath: null,
       };
-      replace(channels.hackmdListNotes, () => ({ source: 'remote', data: [remoteNote] }));
+      replace(channels.providersList, (_event, _scheme: string, method: string, workspace: string | null) => ({ source: 'remote', data: method === 'listNotes' && workspace === null ? [remoteNote] : [] }));
       replace(channels.hackmdGetNote, () => ({ source: 'remote', data: remoteNote }));
-      for (const channel of [channels.hackmdListTeamNotes, channels.hackmdListFolders, channels.hackmdListTeamFolders, channels.hackmdListHistory]) {
-        replace(channel, () => ({ source: 'remote', data: [] }));
-      }
-      for (const channel of [channels.hackmdGetFolderOrder, channels.hackmdGetTeamFolderOrder]) {
-        replace(channel, () => ({ source: 'remote', data: {} }));
-      }
+      replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
     }, { channels: ELECTRON_CHANNELS, storedSettings: settings, names: teamNames });
     await page.reload();
     await expect(page.getByTestId('sidebar-footer').getByRole('button', { name: /^Account: Fixture User/ })).toBeVisible();

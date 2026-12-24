@@ -2,7 +2,7 @@ import { MAX_NOTE_PANES } from '@/lib/electron-actions';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
+import type { DocumentSummary, HackDeskElectronAPI, HackmdRequestOptions, RepositoryValue } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 
 import { pickDocumentQueryStates } from './document-query-states';
@@ -10,11 +10,9 @@ import { watchHackmdChanges } from './hackmd-changes';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
 import { useListsWithMoves } from './pending-moves';
 import {
-  EMPTY_FOLDER_ORDER,
   EMPTY_FOLDERS,
   EMPTY_NOTES,
   EMPTY_TEAMS,
-  getFolderOrderQueryKey,
   getFoldersQueryKey,
   getWorkspaceQueryKey,
   isTokenConfigured,
@@ -22,6 +20,9 @@ import {
 } from './repository';
 import type { WorkspaceScope } from './types';
 import type { useElectronSettings } from './useElectronSettings';
+import { getWorkspacePlace } from './workspace-operations';
+
+type ListRequest<T> = (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => Promise<T>;
 
 export function useElectronHackmdQueries({
   api,
@@ -68,6 +69,11 @@ export function useElectronHackmdQueries({
     enabled: !!api && hasToken,
   });
 
+  const list = <T,>(request: ListRequest<T> | undefined, signal: AbortSignal) => {
+    if (!api || !request) throw new Error('Electron API is unavailable.');
+    const { scheme, workspace } = getWorkspacePlace(scope, null);
+    return runHackmdRequest(api.hackmd, signal, request, [scheme, workspace]);
+  };
   const {
     data: fetchedNotes,
     isFetching: notesIsFetching,
@@ -75,17 +81,7 @@ export function useElectronHackmdQueries({
     refetch: refetchNotes,
   } = useQuery({
     queryKey: getWorkspaceQueryKey(scope),
-    queryFn: ({ signal }) => {
-      if (!api) {
-        throw new Error('Electron API is unavailable.');
-      }
-
-      if (scope.type === 'team') {
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.listTeamNotes, [scope.teamPath]);
-      }
-
-      return runHackmdRequest(api.hackmd, signal, api.hackmd.listNotes, []);
-    },
+    queryFn: ({ signal }) => list(api?.providers.listNotes, signal),
     enabled: !!api && hasToken && remoteScope,
     // Changes made in HackMD's web app arrive when you come back to the window.
     refetchOnWindowFocus: true,
@@ -98,47 +94,12 @@ export function useElectronHackmdQueries({
     refetch: refetchFolders,
   } = useQuery({
     queryKey: getFoldersQueryKey(scope),
-    queryFn: ({ signal }) => {
-      if (!api) {
-        throw new Error('Electron API is unavailable.');
-      }
-
-      if (scope.type === 'team') {
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.listTeamFolders, [scope.teamPath]);
-      }
-
-      return runHackmdRequest(api.hackmd, signal, api.hackmd.listFolders, []);
-    },
+    queryFn: ({ signal }) => list(api?.providers.listFolders, signal),
     enabled: !!api && hasToken && remoteScope,
     refetchOnWindowFocus: true,
   });
 
-  const {
-    data: fetchedFolderOrder,
-    isFetching: folderOrderIsFetching,
-    isLoading: folderOrderIsLoading,
-    refetch: refetchFolderOrder,
-  } = useQuery({
-    queryKey: getFolderOrderQueryKey(scope),
-    queryFn: ({ signal }) => {
-      if (!api) {
-        throw new Error('Electron API is unavailable.');
-      }
-
-      if (scope.type === 'team') {
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.getTeamFolderOrder, [scope.teamPath]);
-      }
-
-      return runHackmdRequest(api.hackmd, signal, api.hackmd.getFolderOrder, []);
-    },
-    enabled: !!api && hasToken && remoteScope,
-    refetchOnWindowFocus: true,
-  });
-
-  const { notes: notesData, folders: foldersData, folderOrder: folderOrderData } = useListsWithMoves(
-    scope,
-    { notes: fetchedNotes, folders: fetchedFolders, folderOrder: fetchedFolderOrder },
-  );
+  const { notes: notesData, folders: foldersData } = useListsWithMoves(scope, { notes: fetchedNotes, folders: fetchedFolders });
 
   const selectedDocumentNotes = useMemo(() => {
     if (!hasToken || !remoteScope) {
@@ -269,18 +230,9 @@ export function useElectronHackmdQueries({
       isLoading: foldersIsLoading,
       refetch: refetchFolders,
     },
-    folderOrderQuery: {
-      data: hasToken ? folderOrderData : undefined,
-      isFetching: folderOrderIsFetching,
-      isLoading: folderOrderIsLoading,
-      refetch: refetchFolderOrder,
-    },
     documentQuery,
   }), [
     documentQuery,
-    folderOrderData,
-    folderOrderIsFetching,
-    folderOrderIsLoading,
     foldersData,
     foldersIsFetching,
     foldersIsLoading,
@@ -288,7 +240,6 @@ export function useElectronHackmdQueries({
     notesData,
     notesIsFetching,
     notesIsLoading,
-    refetchFolderOrder,
     refetchFolders,
     refetchNotes,
     refetchSettings,
@@ -312,9 +263,6 @@ export function useElectronHackmdQueries({
     teams: hasToken ? unwrapRepositoryValue(teamsData) ?? EMPTY_TEAMS : EMPTY_TEAMS,
     currentNotes: hasToken ? unwrapRepositoryValue(notesData) ?? EMPTY_NOTES : EMPTY_NOTES,
     currentFolders: hasToken ? unwrapRepositoryValue(foldersData) ?? EMPTY_FOLDERS : EMPTY_FOLDERS,
-    currentFolderOrder: hasToken
-      ? unwrapRepositoryValue(folderOrderData) ?? EMPTY_FOLDER_ORDER
-      : EMPTY_FOLDER_ORDER,
     document: hasToken ? unwrapRepositoryValue(documentData) : undefined,
     documentsByKey,
     documentQueries,

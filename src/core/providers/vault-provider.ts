@@ -1,13 +1,15 @@
-import { getLocalFolderPathFromFolderId, LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalFolder, type LocalRevision, type LocalVaultDocumentMutationResult } from '@/lib/local-vault';
+import { getLocalFolderPathFromFolderId, LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalFolder, type LocalRevision, type LocalVaultDocumentMutationResult, type LocalVaultSnapshot } from '@/lib/local-vault';
 import { LOCAL_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
 import type { NoteProvider, WrittenNote } from './note-provider';
+import { listVaultFolders, listVaultNotes } from './vault-lists';
 
 type NoteFile = { vaultId: string; relativePath: string };
 
 /** What the Local Vault is asked for. */
 export type VaultNotes = {
+  scan: (vaultId: string) => Promise<LocalVaultSnapshot>;
   /** The id of the note in a file, or null when there is none. */
   find: (file: NoteFile) => Promise<string | null>;
   /** The file a note is in, or null when it is gone. */
@@ -33,7 +35,7 @@ function toWritten(result: LocalVaultDocumentMutationResult): WrittenNote {
 
 /** The active folder is that of the window which last opened one, so it is never a stand-in. */
 function requireVault(workspace: string | null) {
-  if (workspace === null) throw new Error('A change in the Local Vault needs its folder.');
+  if (workspace === null) throw new Error('The Local Vault needs its folder.');
   return workspace;
 }
 
@@ -47,6 +49,8 @@ function toFolder(workspace: string | null, id: string) {
 /** The Markdown files in Local Vault folders. A workspace is a folder's id. Its subfolders go by name. */
 export function createVaultProvider(vault: VaultNotes): NoteProvider {
   return {
+    listNotes: async (workspace) => ({ source: 'remote', data: listVaultNotes(await vault.scan(requireVault(workspace))) }),
+    listFolders: async (workspace) => ({ source: 'remote', data: listVaultFolders(await vault.scan(requireVault(workspace))) }),
     async find(uri) {
       const ref = parseResourceUri(uri);
       const id = ref?.scheme === 'vault' ? await vault.find({ vaultId: ref.vaultId, relativePath: ref.path }) : null;

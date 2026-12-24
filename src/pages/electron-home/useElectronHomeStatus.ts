@@ -43,16 +43,14 @@ export function useElectronHomeStatus({
   return useMemo(() => {
     const notesError = getRepositoryError(queries.notesQuery.data);
     const foldersError = getRepositoryError(queries.foldersQuery.data);
-    const folderOrderError = getRepositoryError(queries.folderOrderQuery.data);
     const userError = getRepositoryError(queries.userQuery.data);
     const teamsError = getRepositoryError(queries.teamsQuery.data);
     const activeError = scope.type === 'local'
       ? localVaultError ?? null
-      : notesError ?? foldersError ?? folderOrderError;
+      : notesError ?? foldersError;
     const showingCachedFallback =
       isShowingCachedFallback(queries.notesQuery.data)
-      || isShowingCachedFallback(queries.foldersQuery.data)
-      || isShowingCachedFallback(queries.folderOrderQuery.data);
+      || isShowingCachedFallback(queries.foldersQuery.data);
     const accountError = userError ?? teamsError;
     const accountShowingCachedFallback =
       isShowingCachedFallback(queries.userQuery.data)
@@ -87,8 +85,8 @@ export function useElectronHomeStatus({
         hasLocalVault,
         hasToken: scope.type === 'local' ? true : hasToken,
         isCreating: mutations.createNoteMutation.isPending || mutations.createFolderMutation.isPending,
-        isFetching: scope.type === 'local' ? isLocalVaultFetching : queries.notesQuery.isFetching || queries.foldersQuery.isFetching || queries.folderOrderQuery.isFetching,
-        isLoading: scope.type === 'local' ? isLocalVaultLoading : queries.notesQuery.isLoading || queries.foldersQuery.isLoading || queries.folderOrderQuery.isLoading,
+        isFetching: scope.type === 'local' ? isLocalVaultFetching : queries.notesQuery.isFetching || queries.foldersQuery.isFetching,
+        isLoading: scope.type === 'local' ? isLocalVaultLoading : queries.notesQuery.isLoading || queries.foldersQuery.isLoading,
         isMovingFolder: mutations.moveFolderMutation.isPending,
         isMovingNote: mutations.moveNoteMutation.isPending,
         showingCachedFallback,
@@ -114,9 +112,6 @@ export function useElectronHomeStatus({
     mutations.createNoteMutation.isPending,
     mutations.moveFolderMutation.isPending,
     mutations.moveNoteMutation.isPending,
-    queries.folderOrderQuery.data,
-    queries.folderOrderQuery.isFetching,
-    queries.folderOrderQuery.isLoading,
     queries.foldersQuery.data,
     queries.foldersQuery.isFetching,
     queries.foldersQuery.isLoading,

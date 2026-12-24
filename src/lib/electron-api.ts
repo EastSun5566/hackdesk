@@ -625,15 +625,7 @@ export type HackDeskElectronAPI = {
     validateToken: (token: string, options?: HackmdRequestOptions) => Promise<UserSummary>;
     getCurrentUser: (options?: HackmdRequestOptions) => Promise<RepositoryValue<UserSummary>>;
     listTeams: (options?: HackmdRequestOptions) => Promise<RepositoryValue<TeamSummary[]>>;
-    listNotes: (options?: HackmdRequestOptions) => Promise<RepositoryValue<NoteSummary[]>>;
-    listTeamNotes: (teamPath: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<NoteSummary[]>>;
     listHistory: (limit?: number, options?: HackmdRequestOptions) => Promise<RepositoryValue<NoteSummary[]>>;
-    listFolders: (options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary[]>>;
-    listTeamFolders: (teamPath: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary[]>>;
-    getFolder: (folderId: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary>>;
-    getTeamFolder: (teamPath: string, folderId: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary>>;
-    getFolderOrder: (options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderOrder>>;
-    getTeamFolderOrder: (teamPath: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderOrder>>;
     getNote: (noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => Promise<RepositoryValue<DocumentSummary>>;
     /** Resolves null when the note still matches `etag`. */
     getNoteIfChanged: (noteId: string, teamPath: string | null, etag: string, options?: HackmdRequestOptions) => Promise<DocumentSummary | null>;
@@ -778,6 +770,8 @@ export type HackDeskElectronAPI = {
   };
   /** The places that keep notes, by the scheme of their URIs. They run in the main process, which tells every window what changed. */
   providers: {
+    listNotes: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listNotes']>;
+    listFolders: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listFolders']>;
     call: <Method extends WorkspaceMethod>(scheme: string, method: Method, ...args: Parameters<NoteProvider[Method]>) => ReturnType<NoteProvider[Method]>;
   };
   /** The notes with unsaved text, which the windows share. Optional for renderer hot reloads against an older preload. */

@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useMutation, useMutationState, useQueryClient, type MutationState, type QueryClient } from '@tanstack/react-query';
 import { toast } from '@/components/ui/toast';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
+import { toNoteSummary } from '@/core/providers/vault-lists';
 
 import type {
   CreateFolderInput,
@@ -18,7 +19,7 @@ import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalVaultSnapshot } from '@/lib/local-vault';
 import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
-import { getLocalRevision, toNoteSummary, type LocalDocumentSummary } from './local-vault-adapter';
+import { getLocalRevision, type LocalDocumentSummary } from './local-vault-adapter';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { getLocalVaultDocumentQueryKey, cacheLocalVaultSnapshot as cacheSnapshot } from './useElectronLocalVault';
 import {

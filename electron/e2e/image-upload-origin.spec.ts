@@ -59,12 +59,9 @@ async function replaceRemoteIpc(app: ElectronApplication) {
       id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
     } }));
     replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-    replace(channels.hackmdListNotes, () => ({ source: 'remote', data: notes }));
+    replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? notes : [] }));
     replace(channels.hackmdGetNote, (_event, id) => ({ source: 'remote', data: notes.find((candidate) => candidate.id === id) }));
-    for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
-      replace(channel, () => ({ source: 'remote', data: [] }));
-    }
-    replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
+    replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
     const pending = new Set<string>();
     (globalThis as { pendingUploads?: Set<string> }).pendingUploads = pending;
     replace(channels.hackmdUploadNoteImage, (_event, _noteId, input: { fileName: string }) => new Promise((done) => {

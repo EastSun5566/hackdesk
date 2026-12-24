@@ -1,92 +1,16 @@
-import type { DocumentSummary, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
-import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalFolder, type LocalNoteSummary, type LocalRevision, type LocalVaultSnapshot } from '@/lib/local-vault';
+import { listVaultFolders, listVaultNotes, toNoteSummary, type LocalNoteListSummary } from '@/core/providers/vault-lists';
+import type { DocumentSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
+import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalRevision, type LocalVaultSnapshot } from '@/lib/local-vault';
 import type { LocalImageContext } from '@/lib/local-image';
 import { isHiddenLocalPath } from './hidden-files-preference';
 
 export { LOCAL_VAULT_TEAM_PATH };
-
-export type LocalNoteListSummary = NoteSummary & {
-  localVaultId: string;
-  localRelativePath: string;
-  localRevision: LocalRevision;
-};
 
 export type LocalDocumentSummary = DocumentSummary & {
   localVaultId: string;
   localRelativePath: string;
   localRevision: LocalRevision;
 };
-
-function getFolderId(relativePath: string) {
-  return `local-folder:${relativePath}`;
-}
-
-function getFolderPath(snapshot: LocalVaultSnapshot, parentPath: string | null) {
-  if (!parentPath) {
-    return [];
-  }
-
-  const parts = parentPath.split('/');
-  const paths: FolderSummary[] = [];
-  for (let index = 0; index < parts.length; index += 1) {
-    const relativePath = parts.slice(0, index + 1).join('/');
-    const folder = snapshot.folders.find((candidate) => candidate.relativePath === relativePath);
-    paths.push(toFolderSummary(folder ?? {
-      id: getFolderId(relativePath),
-      name: parts[index],
-      relativePath,
-      parentPath: index === 0 ? null : parts.slice(0, index).join('/'),
-      createdAtMillis: null,
-      updatedAtMillis: null,
-    }));
-  }
-
-  return paths;
-}
-
-export function toFolderSummary(folder: LocalFolder): FolderSummary {
-  return {
-    id: folder.id,
-    name: folder.name,
-    description: null,
-    icon: null,
-    color: null,
-    parentId: folder.parentPath ? getFolderId(folder.parentPath) : null,
-    clientId: null,
-    createdAtMillis: folder.createdAtMillis,
-    updatedAtMillis: folder.updatedAtMillis,
-  };
-}
-
-export function toNoteSummary(note: LocalNoteSummary, snapshot: LocalVaultSnapshot): LocalNoteListSummary {
-  const folderPaths = getFolderPath(snapshot, note.parentPath);
-
-  return {
-    id: note.id,
-    title: note.title,
-    description: note.relativePath,
-    tags: [],
-    updatedAtMillis: note.updatedAtMillis,
-    createdAtMillis: note.createdAtMillis,
-    publishedAtMillis: null,
-    tagsUpdatedAtMillis: null,
-    titleUpdatedAtMillis: null,
-    content: null,
-    publishLink: '',
-    shortId: note.relativePath,
-    permalink: null,
-    teamPath: LOCAL_VAULT_TEAM_PATH,
-    userPath: null,
-    publishType: 'view',
-    readPermission: 'owner',
-    writePermission: 'owner',
-    lastChangeUser: null,
-    folderPaths,
-    localVaultId: snapshot.vaultId,
-    localRelativePath: note.relativePath,
-    localRevision: note.revision,
-  };
-}
 
 export function toDocumentSummary(document: LocalDocument, snapshot: LocalVaultSnapshot): LocalDocumentSummary {
   return {
@@ -98,9 +22,9 @@ export function toDocumentSummary(document: LocalDocument, snapshot: LocalVaultS
 }
 
 export function adaptLocalVaultSnapshot(snapshot: LocalVaultSnapshot | null, showHidden = true) {
-  const folders = snapshot?.folders.filter((folder) => showHidden || !isHiddenLocalPath(folder.relativePath)).map(toFolderSummary) ?? [];
-  const notes = snapshot?.notes.filter((note) => showHidden || !isHiddenLocalPath(note.relativePath)).map((note) => toNoteSummary(note, snapshot)) ?? [];
-  return { folders, notes };
+  if (!snapshot) return { folders: [], notes: [] };
+  const isShown = ({ relativePath }: { relativePath: string }) => showHidden || !isHiddenLocalPath(relativePath);
+  return { folders: listVaultFolders(snapshot, isShown), notes: listVaultNotes(snapshot, isShown) };
 }
 
 export function localDocumentRepositoryValue(

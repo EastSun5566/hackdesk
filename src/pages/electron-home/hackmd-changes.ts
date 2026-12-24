@@ -2,7 +2,7 @@ import type { Mutation, QueryClient } from '@tanstack/react-query';
 
 import type { HackDeskElectronAPI, HackmdChange, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 
-import { getFolderOrderQueryKey, getFoldersQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
+import { getFoldersQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 import { cacheSavedNote } from './useElectronNoteMutations';
 import { trashListQueryKey } from './useTrash';
@@ -24,7 +24,7 @@ function applyChange(queryClient: QueryClient, { workspace, note, lists = [], no
   }
   return [
     ...(readsNotes ? [notesKey] : []),
-    ...(lists.includes('folders') ? [getFoldersQueryKey(scope), getFolderOrderQueryKey(scope)] : []),
+    ...(lists.includes('folders') ? [getFoldersQueryKey(scope)] : []),
     ...(lists.includes('trash') ? [trashListQueryKey(workspace), historyQueryKey] : []),
     ...noteIds.map((id) => ['electron', 'hackmd', 'note', workspace, id]),
   ];

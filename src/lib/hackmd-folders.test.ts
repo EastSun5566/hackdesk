@@ -143,19 +143,17 @@ describe('buildHackmdFolderTree', () => {
     expect(tree.nodesById.get('zeta')?.notes.map((entry) => entry.note.id)).toEqual(['newer', 'older']);
   });
 
-  it('sorts folders by HackMD folder order before falling back to names', () => {
-    const tree = buildHackmdFolderTree([], [
-      { id: 'alpha', name: 'Alpha', icon: null, color: null, parentId: null, clientId: null },
-      { id: 'zeta', name: 'Zeta', icon: null, color: null, parentId: null, clientId: null },
-      { id: 'beta', name: 'Beta', icon: null, color: null, parentId: null, clientId: null },
-      { id: 'child-a', name: 'Child A', icon: null, color: null, parentId: 'zeta', clientId: null },
-      { id: 'child-b', name: 'Child B', icon: null, color: null, parentId: 'zeta', clientId: null },
-    ], {
-      root: ['zeta', 'alpha'],
-      zeta: ['child-b', 'child-a'],
-    });
+  it('keeps the order of the folders it is given, then adds the ones only notes know, by name', () => {
+    const [zeta, alpha, childB, childA] = [['zeta', null], ['alpha', null], ['child-b', 'zeta'], ['child-a', 'zeta']].map(([id, parentId]) => (
+      { id: id!, name: id!, icon: null, color: null, parentId, clientId: null }
+    ));
+    const unlisted = ['new-b', 'New A'].map((name) => ({ ...alpha, id: name, name, parentId: 'zeta' }));
+    const tree = buildHackmdFolderTree(
+      unlisted.map((folder) => note({ id: folder.id, title: folder.id, folderPaths: [zeta, folder] })),
+      [childB, zeta, alpha, childA],
+    );
 
-    expect(tree.roots.map((folder) => folder.id)).toEqual(['zeta', 'alpha', 'beta']);
-    expect(tree.nodesById.get('zeta')?.children.map((folder) => folder.id)).toEqual(['child-b', 'child-a']);
+    expect(tree.roots.map((folder) => folder.id)).toEqual(['zeta', 'alpha']);
+    expect(tree.nodesById.get('zeta')?.children.map((folder) => folder.id)).toEqual(['child-b', 'child-a', 'New A', 'new-b']);
   });
 });

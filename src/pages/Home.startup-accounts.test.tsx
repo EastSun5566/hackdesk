@@ -172,7 +172,6 @@ describe('Home startup, onboarding and accounts', () => {
     const listTeams = vi.fn(async () => ({ source: 'remote' as const, data: [team] }));
     const listNotes = vi.fn(async () => ({ source: 'remote' as const, data: [note] }));
     const listFolders = vi.fn(async () => ({ source: 'remote' as const, data: [folder] }));
-    const getFolderOrder = vi.fn(async () => ({ source: 'remote' as const, data: {} }));
     const api = createApi({
       settings: {
         get: vi.fn(async () => createSafeSettings({
@@ -181,12 +180,13 @@ describe('Home startup, onboarding and accounts', () => {
           hasLocalVault: true,
         })),
       },
+      providers: {
+        listNotes,
+        listFolders,
+      },
       hackmd: {
         getCurrentUser,
         listTeams,
-        listNotes,
-        listFolders,
-        getFolderOrder,
       },
     });
 
@@ -198,7 +198,6 @@ describe('Home startup, onboarding and accounts', () => {
     await expectTeamWorkspaceListed();
     expect(listNotes).not.toHaveBeenCalled();
     expect(listFolders).not.toHaveBeenCalled();
-    expect(getFolderOrder).not.toHaveBeenCalled();
   });
 
   it('keeps HackMD account sync errors out of the local vault navigator', async () => {
@@ -210,7 +209,6 @@ describe('Home startup, onboarding and accounts', () => {
     const listTeams = vi.fn(async () => ({ source: 'remote' as const, data: [] }));
     const listNotes = vi.fn(async () => ({ source: 'remote' as const, data: [note] }));
     const listFolders = vi.fn(async () => ({ source: 'remote' as const, data: [folder] }));
-    const getFolderOrder = vi.fn(async () => ({ source: 'remote' as const, data: {} }));
     const api = createApi({
       settings: {
         get: vi.fn(async () => createSafeSettings({
@@ -219,12 +217,13 @@ describe('Home startup, onboarding and accounts', () => {
           hasLocalVault: true,
         })),
       },
+      providers: {
+        listNotes,
+        listFolders,
+      },
       hackmd: {
         getCurrentUser,
         listTeams,
-        listNotes,
-        listFolders,
-        getFolderOrder,
       },
     });
 
@@ -237,7 +236,6 @@ describe('Home startup, onboarding and accounts', () => {
     expect(screen.getByRole('button', { name: 'Account: Not signed in. HackMD account needs attention' })).toBeInTheDocument();
     expect(listNotes).not.toHaveBeenCalled();
     expect(listFolders).not.toHaveBeenCalled();
-    expect(getFolderOrder).not.toHaveBeenCalled();
   });
 
   it('still shows remote workspace content errors in the navigator', async () => {
@@ -246,7 +244,7 @@ describe('Home startup, onboarding and accounts', () => {
       error: 'HackMD notes are unavailable.',
     }));
     const api = createApi({
-      hackmd: {
+      providers: {
         listNotes,
       },
     });
@@ -255,6 +253,15 @@ describe('Home startup, onboarding and accounts', () => {
 
     expect(await screen.findByText('HackMD notes are unavailable.')).toBeInTheDocument();
     expect(listNotes).toHaveBeenCalledOnce();
+  });
+
+  it('shows the folders, and why their order is missing', async () => {
+    renderHome(createApi({
+      providers: { listFolders: vi.fn(async () => ({ source: 'error' as const, error: 'Unable to reach HackMD.', data: [folder] })) },
+    }));
+
+    expect(await screen.findByText('Cached data. Unable to reach HackMD.')).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: new RegExp(`^${folder.name}`) })).toBeInTheDocument();
   });
 
   it('defers first-run HackMD onboarding with Setup later', async () => {
@@ -331,7 +338,14 @@ describe('Home startup, onboarding and accounts', () => {
         })),
         update: updateSettings,
       },
-      hackmd: { getCurrentUser, listFolders, listNotes, validateToken },
+      providers: {
+        listFolders,
+        listNotes,
+      },
+      hackmd: {
+        getCurrentUser,
+        validateToken,
+      },
     });
 
     renderHome(api);

@@ -5,7 +5,6 @@ import { useElectronHomeRefresh, type ElectronHomeRefreshQueries } from './useEl
 
 function createQueries(): ElectronHomeRefreshQueries {
   return {
-    folderOrderQuery: { refetch: vi.fn() },
     foldersQuery: { refetch: vi.fn() },
     notesQuery: { refetch: vi.fn() },
     teamsQuery: { refetch: vi.fn() },
@@ -27,6 +26,5 @@ describe('useElectronHomeRefresh', () => {
     expect(queries.teamsQuery.refetch).toHaveBeenCalledOnce();
     expect(queries.notesQuery.refetch).toHaveBeenCalledOnce();
     expect(queries.foldersQuery.refetch).toHaveBeenCalledOnce();
-    expect(queries.folderOrderQuery.refetch).toHaveBeenCalledOnce();
   });
 });

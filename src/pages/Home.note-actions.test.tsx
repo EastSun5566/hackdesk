@@ -26,10 +26,12 @@ describe('Home note context menu actions', () => {
       folderPaths: [folder],
     };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [{ ...note, folderPaths: [] }] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         updateNote: vi.fn(async () => movedDocument),
       },
     });
@@ -51,10 +53,12 @@ describe('Home note context menu actions', () => {
   it('moves a personal note to root from the note context menu', async () => {
     const folderNote = { ...note, folderPaths: [folder] };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [folderNote] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         updateNote: vi.fn(async () => ({ ...document, folderPaths: [] })),
       },
     });
@@ -111,12 +115,14 @@ describe('Home note context menu actions', () => {
 
   it('copies a markdown link from the note context menu', async () => {
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({
           source: 'remote' as const,
           data: [{ ...note, title: 'A [Note]' }],
         })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         getNote: vi.fn(async () => ({
           source: 'remote' as const,
           data: { ...document, title: 'A [Note]' },
@@ -146,10 +152,12 @@ describe('Home note context menu actions', () => {
       content: '# Test note',
     };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [{ ...note, folderPaths: [folder] }] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: noteId === 'note-copy' ? duplicated : { ...document, folderPaths: [folder] },
@@ -194,6 +202,10 @@ describe('Home note context menu actions', () => {
       folderPaths: [folder],
     };
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [teamNote] })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
       hackmd: {
         ...createApi().hackmd,
         getCurrentUser: vi.fn(async () => ({
@@ -209,9 +221,6 @@ describe('Home note context menu actions', () => {
           },
         })),
         listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [team] })),
-        listTeamNotes: vi.fn(async () => ({ source: 'remote' as const, data: [teamNote] })),
-        listTeamFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
-        getTeamFolderOrder: vi.fn(async () => ({ source: 'remote' as const, data: {} })),
         getNote: vi.fn(async () => ({ source: 'remote' as const, data: movedDocument })),
         updateTeamNote: vi.fn(async () => movedDocument),
       },
@@ -246,6 +255,10 @@ describe('Home note context menu actions', () => {
       folderPaths: [],
     };
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [teamNote] })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
       hackmd: {
         ...createApi().hackmd,
         getCurrentUser: vi.fn(async () => ({
@@ -261,9 +274,6 @@ describe('Home note context menu actions', () => {
           },
         })),
         listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [team] })),
-        listTeamNotes: vi.fn(async () => ({ source: 'remote' as const, data: [teamNote] })),
-        listTeamFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
-        getTeamFolderOrder: vi.fn(async () => ({ source: 'remote' as const, data: {} })),
         getNote: vi.fn(async () => ({ source: 'remote' as const, data: movedDocument })),
         updateTeamNote: vi.fn(async () => movedDocument),
       },
@@ -304,6 +314,10 @@ describe('Home note context menu actions', () => {
       shortId: 'team-copy',
     };
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [teamNote] })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
       hackmd: {
         ...createApi().hackmd,
         getCurrentUser: vi.fn(async () => ({
@@ -319,9 +333,6 @@ describe('Home note context menu actions', () => {
           },
         })),
         listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [team] })),
-        listTeamNotes: vi.fn(async () => ({ source: 'remote' as const, data: [teamNote] })),
-        listTeamFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
-        getTeamFolderOrder: vi.fn(async () => ({ source: 'remote' as const, data: {} })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: noteId === 'team-copy' ? duplicated : teamDocument,
@@ -360,6 +371,10 @@ describe('Home note context menu actions', () => {
       content: '# Team Imported',
     };
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
+      },
       hackmd: {
         ...createApi().hackmd,
         getCurrentUser: vi.fn(async () => ({
@@ -375,8 +390,6 @@ describe('Home note context menu actions', () => {
           },
         })),
         listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [team] })),
-        listTeamNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-        listTeamFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         createTeamNote: vi.fn(async () => importedDocument),
         getNote: vi.fn(async () => ({ source: 'remote' as const, data: importedDocument })),
       },
@@ -430,8 +443,7 @@ describe('Home note context menu actions', () => {
   it('deletes the selected folder after confirmation succeeds', async () => {
     let commandHandler: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
       },

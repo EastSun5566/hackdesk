@@ -46,15 +46,12 @@ test('keeps a remote draft reachable when HackMD reports the note missing, ignor
         id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
       } }));
       replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-      replace(channels.hackmdListNotes, () => ({ source: 'remote', data: deleted ? [] : [note] }));
+      replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? (deleted ? [] : [note]) : [] }));
       // HackMD's 404 maps to the not-found message while the main-process cache still holds the old copy.
       replace(channels.hackmdGetNote, () => (deleted
         ? { source: 'error', error: notFound, data: note }
         : { source: 'remote', data: note }));
-      for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
-        replace(channel, () => ({ source: 'remote', data: [] }));
-      }
-      replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
+      replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
     }, { channels: ELECTRON_CHANNELS, settings: defaultSettings, notFound: HACKMD_NOTE_NOT_FOUND_MESSAGE });
     await page.reload();
 

@@ -46,7 +46,7 @@ async function launchWithRemoteNote() {
       id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
     } }));
     replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-    replace(channels.hackmdListNotes, () => ({ source: 'remote', data: fixture.deleted ? [] : [{ ...note }] }));
+    replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? (fixture.deleted ? [] : [{ ...note }]) : [] }));
     replace(channels.hackmdGetNote, () => ({ source: 'remote', data: { ...note } }));
     replace(channels.appConfirm, () => ({ confirmed: true }));
     replace(channels.providersCall, (_event, _scheme: string, method: string) => { if (method === 'deleteNote') fixture.deleted = true; });
@@ -55,10 +55,7 @@ async function launchWithRemoteNote() {
       fixture.deleted = false;
       event.sender.send(channels.hackmdDidChange, { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] });
     });
-    for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
-      replace(channel, () => ({ source: 'remote', data: [] }));
-    }
-    replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
+    replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
   }, { channels: ELECTRON_CHANNELS, settings: defaultSettings });
   await page.reload();
   return { app, page };

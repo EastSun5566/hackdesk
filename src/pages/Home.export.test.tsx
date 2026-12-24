@@ -32,9 +32,11 @@ async function setup({ saveTextFile = vi.fn(async (): Promise<string | null> => 
       }),
       saveTextFile,
     },
+    providers: {
+      listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, { ...other, content: null }] })),
+    },
     hackmd: {
       ...createApi().hackmd,
-      listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, { ...other, content: null }] })),
       getNote: vi.fn(async (id: string) => ({ source: 'remote' as const, data: id === 'note-2' ? other : document })),
     },
   });

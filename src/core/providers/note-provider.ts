@@ -1,4 +1,4 @@
-import type { CreateFolderInput, DocumentSummary, UpdateFolderInput } from '@/lib/electron-api';
+import type { CreateFolderInput, DocumentSummary, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput } from '@/lib/electron-api';
 import type { LocalRevision, LocalVaultDocumentMutationResult } from '@/lib/local-vault';
 
 import type { NoteIdentity } from '../documents/document-key';
@@ -8,6 +8,9 @@ import type { NoteIdentity } from '../documents/document-key';
  * note through this, and knows nothing else of where it is kept.
  */
 export type NoteProvider = {
+  listNotes: (workspace: string | null, signal?: AbortSignal) => Promise<RepositoryValue<NoteSummary[]>>;
+  /** Folders with the same parent are in the order to show them in. */
+  listFolders: (workspace: string | null, signal?: AbortSignal) => Promise<RepositoryValue<FolderSummary[]>>;
   /** The note at a URI, or null when there is none. */
   find: (uri: string) => Promise<NoteIdentity | null>;
   /** Where a note is, or null when it is gone. */
@@ -80,8 +83,12 @@ export const getUriScheme = (uri: string) => /^([a-z]+):\/\//.exec(uri)?.[1] ?? 
 /** What a window asked for, once its arguments are checked. */
 export type ProviderCall = { scheme: string; method: WorkspaceMethod; args: unknown[] };
 
-export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall): Promise<unknown> {
+export function requireProvider(providers: NoteProviders, scheme: string) {
   const provider = providers.get(scheme);
   if (!provider) throw new Error(`Nothing keeps notes at ${scheme}://.`);
-  return (provider[method] as (...args: unknown[]) => Promise<unknown>)(...args);
+  return provider;
+}
+
+export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall): Promise<unknown> {
+  return (requireProvider(providers, scheme)[method] as (...args: unknown[]) => Promise<unknown>)(...args);
 }

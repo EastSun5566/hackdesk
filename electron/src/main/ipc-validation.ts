@@ -608,6 +608,8 @@ export const noteVersionIdSchema = z.string().regex(/^[^\s/?#&]+$/);
 
 export const hackmdRequestOptionsSchema = z.strictObject({ requestId: z.uuid() }).optional();
 
+export const providerListSchema = z.tuple([nonEmptyStringSchema, z.enum(['listNotes', 'listFolders']), nameOrNoneSchema, hackmdRequestOptionsSchema]);
+
 /** `null` lists personal trash; otherwise a team path segment. */
 export const listTrashTeamPathSchema = z.string().min(1).max(200).nullable();
 

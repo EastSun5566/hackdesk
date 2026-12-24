@@ -22,8 +22,7 @@ describe('Home folder picker payload', () => {
 
   it('moves the folder whose menu asked, to the folder picked', async () => {
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder, archive] })),
       },
     });
@@ -46,8 +45,7 @@ describe('Home folder picker payload', () => {
   }
 
   const withFolders = () => createApi({
-    hackmd: {
-      ...createApi().hackmd,
+    providers: {
       listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
     },
   });

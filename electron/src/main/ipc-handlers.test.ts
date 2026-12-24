@@ -36,6 +36,12 @@ const aiServiceMock = vi.hoisted(() => ({
   dispose: vi.fn(),
 }));
 const hackmdServiceMock = vi.hoisted(() => ({
+  listNotes: vi.fn(),
+  listTeamNotes: vi.fn(),
+  listFolders: vi.fn(),
+  listTeamFolders: vi.fn(),
+  getFolderOrder: vi.fn(),
+  getTeamFolderOrder: vi.fn(),
   getNoteIfChanged: vi.fn(),
   resolveNote: vi.fn(),
   restoreNote: vi.fn(),
@@ -115,6 +121,7 @@ const localVaultServiceMock = vi.hoisted(() => ({
   revealLocalVaultNote: vi.fn(),
   revealLocalVaultRoot: vi.fn(),
   scanLocalVault: vi.fn(async () => localVaultSnapshot),
+  scanLocalVaultFolder: vi.fn(async () => localVaultSnapshot),
   trashLocalFolder: vi.fn(),
   trashLocalNote: vi.fn(),
   watchLocalVault: vi.fn<typeof watchLocalVault>(() => ({ close: vi.fn(), pause: vi.fn(), resume: vi.fn() })),
@@ -197,17 +204,15 @@ vi.mock('./hackmd-service', () => ({
   deleteTeamFolder: vi.fn(),
   deleteTeamNote: vi.fn(),
   getCurrentUser: vi.fn(),
-  getFolder: vi.fn(),
-  getFolderOrder: vi.fn(),
+  getFolderOrder: hackmdServiceMock.getFolderOrder,
   getNote: vi.fn(),
   getNoteIfChanged: hackmdServiceMock.getNoteIfChanged,
-  getTeamFolder: vi.fn(),
-  getTeamFolderOrder: vi.fn(),
-  listFolders: vi.fn(),
+  getTeamFolderOrder: hackmdServiceMock.getTeamFolderOrder,
+  listFolders: hackmdServiceMock.listFolders,
   listHistory: vi.fn(),
-  listNotes: vi.fn(),
-  listTeamFolders: vi.fn(),
-  listTeamNotes: vi.fn(),
+  listNotes: hackmdServiceMock.listNotes,
+  listTeamFolders: hackmdServiceMock.listTeamFolders,
+  listTeamNotes: hackmdServiceMock.listTeamNotes,
   listTeams: vi.fn(),
   restoreNote: hackmdServiceMock.restoreNote,
   listTrash: hackmdServiceMock.listTrash,
@@ -403,6 +408,46 @@ describe('registerIpcHandlers', () => {
     expect(() => cancel({ sender }, 'invalid')).toThrow(/Invalid/);
     cancel({ sender }, requestId);
     await pending;
+    registration.dispose();
+  });
+
+  it('reads the lists of a workspace, until the window no longer wants them', async () => {
+    const registration = registerIpcHandlers(windowManager);
+    const list = ipcHandlers.get(ELECTRON_CHANNELS.providersList)!;
+    const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+    const requestId = '930d83f6-a454-4a54-9d7c-0535ab682112';
+    const remote = (data: unknown) => ({ source: 'remote', data });
+    const [first, second] = ['a', 'b'].map((id) => ({ id, name: id, parentId: null }));
+    hackmdServiceMock.listNotes.mockResolvedValueOnce(remote(['mine']));
+    hackmdServiceMock.listTeamNotes.mockResolvedValueOnce(remote(['the team’s']));
+    for (const read of [hackmdServiceMock.listFolders, hackmdServiceMock.listTeamFolders]) read.mockResolvedValueOnce(remote([first, second]));
+    hackmdServiceMock.getFolderOrder.mockResolvedValueOnce(remote({ root: ['b'] }));
+    hackmdServiceMock.getTeamFolderOrder.mockResolvedValueOnce(remote({}));
+
+    expect(await list({ sender }, 'hackmd', 'listNotes', null, undefined)).toEqual(remote(['mine']));
+    expect(await list({ sender }, 'hackmd', 'listNotes', 'team-a', undefined)).toEqual(remote(['the team’s']));
+    expect(await list({ sender }, 'hackmd', 'listFolders', null, undefined)).toEqual(remote([second, first]));
+    expect(await list({ sender }, 'hackmd', 'listFolders', 'team-a', undefined)).toEqual(remote([first, second]));
+    expect([hackmdServiceMock.listTeamNotes, hackmdServiceMock.listTeamFolders, hackmdServiceMock.getTeamFolderOrder].map((read) => read.mock.calls[0][0]))
+      .toEqual(['team-a', 'team-a', 'team-a']);
+    expect(await list({ sender }, 'vault', 'listNotes', 'vault-1', undefined)).toEqual(remote([]));
+    expect(localVaultServiceMock.scanLocalVaultFolder).toHaveBeenCalledExactlyOnceWith('vault-1');
+
+    const signals: AbortSignal[] = [];
+    for (const read of [hackmdServiceMock.listFolders, hackmdServiceMock.getFolderOrder]) {
+      read.mockImplementationOnce((signal: AbortSignal) => {
+        signals.push(signal);
+        return new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true }); });
+      });
+    }
+    const pending = expect(list({ sender }, 'hackmd', 'listFolders', null, { requestId })).rejects.toMatchObject({ name: 'AbortError' });
+    ipcHandlers.get(ELECTRON_CHANNELS.hackmdCancelRequest)!({ sender }, requestId);
+    await pending;
+    expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
+
+    for (const input of [['hackmd', 'deleteNote', null], ['hackmd', 'listNotes', 1], ['hackmd', 'listNotes', null, { requestId: 'invalid' }], ['ftp', 'listNotes', null]]) {
+      expect(() => list({ sender }, ...input)).toThrow(/Invalid|Nothing keeps notes at ftp/);
+    }
     registration.dispose();
   });
 

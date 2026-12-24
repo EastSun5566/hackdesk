@@ -4,10 +4,11 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { getDraftKey, type SavedOpenNoteTab } from './note-workspace';
+import { toNoteSummary } from '@/core/providers/vault-lists';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { LOCAL_VAULT_TEAM_PATH, toDocumentSummary, toNoteSummary } from './local-vault-adapter';
+import { LOCAL_VAULT_TEAM_PATH, toDocumentSummary } from './local-vault-adapter';
 import { useLocalDocumentRecovery } from './useLocalDocumentRecovery';
 
 function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
