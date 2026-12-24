@@ -8,6 +8,7 @@ import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { pickDocumentQueryStates } from './document-query-states';
 import { watchHackmdChanges } from './hackmd-changes';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
+import { useListsWithMoves } from './pending-moves';
 import {
   EMPTY_FOLDER_ORDER,
   EMPTY_FOLDERS,
@@ -68,7 +69,7 @@ export function useElectronHackmdQueries({
   });
 
   const {
-    data: notesData,
+    data: fetchedNotes,
     isFetching: notesIsFetching,
     isLoading: notesIsLoading,
     refetch: refetchNotes,
@@ -91,7 +92,7 @@ export function useElectronHackmdQueries({
   });
 
   const {
-    data: foldersData,
+    data: fetchedFolders,
     isFetching: foldersIsFetching,
     isLoading: foldersIsLoading,
     refetch: refetchFolders,
@@ -113,7 +114,7 @@ export function useElectronHackmdQueries({
   });
 
   const {
-    data: folderOrderData,
+    data: fetchedFolderOrder,
     isFetching: folderOrderIsFetching,
     isLoading: folderOrderIsLoading,
     refetch: refetchFolderOrder,
@@ -133,6 +134,11 @@ export function useElectronHackmdQueries({
     enabled: !!api && hasToken && remoteScope,
     refetchOnWindowFocus: true,
   });
+
+  const { notes: notesData, folders: foldersData, folderOrder: folderOrderData } = useListsWithMoves(
+    scope,
+    { notes: fetchedNotes, folders: fetchedFolders, folderOrder: fetchedFolderOrder },
+  );
 
   const selectedDocumentNotes = useMemo(() => {
     if (!hasToken || !remoteScope) {

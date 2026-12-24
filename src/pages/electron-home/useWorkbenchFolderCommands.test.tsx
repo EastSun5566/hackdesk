@@ -227,4 +227,17 @@ describe('useWorkbenchFolderCommands', () => {
       name: 'Folder A',
     }));
   });
+
+  it.each([
+    ['personal', { from: null, to: null }, true],
+    // Its folders go by name, so a new order would change nothing.
+    ['local', { from: null, to: null }, false],
+    ['local', { from: null, to: 'folder-2' }, true],
+  ] as const)('a drop in %s with %o moves the folder: %s', (scopeType, place, moves) => {
+    const options = createOptions({ scopeType });
+    const { result } = renderHook(() => useWorkbenchFolderCommands(options));
+    const operation = { folderId: 'folder-1', ...place, siblings: ['folder-1'] };
+    result.current.handleFolderDrop(operation);
+    expect(vi.mocked(options.moveFolder).mock.calls).toEqual(moves ? [[operation]] : []);
+  });
 });

@@ -697,10 +697,8 @@ describe('Home command palette, tabs and shortcuts', () => {
       hackmd: {
         ...createApi().hackmd,
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
-        deleteNote: vi.fn(async (noteId: string) => {
-          notes = notes.filter((candidate) => candidate.id !== noteId);
-        }),
       },
+      providers: { call: vi.fn(async () => { notes = []; }) as never },
       app: {
         exportDebugLogs: vi.fn(async () => '/tmp/hackdesk-debug'),
         recordFatalRendererError: vi.fn(async () => undefined),
@@ -721,7 +719,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     });
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.hackmd.deleteNote).toHaveBeenCalledWith('note-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'deleteNote', { id: 'note-1', teamPath: null }));
     await waitFor(() => expect(screen.queryByRole('tab', { name: /^Test note(?:, .+)?$/ })).not.toBeInTheDocument());
   });
 });

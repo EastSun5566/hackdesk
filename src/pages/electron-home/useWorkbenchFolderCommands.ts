@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { toast } from '@/components/ui/toast';
 
+import { workspaceHas } from '@/core/providers/features';
 import type {
   FolderSummary,
 } from '@/lib/electron-api';
@@ -141,8 +142,9 @@ export function useWorkbenchFolderCommands({
   }, [folderTree.nodesById, overlayControls]);
 
   const handleFolderDrop = useCallback((operation: FolderDropOperation) => {
+    if (operation.from === operation.to && !workspaceHas({ type: scopeType }, 'folderOrder')) return;
     moveFolder(operation);
-  }, [moveFolder]);
+  }, [moveFolder, scopeType]);
 
   return {
     handleCreateFolder,

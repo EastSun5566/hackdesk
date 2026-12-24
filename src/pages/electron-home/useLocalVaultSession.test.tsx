@@ -427,10 +427,10 @@ describe('Local Vault session', () => {
 
   it('rejects an open-folder operation that completes after A → B → A, even with the same vault ID', async () => {
     const pending = deferred<unknown>();
-    const api = { localVault: { createFolder: vi.fn(() => pending.promise) } } as unknown as HackDeskElectronAPI;
+    const api = { localVault: { createNote: vi.fn(() => pending.promise) } } as unknown as HackDeskElectronAPI;
     const access: VaultAccess = { vaultId: 'A', generation: 1, transitions: 0, changing: false };
     const guarded = guardLocalVaultApi(api, () => access);
-    const operation = guarded.localVault.createFolder({ name: 'New', parentPath: null });
+    const operation = guarded.localVault.createNote({ title: 'New' });
     const rejection = expect(operation).rejects.toThrow('changed');
     access.generation = 3;
     pending.resolve({});
@@ -440,7 +440,7 @@ describe('Local Vault session', () => {
   it("names this window's folder on folder calls, so another window's active folder is never used", async () => {
     const api = { localVault: {
       createNote: vi.fn(async () => ({})),
-      createFolder: vi.fn(async () => ({})),
+      revealFolder: vi.fn(async () => undefined),
       revealRoot: vi.fn(async () => undefined),
       readNote: vi.fn(async () => ({})),
     } } as unknown as HackDeskElectronAPI;
@@ -448,12 +448,12 @@ describe('Local Vault session', () => {
     const guarded = guardLocalVaultApi(api, () => access);
 
     await guarded.localVault.createNote({ title: 'Plan' });
-    await guarded.localVault.createFolder({ name: 'Projects', parentPath: null });
+    await guarded.localVault.revealFolder({ relativePath: 'Projects' });
     await guarded.localVault.revealRoot();
     await guarded.localVault.readNote('note');
 
     expect(api.localVault.createNote).toHaveBeenCalledWith({ title: 'Plan', vaultId: 'A' });
-    expect(api.localVault.createFolder).toHaveBeenCalledWith({ name: 'Projects', parentPath: null, vaultId: 'A' });
+    expect(api.localVault.revealFolder).toHaveBeenCalledWith({ relativePath: 'Projects', vaultId: 'A' });
     expect(api.localVault.revealRoot).toHaveBeenCalledWith({ vaultId: 'A' });
     // A note call finds its folder by the note itself.
     expect(api.localVault.readNote).toHaveBeenCalledWith('note');

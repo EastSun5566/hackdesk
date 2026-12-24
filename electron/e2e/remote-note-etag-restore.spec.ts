@@ -49,7 +49,7 @@ async function launchWithRemoteNote() {
     replace(channels.hackmdListNotes, () => ({ source: 'remote', data: fixture.deleted ? [] : [{ ...note }] }));
     replace(channels.hackmdGetNote, () => ({ source: 'remote', data: { ...note } }));
     replace(channels.appConfirm, () => ({ confirmed: true }));
-    replace(channels.hackmdDeleteNote, () => { fixture.deleted = true; });
+    replace(channels.providersCall, (_event, _scheme: string, method: string) => { if (method === 'deleteNote') fixture.deleted = true; });
     replace(channels.hackmdRestoreNote, (event, noteId: string) => {
       fixture.restores.push(noteId);
       fixture.deleted = false;

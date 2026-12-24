@@ -1,37 +1,27 @@
+import type { NoteIdentity } from '@/core/documents/document-key';
 import type { SaveTarget } from '@/core/documents/save-notes';
 import type {
-  CreateFolderInput,
   CreateNoteInput,
   DocumentSummary,
-  FolderSummary,
   HackDeskElectronAPI,
   NoteSummary,
-  UpdateFolderInput,
   UpdateNoteInput,
   UploadNoteImageInput,
   UploadNoteImageResult,
 } from '@/lib/electron-api';
-import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import { getLocalFolderPathFromFolderId, LOCAL_VAULT_TEAM_PATH, type LocalVaultSnapshot } from '@/lib/local-vault';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 
-import {
-  getLocalFolderPathFromFolderId,
-  LOCAL_VAULT_TEAM_PATH,
-  toDocumentSummary,
-  toFolderSummary,
-  toNoteSummary,
-  type LocalDocumentSummary,
-} from './local-vault-adapter';
+import { toDocumentSummary, type LocalDocumentSummary } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
 
 /**
  * What each workspace operation sends to the backend that stores it: a Local Vault folder on disk or
- * a HackMD workspace (My Workspace or a team).
+ * a HackMD workspace (My Workspace or a team). Folders, moves and deletes go through a provider instead.
  *
- * Operations on the workspace (create, folders, moves) follow the workspace on screen. Operations
- * on one note (save, upload, delete) follow where that note lives, whatever is on screen.
+ * Creating a note follows the workspace on screen. Operations on one note (its details, uploads)
+ * follow where that note lives, whatever is on screen.
  */
 export type WorkspaceOperations = {
   /** A quick note, from the new-note command. */
@@ -40,11 +30,6 @@ export type WorkspaceOperations = {
   /** Saves into the Templates folder, creating it when `templatesFolderId` is null. */
   saveTemplate(input: { title: string; content: string; templatesFolderId: string | null }): Promise<DocumentSummary>;
   importNote(input: NewNoteInput): Promise<DocumentSummary>;
-  createFolder(input: NewFolderInput): Promise<FolderSummary>;
-  renameFolder(folderId: string, input: UpdateFolderInput & { name: string }): Promise<FolderSummary>;
-  deleteFolder(folderId: string): Promise<void>;
-  moveFolder(operation: FolderDropOperation): Promise<void>;
-  moveNote(note: NoteSummary, targetFolderId: string | null): Promise<NoteSummary>;
 };
 
 export type NoteOperations = {
@@ -53,12 +38,9 @@ export type NoteOperations = {
   /** Changes a note's title, tags or sharing. The main process saves its text (`save-notes.ts`). */
   updateNote(note: NoteSummary, payload: Omit<UpdateNoteInput, 'content'>): Promise<DocumentSummary>;
   uploadImage(note: NoteSummary, input: UploadNoteImageInput, signal?: AbortSignal): Promise<UploadNoteImageResult>;
-  deleteNote(note: NoteSummary): Promise<void>;
 };
 
 export type NewNoteInput = Omit<CreateNoteInput, 'parentFolderId'> & { parentFolderId?: string | null };
-
-export type NewFolderInput = Omit<CreateFolderInput, 'parentFolderId'> & { parentFolderId?: string | null };
 
 /** Called with each snapshot a Local Vault change returns, so the sidebar shows it at once. */
 export type LocalSnapshotSink = (snapshot: LocalVaultSnapshot) => void;
@@ -66,7 +48,6 @@ export type LocalSnapshotSink = (snapshot: LocalVaultSnapshot) => void;
 type Backend = Omit<WorkspaceOperations, 'importNote' | 'saveTemplate'>;
 
 function localVaultBackend(localVault: HackDeskElectronAPI['localVault'], cacheSnapshot: LocalSnapshotSink): Backend & NoteOperations {
-  const folderPath = (folderId: string) => getLocalFolderPathFromFolderId(folderId) ?? folderId;
   return {
     restoresFromTrash: false,
     async createNote({ title, content, parentFolderId }) {
@@ -88,38 +69,6 @@ function localVaultBackend(localVault: HackDeskElectronAPI['localVault'], cacheS
       cacheSnapshot(snapshot);
       return toDocumentSummary(document, snapshot);
     },
-    async createFolder({ name, parentFolderId }) {
-      const { folder, snapshot } = await localVault.createFolder({ name, parentPath: getLocalFolderPathFromFolderId(parentFolderId) });
-      cacheSnapshot(snapshot);
-      return toFolderSummary(folder);
-    },
-    async renameFolder(folderId, { name }) {
-      const { folder, snapshot } = await localVault.renameFolder({ relativePath: folderPath(folderId), name });
-      cacheSnapshot(snapshot);
-      return toFolderSummary(folder);
-    },
-    async deleteFolder(folderId) {
-      cacheSnapshot(await localVault.trashFolder({ relativePath: folderPath(folderId) }));
-    },
-    async moveFolder(operation) {
-      // Local folders are ordered by file name, so only a new parent moves anything.
-      if (!operation.parentChanged) return;
-      const snapshot = await localVault.moveFolder({
-        relativePath: folderPath(operation.folderId),
-        parentPath: getLocalFolderPathFromFolderId(operation.parentFolderId),
-      });
-      if (snapshot) cacheSnapshot(snapshot);
-    },
-    async moveNote(note, targetFolderId) {
-      const current = await localVault.readNote(note.id);
-      const { document, snapshot } = await localVault.moveNote({
-        noteId: note.id,
-        parentPath: getLocalFolderPathFromFolderId(targetFolderId),
-        expectedRevision: current.revision,
-      });
-      cacheSnapshot(snapshot);
-      return toNoteSummary(document, snapshot);
-    },
     async updateNote(note, { title }) {
       const local = note as LocalDocumentSummary;
       if (title === undefined || title === note.title) return local;
@@ -137,9 +86,6 @@ function localVaultBackend(localVault: HackDeskElectronAPI['localVault'], cacheS
       cacheSnapshot(snapshot);
       return attachment;
     },
-    async deleteNote(note) {
-      cacheSnapshot(await localVault.trashNote({ noteId: note.id }));
-    },
   };
 }
 
@@ -148,9 +94,6 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
   const createNote = (input: CreateNoteInput) => (teamPath ? hackmd.createTeamNote(teamPath, input) : hackmd.createNote(input));
   const updateNote = (noteId: string, input: UpdateNoteInput) => (
     teamPath ? hackmd.updateTeamNote(teamPath, noteId, input) : hackmd.updateNote(noteId, input)
-  );
-  const updateFolder = (folderId: string, input: UpdateFolderInput) => (
-    teamPath ? hackmd.updateTeamFolder(teamPath, folderId, input) : hackmd.updateFolder(folderId, input)
   );
   return {
     restoresFromTrash: !teamPath,
@@ -172,45 +115,21 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
         ...(parentFolderId ? { parentFolderId } : {}),
       });
     },
-    createFolder({ parentFolderId, ...input }) {
-      const payload = { ...input, ...(parentFolderId ? { parentFolderId } : {}) };
-      return teamPath ? hackmd.createTeamFolder(teamPath, payload) : hackmd.createFolder(payload);
-    },
-    renameFolder(folderId, input) {
-      return updateFolder(folderId, input);
-    },
-    async deleteFolder(folderId) {
-      await (teamPath ? hackmd.deleteTeamFolder(teamPath, folderId) : hackmd.deleteFolder(folderId));
-    },
-    async moveFolder(operation) {
-      if (operation.parentChanged) {
-        await updateFolder(operation.folderId, { parentFolderId: operation.parentFolderId });
-      }
-      if (operation.orderChanged) {
-        await (teamPath ? hackmd.updateTeamFolderOrder(teamPath, operation.order) : hackmd.updateFolderOrder(operation.order));
-      }
-    },
-    moveNote(note, targetFolderId) {
-      return updateNote(note.id, { parentFolderId: targetFolderId });
-    },
     updateNote(note, payload) {
       return updateNote(note.id, payload);
     },
     uploadImage(note, input, signal) {
       return runHackmdRequest(hackmd, signal, hackmd.uploadNoteImage, [note.id, input]);
     },
-    async deleteNote(note) {
-      await (teamPath ? hackmd.deleteTeamNote(teamPath, note.id) : hackmd.deleteNote(note.id));
-    },
   };
 }
 
-function withComposedOperations(backend: Backend): WorkspaceOperations {
+function withComposedOperations(backend: Backend, createFolder: () => Promise<{ id: string }>): WorkspaceOperations {
   return {
     ...backend,
     importNote: backend.createNote,
     async saveTemplate({ title, content, templatesFolderId }) {
-      const parentFolderId = templatesFolderId ?? (await backend.createFolder({ name: TEMPLATES_FOLDER_NAME, parentFolderId: null })).id;
+      const parentFolderId = templatesFolderId ?? (await createFolder()).id;
       return backend.createNote({ title, content, parentFolderId });
     },
   };
@@ -234,25 +153,35 @@ export function getWorkspaceCapabilities(scope: WorkspaceScope): WorkspaceCapabi
 export function getWorkspaceOperations(
   api: HackDeskElectronAPI,
   scope: WorkspaceScope,
+  localVaultId: string | null,
   cacheSnapshot: LocalSnapshotSink,
 ): WorkspaceOperations {
-  switch (scope.type) {
-    case 'local':
-      return withComposedOperations(localVaultBackend(api.localVault, cacheSnapshot));
-    case 'personal':
-      return withComposedOperations(hackmdBackend(api.hackmd, null));
-    case 'team':
-      return withComposedOperations(hackmdBackend(api.hackmd, scope.teamPath));
-  }
+  const backend = scope.type === 'local'
+    ? localVaultBackend(api.localVault, cacheSnapshot)
+    : hackmdBackend(api.hackmd, scope.type === 'team' ? scope.teamPath : null);
+  return withComposedOperations(backend, () => {
+    const { scheme, workspace } = getWorkspacePlace(scope, localVaultId);
+    return api.providers.call(scheme, 'createFolder', workspace, { name: TEMPLATES_FOLDER_NAME, parent: null });
+  });
 }
 
-/** Where the workspace on screen puts a new note. `localVaultId` is the folder this window shows, null while it changes. */
+/** The provider of the workspace on screen, and what it calls it. `localVaultId` is the folder this window shows, null while it changes. */
+export function getWorkspacePlace(scope: WorkspaceScope, localVaultId: string | null): { scheme: string; workspace: string | null } {
+  if (scope.type !== 'local') return { scheme: 'hackmd', workspace: scope.type === 'team' ? scope.teamPath : null };
+  if (!localVaultId) throw new Error('Local Vault is still loading. Try again when it is ready.');
+  return { scheme: 'vault', workspace: localVaultId };
+}
+
+/** Where the workspace on screen puts a new note. */
 export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string | undefined, localVaultId: string | null): SaveTarget {
-  if (scope.type === 'local') {
-    if (!localVaultId) throw new Error('Local Vault is still loading. Try again when it is ready.');
-    return { scheme: 'vault', workspace: localVaultId, folder: getLocalFolderPathFromFolderId(parentFolderId) };
-  }
-  return { scheme: 'hackmd', workspace: scope.type === 'team' ? scope.teamPath : null, folder: parentFolderId || null };
+  return { ...getWorkspacePlace(scope, localVaultId), folder: parentFolderId || null };
+}
+
+/** The provider of a note, and what it calls it. */
+export function getNotePlace(scope: WorkspaceScope, note: NoteIdentity): { scheme: string; note: NoteIdentity } {
+  return isLocalVaultNote(scope, note)
+    ? { scheme: 'vault', note: { id: note.id, teamPath: LOCAL_VAULT_TEAM_PATH } }
+    : { scheme: 'hackmd', note: { id: note.id, teamPath: note.teamPath ?? null } };
 }
 
 export function isLocalVaultNote(scope: WorkspaceScope, note: Pick<NoteSummary, 'teamPath'>) {

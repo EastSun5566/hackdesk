@@ -16,6 +16,8 @@ export type ProviderFeature =
   | 'noteSettings'
   /** A note has an address on the web. */
   | 'webLinks'
+  /** Folders stay in the order they are put in. Otherwise they go by name. */
+  | 'folderOrder'
   /** A note is a file on this computer. */
   | 'files';
 
@@ -24,7 +26,7 @@ export type ProviderFeature =
  * notes and folders needs none of it. It is data, as the UI needs it before any provider runs.
  */
 const FEATURES: Readonly<Record<string, readonly ProviderFeature[]>> = {
-  hackmd: ['history', 'trash', 'versions', 'comments', 'sharing', 'noteSettings', 'webLinks'],
+  hackmd: ['history', 'trash', 'versions', 'comments', 'sharing', 'noteSettings', 'webLinks', 'folderOrder'],
   vault: ['files'],
 };
 

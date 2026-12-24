@@ -1,9 +1,10 @@
-import type { DocumentSummary, RepositoryValue } from '@/lib/electron-api';
+import type { CreateFolderInput, DocumentSummary, FolderOrder, RepositoryValue, UpdateFolderInput } from '@/lib/electron-api';
 import { HACKMD_NOTE_UNCHECKED_MESSAGE } from '@/lib/note-errors';
 
 import type { NoteIdentity } from '../documents/document-key';
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
-import type { BaseNote, NoteProvider, WrittenNote } from './note-provider';
+import { placeFolder } from './folder-order';
+import type { BaseNote, FolderMove, NoteProvider, WrittenNote } from './note-provider';
 
 /** What HackMD is asked for. */
 export type HackmdNotes = {
@@ -12,6 +13,13 @@ export type HackmdNotes = {
   readIfChanged: (note: NoteIdentity, etag: string) => Promise<DocumentSummary | null>;
   write: (note: NoteIdentity, input: { title: string; content: string }) => Promise<DocumentSummary>;
   create: (teamPath: string | null, input: { title: string; content: string; parentFolderId?: string }) => Promise<DocumentSummary>;
+  move: (note: NoteIdentity, parentFolderId: string | null) => Promise<DocumentSummary>;
+  remove: (note: NoteIdentity) => Promise<void>;
+  createFolder: (teamPath: string | null, input: CreateFolderInput) => Promise<{ id: string }>;
+  updateFolder: (teamPath: string | null, folderId: string, input: UpdateFolderInput) => Promise<{ id: string }>;
+  removeFolder: (teamPath: string | null, folderId: string) => Promise<void>;
+  readFolderOrder: (teamPath: string | null) => Promise<RepositoryValue<FolderOrder>>;
+  writeFolderOrder: (teamPath: string | null, order: FolderOrder) => Promise<void>;
 };
 
 const messageOf = (error: unknown) => (error instanceof Error ? ` ${error.message}` : '');
@@ -47,6 +55,17 @@ export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
     return latest && latest.content !== base.content && latest.content !== content ? latest : null;
   }
 
+  async function moveFolder(workspace: string | null, folder: string, move: FolderMove) {
+    if (move.from !== move.to) await hackmd.updateFolder(workspace, folder, { parentFolderId: move.to });
+    if (!move.siblings) return;
+    // HackMD takes the order of every folder at once, so it is read just before.
+    const order = await hackmd.readFolderOrder(workspace);
+    if (order.source !== 'remote') throw new Error(order.source === 'error' ? order.error : 'HackMD did not give the order of the folders.');
+    await hackmd.writeFolderOrder(workspace, placeFolder(order.data, folder, move));
+  }
+  /** Each workspace's last move. The next one waits for it, or it would write over its order. */
+  const lastMoves = new Map<string | null, Promise<unknown>>();
+
   return {
     async find(uri) {
       const ref = parseResourceUri(uri);
@@ -66,5 +85,15 @@ export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
     async create({ workspace, folder }, { title, content }) {
       return toWritten(await hackmd.create(workspace, { title, content, ...(folder ? { parentFolderId: folder } : {}) }), content);
     },
+    moveNote: async (note, folder) => ({ kind: 'hackmd', document: await hackmd.move(note, folder) }),
+    deleteNote: (note) => hackmd.remove(note),
+    createFolder: (workspace, { parent, ...details }) => hackmd.createFolder(workspace, { ...details, ...(parent ? { parentFolderId: parent } : {}) }),
+    updateFolder: (workspace, folder, details) => hackmd.updateFolder(workspace, folder, details),
+    moveFolder(workspace, folder, move) {
+      const moved = (lastMoves.get(workspace) ?? Promise.resolve()).then(() => moveFolder(workspace, folder, move));
+      lastMoves.set(workspace, moved.catch(() => undefined));
+      return moved;
+    },
+    deleteFolder: (workspace, folder) => hackmd.removeFolder(workspace, folder),
   };
 }

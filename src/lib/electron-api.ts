@@ -1,5 +1,6 @@
 import type { SaveRequest, SaveResult } from '@/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
+import type { NoteProvider, WorkspaceMethod } from '@/core/providers/note-provider';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
 import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
@@ -14,23 +15,16 @@ import type {
   LocalVaultFolderMeasure,
   LocalVaultCreateDirectoryInput,
   LocalVaultCreateDirectoryResult,
-  LocalVaultCreateFolderInput,
   LocalVaultFolderTargetInput,
   LocalVaultForgetResult,
   LocalVaultVaultIdInput,
   LocalVaultCreateNoteInput,
   LocalVaultDocumentMutationResult,
-  LocalVaultFolderMutationResult,
   LocalVaultImportAttachmentInput,
-  LocalVaultMoveFolderInput,
-  LocalVaultMoveNoteInput,
-  LocalVaultRenameFolderInput,
   LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
-  LocalVaultTrashFolderInput,
-  LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
   LocalWorkspaceMutation,
   LocalWorkspaceMutationResult,
@@ -640,14 +634,6 @@ export type HackDeskElectronAPI = {
     getTeamFolder: (teamPath: string, folderId: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary>>;
     getFolderOrder: (options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderOrder>>;
     getTeamFolderOrder: (teamPath: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderOrder>>;
-    createFolder: (input: CreateFolderInput) => Promise<FolderSummary>;
-    createTeamFolder: (teamPath: string, input: CreateFolderInput) => Promise<FolderSummary>;
-    updateFolder: (folderId: string, input: UpdateFolderInput) => Promise<FolderSummary>;
-    updateTeamFolder: (teamPath: string, folderId: string, input: UpdateFolderInput) => Promise<FolderSummary>;
-    deleteFolder: (folderId: string) => Promise<void>;
-    deleteTeamFolder: (teamPath: string, folderId: string) => Promise<void>;
-    updateFolderOrder: (order: FolderOrder) => Promise<void>;
-    updateTeamFolderOrder: (teamPath: string, order: FolderOrder) => Promise<void>;
     getNote: (noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => Promise<RepositoryValue<DocumentSummary>>;
     /** Resolves null when the note still matches `etag`. */
     getNoteIfChanged: (noteId: string, teamPath: string | null, etag: string, options?: HackmdRequestOptions) => Promise<DocumentSummary | null>;
@@ -657,13 +643,11 @@ export type HackDeskElectronAPI = {
     createTeamNote: (teamPath: string, input: CreateNoteInput) => Promise<DocumentSummary>;
     updateNote: (noteId: string, input: UpdateNoteInput) => Promise<DocumentSummary>;
     updateTeamNote: (teamPath: string, noteId: string, input: UpdateNoteInput) => Promise<DocumentSummary>;
-    deleteNote: (noteId: string) => Promise<void>;
     restoreNote: (noteId: string) => Promise<void>;
     listTrash: (teamPath: string | null, options?: HackmdRequestOptions) => Promise<TrashedNoteSummary[]>;
     restoreNotes: (noteIds: string[], teamPath: string | null) => Promise<RestoreTrashResult>;
     listNoteComments: (noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => Promise<NoteCommentPage>;
     setNoteCommentResolved: (noteId: string, commentId: string, resolved: boolean) => Promise<NoteCommentResolutionResult>;
-    deleteTeamNote: (teamPath: string, noteId: string) => Promise<void>;
     uploadNoteImage: (noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => Promise<UploadNoteImageResult>;
     listNoteVersions: (noteId: string, query: NoteVersionsQuery, options?: HackmdRequestOptions) => Promise<NoteVersionPage>;
     getNoteVersion: (noteId: string, versionId: string, options?: HackmdRequestOptions) => Promise<NoteVersionDetail>;
@@ -751,14 +735,8 @@ export type HackDeskElectronAPI = {
     createNote: (input: LocalVaultCreateNoteInput) => Promise<LocalVaultDocumentMutationResult>;
     writeNote: (input: LocalVaultWriteInput) => Promise<LocalVaultDocumentMutationResult>;
     renameNote: (input: LocalVaultRenameNoteInput) => Promise<LocalVaultDocumentMutationResult>;
-    moveNote: (input: LocalVaultMoveNoteInput) => Promise<LocalVaultDocumentMutationResult>;
-    trashNote: (input: LocalVaultTrashNoteInput) => Promise<LocalVaultSnapshot>;
     revealNote: (input: LocalVaultRevealNoteInput) => Promise<void>;
     importAttachment: (input: LocalVaultImportAttachmentInput) => Promise<LocalVaultAttachmentMutationResult>;
-    createFolder: (input: LocalVaultCreateFolderInput) => Promise<LocalVaultFolderMutationResult>;
-    renameFolder: (input: LocalVaultRenameFolderInput) => Promise<LocalVaultFolderMutationResult>;
-    moveFolder: (input: LocalVaultMoveFolderInput) => Promise<LocalVaultSnapshot>;
-    trashFolder: (input: LocalVaultTrashFolderInput) => Promise<LocalVaultSnapshot>;
     revealFolder: (input: LocalVaultRevealFolderInput) => Promise<void>;
     revealRoot: (input?: LocalVaultFolderTargetInput) => Promise<void>;
     onDidChange: (callback: (event: LocalVaultChangeEvent) => void) => () => void;
@@ -797,6 +775,10 @@ export type HackDeskElectronAPI = {
     readData?: () => Promise<Record<string, PluginData>>;
     setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
     onDidChangeData?: (callback: (change: PluginDataChange) => void) => () => void;
+  };
+  /** The places that keep notes, by the scheme of their URIs. They run in the main process, which tells every window what changed. */
+  providers: {
+    call: <Method extends WorkspaceMethod>(scheme: string, method: Method, ...args: Parameters<NoteProvider[Method]>) => ReturnType<NoteProvider[Method]>;
   };
   /** The notes with unsaved text, which the windows share. Optional for renderer hot reloads against an older preload. */
   unsavedNotes?: {

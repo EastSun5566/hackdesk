@@ -26,7 +26,7 @@ import { useTheme } from '@/components/theme-provider';
 import { toDocumentKey } from '@/core/documents/document-key';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
-import type { DocumentSummary, ElectronSafeSettings, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
+import type { DocumentSummary, ElectronSafeSettings, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { getNoteCurrentFolderId } from '@/lib/hackmd-note-dnd';
 import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
@@ -559,14 +559,14 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       noteWorkspace.syncNoteSummary(note);
       trackRecentNote(note);
     },
-    onFolderCreated: (folder: FolderSummary) => {
+    onFolderCreated: (folder) => {
       if (currentScopeKeyRef.current !== scopeStorageKey) return;
       overlayControls.set('createFolder', createClosedFolderDialogState());
       if (folder.id) {
         setSelectedFolderId(folder.id);
       }
     },
-    onFolderRenamed: (folder: FolderSummary) => {
+    onFolderRenamed: (folder) => {
       if (currentScopeKeyRef.current !== scopeStorageKey) return;
       overlayControls.set('renameFolder', createClosedRenameFolderDialogState());
       if (folder.id) {
@@ -1230,7 +1230,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       const node = folderTree.nodesById.get(action.id);
       const destination = targetFolderId ? folderTree.nodesById.get(targetFolderId) : null;
       if (!node || targetFolderId === node.id || destination?.folderPath.some((part) => part.id === node.id)) { toast.error('Choose a folder outside the folder being moved.'); return; }
-      if (node.parentId !== targetFolderId) mutations.moveFolderMutation.mutate({ folderId: node.id, parentFolderId: targetFolderId, order: {}, parentChanged: true, orderChanged: false, changed: true });
+      if (node.parentId !== targetFolderId) mutations.moveFolderMutation.mutate({ folderId: node.id, from: node.parentId, to: targetFolderId });
       return;
     }
     const entry = folderTree.allNotes.find(candidate => candidate.note.id === (action?.type === 'note' ? action.note.id : selectedNote?.id));

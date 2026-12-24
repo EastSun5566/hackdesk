@@ -1,4 +1,4 @@
-import type { DocumentSummary } from '@/lib/electron-api';
+import type { CreateFolderInput, DocumentSummary, UpdateFolderInput } from '@/lib/electron-api';
 import type { LocalRevision, LocalVaultDocumentMutationResult } from '@/lib/local-vault';
 
 import type { NoteIdentity } from '../documents/document-key';
@@ -19,6 +19,33 @@ export type NoteProvider = {
    */
   write: (note: NoteIdentity, input: { title: string; content: string; base: BaseNote }) => Promise<WrittenNote | { changed: DocumentSummary }>;
   create: (place: NewNotePlace, input: { title: string; content: string }) => Promise<WrittenNote>;
+  /** Takes a note to another folder of its workspace, or out of every folder. */
+  moveNote: (note: NoteIdentity, folder: string | null) => Promise<SavedNote>;
+  deleteNote: (note: NoteIdentity) => Promise<void>;
+  createFolder: (workspace: string | null, input: NewFolder) => Promise<{ id: string }>;
+  /** Gives the folder's id, which a provider can make from its name. */
+  updateFolder: (workspace: string | null, folder: string, details: FolderDetails) => Promise<{ id: string }>;
+  moveFolder: (workspace: string | null, folder: string, move: FolderMove) => Promise<void>;
+  deleteFolder: (workspace: string | null, folder: string) => Promise<void>;
+};
+
+/** What a window asks of a provider directly. Text is saved through `save-notes.ts`. */
+export type WorkspaceMethod = 'moveNote' | 'deleteNote' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
+
+/** A provider keeps what it can of these, and at least the name. */
+export type FolderDetails = Omit<UpdateFolderInput, 'parentFolderId'> & { name: string };
+export type NewFolder = Omit<CreateFolderInput, 'parentFolderId'> & { parent: string | null };
+
+/** Where a folder goes, not how all the others are then: they may have changed since this window read them. */
+export type FolderMove = {
+  /** The folder it is in now, and the one it goes to. Null is the top. */
+  from: string | null;
+  to: string | null;
+  /**
+   * The folders in `to` once it is there, in order, for a provider with `folderOrder`. Without them only the folder
+   * it is in changes.
+   */
+  siblings?: string[];
 };
 
 /** By the scheme of their URIs. */
@@ -49,3 +76,12 @@ export type SavedNote =
   | { kind: 'vault' } & LocalVaultDocumentMutationResult;
 
 export const getUriScheme = (uri: string) => /^([a-z]+):\/\//.exec(uri)?.[1] ?? '';
+
+/** What a window asked for, once its arguments are checked. */
+export type ProviderCall = { scheme: string; method: WorkspaceMethod; args: unknown[] };
+
+export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall): Promise<unknown> {
+  const provider = providers.get(scheme);
+  if (!provider) throw new Error(`Nothing keeps notes at ${scheme}://.`);
+  return (provider[method] as (...args: unknown[]) => Promise<unknown>)(...args);
+}

@@ -107,14 +107,14 @@ export type VaultAccess = { generation: number; transitions?: number; vaultId: s
  * Calls addressed by note id. The main process finds the folder that holds the note, so in a
  * workspace they stay valid while another of its folders is opened; only a transition stops them.
  */
-const NOTE_ADDRESSED_METHODS = new Set(['readNote', 'writeNote', 'renameNote', 'moveNote', 'trashNote', 'revealNote', 'importAttachment']);
+const NOTE_ADDRESSED_METHODS = new Set(['readNote', 'writeNote', 'renameNote', 'revealNote', 'importAttachment']);
 
 /**
  * Calls addressed to the folder this window shows. Each names it by manifest id, because the
- * app-wide active folder follows whichever window last opened one: without it, a note or folder
+ * app-wide active folder follows whichever window last opened one: without it, a note
  * created here would land in another window's folder.
  */
-const FOLDER_ADDRESSED_METHODS = new Set(['getSnapshot', 'createNote', 'createFolder', 'renameFolder', 'moveFolder', 'trashFolder', 'revealFolder', 'revealRoot']);
+const FOLDER_ADDRESSED_METHODS = new Set(['getSnapshot', 'createNote', 'revealFolder', 'revealRoot']);
 
 export function guardLocalVaultApi(
   api: HackDeskElectronAPI,

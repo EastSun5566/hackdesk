@@ -1,6 +1,6 @@
-import type { FolderOrder } from './electron-api';
+import type { FolderMove } from '@/core/providers/note-provider';
+
 import type { FolderTree, FolderTreeNode } from './hackmd-folders';
-import { ROOT_FOLDER_ORDER_KEY } from './hackmd-folders';
 
 /** The workspace row: dropping a folder or note on it moves it to the top level. */
 export const ROOT_FOLDER_DROP_ID = '__hackdesk_root_folder_drop__';
@@ -33,14 +33,7 @@ export type FolderDropProjection = {
   depth: number;
 };
 
-export type FolderDropOperation = {
-  folderId: string;
-  parentFolderId: string | null;
-  order: FolderOrder;
-  parentChanged: boolean;
-  orderChanged: boolean;
-  changed: boolean;
-};
+export type FolderDropOperation = FolderMove & { folderId: string };
 
 function walkFolder(
   node: FolderTreeNode,
@@ -184,52 +177,7 @@ export function getPlacedFolderDrop({ items, activeId, overId, placement }: {
     : { parentId: overItem.parentId, depth: overItem.depth };
 }
 
-function buildFolderOrderFromTree(tree: FolderTree): FolderOrder {
-  const order: FolderOrder = {
-    [ROOT_FOLDER_ORDER_KEY]: tree.roots.map((node) => node.id),
-  };
-
-  for (const node of tree.nodesById.values()) {
-    order[node.id] = node.children.map((child) => child.id);
-  }
-
-  return order;
-}
-
-function removeFolderFromOrder(order: FolderOrder, folderId: string) {
-  for (const [parentId, folderIds] of Object.entries(order)) {
-    order[parentId] = folderIds.filter((candidateId) => candidateId !== folderId);
-  }
-}
-
-function insertFolderIntoOrder(order: FolderOrder, parentFolderId: string | null, folderId: string, anchorId: string | null, afterAnchor: boolean) {
-  const parentKey = parentFolderId ?? ROOT_FOLDER_ORDER_KEY;
-  const siblings = order[parentKey] ?? [];
-  const anchorIndex = anchorId ? siblings.indexOf(anchorId) : -1;
-  const insertIndex = anchorIndex >= 0 ? anchorIndex + (afterAnchor ? 1 : 0) : siblings.length;
-
-  order[parentKey] = [
-    ...siblings.slice(0, insertIndex),
-    folderId,
-    ...siblings.slice(insertIndex),
-  ];
-}
-
-function ordersEqual(left: FolderOrder, right: FolderOrder) {
-  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
-
-  for (const key of keys) {
-    const leftValue = left[key] ?? [];
-    const rightValue = right[key] ?? [];
-
-    if (leftValue.length !== rightValue.length || leftValue.some((item, index) => item !== rightValue[index])) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
+/** Where a drop puts a folder, or null when that changes nothing. */
 export function buildFolderDropOperation({
   tree,
   visibleItems,
@@ -266,33 +214,18 @@ export function buildFolderDropOperation({
     return null;
   }
 
-  const previousOrder = buildFolderOrderFromTree(tree);
-  const nextOrder = structuredClone(previousOrder);
+  const from = activeNode.parentId;
+  const to = projection.parentId;
+  const current = (to === null ? tree.roots : tree.nodesById.get(to)?.children ?? []).map((node) => node.id);
+  const siblings = current.filter((id) => id !== activeId);
   const activeIndex = visibleItems.findIndex((item) => item.id === activeId);
   const overIndex = visibleItems.findIndex((item) => item.id === overId);
-  const overItem = visibleItems.find((item) => item.id === overId);
   const afterAnchor = placement
     ? placement === 'after'
     : activeIndex >= 0 && overIndex >= 0 && activeIndex < overIndex;
+  const anchorIndex = siblings.indexOf(overId);
+  siblings.splice(anchorIndex < 0 ? siblings.length : anchorIndex + (afterAnchor ? 1 : 0), 0, activeId);
 
-  removeFolderFromOrder(nextOrder, activeId);
-  insertFolderIntoOrder(
-    nextOrder,
-    projection.parentId,
-    activeId,
-    overItem?.parentId === projection.parentId ? overItem.id : null,
-    afterAnchor,
-  );
-
-  const parentChanged = activeNode.parentId !== projection.parentId;
-  const orderChanged = !ordersEqual(previousOrder, nextOrder);
-
-  return {
-    folderId: activeId,
-    parentFolderId: projection.parentId,
-    order: nextOrder,
-    parentChanged,
-    orderChanged,
-    changed: parentChanged || orderChanged,
-  };
+  if (from === to && siblings.every((id, index) => id === current[index])) return null;
+  return { folderId: activeId, from, to, siblings };
 }

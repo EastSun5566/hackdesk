@@ -27,8 +27,8 @@ function setup(unsaved: { key: string; text: string }[] = []) {
   };
   const save = vi.fn(async (_request: SaveRequest): Promise<SaveResult> => ({ status: 'saved', saved: null }));
   const providers = new Map([
-    ['hackmd', createHackmdProvider({ readIfChanged: vi.fn(), write: vi.fn(), create: vi.fn(), ...places.hackmd })],
-    ['vault', createVaultProvider({ locate: vi.fn(), write: vi.fn(), create: vi.fn(), ...places.vault })],
+    ['hackmd', createHackmdProvider(places.hackmd as Partial<HackmdNotes> as HackmdNotes)],
+    ['vault', createVaultProvider(places.vault as Partial<VaultNotes> as VaultNotes)],
   ]);
   return { ...createNoteOpener({ notes, providers, save }), notes, places, save, saved };
 }

@@ -117,14 +117,6 @@ export function localDocumentRepositoryValue(
   };
 }
 
-export function getLocalFolderPathFromFolderId(folderId: string | null | undefined) {
-  if (!folderId || folderId === '__hackdesk_unfiled__') {
-    return null;
-  }
-
-  return folderId.startsWith('local-folder:') ? folderId.slice('local-folder:'.length) : null;
-}
-
 export function getLocalParentPathFromRelativePath(relativePath: string | null | undefined) {
   if (!relativePath) {
     return null;

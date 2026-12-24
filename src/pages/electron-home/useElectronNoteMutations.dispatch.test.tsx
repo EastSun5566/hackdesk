@@ -4,10 +4,9 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
-import type { LocalDocument, LocalFolder, LocalVaultSnapshot } from '@/lib/local-vault';
+import { LOCAL_VAULT_TEAM_PATH, type LocalDocument, type LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { toDocumentSummary, toFolderSummary } from './local-vault-adapter';
+import { toDocumentSummary } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
 
@@ -70,15 +69,6 @@ function localDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
   };
 }
 
-const LOCAL_FOLDER: LocalFolder = {
-  id: 'local-folder:Templates',
-  name: 'Templates',
-  relativePath: 'Templates',
-  parentPath: null,
-  createdAtMillis: null,
-  updatedAtMillis: null,
-};
-
 function snapshotOf(document: LocalDocument): LocalVaultSnapshot {
   return { vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] };
 }
@@ -95,29 +85,19 @@ function createRecordingApi() {
   const calls: Call[] = [];
   const createdLocal = localDocument({ id: 'local-new', title: 'New', relativePath: 'Projects/New.md' });
   const snapshot = snapshotOf(createdLocal);
-  const remoteFolder = { ...toFolderSummary(LOCAL_FOLDER), id: 'folder-new' };
   const responses: Record<string, (...args: unknown[]) => unknown> = {
     'localVault.readNote': () => localDocument(),
     'localVault.createNote': () => ({ document: createdLocal, snapshot }),
     'localVault.writeNote': () => ({ document: createdLocal, snapshot }),
-    'localVault.moveNote': () => ({ document: createdLocal, snapshot }),
-    'localVault.createFolder': () => ({ folder: LOCAL_FOLDER, snapshot }),
-    'localVault.renameFolder': () => ({ folder: LOCAL_FOLDER, snapshot }),
-    'localVault.trashNote': () => snapshot,
-    'localVault.trashFolder': () => snapshot,
-    'localVault.moveFolder': () => snapshot,
     'localVault.importAttachment': () => ({ attachment: { link: 'attachments/image.png' }, snapshot }),
     'hackmd.getNote': (id, teamPath) => ({ source: 'remote', data: remoteDocument({ id: id as string, teamPath: teamPath as string | null }) }),
     'hackmd.createNote': () => remoteDocument({ id: 'note-new' }),
     'hackmd.createTeamNote': () => remoteDocument({ id: 'note-new', teamPath: 'team-a' }),
     'hackmd.updateNote': (id) => remoteDocument({ id: id as string }),
     'hackmd.updateTeamNote': (teamPath, id) => remoteDocument({ id: id as string, teamPath: teamPath as string }),
-    'hackmd.createFolder': () => remoteFolder,
-    'hackmd.createTeamFolder': () => remoteFolder,
-    'hackmd.updateFolder': () => remoteFolder,
-    'hackmd.updateTeamFolder': () => remoteFolder,
-    'hackmd.updateFolderOrder': (order) => order,
-    'hackmd.updateTeamFolderOrder': (_teamPath, order) => order,
+    'providers.call': (scheme, method) => (method === 'moveNote'
+      ? scheme === 'vault' ? { kind: 'vault', document: createdLocal, snapshot } : { kind: 'hackmd', document: remoteDocument() }
+      : { id: scheme === 'vault' ? 'local-folder:Templates' : 'folder-new' }),
     'hackmd.uploadNoteImage': () => ({ link: 'https://hackmd.io/_uploads/image.png' }),
   };
   const namespace = (name: string) => new Proxy({}, {
@@ -133,6 +113,7 @@ function createRecordingApi() {
   const api = {
     localVault: namespace('localVault'),
     hackmd: namespace('hackmd'),
+    providers: namespace('providers'),
     settings: namespace('settings'),
   } as unknown as HackDeskElectronAPI;
   return { api, calls };
@@ -156,7 +137,7 @@ async function record<TVariables>(
     api,
     scope: SCOPES[scope],
     selectedParentFolderId,
-    localVaultId: null,
+    localVaultId: 'vault-1',
     onSettingsSaved: vi.fn(),
     onNoteCreated: vi.fn(),
     onTextSaved: vi.fn(),
@@ -227,7 +208,7 @@ describe('workspace operations by workspace kind', () => {
     const note = { title: 'Weekly', content: '# Weekly' };
     expect(await record('local', save, missing)).toEqual({
       calls: [
-        ['localVault.createFolder', { name: 'Templates', parentPath: null }],
+        ['providers.call', 'vault', 'createFolder', 'vault-1', { name: 'Templates', parent: null }],
         ['localVault.createNote', { ...note, parentPath: 'Templates' }],
       ],
     });
@@ -236,13 +217,13 @@ describe('workspace operations by workspace kind', () => {
     });
     expect(await record('personal', save, missing)).toEqual({
       calls: [
-        ['hackmd.createFolder', { name: 'Templates' }],
+        ['providers.call', 'hackmd', 'createFolder', null, { name: 'Templates', parent: null }],
         ['hackmd.createNote', { ...note, parentFolderId: 'folder-new' }],
       ],
     });
     expect(await record('team', save, missing)).toEqual({
       calls: [
-        ['hackmd.createTeamFolder', 'team-a', { name: 'Templates' }],
+        ['providers.call', 'hackmd', 'createFolder', 'team-a', { name: 'Templates', parent: null }],
         ['hackmd.createTeamNote', 'team-a', { ...note, parentFolderId: 'folder-new' }],
       ],
     });
@@ -269,26 +250,26 @@ describe('workspace operations by workspace kind', () => {
   it('create-folder: creates a folder in the selected folder', async () => {
     const create = (m: Mutations) => m.createFolderMutation;
     expect(await record('local', create, { name: 'Specs' }, { selectedParentFolderId: PARENT.local })).toEqual({
-      calls: [['localVault.createFolder', { name: 'Specs', parentPath: 'Projects' }]],
+      calls: [['providers.call', 'vault', 'createFolder', 'vault-1', { name: 'Specs', parent: 'local-folder:Projects' }]],
     });
     expect(await record('personal', create, { name: 'Specs' }, { selectedParentFolderId: PARENT.remote })).toEqual({
-      calls: [['hackmd.createFolder', { name: 'Specs', parentFolderId: 'folder-1' }]],
+      calls: [['providers.call', 'hackmd', 'createFolder', null, { name: 'Specs', parent: 'folder-1' }]],
     });
     expect(await record('team', create, { name: 'Specs' })).toEqual({
-      calls: [['hackmd.createTeamFolder', 'team-a', { name: 'Specs' }]],
+      calls: [['providers.call', 'hackmd', 'createFolder', 'team-a', { name: 'Specs', parent: null }]],
     });
   });
 
   it('rename-folder: trims the name and requires one', async () => {
     const rename = (m: Mutations) => m.renameFolderMutation;
     expect(await record('local', rename, { folderId: 'local-folder:Projects', input: { name: ' Plans ' } })).toEqual({
-      calls: [['localVault.renameFolder', { relativePath: 'Projects', name: 'Plans' }]],
+      calls: [['providers.call', 'vault', 'updateFolder', 'vault-1', 'local-folder:Projects', { name: 'Plans' }]],
     });
     expect(await record('personal', rename, { folderId: 'folder-1', input: { name: ' Plans ' } })).toEqual({
-      calls: [['hackmd.updateFolder', 'folder-1', { name: 'Plans' }]],
+      calls: [['providers.call', 'hackmd', 'updateFolder', null, 'folder-1', { name: 'Plans' }]],
     });
     expect(await record('team', rename, { folderId: 'folder-1', input: { name: 'Plans' } })).toEqual({
-      calls: [['hackmd.updateTeamFolder', 'team-a', 'folder-1', { name: 'Plans' }]],
+      calls: [['providers.call', 'hackmd', 'updateFolder', 'team-a', 'folder-1', { name: 'Plans' }]],
     });
     expect(await record('personal', rename, { folderId: 'folder-1', input: { name: '  ' } })).toEqual({
       calls: [],
@@ -299,63 +280,40 @@ describe('workspace operations by workspace kind', () => {
   it('delete-folder: moves a local folder to the trash and deletes a remote one', async () => {
     const remove = (m: Mutations) => m.deleteFolderMutation;
     expect(await record('local', remove, { folderId: 'local-folder:Projects', parentFolderId: null })).toEqual({
-      calls: [['localVault.trashFolder', { relativePath: 'Projects' }]],
+      calls: [['providers.call', 'vault', 'deleteFolder', 'vault-1', 'local-folder:Projects']],
     });
     expect(await record('personal', remove, { folderId: 'folder-1', parentFolderId: null })).toEqual({
-      calls: [['hackmd.deleteFolder', 'folder-1']],
+      calls: [['providers.call', 'hackmd', 'deleteFolder', null, 'folder-1']],
     });
     expect(await record('team', remove, { folderId: 'folder-1', parentFolderId: null })).toEqual({
-      calls: [['hackmd.deleteTeamFolder', 'team-a', 'folder-1']],
+      calls: [['providers.call', 'hackmd', 'deleteFolder', 'team-a', 'folder-1']],
     });
   });
 
-  it('move-folder: reparents, then reorders where the workspace keeps an order', async () => {
+  it('move-folder: says where it goes', async () => {
     const move = (m: Mutations) => m.moveFolderMutation;
-    const order = { root: ['folder-2', 'folder-1'] };
-    const operation: FolderDropOperation = {
-      folderId: 'folder-1',
-      parentFolderId: 'folder-2',
-      order,
-      parentChanged: true,
-      orderChanged: true,
-      changed: true,
-    };
-    expect(await record('local', move, {
-      ...operation,
-      folderId: 'local-folder:Projects',
-      parentFolderId: 'local-folder:Archive',
-    })).toEqual({
-      calls: [['localVault.moveFolder', { relativePath: 'Projects', parentPath: 'Archive' }]],
+    const place = { from: null, to: 'folder-2', siblings: ['folder-1', 'folder-3'] };
+    expect(await record('local', move, { folderId: 'local-folder:Projects', from: null, to: 'local-folder:Archive' })).toEqual({
+      calls: [['providers.call', 'vault', 'moveFolder', 'vault-1', 'local-folder:Projects', { from: null, to: 'local-folder:Archive' }]],
     });
-    expect(await record('personal', move, operation)).toEqual({
-      calls: [
-        ['hackmd.updateFolder', 'folder-1', { parentFolderId: 'folder-2' }],
-        ['hackmd.updateFolderOrder', order],
-      ],
+    expect(await record('personal', move, { folderId: 'folder-1', ...place })).toEqual({
+      calls: [['providers.call', 'hackmd', 'moveFolder', null, 'folder-1', place]],
     });
-    expect(await record('team', move, { ...operation, parentChanged: false })).toEqual({
-      calls: [['hackmd.updateTeamFolderOrder', 'team-a', order]],
+    expect(await record('team', move, { folderId: 'folder-1', ...place })).toEqual({
+      calls: [['providers.call', 'hackmd', 'moveFolder', 'team-a', 'folder-1', place]],
     });
-    expect(await record('personal', move, { ...operation, changed: false })).toEqual({ calls: [] });
   });
 
-  it('move-note: checks the local revision, or updates the remote parent folder', async () => {
+  it('move-note: moves it where it lives', async () => {
     const move = (m: Mutations) => m.moveNoteMutation;
     expect(await record('local', move, { note: LOCAL_NOTE, targetFolderId: 'local-folder:Archive' })).toEqual({
-      calls: [
-        ['localVault.readNote', 'local-source'],
-        ['localVault.moveNote', {
-          noteId: 'local-source',
-          parentPath: 'Archive',
-          expectedRevision: { contentHash: 'hash-1', mtimeMs: 1 },
-        }],
-      ],
+      calls: [['providers.call', 'vault', 'moveNote', { id: 'local-source', teamPath: LOCAL_VAULT_TEAM_PATH }, 'local-folder:Archive']],
     });
     expect(await record('personal', move, { note: PERSONAL_NOTE, targetFolderId: null })).toEqual({
-      calls: [['hackmd.updateNote', 'note-1', { parentFolderId: null }]],
+      calls: [['providers.call', 'hackmd', 'moveNote', { id: 'note-1', teamPath: null }, null]],
     });
     expect(await record('team', move, { note: TEAM_NOTE, targetFolderId: 'folder-2' })).toEqual({
-      calls: [['hackmd.updateTeamNote', 'team-a', 'team-note-1', { parentFolderId: 'folder-2' }]],
+      calls: [['providers.call', 'hackmd', 'moveNote', { id: 'team-note-1', teamPath: 'team-a' }, 'folder-2']],
     });
   });
 
@@ -404,19 +362,19 @@ describe('workspace operations by workspace kind', () => {
   it('delete-note: trashes a local note and deletes a remote one where it lives', async () => {
     const remove = (m: Mutations) => m.deleteNoteMutation;
     expect(await record('local', remove, LOCAL_NOTE)).toEqual({
-      calls: [['localVault.trashNote', { noteId: 'local-source' }]],
+      calls: [['providers.call', 'vault', 'deleteNote', { id: 'local-source', teamPath: LOCAL_VAULT_TEAM_PATH }]],
     });
     expect(await record('personal', remove, LOCAL_NOTE)).toEqual({
-      calls: [['localVault.trashNote', { noteId: 'local-source' }]],
+      calls: [['providers.call', 'vault', 'deleteNote', { id: 'local-source', teamPath: LOCAL_VAULT_TEAM_PATH }]],
     });
     expect(await record('personal', remove, PERSONAL_NOTE)).toEqual({
-      calls: [['hackmd.deleteNote', 'note-1']],
+      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'note-1', teamPath: null }]],
     });
     expect(await record('team', remove, TEAM_NOTE)).toEqual({
-      calls: [['hackmd.deleteTeamNote', 'team-a', 'team-note-1']],
+      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'team-note-1', teamPath: 'team-a' }]],
     });
     expect(await record('personal', remove, TEAM_NOTE)).toEqual({
-      calls: [['hackmd.deleteTeamNote', 'team-a', 'team-note-1']],
+      calls: [['providers.call', 'hackmd', 'deleteNote', { id: 'team-note-1', teamPath: 'team-a' }]],
     });
   });
 });

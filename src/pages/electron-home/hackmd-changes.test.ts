@@ -93,7 +93,7 @@ describe('watchHackmdChanges', () => {
     unobserve();
   });
 
-  it.each(['move-note', 'move-folder', 'delete-note'])('waits for the last %s of this window, then reads each list once', async (name) => {
+  it.each(['move-folder', 'delete-note'])('waits for the last %s of this window, then reads each list once', async (name) => {
     readAll();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     const [first, second] = [begin(name), begin(name)];
@@ -116,7 +116,7 @@ describe('watchHackmdChanges', () => {
 
   it('stops', async () => {
     readAll();
-    const move = begin('move-note');
+    const move = begin('move-folder');
     tell({ workspace: null, lists: ['notes'] });
     stop();
     await move.end();

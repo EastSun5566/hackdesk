@@ -81,6 +81,10 @@ test('a change shows at once, and asks HackMD only for what it changed', async (
     await page.getByRole('dialog').getByRole('textbox', { name: /name/i }).first().fill('Inner');
     await page.keyboard.press('Enter');
   }, [...folders, 'POST /folders'], ['2 House', '3 Beta', '2 Work', '3 Inner', '3 Alpha']);
+  // The picker says nothing of where among the others.
+  await check(() => moveInto(page, 'Inner', 'House'), [...folders, 'PATCH /folders/folder-1'], ['2 House', '3 Inner', '3 Beta', '2 Work', '3 Alpha']);
+  await check(() => dragInto(page, 'Inner', 'Work'), [...folders, 'PATCH /folders/folder-1', 'PUT /folders/folder-order'],
+    ['2 House', '3 Beta', '2 Work', '3 Inner', '3 Alpha']);
   await check(() => remove(page, 'Inner'), ['DELETE /folders/folder-1', ...folders, notes], ['2 House', '3 Beta', '2 Work', '3 Alpha']);
 });
 
@@ -123,6 +127,21 @@ test('a folder that HackMD moved shows where it is, even if its place was not sa
   await dragInto(desk.page, 'Home', 'Work');
   await expect.poll(async () => (await desk.hackmdResponses()).some(({ method, status }) => method === 'PUT' && status === 500)).toBe(true);
   await expect.poll(() => tree(desk.page)).toEqual(['2 Work', '3 Home', '3 Alpha', '2 Untagged group', '3 Beta']);
+});
+
+test('a moved folder leaves the others in the order they have on HackMD by then', async ({ hackdesk }) => {
+  const music = { id: 'music', name: 'Music', parentId: null };
+  const { app, page } = await start(hackdesk, [...hackmd.hackmdFolders, music]);
+  await expect.poll(() => tree(page)).toEqual(['2 Home', '2 Music', '2 Work', '3 Alpha', '2 Untagged group', '3 Beta']);
+  // As from hackmd.io: this window doesn't hear of it.
+  const order = (method: string, body?: object) => app.evaluate(async (_electron, init) => {
+    const response = await fetch('https://api.hackmd.io/v1/folders/folder-order', init);
+    return response.status === 200 ? response.json() : null;
+  }, { method, body: JSON.stringify(body), headers: { Authorization: `Bearer ${hackmd.settings.hackmdApiToken}` } });
+  await order('PUT', { order: { root: ['music', 'work', 'home'] } });
+  await dragInto(page, 'Home', 'Work');
+  await expect.poll(() => order('GET')).toEqual({ root: ['music', 'work'], work: ['home'] });
+  await expect.poll(() => tree(page)).toEqual(['2 Music', '2 Work', '3 Home', '3 Alpha', '2 Untagged group', '3 Beta']);
 });
 
 test('folders moved one after the other stay where they were put', async ({ hackdesk }) => {

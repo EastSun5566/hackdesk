@@ -433,10 +433,6 @@ describe('Home window close, import, export and saving', () => {
         ...createApi().hackmd,
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
-        updateFolder: vi.fn(async (_folderId: string, input: { name?: string }) => ({
-          ...folder,
-          name: input.name ?? folder.name,
-        })),
       },
       app: {
         confirm: vi.fn(async () => ({ confirmed: false })),
@@ -458,7 +454,7 @@ describe('Home window close, import, export and saving', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed Projects' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-    await waitFor(() => expect(api.hackmd.updateFolder).toHaveBeenCalledWith('folder-1', {
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'updateFolder', null, 'folder-1', {
       name: 'Renamed Projects',
       description: null,
       icon: null,
