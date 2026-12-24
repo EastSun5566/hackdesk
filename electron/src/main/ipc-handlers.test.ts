@@ -446,7 +446,7 @@ describe('registerIpcHandlers', () => {
     expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
 
     for (const input of [['hackmd', 'deleteNote', null], ['hackmd', 'listNotes', 1], ['hackmd', 'listNotes', null, { requestId: 'invalid' }], ['ftp', 'listNotes', null]]) {
-      expect(() => list({ sender }, ...input)).toThrow(/Invalid|Nothing keeps notes at ftp/);
+      expect(() => list({ sender }, ...input)).toThrow(/Invalid|No plugin that is on has notes at ftp/);
     }
     registration.dispose();
   });
@@ -860,10 +860,34 @@ describe('registerIpcHandlers', () => {
     expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: localVaultSnapshot });
   });
 
+  it('tells every window that a plugin’s notes may have changed, also when that failed', async () => {
+    const box = { read: vi.fn(async () => ({ title: 'A', content: '' })), deleteNote: vi.fn(async () => undefined) };
+    const providers = [{ scheme: 'box', title: 'Box', features: null }];
+    const listRunning = vi.fn(async () => []);
+    registerIpcHandlers(windowManager, {
+      plugins: { listRunning } as never,
+      pluginHost: { getProvider: (scheme: string) => (scheme === 'box' ? box : undefined), listProviders: () => providers, listenersOf: () => [] } as never,
+    });
+    const note = { provider: 'box', workspace: null, id: 'a' };
+    await callProvider('box', 'read', note);
+    expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
+    await callProvider('box', 'deleteNote', note);
+    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.providersDidChange, 'box');
+    box.deleteNote.mockRejectedValue(new Error('No answer.'));
+    await expect(callProvider('box', 'deleteNote', note)).rejects.toThrow('No answer.');
+    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledTimes(2);
+
+    expect(await ipcHandlers.get(ELECTRON_CHANNELS.providersListPlugins)?.({})).toBe(providers);
+    expect(listRunning).toHaveBeenCalledOnce();
+  });
+
   it('asks a provider only for what a window can ask', async () => {
     registerIpcHandlers(windowManager);
     for (const wrong of [
-      ['hackmd', 'read', { provider: 'hackmd', workspace: null, id: '1' }],
+      ['hackmd', 'history'],
+      ['hackmd', 'read', { id: '1' }],
+      ['hackmd', 'write', { provider: 'hackmd', workspace: null, id: '1' }, { content: 42 }],
+      ['hackmd', 'create', null, { title: 'Draft' }],
       ['hackmd', 'deleteNote', { id: '1' }],
       ['hackmd', 'createFolder', null, { name: ' ', parent: null }],
       ['hackmd', 'createFolder', null, { name: 'Work', parent: null, color: 'red' }],
@@ -871,7 +895,7 @@ describe('registerIpcHandlers', () => {
       ['hackmd', 'moveFolder', null, 'folder-1', { from: null, to: null, siblings: [42] }],
       ['hackmd', 'deleteFolder', null],
     ]) await expect(callProvider(...wrong), JSON.stringify(wrong)).rejects.toThrow(/Invalid providers:call payload/);
-    await expect(callProvider('example', 'deleteFolder', null, 'folder-1')).rejects.toThrow('Nothing keeps notes at example://.');
+    await expect(callProvider('example', 'deleteFolder', null, 'folder-1')).rejects.toThrow('No plugin that is on has notes at example://.');
   });
 
   it('pauses the watcher during a local vault mutation without rebuilding it', async () => {

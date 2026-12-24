@@ -28,8 +28,10 @@ export function useElectronHomeRefresh({
       return;
     }
 
-    void queries.userQuery.refetch();
-    void queries.teamsQuery.refetch();
+    if (scopeType !== 'plugin') {
+      void queries.userQuery.refetch();
+      void queries.teamsQuery.refetch();
+    }
     void queries.notesQuery.refetch();
     void queries.foldersQuery.refetch();
   }, [

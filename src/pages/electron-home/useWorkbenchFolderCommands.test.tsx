@@ -40,7 +40,7 @@ function createOptions(overrides: Partial<WorkbenchFolderCommandsOptions> = {}):
     moveFolder: vi.fn(),
     onChooseLocalVault: vi.fn(),
     openDraftNote: vi.fn(),
-    scopeType: 'personal',
+    scope: { type: 'personal', label: 'My Workspace' },
     setSelectedFolderId: vi.fn(),
     overlayControls: { set: vi.fn(), close: vi.fn(), openSettings: vi.fn() },
     ...overrides,
@@ -136,7 +136,7 @@ describe('useWorkbenchFolderCommands', () => {
   });
 
   it('opens the local vault picker before creating local notes or folders when no vault is configured', () => {
-    const options = createOptions({ hasLocalVault: false, hasToken: false, scopeType: 'local' });
+    const options = createOptions({ hasLocalVault: false, hasToken: false, scope: { type: 'local', label: 'Notes' } });
     const { result } = renderHook(() => useWorkbenchFolderCommands(options));
 
     act(() => {
@@ -151,7 +151,7 @@ describe('useWorkbenchFolderCommands', () => {
   });
 
   it('allows local create commands after a vault is configured', () => {
-    const options = createOptions({ hasLocalVault: true, hasToken: false, scopeType: 'local' });
+    const options = createOptions({ hasLocalVault: true, hasToken: false, scope: { type: 'local', label: 'Notes' } });
     const { result } = renderHook(() => useWorkbenchFolderCommands(options));
 
     act(() => {
@@ -215,7 +215,7 @@ describe('useWorkbenchFolderCommands', () => {
   });
 
   it('opens the delete folder dialog for a local folder', () => {
-    const options = createOptions({ scopeType: 'local' });
+    const options = createOptions({ scope: { type: 'local', label: 'Notes' } });
     const { result } = renderHook(() => useWorkbenchFolderCommands(options));
 
     act(() => {
@@ -233,8 +233,8 @@ describe('useWorkbenchFolderCommands', () => {
     // Its folders go by name, so a new order would change nothing.
     ['local', { from: null, to: null }, false],
     ['local', { from: null, to: 'folder-2' }, true],
-  ] as const)('a drop in %s with %o moves the folder: %s', (scopeType, place, moves) => {
-    const options = createOptions({ scopeType });
+  ] as const)('a drop in %s with %o moves the folder: %s', (type, place, moves) => {
+    const options = createOptions({ scope: { type, label: 'Notes' } });
     const { result } = renderHook(() => useWorkbenchFolderCommands(options));
     const operation = { folderId: 'folder-1', ...place, siblings: ['folder-1'] };
     result.current.handleFolderDrop(operation);

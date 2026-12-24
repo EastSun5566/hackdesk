@@ -47,6 +47,13 @@ describe('agent editor snapshot', () => {
     ]);
   });
 
+  it('gives a note of a plugin its URI, and no workspace', () => {
+    const tab = savedTab('f', 'a b', null, 'Boxed', 'box');
+    expect(getTabResourceUri(tab, () => null)).toBe('box://note/a%20b');
+    expect(snapshot({ state: { tabs: { f: tab }, panes: [{ paneId: 'left', tabIds: ['f'], activeTabId: 'f' }], activePaneId: 'left' } }).tabs[0])
+      .toMatchObject({ uri: 'box://note/a%20b', workspace: null, noteId: 'a b' });
+  });
+
   it('gives the active tab its current text, unsaved edits included, and its selection', () => {
     expect(snapshot()).toMatchObject({
       workspace: 'local:vault-1',

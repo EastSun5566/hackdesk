@@ -5,6 +5,7 @@ import type { LocalVaultDocumentMutationResult } from '@/lib/local-vault';
 
 import { createHackmdProvider, type HackmdNotes } from '../providers/hackmd-provider';
 import type { NoteProvider } from '../providers/note-provider';
+import { createPluginProvider } from '../providers/plugin-provider';
 import { createVaultProvider, type VaultNotes } from '../providers/vault-provider';
 import { createNoteSaver, type SaveEvents, type SaveRequest } from './save-notes';
 import { createUnsavedNotes, type SavedText, type UnsavedNoteDetails } from './unsaved-notes';
@@ -392,5 +393,28 @@ it('saves to any provider, and to none that is not there', async () => {
   const edited = { text: 'Two', details: BASE };
   await saver.save({ key: KEY, target: { note, revision: '7' }, own: edited });
   expect(gists.write).toHaveBeenCalledExactlyOnceWith(note, { title: 'Note', content: 'Two', base: { title: 'Note', content: 'Base', revision: '7' } });
-  await expect(saver.save({ key: KEY, target: { note: { ...note, provider: 'other' } }, own: edited })).rejects.toThrow('Nothing keeps notes at other://.');
+  await expect(saver.save({ key: KEY, target: { note: { ...note, provider: 'other' } }, own: edited })).rejects.toThrow('No plugin that is on has notes at other://.');
+});
+
+describe('saving a note of a plugin that was renamed since', () => {
+  it('goes on from its new title when more was typed while saving', async () => {
+    const key = noteKey('note:["box",null,"1"]');
+    const notes = createUnsavedNotes(() => undefined);
+    notes.restore([{ id: '0', key, text: 'Mine', details: BASE }]);
+    let note = { title: 'Renamed', text: 'Base', revision: '2' };
+    const box = createPluginProvider('box', async (method, args) => {
+      if (method === 'read') return note;
+      const { title, text, revision } = args[1] as typeof note;
+      if (revision !== note.revision) return null;
+      note = { title, text, revision: `${Number(revision) + 1}` };
+      if (text === 'Mine') notes.receive('one', { type: 'edit', id: '0', replicaId: 'r', version: 0, changes: [4, [0, ' too']], origin: 'editor' });
+      return { revision: note.revision };
+    });
+    const saver = createNoteSaver({ notes, providers: new Map([['box', box]]) });
+    const request: SaveRequest = { key, target: { note: { provider: 'box', workspace: null, id: '1' } } };
+    await saver.save(request);
+    expect(notes.find(key)).toMatchObject({ text: 'Mine too', details: { title: 'Renamed', baseTitle: 'Renamed' } });
+    await saver.save(request);
+    expect(note).toEqual({ title: 'Renamed', text: 'Mine too', revision: '4' });
+  });
 });

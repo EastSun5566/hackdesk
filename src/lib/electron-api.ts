@@ -1,5 +1,6 @@
 import type { SaveRequest, SaveResult } from '@/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
+import type { PluginProvider } from '@/core/providers/features';
 import type { NoteProvider, WorkspaceMethod } from '@/core/providers/note-provider';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
@@ -175,7 +176,7 @@ export type NoteSummary = {
   publishLink: string;
   shortId: string;
   permalink: string | null;
-  /** Who keeps the note, by the scheme of its URIs: `hackmd` or `vault`. */
+  /** Who keeps the note, by the scheme of its URIs: `hackmd`, `vault` or a plugin's. */
   provider: string;
   /** What its provider needs besides the id to find it: a team's path on HackMD, null for My Workspace. */
   workspace: string | null;
@@ -774,6 +775,11 @@ export type HackDeskElectronAPI = {
     listNotes: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listNotes']>;
     listFolders: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listFolders']>;
     call: <Method extends WorkspaceMethod>(scheme: string, method: Method, ...args: Parameters<NoteProvider[Method]>) => ReturnType<NoteProvider[Method]>;
+    /** A window changed something at this scheme, which a plugin provides. */
+    onDidChange?: (callback: (scheme: string) => void) => () => void;
+    /** The providers of the plugins that are on. Optional for renderer hot reloads against an older preload. */
+    listPlugins?: () => Promise<PluginProvider[]>;
+    onDidChangePlugins?: (callback: (providers: PluginProvider[]) => void) => () => void;
   };
   /** The notes with unsaved text, which the windows share. Optional for renderer hot reloads against an older preload. */
   unsavedNotes?: {
@@ -846,8 +852,10 @@ export type PresentedDeck = PresentationDeck & { fullScreen: boolean };
 
 /** A workspace a new window boots into. A local scope may name a vault or a named workspace to activate; without either it means the active vault. */
 export type NewWindowWorkspaceScope = {
-  type: 'local' | 'personal' | 'team';
+  type: 'local' | 'personal' | 'team' | 'plugin';
   label: string;
+  /** The scheme of a plugin's notes. */
+  provider?: string;
   teamPath?: string;
   vaultId?: string;
   workspaceId?: string;

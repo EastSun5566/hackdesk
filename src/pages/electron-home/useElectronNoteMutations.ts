@@ -18,12 +18,13 @@ import type {
 } from '@/lib/electron-api';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
-import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
+import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
 import { getLocalRevision, type LocalDocumentSummary } from './local-vault-adapter';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { getLocalVaultDocumentQueryKey, cacheLocalVaultSnapshot as cacheSnapshot } from './useElectronLocalVault';
 import {
+  getNoteQueryKey,
   getWorkspaceQueryKey,
   getScopeStorageKey,
 } from './repository';
@@ -155,8 +156,9 @@ function withSavedBase(draft: NoteDocumentDraft, note: DocumentSummary): NoteDoc
   return { ...draft, baseTitle: draft.baseTitle ?? note.title, baseContent: draft.baseContent ?? note.content, ...(baseRevision ? { baseRevision } : {}) };
 }
 
-function getSaveTarget(note: DocumentSummary, { baseContent = note.content }: NoteDocumentDraft): SaveTarget {
-  return { note: toNoteIdentity(note), ...(note.etag && note.content === baseContent ? { revision: note.etag } : {}) };
+/** The note's revision is only for text that started from the note as it is now. */
+function getSaveTarget(note: DocumentSummary, { baseTitle = note.title, baseContent = note.content }: NoteDocumentDraft): SaveTarget {
+  return { note: toNoteIdentity(note), ...(note.etag && note.title === baseTitle && note.content === baseContent ? { revision: note.etag } : {}) };
 }
 
 function upsertNoteInRepositoryValue(
@@ -206,6 +208,21 @@ function localDocumentFromSummary(
   };
 }
 
+/** Its folder is not in what a save gives, so a note that isn't listed yet waits for the list. */
+function cachePluginNote(queryClient: QueryClient, saved: DocumentSummary) {
+  const listKey = getWorkspaceQueryKey({ type: 'plugin', label: '', provider: saved.provider });
+  const list = queryClient.getQueryData<RepositoryValue<NoteSummary[]>>(listKey);
+  if (list?.data?.some((note) => isSameNote(note, saved))) {
+    queryClient.setQueryData<RepositoryValue<NoteSummary[]>>(listKey, {
+      ...list,
+      data: list.data.map((note) => (isSameNote(note, saved) ? { ...note, title: saved.title, updatedAtMillis: Date.now() } : note)),
+    });
+  } else {
+    void queryClient.invalidateQueries({ queryKey: listKey });
+  }
+  queryClient.setQueryData<RepositoryValue<DocumentSummary>>(getNoteQueryKey(saved), { source: 'remote', data: saved });
+}
+
 /**
  * Puts a note that was just saved, here or in another window, where this window reads notes from. `scope` is
  * the open workspace, or null when the note was saved in one that isn't open here.
@@ -218,14 +235,18 @@ export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope |
     );
     return;
   }
-  if (scope && scope.type !== 'local') {
+  if (savedNote.provider !== 'hackmd') {
+    cachePluginNote(queryClient, savedNote as DocumentSummary);
+    return;
+  }
+  if (scope?.type === 'personal' || scope?.type === 'team') {
     queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
       getWorkspaceQueryKey(scope),
       (current) => upsertNoteInRepositoryValue(current, savedNote),
     );
   }
   queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
-    ['electron', 'hackmd', 'note', note.workspace, note.id],
+    getNoteQueryKey(note),
     (current) => repositoryDocumentValue(current, savedNote as DocumentSummary),
   );
   // HackMD may save a version with each write. Refresh only version views that are open.
@@ -311,12 +332,15 @@ export function useElectronNoteMutations({
   }, [queryClient]);
 
   const seedWorkspaceNote = useCallback((note: NoteSummary) => {
-    queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
-      getWorkspaceQueryKey(scope),
-      (current) => upsertNoteInRepositoryValue(current, note),
-    );
+    // The main process tells of a plugin's new note, and its list says which folder it is in.
+    if (note.provider === 'hackmd') {
+      queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
+        getWorkspaceQueryKey(scope),
+        (current) => upsertNoteInRepositoryValue(current, note),
+      );
+    }
     queryClient.setQueryData(
-      ['electron', 'hackmd', 'note', note.workspace, note.id],
+      getNoteQueryKey(note),
       { source: 'remote', data: note },
     );
   }, [queryClient, scope]);
@@ -418,10 +442,10 @@ export function useElectronNoteMutations({
       // Shows the newer version so it can be compared.
       const { latest } = result;
       queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
-        ['electron', 'hackmd', 'note', latest.workspace, latest.id],
+        getNoteQueryKey(latest),
         { source: 'remote', data: latest },
       );
-      throw new Error(HACKMD_NOTE_CHANGED_MESSAGE);
+      throw new Error(REMOTE_NOTE_CHANGED_MESSAGE);
     },
     onSuccess: (savedNote, { draftId, successMessage }) => {
       if (savedNote) onTextSaved(savedNote);
@@ -501,7 +525,7 @@ export function useElectronNoteMutations({
     onSuccess: (_uploadedImage, { note }) => {
       if (note.provider === 'hackmd') {
         void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.workspace, note.id],
+          queryKey: getNoteQueryKey(note),
         });
       }
     },

@@ -26,7 +26,7 @@ export function getNoteLinkCandidates(document: DocumentSummary | undefined, not
       .map(note => ({ title: note.title, detail: note.shortId, link: relativeVaultLink(fromPath, note.shortId), embedRef: null }));
   }
   return notes
-    .filter(note => note.provider !== 'vault' && note.id !== document.id)
+    .filter(note => note.provider === 'hackmd' && note.id !== document.id)
     .map((note) => {
       const embedRef = hackmdEmbedRef({ ...note, teamPath: note.workspace });
       return { title: note.title, detail: embedRef, link: getHackmdNoteUrl(note), embedRef };

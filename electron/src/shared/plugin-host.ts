@@ -37,6 +37,8 @@ export type FromPluginThread =
   | { type: 'failed'; error: string; log: string }
   /** `handled` is false when the plugin has no handler for the command. */
   | { type: 'done'; request: number; handled: boolean; value?: unknown; error?: string }
+  /** The plugin registered a provider, and what it can do. */
+  | { type: 'provides'; scheme: string; methods: ResourceProviderMethod[] }
   /** The events the plugin wants now. */
   | { type: 'listen'; events: NoteEvent[] }
   | { type: 'log'; level: PluginLogEntry['level']; text: string }

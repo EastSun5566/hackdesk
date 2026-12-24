@@ -21,14 +21,14 @@ export type InPlaceTarget = boolean | { tabId: string };
 
 export type OpenNoteTargetOptions = { inPlace?: InPlaceTarget };
 
-/** What a link in `document` is resolved against; null for a draft that has no identity yet. */
+/** What a link in `document` is resolved against; null for a draft, and for a plugin's note, which no other note is found from. */
 export function getNoteLinkSource(document: DocumentSummary | undefined): NoteLinkSource | null {
   if (!document?.id) return null;
   if (document.provider === 'vault') {
     const local = getLocalImageContext(document);
     return local ? { source: 'local', vaultId: local.vaultId, noteId: document.id } : null;
   }
-  return { source: 'hackmd', teamPath: document.workspace, noteId: document.id };
+  return document.provider === 'hackmd' ? { source: 'hackmd', teamPath: document.workspace, noteId: document.id } : null;
 }
 
 export function toRecentNote(target: NoteLinkTarget): ElectronRecentNote {
@@ -57,7 +57,7 @@ export async function openNoteLink({ target, kind = 'url', document, openNoteTar
   const api = getHackDeskAPI();
   const hackmd = kind === 'embed' || parseHackmdUrl(target) !== null;
   const relative = kind === 'url' && !hackmd && !hasScheme(target) && !target.startsWith('#');
-  if (relative && document && document.provider !== 'vault') {
+  if (relative && document?.provider === 'hackmd') {
     // In a HackMD note, a relative link means what it means on hackmd.io.
     openExternal(new URL(target, getHackmdNoteUrl(document)).toString());
     return null;
@@ -88,7 +88,7 @@ export async function openNoteLink({ target, kind = 'url', document, openNoteTar
     }
   }
   if (kind === 'url' && hackmd) openExternal(target);
-  else toast.error(kind === 'embed' ? `Could not find the embedded note “${target}”.` : `No note at “${target}” in this vault.`);
+  else toast.error(kind === 'embed' ? `Could not find the embedded note “${target}”.` : `No note at “${target}”.`);
   return null;
 }
 

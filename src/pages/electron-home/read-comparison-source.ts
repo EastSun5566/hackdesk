@@ -1,6 +1,6 @@
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { type LocalDocumentSummary } from './local-vault-adapter';
+import { readNote } from './read-note';
 
 /** Uses the session-guarded Vault API; never writes the editor's query cache or baseline. */
 export async function readComparisonSource(api: HackDeskElectronAPI | undefined, document: DocumentSummary, signal: AbortSignal, vaultId?: string | null) {
@@ -12,8 +12,8 @@ export async function readComparisonSource(api: HackDeskElectronAPI | undefined,
     signal.throwIfAborted();
     return { title: current.title, content: current.content };
   }
-  const value = await runHackmdRequest(api.hackmd, signal, api.hackmd.getNote, [document.id, document.workspace]);
+  const value = await readNote(api, document, signal);
   signal.throwIfAborted();
-  if (value.source !== 'remote') throw new Error('Could not load the latest note from HackMD. Your draft is kept.');
+  if (value.source !== 'remote') throw new Error('Could not load the latest note. Your draft is kept.');
   return { title: value.data.title, content: value.data.content };
 }

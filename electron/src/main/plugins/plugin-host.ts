@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 
 import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { PluginDocument } from '../../../../src/core/plugin-api';
+import { getMethodFeatures, type PluginProvider } from '../../../../src/core/providers/features';
 import type { NoteProvider } from '../../../../src/core/providers/note-provider';
 import { createPluginProvider, type ResourceProviderMethod } from '../../../../src/core/providers/plugin-provider';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
@@ -36,6 +37,7 @@ type PluginHostOptions = {
   addToLog: (entry: PluginLogEntry) => void;
   /** Called when a plugin that ran has a problem, or no longer has one. */
   onDidChange: () => void;
+  onDidChangeProviders: (providers: PluginProvider[]) => void;
   log: (message: string, error?: unknown) => void;
 };
 
@@ -97,7 +99,7 @@ export function createPluginHost(options: PluginHostOptions) {
   /** The plugins with a scheme that an earlier one has already. */
   let conflicts = new Map<string, string>();
   /** By scheme. */
-  let providers = new Map<string, NoteProvider>();
+  let providers = new Map<string, { provider: NoteProvider; info: PluginProvider; plugin: RunningPlugin }>();
   let host: HostProcess | null = null;
   let crashedAt = -Infinity;
   let lastKey = 0;
@@ -239,6 +241,13 @@ export function createPluginHost(options: PluginHostOptions) {
         else waiting?.reject(new Error(message.error));
         return;
       }
+      case 'provides': {
+        const provided = providers.get(message.scheme);
+        if (!provided || provided.plugin.id !== id || run.stopping) return;
+        provided.info = { ...provided.info, features: getMethodFeatures(message.methods) };
+        options.onDidChangeProviders(listProviders());
+        return;
+      }
       case 'listen':
         run.events = new Set(message.events);
         return;
@@ -308,21 +317,28 @@ export function createPluginHost(options: PluginHostOptions) {
     }
   }
 
+  const listProviders = () => [...providers.values()].map(({ info }) => info);
+
   function findProviders() {
-    const owners = new Map<string, string>();
+    const before = providers;
     providers = new Map();
     conflicts = new Map();
     for (const plugin of plugins.values()) {
-      for (const { scheme } of plugin.manifest.contributes.providers) {
-        const owner = owners.get(scheme);
+      for (const { scheme, title } of plugin.manifest.contributes.providers) {
+        const owner = providers.get(scheme)?.plugin.id;
         if (owner !== undefined) {
           conflicts.set(plugin.id, `${owner} already has the notes at ${scheme}://.`);
           continue;
         }
-        owners.set(scheme, plugin.id);
-        providers.set(scheme, createPluginProvider(scheme, (method, args) => callProvider(plugin, scheme, method, args)));
+        const known = before.get(scheme);
+        providers.set(scheme, known?.plugin.id === plugin.id && known.plugin.build === plugin.build ? known : {
+          plugin,
+          info: { scheme, title, features: null },
+          provider: createPluginProvider(scheme, (method, args) => callProvider(plugin, scheme, method, args)),
+        });
       }
     }
+    if (before.size !== providers.size || [...providers].some(([scheme, provided]) => before.get(scheme) !== provided)) options.onDidChangeProviders(listProviders());
   }
 
   /** Runs any command: one a `main.ts` handles, or else in a window. */
@@ -385,7 +401,8 @@ export function createPluginHost(options: PluginHostOptions) {
     }),
     getProblem: (id: string) => problems.get(id) ?? conflicts.get(id) ?? null,
     /** What gives the notes of a scheme, if a plugin that is on does. */
-    getProvider: (scheme: string) => providers.get(scheme),
+    getProvider: (scheme: string) => providers.get(scheme)?.provider,
+    listProviders,
     /** Follows a change to what a plugin keeps. */
     receiveData(change: PluginDataChange) {
       const run = runs.get(change.id);

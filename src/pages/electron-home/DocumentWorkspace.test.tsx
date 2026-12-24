@@ -21,7 +21,7 @@ function createDocumentActions(): WorkbenchDocumentActions {
     onOpenEditor: vi.fn(),
     onOpenExternal: vi.fn(),
     onReloadFromDisk: vi.fn(),
-    onReloadFromHackmd: vi.fn(),
+    onReloadRemote: vi.fn(),
     onRevealInFinder: vi.fn(),
     onSave: vi.fn(),
     onSaveAsCopy: vi.fn(),

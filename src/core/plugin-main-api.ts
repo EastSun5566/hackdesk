@@ -61,7 +61,7 @@ export type ResourceProvider = {
   read: (id: string) => MaybePromise<{
     title: string;
     text: string;
-    /** Names this version of the note, such as a hash or a date. */
+    /** Names this version of the note's title and text, such as a hash or a date. */
     revision?: string;
   } | null>;
   /**

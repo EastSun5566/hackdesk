@@ -4,10 +4,12 @@ import type { PluginDocument } from '@/core/plugin-api';
 import { parseResourceUri } from '@/core/resource-uri';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import { getNoNoteMessage } from '@/lib/note-errors';
 
 import { getNoteResourceUri, getTabResourceUri, type LocalNoteLocation } from './agent-editor-snapshot';
 import { providePluginDocuments, tellPluginsDocumentChanged } from './plugins';
 import { isDraftNoteTab, type NoteIdentity, type OpenNoteTab } from './note-workspace';
+import { readNote } from './read-note';
 import type { useWorkbenchDocuments } from './useWorkbenchDocuments';
 
 /**
@@ -59,8 +61,10 @@ export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localS
     if (shown) return shown;
 
     const ref = parseResourceUri(uri);
-    if (api && ref?.scheme === 'hackmd') {
-      const result = await api.hackmd.getNote(ref.noteId, ref.teamPath);
+    if (api && (ref?.scheme === 'hackmd' || ref?.scheme === 'plugin')) {
+      const result = await readNote(api, ref.scheme === 'hackmd'
+        ? { provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId }
+        : { provider: ref.provider, workspace: null, id: ref.noteId });
       if (result.source === 'error') throw new Error(result.error);
       return { uri, title: result.data.title, text: result.data.content };
     }
@@ -72,7 +76,7 @@ export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localS
         return { uri, title, text: content };
       }
     }
-    throw new Error(`There is no note at ${uri}.`);
+    throw new Error(getNoNoteMessage(uri));
   }
 
   /** The same object while nothing in it changes, so a component can use it as `useSyncExternalStore` needs. */

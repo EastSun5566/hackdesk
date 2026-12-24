@@ -41,6 +41,20 @@ function world(overrides: Partial<StartupWorld> = {}): StartupWorld {
 
 const state = (overrides: Partial<StartupState> = {}): StartupState => ({ ...createStartupState(false), ...overrides });
 
+describe('the notes of a plugin', () => {
+  const box = { type: 'plugin', label: 'Box', provider: 'box' } as const;
+  it('need no setup, and leave the drafts where they are', () => {
+    const opened = createStartupState(true, box);
+    expect(isOnDrafts(opened, NOTHING_SET_UP)).toBe(false);
+    expect(planStartup(opened, world({ settings: NOTHING_SET_UP, vault: { id: null, changing: false }, scopeType: 'plugin', initialScope: box, liveScopeKey: 'plugin:box', scopeKey: 'plugin:box' })))
+      .toMatchObject({ events: expect.not.arrayContaining([{ type: 'setup_missing' }]) });
+    const left = startupReducer(opened, { type: 'scope_opened', scope: DEFAULT_WORKSPACE_SCOPE });
+    expect(isOnDrafts(left, NOTHING_SET_UP)).toBe(true);
+    expect(isOnDrafts(startupReducer(left, { type: 'scope_opened', scope: box }), NOTHING_SET_UP)).toBe(false);
+    expect(startupReducer(left, { type: 'scope_opened', scope: DEFAULT_WORKSPACE_SCOPE })).toBe(left);
+  });
+});
+
 describe('startupReducer', () => {
   it('records each step, and returns the same state when nothing changes', () => {
     const initial = createStartupState(false);

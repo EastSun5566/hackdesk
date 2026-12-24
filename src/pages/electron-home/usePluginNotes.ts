@@ -1,25 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 
 import type { PluginDocument, PluginNote } from '@/core/plugin-api';
-import { formatResourceUri, parseResourceUri } from '@/core/resource-uri';
+import { parseResourceUri } from '@/core/resource-uri';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { NoteBacklinksInput, NoteLinkTarget } from '@/lib/note-index';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
+import { getNoteResourceUri } from './agent-editor-snapshot';
 import { providePluginNotes, tellPluginsNotesChanged } from './plugins';
 import { getLocalImageContext } from './local-vault-adapter';
 import type { NoteIdentity, NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 import type { OpenNoteTarget } from './useNoteLinkOpener';
+import { noteWorkspaceLabel } from './workspace-root-labels';
 
 /** The resource URI of a listed or loaded note; null for a Local Vault note that doesn't say where it is. */
-export function getDocumentUri(note: NoteSummary | DocumentSummary) {
-  if (note.provider !== 'vault') {
-    return formatResourceUri({ scheme: 'hackmd', noteId: note.id, teamPath: note.workspace });
-  }
-  const local = getLocalImageContext(note);
-  return local && formatResourceUri({ scheme: 'vault', vaultId: local.vaultId, path: local.relativePath });
-}
+export const getDocumentUri = (note: NoteSummary | DocumentSummary) => getNoteResourceUri(note, () => getLocalImageContext(note));
 
 /** What other notes' links to `note` are matched against. */
 function getBacklinksTarget(note: NoteSummary | DocumentSummary): NoteBacklinksInput['target'] {
@@ -29,9 +25,7 @@ function getBacklinksTarget(note: NoteSummary | DocumentSummary): NoteBacklinksI
   return { source: 'hackmd', id, shortId, permalink, userPath, teamPath };
 }
 
-const nameWorkspace = ({ provider, workspace }: Pick<NoteIdentity, 'provider' | 'workspace'>) => (
-  provider === 'vault' ? 'Local Vault' : workspace ? `Team: ${workspace}` : 'My Workspace'
-);
+const nameWorkspace = (note: Pick<NoteIdentity, 'provider' | 'workspace'>) => noteWorkspaceLabel(note, (team) => `Team: ${team}`);
 
 const toRecent = ({ provider, workspace, id }: NoteIdentity, title: string): ElectronRecentNote => (
   { noteId: id, provider, workspace, title, shortId: id, lastOpenedAtMillis: Date.now() }
@@ -85,6 +79,8 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
     const open = Object.values(workspace.tabs).map(getTabDocument).find((document) => document && getDocumentUri(document) === uri);
     const note = open ?? list().byUri.get(uri);
     if (!api?.noteIndex || !note) throw new Error(`No open or listed note is at ${uri}.`);
+    // Nothing links to a plugin's note.
+    if (note.provider !== 'vault' && note.provider !== 'hackmd') return [];
     const { notes } = await api.noteIndex.backlinks({ target: getBacklinksTarget(note) });
     return notes.flatMap(toPluginNote);
   }
@@ -107,6 +103,7 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
     const { title } = await readNote(uri);
     const ref = parseResourceUri(uri);
     if (ref?.scheme === 'hackmd') openNoteTarget(toRecent({ provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId }, title));
+    if (ref?.scheme === 'plugin') openNoteTarget(toRecent({ provider: ref.provider, workspace: null, id: ref.noteId }, title));
     const file = ref?.scheme === 'vault' && localSnapshots.find(({ vaultId }) => vaultId === ref.vaultId)?.notes.find(({ relativePath }) => relativePath === ref.path);
     if (file) openNoteTarget({ ...toRecent({ provider: 'vault', workspace: null, id: file.id }, title), vaultId: ref.vaultId });
   }

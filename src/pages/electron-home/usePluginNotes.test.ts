@@ -45,7 +45,7 @@ function setup() {
   const tabs = Object.fromEntries([...Object.keys(documents), 'draft', 'loading'].map((tabId) => [tabId, { tabId } as OpenNoteTab]));
   const api = { noteIndex: { backlinks } } as unknown as HackDeskElectronAPI;
   const paths: Record<string, string> = { v2: 'c.md', v3: 'Not listed.md' };
-  const hook = renderHook(({ notes }) => usePluginNotes({
+  const hook = renderHook(({ notes }: { notes: NoteSummary[] }) => usePluginNotes({
     api,
     listed: notes,
     localSnapshots: [{ vaultId: 'vault-1', notes: [{ id: 'v3', relativePath: 'Not listed.md' }] }] as never,
@@ -57,7 +57,7 @@ function setup() {
         { paneId: 'right', tabIds: ['vault', 'draft'], activeTabId: 'vault' },
       ],
     },
-    getNoteUri: ({ id, provider, workspace: teamPath }) => (provider === 'vault'
+    getNoteUri: ({ id, provider, workspace: teamPath }) => (provider === 'box' ? `box://note/${id}` : provider === 'vault'
       ? (paths[id] ? `vault://vault-1/${paths[id]}` : null)
       : teamPath ? `hackmd://team/${teamPath}/note/${id}` : `hackmd://note/${id}`),
     getTabUri: (tab) => ({ draft: 'draft://d1', remote: 'hackmd://team/team-a/note/long-1' })[tab.tabId] ?? null,
@@ -120,6 +120,20 @@ describe('backlinks', () => {
       { uri: 'hackmd://note/n', title: 'Mine', workspace: 'My Workspace' },
       { uri: 'vault://vault-1/c.md', title: 'Local', workspace: 'Local Vault' },
     ]);
+  });
+});
+
+describe('a note of another plugin', () => {
+  it('is listed, has no backlinks, and opens listed or not', async () => {
+    const { rerender } = setup();
+    rerender({ notes: [{ id: 'a', shortId: 'a', title: 'A', provider: 'box', workspace: null } as NoteSummary] });
+    expect(provided.notes!.list()).toEqual([{ uri: 'box://note/a', title: 'A', workspace: 'box' }]);
+    expect(await provided.notes!.backlinks('box://note/a')).toEqual([]);
+    expect(backlinks).not.toHaveBeenCalled();
+    await provided.notes!.show('box://note/a');
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'box', workspace: null, noteId: 'a', title: 'A' }));
+    await provided.notes!.show('box://note/b');
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'box', workspace: null, noteId: 'b', title: 'Read' }));
   });
 });
 

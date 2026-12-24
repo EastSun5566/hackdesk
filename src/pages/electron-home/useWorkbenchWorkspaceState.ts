@@ -56,7 +56,10 @@ export function getInitialWorkspaceScope(): WorkspaceScope {
     if (scoped?.type === 'team' && scoped.teamPath) {
       return { type: 'team', label: scoped.label, teamPath: scoped.teamPath };
     }
-    if (scoped && scoped.type !== 'team') {
+    if (scoped?.type === 'plugin' && scoped.provider) {
+      return { type: 'plugin', label: scoped.label, provider: scoped.provider };
+    }
+    if (scoped && scoped.type !== 'team' && scoped.type !== 'plugin') {
       return scoped.type === 'local' && (scoped.vaultId || scoped.workspaceId)
         ? { type: scoped.type, label: scoped.label, vaultId: scoped.vaultId, workspaceId: scoped.workspaceId }
         : { type: scoped.type, label: scoped.label };
@@ -64,6 +67,8 @@ export function getInitialWorkspaceScope(): WorkspaceScope {
   }
   return readWorkspaceScopeStorage(LAST_WORKSPACE_SCOPE_KEY, DEFAULT_WORKSPACE_SCOPE);
 }
+
+const isHackmdScope = ({ type }: WorkspaceScope) => type === 'personal' || type === 'team';
 
 function sameScope(left: WorkspaceScope, right: WorkspaceScope) {
   return JSON.stringify(left) === JSON.stringify(right);
@@ -90,12 +95,12 @@ export function useWorkbenchWorkspaceState({
       migrateAccountWorkspaceStorage(window.localStorage, hackmdAccountId, unsavedNotes);
       moveHistoryWorkspace(window.localStorage, hackmdAccountId);
       const keepWindowScope = scopeAccountId === undefined && hasWindowWorkspaceScope();
-      if (storedScope.type !== 'local' && !keepWindowScope) {
+      if (isHackmdScope(storedScope) && !keepWindowScope) {
         const remembered = readWorkspaceScopeStorage(
           getLastWorkspaceScopeKey(hackmdAccountId),
           scopeAccountId === undefined ? storedScope : DEFAULT_WORKSPACE_SCOPE,
         );
-        const next = remembered.type === 'local' ? DEFAULT_WORKSPACE_SCOPE : remembered;
+        const next = isHackmdScope(remembered) ? remembered : DEFAULT_WORKSPACE_SCOPE;
         if (!sameScope(next, storedScope)) {
           setScopeState(next);
           writeWorkspaceScopeStorage(LAST_WORKSPACE_SCOPE_KEY, next);

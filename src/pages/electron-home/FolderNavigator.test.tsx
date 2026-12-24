@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 
+import { getFeatures } from '@/core/providers/features';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { FolderPathSummary, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
@@ -94,7 +95,7 @@ function renderFolderNavigator(overrides: FolderNavigatorPropsOverrides = {}) {
       updatedAtMillis: 1_700_000_000_000,
     }),
     note({ id: 'loose-note', title: 'Loose note' }),
-  ];
+  ].map((listed) => (overrides.scope?.type === 'plugin' ? { ...listed, provider: overrides.scope.provider } : listed));
   const tree = buildHackmdFolderTree(notes, [projectFolder]);
   const props: FolderNavigatorProps = {
     entries: tree.allNotes,
@@ -145,6 +146,7 @@ function renderFolderNavigator(overrides: FolderNavigatorPropsOverrides = {}) {
     status: {
       activeError: null,
       canCreate: true,
+      features: getFeatures((overrides.scope?.type === 'local') ? 'vault' : 'hackmd'),
       hasLocalVault: true,
       hasToken: true,
       isCreating: false,
@@ -1119,6 +1121,65 @@ describe('FolderNavigator', () => {
 
     fireEvent.keyDown(nestedNote, { key: 'Backspace', ctrlKey: true });
     expect(onDeleteNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'nested-note' }));
+  });
+
+  describe('of a plugin', () => {
+    const scope = { type: 'plugin', label: 'Box', provider: 'box' } as const;
+    const menuItems = async (row: HTMLElement) => {
+      fireEvent.contextMenu(row);
+      const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      return items;
+    };
+    const changes = () => ({
+      onCreate: vi.fn(), onCreateFolder: vi.fn(), onCreateNoteInside: vi.fn(), onCreateFolderInside: vi.fn(), onDeleteFolder: vi.fn(), onDeleteNote: vi.fn(),
+      onRenameFolder: vi.fn(), onRenameFolderInline: vi.fn(), onFolderDrop: vi.fn(), onNoteMove: vi.fn(), onMoveFolderRequest: vi.fn(), onMoveNoteRequest: vi.fn(), onDuplicateNote: vi.fn(),
+    });
+    const pressAll = (row: HTMLElement) => {
+      for (const key of [
+        { key: 'N', metaKey: true, shiftKey: true }, { key: 'F2' }, { key: 'Backspace', metaKey: true }, { key: 'ArrowUp', altKey: true }, { key: 'ArrowDown', altKey: true },
+      ]) fireEvent.keyDown(row, key);
+    };
+
+    it('offers only what the plugin can do', async () => {
+      const actions = changes();
+      const { container } = renderFolderNavigator({ scope, actions, status: { features: [] } });
+      expect(screen.getByRole('treeitem', { name: 'Box' })).toBeVisible();
+      expect(screen.queryByText('No date')).toBeNull();
+      for (const name of [/^New Note/, /^New Folder/, /^Drag /]) expect(screen.queryByRole('button', { name })).toBeNull();
+      const items = await menuItems(screen.getByRole('treeitem', { name: /^Nested note/ }));
+      expect(items.join()).not.toMatch(/Move|Delete|Duplicate|Trash|Copy Link|Finder/);
+      fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Projects' }));
+      expect(screen.queryByRole('menu')).toBeNull();
+      pressAll(focusTreeRow(container, 'folder:projects'));
+      const note = focusTreeRow(container, 'note:nested-note');
+      for (const key of [{ key: 'N', metaKey: true, shiftKey: true }, { key: 'Backspace', metaKey: true }]) fireEvent.keyDown(note, key);
+      for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
+    });
+
+    it('offers each thing it can do', async () => {
+      const actions = changes();
+      const { container } = renderFolderNavigator({ scope, actions, status: { features: ['newNotes', 'deleteNotes', 'renameFolders', 'deleteFolders'] } });
+      expect(screen.getAllByRole('button', { name: /^New Note/ })).not.toHaveLength(0);
+      expect(screen.queryByRole('button', { name: /^New Folder/ })).toBeNull();
+      const items = (await menuItems(screen.getByRole('treeitem', { name: 'Projects' }))).join();
+      expect(items).toMatch(/New Note Inside.*Rename.*Delete/);
+      expect(items).not.toMatch(/New Folder|Move|Edit/);
+      pressAll(focusTreeRow(container, 'folder:projects'));
+      expect(actions.onCreateNoteInside).toHaveBeenCalledWith('projects');
+      expect(actions.onRenameFolder).toHaveBeenCalledWith('projects');
+      expect(actions.onDeleteFolder).toHaveBeenCalledWith('projects');
+      expect(actions.onFolderDrop).not.toHaveBeenCalled();
+    });
+
+    it('opens Settings while the plugin is off', () => {
+      const onOpenSettings = vi.fn();
+      renderFolderNavigator({ scope, tree: buildHackmdFolderTree([]), entries: [], actions: { onOpenSettings }, status: { features: [], isTurnedOff: true } });
+      expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
+      expect(onOpenSettings).toHaveBeenCalledOnce();
+    });
   });
 
   it('does not delete with bare Delete or Backspace', () => {

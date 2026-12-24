@@ -29,7 +29,7 @@ export function ConflictComparison(props: {
     void load();
     return () => controller.abort();
   }, [snapshot, attempt]);
-  const beforeLabel = snapshot.source === 'HackMD' ? 'On HackMD' : 'On disk';
+  const beforeLabel = `On ${snapshot.source}`;
   return <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}>
     <DialogContent size="comparison">
       <DialogHeader variant="beside-close" className="shrink-0">

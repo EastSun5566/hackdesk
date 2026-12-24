@@ -32,8 +32,8 @@ export type NoteProvider = {
   deleteFolder: (workspace: string | null, folder: string) => Promise<void>;
 };
 
-/** What a window asks of a provider directly. Text is saved through `save-notes.ts`. */
-export type WorkspaceMethod = 'moveNote' | 'deleteNote' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
+/** What a window asks of a provider directly. Unsaved text is saved through `save-notes.ts`. */
+export type WorkspaceMethod = 'read' | 'write' | 'create' | 'moveNote' | 'deleteNote' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
 
 /** A provider keeps what it can of these, and at least the name. */
 export type FolderDetails = Omit<UpdateFolderInput, 'parentFolderId'> & { name: string };
@@ -85,7 +85,7 @@ export type ProviderCall = { scheme: string; method: WorkspaceMethod; args: unkn
 
 export function requireProvider(providers: NoteProviders, scheme: string) {
   const provider = providers.get(scheme);
-  if (!provider) throw new Error(`Nothing keeps notes at ${scheme}://.`);
+  if (!provider) throw new Error(`No plugin that is on has notes at ${scheme}://.`);
   return provider;
 }
 

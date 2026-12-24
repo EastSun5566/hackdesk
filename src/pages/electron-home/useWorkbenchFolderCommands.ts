@@ -25,7 +25,7 @@ export type WorkbenchFolderCommandsOptions = {
   openDraftNote: () => void;
   /** Opens the Templates picker; absent where templates are not offered. */
   openTemplatePicker?: () => void;
-  scopeType: WorkspaceScope['type'];
+  scope: WorkspaceScope;
   setSelectedFolderId: (folderId: string | null) => void;
   overlayControls: OverlayControls;
 };
@@ -40,10 +40,12 @@ export function useWorkbenchFolderCommands({
   onChooseLocalVault,
   openDraftNote,
   openTemplatePicker,
-  scopeType,
+  scope,
   setSelectedFolderId,
   overlayControls,
 }: WorkbenchFolderCommandsOptions) {
+  const scopeType = scope.type;
+  const needsToken = !hasToken && (scopeType === 'personal' || scopeType === 'team');
   /** Whether a note can be created here; otherwise shows the user what to do first. */
   const canCreateNote = useCallback(() => {
     if (scopeType === 'local' && !hasLocalVault) {
@@ -51,13 +53,13 @@ export function useWorkbenchFolderCommands({
       return false;
     }
 
-    if (!hasToken && scopeType !== 'local') {
+    if (needsToken) {
       overlayControls.openSettings();
       return false;
     }
 
     return true;
-  }, [hasLocalVault, hasToken, onChooseLocalVault, scopeType, overlayControls]);
+  }, [hasLocalVault, needsToken, onChooseLocalVault, scopeType, overlayControls]);
 
   const handleCreateNote = useCallback(() => {
     if (canStartDraft || canCreateNote()) openDraftNote();
@@ -73,13 +75,13 @@ export function useWorkbenchFolderCommands({
       return;
     }
 
-    if (!hasToken && scopeType !== 'local') {
+    if (needsToken) {
       overlayControls.openSettings();
       return;
     }
 
     overlayControls.set('createFolder', { ...createClosedFolderDialogState(), open: true });
-  }, [hasLocalVault, hasToken, onChooseLocalVault, scopeType, overlayControls]);
+  }, [hasLocalVault, needsToken, onChooseLocalVault, scopeType, overlayControls]);
 
   const handleCreateFolderInside = useCallback((folderId: string | null) => {
     setSelectedFolderId(folderId ?? UNFILED_FOLDER_ID);
@@ -94,7 +96,7 @@ export function useWorkbenchFolderCommands({
       return;
     }
 
-    if (!hasToken && scopeType !== 'local') {
+    if (needsToken) {
       overlayControls.openSettings();
       return;
     }
@@ -104,7 +106,7 @@ export function useWorkbenchFolderCommands({
     canStartDraft,
     openDraftNote,
     hasLocalVault,
-    hasToken,
+    needsToken,
     onChooseLocalVault,
     scopeType,
     overlayControls,
@@ -142,9 +144,9 @@ export function useWorkbenchFolderCommands({
   }, [folderTree.nodesById, overlayControls]);
 
   const handleFolderDrop = useCallback((operation: FolderDropOperation) => {
-    if (operation.from === operation.to && !workspaceHas({ type: scopeType }, 'folderOrder')) return;
+    if (operation.from === operation.to && !workspaceHas(scope, 'folderOrder')) return;
     moveFolder(operation);
-  }, [moveFolder, scopeType]);
+  }, [moveFolder, scope]);
 
   return {
     handleCreateFolder,

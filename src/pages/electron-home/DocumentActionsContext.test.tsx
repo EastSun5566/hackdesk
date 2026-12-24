@@ -24,7 +24,7 @@ function workbenchActions(overrides: Partial<WorkbenchDocumentActions> = {}): Wo
     onCopyMarkdownLink: vi.fn(),
     onExportMarkdown: vi.fn(),
     onReloadFromDisk: vi.fn(),
-    onReloadFromHackmd: vi.fn(),
+    onReloadRemote: vi.fn(),
     onSave: vi.fn(),
     onSaveAsCopy: vi.fn(),
     onSaveMetadata: vi.fn(),

@@ -1019,9 +1019,22 @@ export function registerIpcHandlers(
     const provider = requireProvider(providers, scheme);
     return runRequest<[string | null], unknown>(event, options, provider[method], [workspace]);
   });
-  ipcMain.handle(ELECTRON_CHANNELS.providersCall, (_event, scheme: unknown, method: unknown, ...args: unknown[]) => (
-    callProvider(providers, validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, { scheme, method, args }))
-  ));
+  ipcMain.handle(ELECTRON_CHANNELS.providersCall, async (_event, scheme: unknown, method: unknown, ...args: unknown[]) => {
+    const call = validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, { scheme, method, args });
+    try {
+      return await callProvider(providers, call);
+    } finally {
+      // A change that failed may still have been made. HackMD and the Local Vault tell of theirs themselves.
+      if (call.method !== 'read' && !builtInProviders.get(call.scheme)) {
+        windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, call.scheme);
+      }
+    }
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.providersListPlugins, async () => {
+    // The plugin host hears which plugins are on once they have been read, as HackDesk starts.
+    await plugins?.listRunning();
+    return pluginHost?.listProviders() ?? [];
+  });
 
   const unsavedNotes = createUnsavedNotesWindows({
     folder: join(app.getPath('userData'), 'unsaved-notes'),

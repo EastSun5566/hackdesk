@@ -26,7 +26,7 @@ function setup(result: unknown) {
   };
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
   const hook = renderHook(() => useRemoteDocumentRecovery(options), { wrapper });
-  act(() => { hook.result.current.reloadFromHackmd(document); });
+  act(() => { hook.result.current.reloadRemote(document); });
   return { options, queryClient };
 }
 
@@ -45,7 +45,7 @@ describe('useRemoteDocumentRecovery', () => {
   });
 
   it.each([
-    ['a cached copy', { source: 'cached', data: document }, 'Could not load the latest note from HackMD'],
+    ['a cached copy', { source: 'cached', data: document }, 'Could not load the latest note'],
     ['a read error', { source: 'error' as const, error: 'HackMD is offline.' }, 'HackMD is offline.'],
     ['a failed query refetch that kept old data', { data: { source: 'remote' as const, data: document }, error: new Error('Network failed.') }, 'Network failed.'],
   ])('keeps drafts when the reload returns %s', async (_label, result, message) => {

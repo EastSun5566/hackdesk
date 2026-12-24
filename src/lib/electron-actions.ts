@@ -101,12 +101,12 @@ function requireSelectedFolder(context: ElectronActionContext) {
   return null;
 }
 
+const requireFolderFeature = (feature: ProviderFeature) => (context: ElectronActionContext) => (
+  requireSelectedFolder(context) ?? (context.workspaceFeatures.includes(feature) ? null : NOT_AVAILABLE)
+);
+
 function requireSelectedNote(context: ElectronActionContext) {
   return context.selectedNoteId ? null : 'Select a note first.';
-}
-
-function requireMovableNote(context: ElectronActionContext) {
-  return requireSelectedNote(context) ?? requireWorkspace(context);
 }
 
 function requireBook(context: ElectronActionContext) {
@@ -273,7 +273,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+n',
     shortcut: '⌘N',
     menuAccelerator: 'Command+N',
-    getDisabledReason: context => context.canStartDraft ? null : requireWorkspace(context),
+    getDisabledReason: context => context.canStartDraft ? null : requireWorkspaceFeature('newNotes')(context),
   },
   {
     id: 'new-folder',
@@ -285,7 +285,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+shift+n',
     shortcut: '⇧⌘N',
     menuAccelerator: 'Shift+CmdOrCtrl+N',
-    getDisabledReason: requireWorkspace,
+    getDisabledReason: requireWorkspaceFeature('newFolders'),
   },
   {
     id: 'rename-folder',
@@ -294,7 +294,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['edit', 'rename', 'directory', 'icon', 'color'],
     category: 'folder',
     scope: 'navigator',
-    getDisabledReason: requireSelectedFolder,
+    getDisabledReason: requireFolderFeature('renameFolders'),
   },
   {
     id: 'delete-folder',
@@ -303,7 +303,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['remove', 'directory'],
     category: 'folder',
     scope: 'navigator',
-    getDisabledReason: requireSelectedFolder,
+    getDisabledReason: requireFolderFeature('deleteFolders'),
   },
   {
     id: 'save-note',
@@ -378,7 +378,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['image', 'attachment', 'upload', 'insert', 'paste'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireSelectedNote,
+    getDisabledReason: requireNoteFeature('images'),
   },
   {
     id: 'import-markdown-note',
@@ -390,7 +390,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+o',
     shortcut: '⌘O',
     menuAccelerator: 'CmdOrCtrl+O',
-    getDisabledReason: requireWorkspace,
+    getDisabledReason: requireWorkspaceFeature('newNotes'),
   },
   {
     id: 'open-note-web-editor',
@@ -417,7 +417,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['template', 'create', 'new', 'note', 'boilerplate'],
     category: 'note',
     scope: 'navigator',
-    getDisabledReason: requireWorkspace,
+    getDisabledReason: requireWorkspaceFeature('newNotes'),
   },
   {
     id: 'save-as-template',
@@ -426,7 +426,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['template', 'save', 'copy', 'reuse'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: (context) => requireSelectedNote(context) ?? requireWorkspace(context),
+    getDisabledReason: (context) => requireSelectedNote(context) ?? requireWorkspaceFeature('newNotes')(context) ?? requireWorkspaceFeature('newFolders')(context),
   },
   {
     id: 'open-as-book',
@@ -462,7 +462,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['copy', 'clone', 'duplicate'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireMovableNote,
+    getDisabledReason: (context) => requireSelectedNote(context) ?? requireWorkspaceFeature('newNotes')(context),
   },
   {
     id: 'move-note-to-folder',
@@ -471,7 +471,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['move', 'folder', 'organize', 'file'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireMovableNote,
+    getDisabledReason: requireNoteFeatureOnline('moveNotes'),
   },
   {
     id: 'reveal-note-in-finder',
@@ -571,7 +571,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['remove', 'trash'],
     category: 'note',
     scope: 'editor',
-    getDisabledReason: requireSelectedNote,
+    getDisabledReason: requireNoteFeature('deleteNotes'),
   },
   {
     id: 'close-tab',

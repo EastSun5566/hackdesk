@@ -38,6 +38,7 @@ const notify = vi.fn();
 const runInWindow = vi.fn(async (commandId: string): Promise<unknown> => `window ran ${commandId}`);
 const addToLog = vi.fn();
 const onDidChange = vi.fn();
+const onDidChangeProviders = vi.fn();
 const opener = { open: vi.fn<NoteOpener['open']>(), edit: vi.fn<NoteOpener['edit']>() };
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
@@ -45,7 +46,7 @@ const create = () => createPluginHost({
   fork: () => { const made = createProcess(); processes.push(made); return made as never; },
   getMainPath: ({ id, build }) => `/builds/${id}/${build}/main.mjs`,
   readData: async () => data,
-  setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, log: () => undefined,
+  setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
 });
 
 beforeEach(() => {
@@ -143,7 +144,7 @@ describe('the plugin host', () => {
     const reading = createPluginHost({
       fork: () => { const made = createProcess(); processes.push(made); return made as never; },
       getMainPath: () => '/main.mjs', readData: () => new Promise((resolve) => { read = resolve; }),
-      setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, log: () => undefined,
+      setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
     });
     reading.run([plugin('acme.timer')]);
     await settle();
@@ -359,6 +360,31 @@ describe('the plugin host', () => {
       expect(sent).toEqual({ key: 1, message: { type: 'provider', request: expect.any(Number), scheme: 'gist', method: 'read', args: ['a'] } });
       child.say(1, { type: 'done', request: requestOf(sent), handled: true, value: { title: 'Plan', text: 'Text' } });
       expect(await read).toEqual({ title: 'Plan', content: 'Text' });
+    });
+
+    it('tells what the notes of each plugin have, once it has started', async () => {
+      const host = create();
+      const box = plugin('acme.box', '1', { startup: false, schemes: ['box'] });
+      const list = (gist: string[] | null) => [{ scheme: 'gist', title: 'gist', features: gist }, { scheme: 'box', title: 'box', features: null }];
+      host.run([gists(), box]);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith(list(null));
+      void host.getProvider('gist')!.read(A).catch(() => undefined);
+      await settle();
+      const [child] = processes;
+      // Only of its own scheme.
+      child.say(1, { type: 'provides', scheme: 'box', methods: ['list', 'read', 'write', 'create'] });
+      child.say(1, { type: 'provides', scheme: 'gist', methods: ['list', 'read', 'write', 'delete'] });
+      expect(onDidChangeProviders).toHaveBeenCalledTimes(2);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith(list(['deleteNotes']));
+      expect(host.listProviders()).toEqual(list(['deleteNotes']));
+
+      // The same builds again change nothing, and a new one has yet to start.
+      host.run([gists(), box]);
+      expect(onDidChangeProviders).toHaveBeenCalledTimes(2);
+      host.run([gists('2'), box]);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith(list(null));
+      host.run([]);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith([]);
     });
 
     it('waits 30 seconds for an answer, and gives none once the plugin is off', async () => {

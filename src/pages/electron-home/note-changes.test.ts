@@ -3,27 +3,31 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, HackDeskElectronAPI, HackmdChange, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 
-import { watchHackmdChanges } from './hackmd-changes';
-import { getFoldersQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
+import { watchNoteChanges } from './note-changes';
+import { cacheSavedNote } from './useElectronNoteMutations';
+import { getFoldersQueryKey, getNoteQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 import { trashListQueryKey } from './useTrash';
 
 const personal: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
+const box: WorkspaceScope = { type: 'plugin', label: 'Box', provider: 'box' };
 const team: WorkspaceScope = { type: 'team', label: 'Team A', teamPath: 'team-a' };
 const noteKey = (id: string, workspace: string | null = null) => ['electron', 'hackmd', 'note', workspace, id];
-const note = (id: string, title = id, teamPath: string | null = null) => ({ id, title, workspace: teamPath }) as DocumentSummary;
+const note = (id: string, title = id, teamPath: string | null = null) => ({ provider: 'hackmd', id, title, workspace: teamPath }) as DocumentSummary;
 
 let queryClient: QueryClient;
 let tell: (change: HackmdChange) => void;
+let tellScheme: (scheme: string) => void;
 let stop: () => void;
 const unsubscribe = vi.fn();
+const unsubscribePlugins = vi.fn();
 
 beforeEach(() => {
   queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  stop = watchHackmdChanges(queryClient, { onDidChange: (callback) => {
-    tell = callback;
-    return unsubscribe;
-  } } as Partial<HackDeskElectronAPI['hackmd']> as HackDeskElectronAPI['hackmd']);
+  stop = watchNoteChanges(queryClient, {
+    hackmd: { onDidChange: (callback) => { tell = callback; return unsubscribe; } } as Partial<HackDeskElectronAPI['hackmd']> as HackDeskElectronAPI['hackmd'],
+    providers: { onDidChange: (callback) => { tellScheme = callback; return unsubscribePlugins; } } as Partial<HackDeskElectronAPI['providers']> as HackDeskElectronAPI['providers'],
+  });
 });
 afterEach(() => {
   stop();
@@ -36,6 +40,8 @@ const keys = {
   trash: trashListQueryKey(null), history: historyQueryKey, 'note a': noteKey('a'), 'note b': noteKey('b'),
   'team notes': getWorkspaceQueryKey(team), 'team folders': getFoldersQueryKey(team),
   'team trash': trashListQueryKey('team-a'), 'team note a': noteKey('a', 'team-a'),
+  'box notes': getWorkspaceQueryKey(box), 'box folders': getFoldersQueryKey(box), 'box note a': getNoteQueryKey({ provider: 'box', workspace: null, id: 'a' }),
+  'crate notes': getWorkspaceQueryKey({ ...box, provider: 'crate' }),
 };
 const readAll = () => Object.values(keys).forEach((key) => queryClient.setQueryData(key, { source: 'remote', data: [] }));
 const stale = () => Object.entries(keys).filter(([, key]) => queryClient.getQueryState(key)?.isInvalidated).map(([name]) => name);
@@ -49,7 +55,7 @@ function begin(name: string) {
   return { end: (error?: Error) => { if (error) reject(error); else resolve(); return done; } };
 }
 
-describe('watchHackmdChanges', () => {
+describe('watchNoteChanges', () => {
   it.each<[HackmdChange, string[]]>([
     [{ workspace: null, lists: ['folders'] }, ['folders']],
     [{ workspace: null, lists: ['notes', 'folders'] }, ['notes', 'folders']],
@@ -60,6 +66,15 @@ describe('watchHackmdChanges', () => {
     readAll();
     tell(change);
     expect(stale()).toEqual(expected);
+  });
+
+  it('reads a plugin’s notes again, and nobody else’s, once its folder move is done', async () => {
+    readAll();
+    const move = begin('move-folder');
+    tellScheme('box');
+    expect(stale()).toEqual([]);
+    await move.end();
+    expect(stale()).toEqual(['box notes', 'box folders', 'box note a']);
   });
 
   it('shows a changed note without asking HackMD', () => {
@@ -122,5 +137,23 @@ describe('watchHackmdChanges', () => {
     await move.end();
     expect(stale()).toEqual([]);
     expect(unsubscribe).toHaveBeenCalled();
+    expect(unsubscribePlugins).toHaveBeenCalled();
+  });
+});
+
+describe('cacheSavedNote', () => {
+  it('shows a saved note of a plugin, and reads the list again for one that is not in it', () => {
+    readAll();
+    const boxed = (id: string, title: string) => ({ ...note(id, title), provider: 'box' });
+    queryClient.setQueryData(getWorkspaceQueryKey(box), { source: 'remote', data: [{ ...boxed('a', 'Old'), folderPaths: [{ id: 'Work' }] }] });
+    cacheSavedNote(queryClient, null, boxed('a', 'New'), boxed('a', 'New'));
+    const list = queryClient.getQueryData<RepositoryValue<NoteSummary[]>>(getWorkspaceQueryKey(box));
+    // The save doesn't say which folder it is in.
+    expect(list?.data).toMatchObject([{ title: 'New', folderPaths: [{ id: 'Work' }] }]);
+    expect(queryClient.getQueryData(keys['box note a'])).toMatchObject({ data: { title: 'New' } });
+    expect(stale()).toEqual([]);
+    cacheSavedNote(queryClient, personal, boxed('new', 'Newer'), boxed('new', 'Newer'));
+    expect(stale()).toEqual(['box notes']);
+    expect(listed()).toEqual([]);
   });
 });

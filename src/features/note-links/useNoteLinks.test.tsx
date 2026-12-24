@@ -11,7 +11,7 @@ vi.mock('@/components/ui/toast', () => ({ toast: { error: toastError } }));
 
 function note(overrides: Partial<NoteSummary>): NoteSummary {
   return {
-    id: 'note-1', shortId: 'note-1', title: 'Note', permalink: null, userPath: null, workspace: null, ...overrides,
+    provider: 'hackmd', id: 'note-1', shortId: 'note-1', title: 'Note', permalink: null, userPath: null, workspace: null, ...overrides,
   } as NoteSummary;
 }
 
@@ -102,7 +102,7 @@ describe('useNoteLinkOpener', () => {
     expect(api.noteIndex.resolveLink).not.toHaveBeenCalled();
 
     await act(() => open('./missing.md'));
-    expect(toastError).toHaveBeenCalledWith('No note at “./missing.md” in this vault.');
+    expect(toastError).toHaveBeenCalledWith('No note at “./missing.md”.');
   });
 
   it('opens a relative link in a HackMD note against the note on hackmd.io', async () => {

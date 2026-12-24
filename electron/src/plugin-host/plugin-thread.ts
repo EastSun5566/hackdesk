@@ -8,6 +8,9 @@ import { readSetting } from '../../../src/core/plugin-settings';
 import { MAX_PLUGIN_LOG_TEXT, PROVIDED_PACKAGES_KEY, type PluginDataKind, type PluginDataUpdateResult } from '../../../src/lib/user-plugins';
 import type { FromPluginThread, NoteEvent, PluginThreadData, ToPluginThread } from '../shared/plugin-host';
 
+const REQUIRED_METHODS = ['list', 'read', 'write'] as const;
+const PROVIDER_METHODS = [...REQUIRED_METHODS, 'create', 'delete', 'moveNote', 'createFolder', 'updateFolder', 'moveFolder', 'deleteFolder'] as const;
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Runs a plugin's `main.ts` with its `hd`. All of it ends with the thread, so nothing here is taken away again. */
@@ -95,9 +98,10 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
         if (!manifest.contributes.providers.some((declared) => declared.scheme === scheme)) {
           throw new Error(`${scheme} is not a provider in ${id}'s plugin.json.`);
         }
-        const missing = (['list', 'read', 'write'] as const).find((method) => typeof provider[method] !== 'function');
+        const missing = REQUIRED_METHODS.find((method) => typeof provider[method] !== 'function');
         if (missing) throw new Error(`The provider of ${scheme} needs ${missing}.`);
         providers.set(scheme, provider);
+        send({ type: 'provides', scheme, methods: PROVIDER_METHODS.filter((method) => typeof provider[method] === 'function') });
       },
     },
     settings: {

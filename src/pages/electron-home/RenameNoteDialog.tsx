@@ -50,7 +50,7 @@ export function RenameNoteDialog({
         <DialogHeader>
           <DialogTitle>Rename Note</DialogTitle>
           <DialogDescription id={RENAME_NOTE_DESCRIPTION_ID} className={isFile ? undefined : 'sr-only'}>
-            {isFile ? 'Renames the Markdown file.' : 'Rename this HackMD note.'}
+            {isFile ? 'Renames the Markdown file.' : 'Rename this note.'}
           </DialogDescription>
         </DialogHeader>
         <form

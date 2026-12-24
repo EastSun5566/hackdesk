@@ -46,7 +46,7 @@ type OpenBook = {
 
 /** Identifies a note across workspaces. */
 function noteKey(note: NoteIdentity, vaultId: string | undefined) {
-  return note.provider === 'vault' ? `local:${vaultId}:${note.id}` : `hackmd:${note.workspace ?? ''}:${note.id}`;
+  return note.provider === 'vault' ? `local:${vaultId}:${note.id}` : `${note.provider}:${note.workspace ?? ''}:${note.id}`;
 }
 
 function documentKey(document: DocumentSummary) {
@@ -67,7 +67,7 @@ function sameOccurrence(previous: Book, index: number, next: Book) {
 
 /** A chapter link as a full address: HackMD books use links relative to hackmd.io, vault books relative paths. */
 export function chapterTarget(book: DocumentSummary, target: string) {
-  if (book.provider === 'vault' || /^[a-z][a-z0-9+.-]*:/i.test(target)) return target;
+  if (book.provider !== 'hackmd' || /^[a-z][a-z0-9+.-]*:/i.test(target)) return target;
   return new URL(target, getHackmdNoteUrl(book)).toString();
 }
 

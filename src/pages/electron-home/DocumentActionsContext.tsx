@@ -28,7 +28,7 @@ export type WorkbenchDocumentActions = {
   onExportMarkdown: (document: DocumentSummary) => void;
   onReadComparison?: (document: DocumentSummary, signal: AbortSignal) => Promise<{ title: string; content: string }>;
   onReloadFromDisk: (document: DocumentSummary) => void;
-  onReloadFromHackmd: (document: DocumentSummary) => void;
+  onReloadRemote: (document: DocumentSummary) => void;
   onSave: (tab: OpenNoteTab, input: UpdateNoteInput, options?: SaveOptions) => void;
   onSaveAsCopy: (document: DocumentSummary, input: UpdateNoteInput) => void;
   onSaveMetadata: (document: DocumentSummary, input: UpdateNoteInput) => void;
@@ -97,7 +97,7 @@ export function PaneDocumentActions({ tab, paneId, children }: { tab: OpenNoteTa
       onExportMarkdown: workbench.onExportMarkdown,
       onReadComparison: workbench.onReadComparison,
       onReloadFromDisk: workbench.onReloadFromDisk,
-      onReloadFromHackmd: workbench.onReloadFromHackmd,
+      onReloadRemote: workbench.onReloadRemote,
       onSaveAsCopy: workbench.onSaveAsCopy,
       onSaveMetadata: workbench.onSaveMetadata,
       onSaveSharing: workbench.onSaveSharing,

@@ -5,7 +5,7 @@ import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGT
 import type { NoteProvider, WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { isPluginId, PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
 import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
-import { parseResourceUri } from '../../../src/core/resource-uri';
+import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
 import { MAX_NOTE_QUESTION_LENGTH, MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
@@ -519,6 +519,13 @@ export const saveRequestSchema = z.strictObject({
 const idSchema = z.string().min(1);
 const providerNoteSchema = z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: idSchema });
 const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<Parameters<NoteProvider[Method]>> } = {
+  read: z.tuple([providerNoteSchema]),
+  write: z.tuple([providerNoteSchema, z.strictObject({
+    title: z.string(),
+    content: z.string(),
+    base: z.strictObject({ title: optionalStringSchema, content: optionalStringSchema, revision: optionalStringSchema }),
+  })]),
+  create: z.tuple([z.strictObject({ workspace: nameOrNoneSchema, folder: idSchema.nullable() }), z.strictObject({ title: z.string(), content: z.string() })]),
   moveNote: z.tuple([providerNoteSchema, idSchema.nullable()]),
   deleteNote: z.tuple([providerNoteSchema]),
   createFolder: z.tuple([nameOrNoneSchema, z.strictObject({
@@ -615,13 +622,16 @@ export const listTrashTeamPathSchema = z.string().min(1).max(200).nullable();
 /** A workspace a new window boots into; a team scope must name its team, and only a local scope may name a vault. */
 export const newWindowInputSchema = z.strictObject({
   workspace: z.strictObject({
-    type: z.enum(['local', 'personal', 'team']),
+    type: z.enum(['local', 'personal', 'team', 'plugin']),
     label: z.string().trim().min(1).max(200),
+    provider: z.string().refine(isPluginScheme).optional(),
     teamPath: z.string().trim().min(1).max(500).optional(),
     vaultId: z.string().trim().min(1).max(200).optional(),
     workspaceId: z.string().trim().min(1).max(200).optional(),
   }).refine((scope) => scope.type !== 'team' || scope.teamPath !== undefined, {
     message: 'A team workspace must name its team.',
+  }).refine((scope) => (scope.provider === undefined) === (scope.type !== 'plugin'), {
+    message: 'Only a plugin workspace must name its provider.',
   }).refine((scope) => scope.vaultId === undefined || scope.type === 'local', {
     message: 'Only a local workspace may name a vault.',
   }).refine((scope) => scope.workspaceId === undefined || scope.type === 'local', {

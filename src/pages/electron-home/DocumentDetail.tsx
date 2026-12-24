@@ -4,7 +4,7 @@ import { rememberNoteSlideType } from './note-kind';
 import { LocalVaultNameContext, useTeamNameLookup } from './NoteSummaryCard';
 import { ActionMenuShortcut } from './ActionShortcutContext';
 import type { ChangeEvent, CSSProperties } from 'react';
-import { getNoteFeatures, noteHas } from '@/core/providers/features';
+import { getNoteFeatures, getProviderName, noteHas } from '@/core/providers/features';
 import { toast } from '@/components/ui/toast';
 import {
   AlertCircle,
@@ -87,6 +87,7 @@ import {
 } from './ui';
 import { getLocalImageContext } from './local-vault-adapter';
 import type { SelectedNote } from './note-workspace';
+import { noteWorkspaceLabel } from './workspace-root-labels';
 import {
   INSPECTOR_WIDTH_DEFAULT,
 } from './ui-preferences';
@@ -159,7 +160,7 @@ export type DocumentDetailActions = {
   onRevealInFinder: (document: DocumentSummary) => void;
   onReadComparison?: (document: DocumentSummary, signal: AbortSignal) => Promise<{ title: string; content: string }>;
   onReloadFromDisk: (document: DocumentSummary) => void;
-  onReloadFromHackmd: (document: DocumentSummary) => void;
+  onReloadRemote: (document: DocumentSummary) => void;
   /** Opens the draft as a new unsaved note; the original note is left untouched. */
   onOpenAsNewDraft: (title: string, content: string) => void;
   /** `successMessage` confirms a deliberate change (Rename); routine saves show only in the tab. */
@@ -337,8 +338,8 @@ function DocumentBreadcrumb({
  * Where the note lives: its workspace, then its folders. Each part carries the folder IDs down to it,
  * so choosing one can show that folder in the sidebar; the workspace has none.
  */
-function getDocumentHeaderPath(document: Pick<NoteSummary, 'description' | 'folderPaths' | 'workspace'>, isLocalDocument: boolean, teamName?: string, localVaultName?: string | null): HeaderPathPart[] {
-  if (isLocalDocument) {
+function getDocumentHeaderPath(document: Pick<NoteSummary, 'description' | 'folderPaths' | 'provider' | 'workspace'>, lookupTeamName: (path: string) => string | undefined, localVaultName?: string | null): HeaderPathPart[] {
+  if (document.provider === 'vault') {
     // A vault note's description is its path in the vault; each folder's ID is its own path.
     const folders = (document.description ?? '').split('/').slice(0, -1).filter(Boolean);
     return [
@@ -351,7 +352,7 @@ function getDocumentHeaderPath(document: Pick<NoteSummary, 'description' | 'fold
   }
   return [
     // The team's name, as the workspace switcher shows it; its path only while teams are loading.
-    { label: document.workspace ? teamName ?? `@${document.workspace}` : 'My Workspace', folderIds: [] },
+    { label: noteWorkspaceLabel(document, (path) => lookupTeamName(path) ?? `@${path}`), folderIds: [] },
     ...document.folderPaths.map((folder, index) => ({
       label: folder.name,
       folderIds: document.folderPaths.slice(0, index + 1).map(path => path.id),
@@ -412,7 +413,7 @@ function LoadingDocumentDetail({
   // nothing shifts when the content arrives; only the body waits.
   const lookupTeamName = useTeamNameLookup();
   const localVaultName = useContext(LocalVaultNameContext);
-  const path = summary ? getDocumentHeaderPath(summary, summary.provider === 'vault', summary.workspace ? lookupTeamName(summary.workspace) : undefined, localVaultName) : [];
+  const path = summary ? getDocumentHeaderPath(summary, lookupTeamName, localVaultName) : [];
   // A chapter loading in the book's tab already shows its book as its place, as it will once loaded.
   const bookSession = useBookSessionContext();
   const paneTabId = usePaneTabId();
@@ -840,14 +841,14 @@ function DocumentRecoveryBanner({
   }
   const document = documentState.document;
   const isRemote = kind === 'remote_changed';
-  const source = isRemote ? 'HackMD' : 'disk';
+  const source = isRemote ? getProviderName(document.provider) : 'disk';
 
   return (
     <div role="alert" className="border-b border-warning-default/30 bg-warning-soft px-4 py-2.5 text-sm text-warning-default">
       <div className="flex flex-wrap items-center gap-2">
         <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
         <p className="min-w-0 flex-1 text-text-default">
-          {isRemote ? 'This note changed on HackMD. Your draft is still open.' : 'File changed on disk. Your draft is still open.'}
+          {isRemote ? `This note changed on ${source}. Your draft is still open.` : 'File changed on disk. Your draft is still open.'}
         </p>
         <Button size="xs" variant="warning-outline" onClick={() => setComparing(true)}>
           Compare with {source}
@@ -855,7 +856,7 @@ function DocumentRecoveryBanner({
         <Button
           size="xs"
           variant="warning-outline"
-          onClick={() => (isRemote ? actions.onReloadFromHackmd(document) : actions.onReloadFromDisk(document))}
+          onClick={() => (isRemote ? actions.onReloadRemote(document) : actions.onReloadFromDisk(document))}
         >
           <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
           Reload from {source}
@@ -932,8 +933,7 @@ function DocumentHeader({
   });
   const lookupTeamName = useTeamNameLookup();
   const localVaultName = useContext(LocalVaultNameContext);
-  const workspace = documentState.document?.workspace;
-  const path = documentState.document ? getDocumentHeaderPath(documentState.document, documentState.document.provider === 'vault', workspace ? lookupTeamName(workspace) : undefined, localVaultName) : [];
+  const path = documentState.document ? getDocumentHeaderPath(documentState.document, lookupTeamName, localVaultName) : [];
   const bookSession = useBookSessionContext();
   const paneTabId = usePaneTabId();
   const bookPosition = bookSession?.book ? bookSession.positionOf(documentState.document, paneTabId) : null;
@@ -941,7 +941,7 @@ function DocumentHeader({
     ? { title: bookSession.book.title, onOpenContents: bookSession.openContentsPage }
     : undefined;
   const title = documentState.isDraft ? 'Unsaved draft' : documentState.title.trim() || documentState.document?.title || 'Untitled';
-  const updated = documentState.document ? `Updated ${formatDate(documentState.document.updatedAtMillis)}` : undefined;
+  const updated = documentState.document?.updatedAtMillis ? `Updated ${formatDate(documentState.document.updatedAtMillis)}` : undefined;
   const isSlideNote = documentState.document?.publishType === 'slide' || hasSlideType(documentState.content);
   // Any note can go to any view from the Command Palette; then the button leads back.
   const { documentViews } = usePluginContributions();
@@ -1116,7 +1116,7 @@ function DocumentActionsMenu({
             <ActionMenuShortcut actionId="show-note-versions" />
           </DropdownMenuItem>
         ) : null}
-        {actions.onSaveAsTemplate ? (
+        {actions.onSaveAsTemplate && features.includes('newNotes') && features.includes('newFolders') ? (
           <DropdownMenuItem onSelect={actions.onSaveAsTemplate}>
             <LayoutTemplate aria-hidden="true" className="h-4 w-4" />
             Save as Template
@@ -1143,7 +1143,7 @@ function DocumentActionsMenu({
             Reveal in Finder
           </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem
+        {features.includes('images') ? <DropdownMenuItem
           disabled={status.uploadingImage && (isFile || !actions.onCancelImageUpload)}
           onSelect={status.uploadingImage ? actions.onCancelImageUpload : onAttachImage}
         >
@@ -1152,7 +1152,7 @@ function DocumentActionsMenu({
             : <ImagePlus aria-hidden="true" className="h-4 w-4" />}
           {status.uploadingImage && !isFile && actions.onCancelImageUpload ? 'Cancel Image Upload' : 'Attach Image…'}
           {!status.uploadingImage ? <ActionMenuShortcut actionId="attach-image" /> : null}
-        </DropdownMenuItem>
+        </DropdownMenuItem> : null}
         <DropdownMenuItem onSelect={onAiAssist}>
           <Sparkles aria-hidden="true" className="h-4 w-4" />
           Ask AI…
@@ -1181,14 +1181,18 @@ function DocumentActionsMenu({
             </DropdownMenuItem>
           </>
         ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem destructive disabled={status.deleting} onSelect={() => actions.onDelete(documentState.document)}>
-          {status.deleting
-            ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
-            : <Trash2 aria-hidden="true" className="h-4 w-4" />}
-          {isFile ? 'Move to Trash' : 'Delete'}
-          <ActionMenuShortcut actionId="delete-note" />
-        </DropdownMenuItem>
+        {features.includes('deleteNotes') ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem destructive disabled={status.deleting} onSelect={() => actions.onDelete(documentState.document)}>
+              {status.deleting
+                ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
+                : <Trash2 aria-hidden="true" className="h-4 w-4" />}
+              {isFile ? 'Move to Trash' : 'Delete'}
+              <ActionMenuShortcut actionId="delete-note" />
+            </DropdownMenuItem>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );

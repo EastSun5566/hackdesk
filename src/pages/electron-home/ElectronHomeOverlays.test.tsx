@@ -32,6 +32,7 @@ function createProps(overrides: Partial<ElectronHomeOverlaysProps> = {}): Electr
     },
     dialogs: {
       folderLabel: null,
+      workspaceProvider: 'hackmd',
       onCreateFolder: vi.fn(),
       onCreateNote: vi.fn(),
       onDeleteFolder: vi.fn(),

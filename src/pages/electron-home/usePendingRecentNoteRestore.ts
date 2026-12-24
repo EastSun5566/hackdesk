@@ -26,6 +26,8 @@ export function recentNoteTargetsScope(note: ElectronRecentNote, scope: Workspac
     return scope.type === 'local' && !!scope.vaultId && note.vaultId === scope.vaultId;
   }
 
+  if (note.provider !== 'hackmd') return scope.type === 'plugin' && scope.provider === note.provider;
+
   if (note.workspace === null) {
     return scope.type === 'personal';
   }

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { getFeatures } from '@/core/providers/features';
 import type { TeamSummary, UserSummary } from '@/lib/electron-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
@@ -249,6 +250,7 @@ function createProps(overrides: Partial<ElectronHomeWorkspaceProps> = {}): Elect
       status: {
         activeError: null,
         canCreate: true,
+        features: getFeatures('hackmd'),
         hasLocalVault: false,
         hasToken: true,
         isCreating: false,
@@ -328,7 +330,7 @@ function createProps(overrides: Partial<ElectronHomeWorkspaceProps> = {}): Elect
       onViewStateChange: noop,
       onRevealInFinder: noop,
       onReloadFromDisk: noop,
-      onReloadFromHackmd: noop,
+      onReloadRemote: noop,
       onSaveAsCopy: noop,
       onOpenAsNewDraft: noop,
       onCopyDraft: noop,

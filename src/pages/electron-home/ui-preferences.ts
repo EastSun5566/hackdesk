@@ -1,3 +1,4 @@
+import { isPluginScheme } from '@/core/resource-uri';
 import { trySetStorageItem } from '@/lib/storage';
 
 import type { WorkspaceScope } from './types';
@@ -117,6 +118,12 @@ export function readWorkspaceScopeStorage(key: string, fallback: WorkspaceScope)
 
     if (value.type === 'personal') {
       return { type: 'personal', label: typeof value.label === 'string' && value.label ? value.label : 'My Workspace' };
+    }
+
+    if (value.type === 'plugin') {
+      const { provider, label } = value;
+      return typeof provider === 'string' && isPluginScheme(provider)
+        ? { type: 'plugin', label: typeof label === 'string' && label ? label : provider, provider } : fallback;
     }
 
     if (value.type === 'local') {

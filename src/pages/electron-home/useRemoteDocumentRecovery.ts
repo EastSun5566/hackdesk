@@ -6,6 +6,7 @@ import { toNoteIdentity } from '@/core/documents/document-key';
 import type { DocumentSummary, RepositoryValue } from '@/lib/electron-api';
 
 import type { NoteIdentity, OpenNoteTab } from './note-workspace';
+import { getNoteQueryKey } from './repository';
 
 type RemoteDocumentQueries = {
   refetchByIdentity: (note: NoteIdentity) => Promise<unknown>;
@@ -22,8 +23,8 @@ function getRefetchedRemoteDocument(result: unknown): { value?: RepositoryValue<
 }
 
 /**
- * Replaces drafts with the latest HackMD note, but only after HackMD itself
- * answered; a cached or failed read never discards a draft.
+ * Replaces drafts with the latest note, but only after HackMD or the plugin
+ * itself answered; a cached or failed read never discards a draft.
  */
 export function useRemoteDocumentRecovery({
   clearDraft,
@@ -39,25 +40,25 @@ export function useRemoteDocumentRecovery({
 }) {
   const queryClient = useQueryClient();
 
-  const reloadFromHackmd = useCallback((document: DocumentSummary) => {
+  const reloadRemote = useCallback((document: DocumentSummary) => {
     const identity = toNoteIdentity(document);
     void (async () => {
       const { value, fromQuery } = getRefetchedRemoteDocument(await documentQueries.refetchByIdentity(identity));
       if (value?.source !== 'remote') {
         const reason = value?.source === 'error' ? ` ${value.error}` : '';
-        throw new Error(`Could not load the latest note from HackMD, so your draft was kept.${reason}`);
+        throw new Error(`Could not load the latest note, so your draft was kept.${reason}`);
       }
       if (!fromQuery) {
-        queryClient.setQueryData(['electron', 'hackmd', 'note', identity.workspace, identity.id], value);
+        queryClient.setQueryData(getNoteQueryKey(identity), value);
       }
       for (const tab of getTabsMatching(identity)) {
         clearDraft(tab.tabId);
       }
       clearSaveFailure(identity);
     })().catch((error) => {
-      toast.error(error instanceof Error ? error.message : 'Failed to reload note from HackMD.');
+      toast.error(error instanceof Error ? error.message : 'Failed to reload the note.');
     });
   }, [clearDraft, documentQueries, getTabsMatching, queryClient, clearSaveFailure]);
 
-  return { reloadFromHackmd };
+  return { reloadRemote };
 }

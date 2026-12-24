@@ -169,7 +169,7 @@ function renderDocumentDetail(overrides: DocumentDetailPropsOverrides = {}) {
       onOpenExternal: vi.fn(),
       onRevealInFinder: vi.fn(),
       onReloadFromDisk: vi.fn(),
-      onReloadFromHackmd: vi.fn(),
+      onReloadRemote: vi.fn(),
       onOpenAsNewDraft: vi.fn(),
       onSave: vi.fn(),
       onSaveAsCopy: vi.fn(),
@@ -778,12 +778,12 @@ describe('DocumentDetail', () => {
   });
 
   it('offers HackMD change recovery without saving over the remote note', async () => {
-    const onReloadFromHackmd = vi.fn();
+    const onReloadRemote = vi.fn();
     const onOpenAsNewDraft = vi.fn();
     const onSave = vi.fn();
     const document = documentSummary({ title: 'Remote title', content: 'Changed on HackMD' });
     renderDocumentDetail({
-      actions: { onReloadFromHackmd, onOpenAsNewDraft, onSave, onReadComparison: async () => ({ title: 'Remote title', content: 'Changed on HackMD' }) },
+      actions: { onReloadRemote, onOpenAsNewDraft, onSave, onReadComparison: async () => ({ title: 'Remote title', content: 'Changed on HackMD' }) },
       documentState: {
         title: 'Draft title', content: 'My edit', document,
         recovery: { kind: 'remote_changed', message: 'This note changed on HackMD.' },
@@ -802,7 +802,7 @@ describe('DocumentDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open as new draft' }));
     expect(onOpenAsNewDraft).toHaveBeenCalledWith('Draft title', 'My edit');
     fireEvent.click(screen.getByRole('button', { name: 'Reload from HackMD' }));
-    expect(onReloadFromHackmd).toHaveBeenCalledWith(document);
+    expect(onReloadRemote).toHaveBeenCalledWith(document);
     expect(onSave).not.toHaveBeenCalled();
   });
 
