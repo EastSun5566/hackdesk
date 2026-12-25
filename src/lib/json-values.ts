@@ -1,4 +1,4 @@
-/** Reads what HackMD answers, which can miss a field or have another type. */
+/** Reads JSON from a server, which can miss a field or have another type. */
 
 export function asString(value: unknown, fallback = '') {
   return typeof value === 'string' && value.trim() ? value : fallback;

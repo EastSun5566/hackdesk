@@ -1,7 +1,6 @@
 import { keymap, type EditorView, type KeyBinding } from '@codemirror/view';
 
-
-const isMac = (platform: string) => platform === 'darwin' || platform.toLowerCase().includes('mac');
+export const isMac = (platform: string) => platform === 'darwin' || platform.toLowerCase().includes('mac');
 
 function keyOn(platform: string, binding: KeyBinding) {
   if (isMac(platform)) return binding.mac ?? binding.key;

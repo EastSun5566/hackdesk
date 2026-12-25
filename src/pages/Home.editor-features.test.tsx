@@ -80,7 +80,7 @@ describe('AI in the open note', () => {
     const { run } = await openNote({ ai });
     await waitFor(() => expect(ai.listProviders).toHaveBeenCalled());
     run('ai-assist');
-    await waitFor(() => expect(error).toHaveBeenCalledWith('Turn on Codex or Claude in Settings › AI to use AI in the editor.'));
+    await waitFor(() => expect(error).toHaveBeenCalledWith('Turn on an AI provider in Settings › AI to use AI in the editor.'));
     expect(screen.queryByRole('dialog', { name: 'Ask AI' })).toBeNull();
   });
 });

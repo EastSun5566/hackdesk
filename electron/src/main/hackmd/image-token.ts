@@ -1,5 +1,5 @@
-import type { HackmdRequest } from './request';
-import { asString } from './values';
+import type { HackmdRequest } from '../../../../src/core/plugin-main-api-proposed';
+import { asString } from '../../../../src/lib/json-values';
 
 /** A token this close to its end is replaced, so it doesn't stop working during a request. */
 const MARGIN_MS = 60_000;

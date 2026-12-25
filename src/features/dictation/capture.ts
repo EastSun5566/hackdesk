@@ -4,7 +4,7 @@ import { DICTATION_SAMPLE_RATE } from '@/lib/dictation';
 import workletUrl from './capture-worklet.js?url&no-inline';
 
 export type MicrophoneCapture = {
-  /** Resolves when recording runs, and rejects with what to tell the user when it can't. */
+  /** Resolves when recording runs or was stopped before, and rejects with what to tell the user when it can't. */
   started: Promise<void>;
   /** Passes on the last sound and lets go of the microphone. */
   stop: () => Promise<void>;
@@ -22,16 +22,21 @@ function describe(error: unknown) {
   }
 }
 
-/** Records the default microphone as one channel at the rate the recognizer takes. */
-export function captureMicrophone(onSamples: (samples: Float32Array) => void): MicrophoneCapture {
+/**
+ * Records the default microphone as one channel at the rate the recognizer takes. `onDisconnected` tells that
+ * the microphone went away.
+ */
+export function captureMicrophone(onSamples: (samples: Float32Array) => void, onDisconnected: () => void): MicrophoneCapture {
   let stream: MediaStream | null = null;
   let context: AudioContext | null = null;
   let worklet: AudioWorkletNode | null = null;
   let stopping: Promise<void> | null = null;
+  let closing: Promise<void> | undefined;
 
   const release = async () => {
     for (const track of stream?.getTracks() ?? []) track.stop();
-    if (context && context.state !== 'closed') await context.close();
+    // Stopping while it starts gets here twice, and a context can be closed once.
+    await (closing ??= context?.close());
   };
 
   const start = async () => {
@@ -40,6 +45,8 @@ export function captureMicrophone(onSamples: (samples: Float32Array) => void): M
     });
     // Stopped while the system was asking the user.
     if (stopping) return release();
+    // Not sent for a track that is stopped here.
+    stream.getAudioTracks()[0]?.addEventListener('ended', onDisconnected);
     context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE });
     await context.audioWorklet.addModule(workletUrl);
     if (stopping) return release();
@@ -66,6 +73,8 @@ export function captureMicrophone(onSamples: (samples: Float32Array) => void): M
   return {
     started: start().catch(async (error: unknown) => {
       await release();
+      // Whoever stopped it doesn't need to know what was left half done.
+      if (stopping) return;
       throw new Error(describe(error), { cause: error });
     }),
     stop: () => (stopping ??= (async () => {

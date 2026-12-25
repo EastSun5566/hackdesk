@@ -1,7 +1,8 @@
 import { Converter } from 'opencc-js';
 
 const HAN = /\p{Script=Han}/gu;
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}　-〿＀-￯]/u;
+/** Characters of languages written without spaces between words. Korean has them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿＀-￯]/u;
 
 type Script = 'tw' | 'hk' | 'cn';
 
@@ -49,5 +50,5 @@ export function writeInScript(text: string, locale: string) {
 export function continueTranscript(before: string, segment: string) {
   const text = segment.trim();
   if (!before || !text) return text;
-  return CJK.test(before.at(-1)!) || CJK.test(text[0]!) ? text : ` ${text}`;
+  return UNSPACED.test(before.at(-1)!) || UNSPACED.test(text[0]!) ? text : ` ${text}`;
 }

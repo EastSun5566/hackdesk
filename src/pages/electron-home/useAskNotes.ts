@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, getAiErrorMessage } from '@/lib/ai';
+import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, canAskNotes, getAiErrorMessage } from '@/lib/ai';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import type { NotePassage, NoteSearchScope } from '@/lib/note-index';
 
@@ -25,7 +25,7 @@ export type AskNotesTurn = {
  */
 export function useAskNotes(scope: NoteSearchScope | null) {
   const api = getHackDeskAPI();
-  const { providers, providerId, setProviderId } = useAiProviders();
+  const { providers, onlyUnusable, providerId, setProviderId } = useAiProviders(canAskNotes);
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<AskNotesTurn[]>([]);
   const turnsRef = useRef(turns);
@@ -111,6 +111,8 @@ export function useAskNotes(scope: NoteSearchScope | null) {
     providerId,
     setProviderId,
     busy: turns.some(turn => turn.phase === 'searching' || turn.phase === 'answering'),
+    /** The only providers turned on cannot take a question's passages. */
+    needsAnotherProvider: onlyUnusable,
     available: Boolean(scope && providers.length && api?.noteIndex?.findPassages && api.ai?.askNotes),
   };
 }

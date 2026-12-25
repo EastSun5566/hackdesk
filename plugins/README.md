@@ -27,11 +27,15 @@ imports the types of another one from its folder, such as `../hackdesk.editor/ap
 place. This is proposed API, like all of `hd.proposed`: it may still change, so only built-in plugins can use it, from
 `@hackdesk/plugin/proposed`.
 
-`hackdesk.vault` is the Local Vault: it reads, writes and watches the files. It is the only built-in plugin with a
-`main.ts`, which `electron/src/main/plugins/built-in-plugins.ts` runs, and which uses
-`@hackdesk/plugin/main/proposed` (`src/core/plugin-main-api-proposed.ts`). HackDesk asks it for notes through the
-`WorkspaceProvider` there, also for search, agents and images. Which folders there are is a setting, so that stays in
-HackDesk.
+`hackdesk.vault` and `hackdesk.hackmd` have a `main.ts`, which `electron/src/main/plugins/built-in-plugins.ts` runs, and
+which uses `@hackdesk/plugin/main/proposed` (`src/core/plugin-main-api-proposed.ts`):
+
+- `hackdesk.vault` is the Local Vault: it reads, writes and watches the files. HackDesk asks it for notes through the
+  `WorkspaceProvider` there, also for search, agents and images. Which folders there are is a setting, so that stays in
+  HackDesk.
+- `hackdesk.hackmd` has the notes on HackMD, as a `NoteProvider`. HackDesk signs in and keeps the token
+  (`electron/src/main/hackmd/`). The plugin asks HackMD through `hd.proposed.hackmd`, which adds the token and which no
+  other plugin gets.
 
 `@hackdesk/plugin`, `@hackdesk/plugin/proposed` and `@hackdesk/plugin/main/proposed` are the only parts of HackDesk a
 built-in plugin may import; a lint rule refuses the rest. The first is `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a

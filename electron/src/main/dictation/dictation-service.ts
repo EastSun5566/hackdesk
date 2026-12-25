@@ -1,7 +1,5 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { release, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 import type { DictationEvent, DictationStatus } from '../../../../src/lib/dictation';
 import {
@@ -13,6 +11,7 @@ import {
   spawnCli,
   terminate,
 } from '../ai/cli-process';
+import { findNativeHelper, isMacOS26OrLater, type HelperApp } from '../native-helper';
 
 /** A whole five-minute transcript fits easily; anything longer is not the helper talking. */
 const MAX_LINE_CHARACTERS = 1024 * 1024;
@@ -27,21 +26,12 @@ export type DictationHelper = {
   unsupportedReason: string | null;
 };
 
-/**
- * Finds the helper: in the app's resources when packaged, in build/native during development.
- * Development and tests may point HACKDESK_SPEECH_HELPER at a stand-in.
- */
-export function locateSpeechHelper(app: { isPackaged: boolean; getAppPath: () => string }): DictationHelper {
+/** Finds the helper. Development and tests may point HACKDESK_SPEECH_HELPER at a stand-in. */
+export function locateSpeechHelper(app: HelperApp): DictationHelper {
   const override = app.isPackaged ? undefined : process.env.HACKDESK_SPEECH_HELPER;
   if (override) return { path: override, unsupportedReason: null };
-  // Darwin 25 is macOS 26, the first with SpeechAnalyzer.
-  if (process.platform !== 'darwin' || Number.parseInt(release(), 10) < 25) {
-    return { path: null, unsupportedReason: 'Dictation needs macOS 26 or later.' };
-  }
-  const path = app.isPackaged
-    ? join(process.resourcesPath, 'native', 'hackdesk-speech')
-    : join(app.getAppPath(), 'build', 'native', 'hackdesk-speech');
-  return { path: existsSync(path) ? path : null, unsupportedReason: null };
+  if (!isMacOS26OrLater()) return { path: null, unsupportedReason: 'Dictation needs macOS 26 or later.' };
+  return { path: findNativeHelper(app, 'hackdesk-speech'), unsupportedReason: null };
 }
 
 type HelperLine = Record<string, unknown> & { type?: unknown };
