@@ -1,6 +1,8 @@
 import { BUILT_IN_MANIFESTS } from '../../../../src/core/built-in-manifests';
+import { createPluginDataCopy } from '../../../../src/core/plugin-data-copy';
 import type { NoteProvider, WorkspaceChange, WorkspaceLists } from '../../../../src/core/providers/note-provider';
-import type { AiSettings, BuiltInMainApi, CommandRun, ProposedMainApi, WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
+import type { BuiltInMainApi, CommandRun, ProposedMainApi, WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
+import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult } from '../../../../src/lib/user-plugins';
 import startAi from '../../../../plugins/hackdesk.ai/main';
 import startHackmd from '../../../../plugins/hackdesk.hackmd/main';
 import startVault from '../../../../plugins/hackdesk.vault/main';
@@ -14,7 +16,11 @@ const PLUGINS = [
 
 type BuiltInPluginsOptions = {
   app: ProposedMainApi['app'];
-  readAiSettings: () => Promise<AiSettings>;
+  /** What plugins store, which windows and the user's plugins use too. */
+  data: {
+    readAll: () => Promise<Record<string, PluginData>>;
+    set: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
+  };
   hackmd: ProposedMainApi['hackmd'];
   listFolders: ProposedMainApi['folders']['list'];
   files: ProposedMainApi['files'];
@@ -22,14 +28,30 @@ type BuiltInPluginsOptions = {
 };
 
 /** Runs the `main.ts` of built-in plugins here, in HackDesk's own process. */
-export function startBuiltInPlugins({ app, readAiSettings, hackmd, listFolders, files, log }: BuiltInPluginsOptions) {
+export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log }: BuiltInPluginsOptions) {
   const providers = new Map<string, WorkspaceProvider>();
   const notes = new Map<string, NoteProvider>();
   const listeners = new Set<(scheme: string, lists: WorkspaceLists) => void>();
   const notesListeners = new Set<(scheme: string, change: WorkspaceChange) => void>();
-  const aiSettingsListeners = new Set<(settings: AiSettings) => void>();
   const handlers = new Map<string, Parameters<ProposedMainApi['commands']['handle']>[1]>();
   const stopCallbacks: Parameters<BuiltInMainApi['onStop']>[0][] = [];
+  const kept = createPluginDataCopy(data.set);
+  let reading: Promise<void> | null = null;
+  /** Changes that come while it is read. */
+  let meanwhile: PluginDataChange[] | null = null;
+
+  /** Reads what plugins store, once. Not as HackDesk starts: its settings may need repair first. */
+  function readData() {
+    if (reading) return reading;
+    const changes: PluginDataChange[] = [];
+    meanwhile = changes;
+    reading = data.readAll().then((all) => {
+      kept.load(all);
+      for (const change of changes) kept.receive(change);
+      meanwhile = null;
+    });
+    return reading;
+  }
 
   for (const { id, activate } of PLUGINS) {
     const { commands, providers: declaredProviders } = BUILT_IN_MANIFESTS.find((manifest) => manifest.id === id)!.contributes;
@@ -37,11 +59,13 @@ export function startBuiltInPlugins({ app, readAiSettings, hackmd, listFolders, 
       if (declaredProviders.some((declared) => declared.scheme === scheme)) return;
       throw new Error(`${scheme} is not a provider in ${id}'s plugin.json.`);
     };
-    const requirePlugin = (owner: string, name: string) => {
-      if (id !== owner) throw new Error(`${id} can't use hd.proposed.${name}.`);
-    };
     activate({
       onStop: (callback) => { stopCallbacks.push(callback); },
+      storage: {
+        get: <Value,>(key: string) => kept.store.get(id, 'storage', key) as Value | undefined,
+        set: (key, value) => kept.store.set(id, 'storage', key, value),
+        onDidChange: (listener) => kept.store.onDidChange(id, 'storage', listener),
+      },
       proposed: {
         commands: {
           handle: (commandId, handler) => {
@@ -50,12 +74,8 @@ export function startBuiltInPlugins({ app, readAiSettings, hackmd, listFolders, 
           },
         },
         app,
-        get aiSettings() {
-          requirePlugin('hackdesk.ai', 'aiSettings');
-          return { get: readAiSettings, onDidChange: (listener: (settings: AiSettings) => void) => { aiSettingsListeners.add(listener); } };
-        },
         get hackmd() {
-          requirePlugin('hackdesk.hackmd', 'hackmd');
+          if (id !== 'hackdesk.hackmd') throw new Error(`${id} can't use hd.proposed.hackmd.`);
           return hackmd;
         },
         files,
@@ -89,10 +109,15 @@ export function startBuiltInPlugins({ app, readAiSettings, hackmd, listFolders, 
     /** Runs a command. Null when none of these plugins handles it. */
     runCommand: async (commandId: string, args: unknown, run: CommandRun = { signal: new AbortController().signal, progress: () => {} }) => {
       const handler = handlers.get(commandId);
-      return handler ? { handled: true, value: await handler(args, run) } : null;
+      if (!handler) return null;
+      await readData();
+      return { handled: true, value: await handler(args, run) };
     },
-    /** Tells what the AI settings are now. */
-    receiveAiSettings: (settings: AiSettings) => { for (const listener of aiSettingsListeners) listener(settings); },
+    /** Follows a change to what a plugin stores. */
+    receiveData: (change: PluginDataChange) => {
+      if (meanwhile) meanwhile.push(change);
+      else if (reading) kept.receive(change);
+    },
     stop: () => { for (const callback of stopCallbacks) void callback(); },
   };
 }

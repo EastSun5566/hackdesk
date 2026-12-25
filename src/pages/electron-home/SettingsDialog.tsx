@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
+import { toast } from '@/components/ui/toast';
 import { useTheme } from '@/components/theme-provider';
 import { useThemeAppearanceDraft } from '@/components/useThemeAppearanceDraft';
 import { SettingsPage } from '@/components/SettingsPrimitives';
@@ -29,7 +30,7 @@ import type { ElectronSafeSettings, UserSummary } from '@/lib/electron-api';
 import { defaultSettings, type EditorMode } from '@/lib/settings';
 
 import { AdvancedSettingsPanel } from './AdvancedSettingsPanel';
-import { AiSettingsPanel } from './AiSettingsPanel';
+import { AgentAccessSection } from './AgentAccessSection';
 import { DictationSettingsPanel } from './DictationSettingsPanel';
 import { OfflineSettingsSection } from './OfflineSettingsSection';
 import { QuickCaptureSettingsSection } from './QuickCaptureSettingsSection';
@@ -42,7 +43,9 @@ import {
   SETTINGS_TABS,
   type SettingsTab,
 } from './SettingsDialogConfig';
+import { usePluginContributions } from './plugins';
 import { PluginsSettingsPanel } from './PluginsSettingsPanel';
+import { PluginSettings } from './PluginSettings';
 import { SettingsTabs } from './SettingsTabs';
 import type { SettingsSearchResult } from './settings-search';
 import { ShortcutsSettingsPanel } from './ShortcutsSettingsPanel';
@@ -166,6 +169,7 @@ function SettingsDialogContent({
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
   // Start in background needs the tray that the Quick Hack section turns on.
   const [trayReady, setTrayReady] = useState(false);
+  const aiSettings = usePluginContributions().settings.filter(({ page }) => page === 'ai');
   const activeTabConfig = SETTINGS_TABS.find(tab => tab.id === activeTab);
   const activeTabHeading = activeTabConfig?.heading ?? activeTabConfig?.label;
   const [formState, setFormState] = useState(() => ({
@@ -349,6 +353,11 @@ function SettingsDialogContent({
       onDisconnectHackmd();
     } else if (tab === 'ai' || tab === 'dictation') {
       setResetRequest({ tab, nonce: Date.now() });
+      if (tab === 'ai') {
+        for (const { reset } of aiSettings) {
+          reset().catch((error: unknown) => { toast.error(error instanceof Error ? error.message : 'The settings could not be reset.'); });
+        }
+      }
     } else if (tab === 'advanced') {
       // Reset All lives in the Advanced page itself; the header only covers its switch.
       setSplitStatusLine(false);
@@ -675,10 +684,13 @@ function SettingsDialogContent({
                 </TabsContent>
 
                 <TabsContent data-settings-tab="ai" value="ai" keepMounted variant="page" className="scroll-edges-source">
-                  <AiSettingsPanel
-                    active={open && activeTab === 'ai'}
-                    resetSignal={resetRequest?.tab === 'ai' ? resetRequest.nonce : 0}
-                  />
+                  <SettingsPage>
+                    {aiSettings.map((entry) => <PluginSettings key={entry.key} entry={entry} active={open && activeTab === 'ai'} />)}
+                    <AgentAccessSection
+                      active={open && activeTab === 'ai'}
+                      resetSignal={resetRequest?.tab === 'ai' ? resetRequest.nonce : 0}
+                    />
+                  </SettingsPage>
                 </TabsContent>
 
                 <TabsContent data-settings-tab="dictation" value="dictation" keepMounted variant="page" className="scroll-edges-source">

@@ -3,24 +3,14 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { AiSettings } from '@hackdesk/plugin/main/proposed';
-
-import { forEachAiProvider } from './ai';
 import { createAiService } from './service';
 import { createFakeAppleHelper } from './fake-apple-helper';
 import { createFakeCli } from './fake-cli-fixtures';
 import type { AiProviderAdapter } from './provider-types';
-
-const defaults: AiSettings = {
-  providers: forEachAiProvider(() => ({ enabled: false, model: null, commandPath: null, ignoreApiKey: false })),
-  defaultProvider: null,
-  translateLanguage: 'English',
-  selectionChip: true,
-  customCommands: [],
-};
+import { defaultAiSettings, type AiSettings } from './settings';
 
 function settingsWith(patch: Partial<AiSettings['providers']['claude']>): AiSettings {
-  return { ...defaults, providers: { ...defaults.providers, claude: { ...defaults.providers.claude, ...patch } } };
+  return { ...defaultAiSettings, providers: { ...defaultAiSettings.providers, claude: { ...defaultAiSettings.providers.claude, ...patch } } };
 }
 
 const noSignal = new AbortController().signal;
@@ -43,7 +33,7 @@ async function setup(settings: AiSettings, env: NodeJS.ProcessEnv = {}) {
   const service = createAiService({
     appVersion: '1.0.0',
     rootPath,
-    readSettings: async () => settings,
+    getSettings: () => settings,
     locateApple: noApple,
     adapters: { claude, codex },
     locator: { env: { PATH: dirname(fake.executable), ...env }, platform: process.platform, home: '/nonexistent', loginShellPath: async () => null },
@@ -109,11 +99,11 @@ describe('AI service', () => {
 
   it('finds an ACP agent, checks it once it is on, and answers with it', async () => {
     const fake = await createFakeCli('opencode');
-    const settings = structuredClone(defaults);
+    const settings = structuredClone(defaultAiSettings);
     const service = createAiService({
       appVersion: '1.0.0',
       rootPath: await mkdtemp(join(tmpdir(), 'hackdesk-ai-root-')),
-      readSettings: async () => settings,
+      getSettings: () => settings,
       locateApple: noApple,
       locator: { env: { ...process.env, PATH: dirname(fake.executable) }, platform: process.platform, home: '/nonexistent', loginShellPath: async () => null },
     });
@@ -129,12 +119,12 @@ describe('AI service', () => {
 
   it.skipIf(process.platform === 'win32')('uses the bundled helper for Apple Intelligence', async () => {
     const fake = await createFakeAppleHelper();
-    const settings = structuredClone(defaults);
+    const settings = structuredClone(defaultAiSettings);
     let located: ReturnType<typeof noApple> | { path: string } = noApple();
     const service = createAiService({
       appVersion: '1.0.0',
       rootPath: await mkdtemp(join(tmpdir(), 'hackdesk-ai-root-')),
-      readSettings: async () => settings,
+      getSettings: () => settings,
       locateApple: () => located,
     });
     expect(await service.refresh('apple')).toMatchObject({ phase: 'not-installed', command: null, message: 'Needs a Mac.' });
@@ -160,7 +150,7 @@ describe('AI service', () => {
     const service = createAiService({
       appVersion: '1.0.0',
       rootPath: '/unused',
-      readSettings: async () => defaults,
+      getSettings: () => defaultAiSettings,
       locateApple: noApple,
       locator: {
         env: { Path: 'C:\\bin' }, platform: 'win32', home: 'C:\\Users\\me', loginShellPath: async () => null,
@@ -173,7 +163,7 @@ describe('AI service', () => {
 
   it('stops a provider process when the provider is switched off', async () => {
     const { service, claude, codex } = await setup(settingsWith({ enabled: true }));
-    service.applySettings(settingsWith({ enabled: true }));
+    service.stopUnused();
     expect(claude.dispose).not.toHaveBeenCalled();
     expect(codex.dispose).toHaveBeenCalledOnce();
   });

@@ -9,6 +9,7 @@
       "@/*": ["./src/*"],
       "@hackdesk/plugin": ["./src/core/plugin-api.ts"],
       "@hackdesk/plugin/proposed": ["./src/core/plugin-api-proposed.ts"],
+      "@hackdesk/plugin/ui/proposed": ["./src/core/plugin-ui-proposed.ts"],
       "@hackdesk/plugin/main/proposed": ["./src/core/plugin-main-api-proposed.ts"]
     },
 

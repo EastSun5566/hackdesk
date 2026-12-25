@@ -16,9 +16,10 @@ import {
 import { getHackDeskAPI } from '@/lib/electron-api';
 
 import { writeClipboardText } from '@/lib/clipboard';
-import { AiCommandDialog } from '@/pages/electron-home/AiCommandDialog';
-import { createAiCustomCommand, updateAiCustomCommands } from '@/pages/electron-home/ai-commands';
+import { aiSettings } from '@/pages/electron-home/ai-plugin';
 
+import { AiCommandDialog } from '../../../plugins/hackdesk.ai/AiCommandDialog';
+import { createAiCustomCommand } from '../../../plugins/hackdesk.ai/settings';
 import { isDictatedRange } from '../dictation/extension';
 import { AiComparisonDialog } from './AiComparisonDialog';
 import { acceptAiInline, closeAiInline, getAiInlineState, openAiComparison, type AiInlineState } from './state';
@@ -188,7 +189,7 @@ function SaveAsCommandButton({ run }: { run: AiInlineRun & { instruction: string
           }}
           onOpenChange={setOpen}
           onSubmit={async (draft) => {
-            await updateAiCustomCommands(commands => [...commands, createAiCustomCommand(draft)]);
+            await aiSettings.changeCommands(commands => [...commands, createAiCustomCommand(draft)]);
             toast.success(`Saved "${draft.name}" to your AI commands.`);
           }}
         />

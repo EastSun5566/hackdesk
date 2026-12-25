@@ -36,12 +36,13 @@ place. This is proposed API, like all of `hd.proposed`: it may still change, so 
 - `hackdesk.hackmd` has the notes on HackMD, as a `NoteProvider`. HackDesk signs in and keeps the token
   (`electron/src/main/hackmd/`). The plugin asks HackMD through `hd.proposed.hackmd`, which adds the token and which no
   other plugin gets.
-- `hackdesk.ai` finds and runs the AI tools on this computer. Its command `hackdesk.ai.ask` asks one that is on in
-  Settings › AI. HackDesk doesn't log a command that fails, as what a tool prints can name the user's account: a plugin
-  logs what it wants with `hd.proposed.log`.
+- `hackdesk.ai` finds and runs the AI tools on this computer, and has its settings on the AI page. Its command
+  `hackdesk.ai.ask` asks one that is on there. HackDesk doesn't log a command that fails, as what a tool prints can name
+  the user's account: a plugin logs what it wants with `hd.proposed.log`.
 
-`@hackdesk/plugin`, `@hackdesk/plugin/proposed` and `@hackdesk/plugin/main/proposed` are the only parts of HackDesk a
-built-in plugin may import; a lint rule refuses the rest. The first is `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a
+`@hackdesk/plugin`, `@hackdesk/plugin/proposed`, `@hackdesk/plugin/main/proposed` and `@hackdesk/plugin/ui/proposed`
+(HackDesk's own components, such as buttons and dialogs) are the only parts of HackDesk a built-in plugin may import; a
+lint rule refuses the rest. The first is `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a
 command) and `hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view,
 `hackdesk.outline` a view that edits, `hackdesk.search` a list, `hackdesk.markdown` has fences and `hackdesk.editor` is
 the editor.

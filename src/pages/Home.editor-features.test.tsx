@@ -8,7 +8,7 @@ import type { AiProviderId } from '@/lib/ai';
 import type { DictationEvent } from '@/lib/dictation';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI } from '@/lib/electron-api';
 import { defaultSettings } from '@/lib/settings';
-import { aiSettingsWith, createFakeAi } from '@/test/fake-ai';
+import { aiPluginData, aiSettingsWith, createFakeAi } from '@/test/fake-ai';
 
 import {
   createApi,
@@ -50,8 +50,7 @@ async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
 
 function withAi(providers: AiProviderId[], { plugins } = createFakeAi()): HackDeskElectronAPIOverrides {
   return {
-    settings: { get: vi.fn(async () => createSafeSettings({ ai: aiSettingsWith(providers) })) },
-    plugins: { ...plugins, open: async () => ({ plugins: [], safeMode: null }), onDidChange: () => () => undefined } as Partial<UserPluginsAPI> as UserPluginsAPI,
+    plugins: { ...plugins, readData: async () => aiPluginData(aiSettingsWith(providers)), open: async () => ({ plugins: [], safeMode: null }), onDidChange: () => () => undefined } as Partial<UserPluginsAPI> as UserPluginsAPI,
   };
 }
 

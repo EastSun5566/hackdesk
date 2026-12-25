@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
+import { defaultAiSettings } from '../../plugins/hackdesk.ai/settings';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 
@@ -25,8 +26,8 @@ test('a question is answered from the vault notes it matches, citing them', asyn
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
     ai: {
-      ...defaultSettings.ai,
-      providers: { ...defaultSettings.ai.providers, claude: { enabled: true, model: null, commandPath: fake.executable } },
+      ...defaultAiSettings,
+      providers: { ...defaultAiSettings.providers, claude: { enabled: true, model: null, commandPath: fake.executable } },
       defaultProvider: 'claude',
     },
   }));

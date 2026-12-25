@@ -4,6 +4,7 @@ import type { Extension } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
 import { buildEditPrompt, EDIT_INSTRUCTIONS } from '../../../plugins/hackdesk.ai/prompts';
+import type { AiCustomCommand } from '../../../plugins/hackdesk.ai/settings';
 import { trackView } from '../../../plugins/hackdesk.editor/attach';
 import {
   AI_ACTION_DETAILS,
@@ -15,7 +16,6 @@ import {
   type AiProviderId,
 } from '@/lib/ai';
 import { getHackDeskAPI } from '@/lib/electron-api';
-import type { AiCustomCommand } from '@/lib/settings';
 import { useLatest } from '@/lib/use-latest';
 import { askAi, prepareAiProvider } from '@/pages/electron-home/ai-plugin';
 import { useAiProviders } from '@/pages/electron-home/useAiProviders';
@@ -75,9 +75,7 @@ function isLive(view: EditorView) {
 export function useAiInline({ noteTitle, isTeamNote }: { noteTitle: string; isTeamNote: boolean }): AiInline | null {
   const api = getHackDeskAPI();
   const { providers, settings, providerId, setProviderId } = useAiProviders();
-  const selectionChip = settings?.selectionChip ?? true;
-  const translateLanguage = settings?.translateLanguage ?? 'English';
-  const customCommands = useMemo(() => settings?.customCommands ?? [], [settings]);
+  const { selectionChip, translateLanguage, customCommands } = settings;
   const [lastRun, setLastRun] = useState<AiInlineRun | null>(null);
   const activeRef = useRef<ActiveRequest | null>(null);
   const noteTitleRef = useLatest(noteTitle);

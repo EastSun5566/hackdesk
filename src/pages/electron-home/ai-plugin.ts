@@ -1,7 +1,18 @@
 import type { CommandRunOptions } from '@/core/plugin-api-proposed';
-import type { AiProviderId, AiProviderStatus } from '@/lib/ai';
+import type { AiProviderId } from '@/lib/ai';
 
+import { openAiSettings } from '../../../plugins/hackdesk.ai/settings';
+import { pluginData } from './plugin-data';
 import { plugins } from './plugins';
+
+const PLUGIN_ID = 'hackdesk.ai';
+
+/** The settings the plugin keeps, for what uses them outside it. */
+export const aiSettings = openAiSettings({
+  get: <Value,>(key: string) => pluginData.get(PLUGIN_ID, 'storage', key) as Value | undefined,
+  set: (key, value) => pluginData.set(PLUGIN_ID, 'storage', key, value),
+  onDidChange: (listener) => pluginData.onDidChange(PLUGIN_ID, 'storage', listener),
+});
 
 /** Asks an AI provider. Gives the whole answer, and its next words to `onProgress` as they come. */
 export async function askAi(
@@ -9,11 +20,6 @@ export async function askAi(
   options: Omit<CommandRunOptions, 'onProgress'> & { onProgress: (text: string) => void },
 ) {
   return await plugins.runAndFollow('hackdesk.ai.ask', question, options as CommandRunOptions) as string;
-}
-
-/** Finds a provider, and asks it how it is when it is on. */
-export async function checkAiProvider(provider: AiProviderId) {
-  return await plugins.runAnyCommand('hackdesk.ai.check', { provider }) as AiProviderStatus;
 }
 
 /** Starts a provider the user is about to ask. */

@@ -5,12 +5,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type * as PluginApi from '@hackdesk/plugin/main/proposed';
-import type { AiSettings, BuiltInMainApi, CommandRun } from '@hackdesk/plugin/main/proposed';
+import type { BuiltInMainApi, CommandRun } from '@hackdesk/plugin/main/proposed';
 
-import { AI_PROVIDER_IDS, forEachAiProvider } from './ai';
+import { AI_PROVIDER_IDS } from './ai';
 import { createFakeCli } from './fake-cli-fixtures';
 import startAi from './main';
 import manifest from './plugin.json';
+import { defaultAiSettings, type AiProviderSettings } from './settings';
 
 const started = vi.hoisted((): ChildProcess[] => []);
 vi.mock('@hackdesk/plugin/main/proposed', async (importOriginal) => {
@@ -25,8 +26,8 @@ vi.mock('@hackdesk/plugin/main/proposed', async (importOriginal) => {
   };
 });
 
-let settings: AiSettings;
-let changed: (settings: AiSettings) => void;
+const stored = new Map<string, unknown>();
+let changed: () => void;
 let stop: () => void;
 const handlers = new Map<string, (args: unknown, run: CommandRun) => unknown>();
 
@@ -35,20 +36,29 @@ function run(name: string, args: unknown, { signal = new AbortController().signa
 }
 async function turnOn(id: 'claude' | 'codex') {
   const fake = await createFakeCli(id);
-  settings.providers[id] = { enabled: true, model: null, commandPath: fake.executable, ignoreApiKey: false };
+  store(id, { enabled: true, commandPath: fake.executable });
+}
+/** Settings change this from a window. */
+function store(id: 'claude' | 'codex', changes: Partial<AiProviderSettings>) {
+  const providers = (stored.get('providers') ?? defaultAiSettings.providers) as typeof defaultAiSettings.providers;
+  stored.set('providers', { ...providers, [id]: { ...providers[id], ...changes } });
+  changed();
 }
 
 beforeEach(async () => {
   started.length = 0;
-  settings = {
-    providers: forEachAiProvider(() => ({ enabled: false, model: null, commandPath: null, ignoreApiKey: false })),
-    defaultProvider: null, translateLanguage: 'English', selectionChip: true, customCommands: [],
-  };
+  stored.clear();
+  const listeners = new Set<() => void>();
+  changed = () => { for (const listener of listeners) listener(); };
   const dataFolder = await mkdtemp(join(tmpdir(), 'hackdesk-ai-'));
   startAi({
     onStop: (callback) => { stop = callback as () => void; },
+    storage: {
+      get: <Value,>(key: string) => stored.get(key) as Value | undefined,
+      set: vi.fn(),
+      onDidChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    },
     proposed: {
-      aiSettings: { get: async () => settings, onDidChange: (listener) => { changed = listener; } },
       app: { version: '1.0.0', isPackaged: true, dataFolder, findHelper: () => null },
       commands: { handle: (id, handler) => { handlers.set(id, handler); } },
     } as Partial<BuiltInMainApi['proposed']> as BuiltInMainApi['proposed'],
@@ -81,18 +91,17 @@ describe('the AI plugin', () => {
       expect(isRunning()).toBe(true);
     };
     await turnOn('codex');
-    settings.providers.codex.enabled = false;
+    store('codex', { enabled: false });
     await run('prepare', { provider: 'codex' });
     expect(started).toHaveLength(0);
-    settings.providers.codex.enabled = true;
+    store('codex', { enabled: true });
     await prepare();
-    changed(settings);
+    changed();
     expect(started.at(-1)!.killed).toBe(false);
-    settings.providers.codex.enabled = false;
-    changed(settings);
+    store('codex', { enabled: false });
     await vi.waitFor(() => expect(isRunning()).toBe(false), { timeout: 5_000 });
 
-    settings.providers.codex.enabled = true;
+    store('codex', { enabled: true });
     await prepare();
     stop();
     await vi.waitFor(() => expect(isRunning()).toBe(false), { timeout: 5_000 });

@@ -4,7 +4,7 @@ import { toast } from '@/components/ui/toast';
 import type { EditorHost } from '@/core/editor-host';
 import type { PluginApi, SlotComponent, ViewComponent } from '@/core/plugin-api';
 import type { ProposedApi } from '@/core/plugin-api-proposed';
-import { createPlugins, type PluginFence, type PluginSlot, type PluginViewEntry } from '@/core/plugins';
+import { createPlugins, type PluginFence, type PluginSettingsEntry, type PluginSlot, type PluginViewEntry } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { getElectronActions, setPluginsWithActions } from '@/lib/electron-actions';
 import { sanitizeFileName } from '@/lib/electron-note-portability';
@@ -169,6 +169,11 @@ const drawSlot = <Entry extends PluginSlot>(slot: Entry) => ({
 });
 const listSections = forEachEntry(drawSlot<SlotEntry<'details'>>);
 const listStatusItems = forEachEntry(drawSlot<SlotEntry<'statusLine'>>);
+const listSettings = forEachEntry((entry: PluginSettingsEntry) => ({
+  ...entry,
+  Component: lazy(async () => ({ default: (await entry.load()).component })),
+  reset: async () => (await entry.load()).reset(),
+}));
 const listViews = forEachEntry((view: PluginViewEntry): DocumentViewEntry => ({
   ...view,
   Component: lazy(async () => ({ default: await view.load() })),
@@ -197,6 +202,8 @@ function listContributions() {
     detailsSections: listSections(slots.filter((entry) => entry.slot === 'details')),
     /** The items in the status line. */
     statusItems: listStatusItems(slots.filter((entry) => entry.slot === 'statusLine')),
+    /** What plugins draw on HackDesk's pages in Settings. */
+    settings: listSettings(plugins.settings()),
     /** The views for notes, besides the editor. */
     documentViews: listViews(plugins.views()),
     /** The code fences that are shown as something else, by language. */

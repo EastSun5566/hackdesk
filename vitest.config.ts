@@ -34,7 +34,7 @@ export default defineConfig({
           execArgv: ['--no-experimental-webstorage'],
           setupFiles: ['./src/test/setup.ts'],
           include: ['src/**/*.test.{ts,tsx}', 'plugins/**/*.test.{ts,tsx}'],
-          exclude: ['src/test/**', 'plugins/hackdesk.{ai,hackmd,vault}/**'],
+          exclude: ['src/test/**', 'plugins/hackdesk.{ai,hackmd,vault}/**/*.test.ts'],
         },
       },
     ],
@@ -56,6 +56,7 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, './src'),
       '@hackdesk/plugin/main/proposed': path.resolve(__dirname, './src/core/plugin-main-api-proposed.ts'),
+      '@hackdesk/plugin/ui/proposed': path.resolve(__dirname, './src/core/plugin-ui-proposed.ts'),
       '@hackdesk/plugin/proposed': path.resolve(__dirname, './src/core/plugin-api-proposed.ts'),
       '@hackdesk/plugin': path.resolve(__dirname, './src/core/plugin-api.ts'),
     },

@@ -86,6 +86,11 @@ const slotEntrySchema = z.discriminatedUnion('slot', [
   z.strictObject({ slot: z.literal('statusLine'), ...slotEntry, command: z.string().min(1).optional() }),
   /** An item in the menu of the tray icon (the menu bar on macOS), with the title of `command`, one of the plugin's own. */
   z.strictObject({ slot: z.literal('menu.tray'), command: z.string().min(1) }),
+  /**
+   * Settings that need more than a form, drawn by the plugin (`hd.proposed.settings`). `page` is where Settings shows
+   * them. More of its pages are added when a plugin needs them.
+   */
+  z.strictObject({ slot: z.literal('settings'), ...slotEntry, page: z.literal('ai') }),
 ]);
 
 /** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
@@ -207,6 +212,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
 
   if (manifest.contributes.editors.length > 0 && !builtIn) {
     throw issue(['contributes', 'editors'], 'Only built-in plugins can have an editor for now.');
+  }
+
+  const settingsSlot = manifest.contributes.slots.findIndex(({ slot }) => slot === 'settings');
+  if (settingsSlot >= 0 && !builtIn) {
+    throw issue(['contributes', 'slots', settingsSlot, 'slot'], 'Only built-in plugins can draw their own settings for now.');
   }
 
   const ids = new Set<string>();

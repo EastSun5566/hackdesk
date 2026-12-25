@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AiProviderId, AiProviderStatus } from '@/lib/ai';
 import { ConfirmDialogHost, resetConfirmDialogs } from '@/components/ConfirmDialogHost';
-import type { AiSettings } from '@/lib/settings';
-import { aiSettingsWith, createFakeAi } from '@/test/fake-ai';
+import type { PluginDataUpdate, PluginDataUpdateResult } from '@/lib/user-plugins';
+import { aiSettingsWith, createFakeAi, receiveAiSettings } from '@/test/fake-ai';
 
-import { AiSettingsPanel, describeAiProviderStatus } from './AiSettingsPanel';
-import { updateAiCustomCommands } from './ai-commands';
+import { describeAiProviderStatus } from '../../../plugins/hackdesk.ai/AiSettings';
+import type { AiSettings } from '../../../plugins/hackdesk.ai/settings';
+import { aiSettings } from './ai-plugin';
+import { plugins, usePluginContributions } from './plugins';
+import { PluginSettings } from './PluginSettings';
 
 const first = { id: '0b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: 'First', prompt: 'One', delivery: 'replace' as const };
 const second = { id: '1b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: 'Second', prompt: 'Two', delivery: 'insert-below' as const };
@@ -21,29 +24,33 @@ function status(id: AiProviderId, overrides: Partial<AiProviderStatus> = {}): Ai
 
 type Setup = { settings?: AiSettings; installed?: AiProviderId[]; claude?: Partial<AiProviderStatus>; active?: boolean };
 
+function Page({ active }: { active: boolean }) {
+  return usePluginContributions().settings.map((entry) => <PluginSettings key={entry.key} entry={entry} active={active} />);
+}
+
 /** Shows the page. `saved` is what is kept, and `failNextSave` makes the next save fail. */
 function openPage({ settings = aiSettingsWith(['claude'], { customCommands: [first, second] }), installed = ['codex', 'claude'], claude, active = true }: Setup = {}) {
   let ai = settings;
-  const update = vi.fn(async (input: { ai?: AiSettings }) => {
-    ai = input.ai ?? ai;
-    return { ai };
+  receiveAiSettings(ai);
+  const setData = vi.fn(async ({ id, kind, key, value }: PluginDataUpdate): Promise<PluginDataUpdateResult> => {
+    expect({ id, kind }).toEqual({ id: 'hackdesk.ai', kind: 'storage' });
+    ai = { ...ai, [key]: value };
+    return { value };
   });
-  const { check, plugins } = createFakeAi({
+  const { check, plugins: { runInBackground } } = createFakeAi({
     check: async id => installed.includes(id) ? status(id, id === 'claude' ? claude : {}) : status(id, { phase: 'not-installed', command: null }),
   });
   window.hackdeskAPI = {
     getRuntimeEnvironment: () => 'electron',
-    settings: { get: vi.fn(async () => ({ ai })), update },
-    plugins,
+    plugins: { runInBackground, setData },
   } as unknown as typeof window.hackdeskAPI;
-  const page = (props: { active: boolean; resetSignal?: number }) => <><AiSettingsPanel {...props} /><ConfirmDialogHost /></>;
-  const { rerender } = render(page({ active }));
+  const page = (shown: boolean) => <><Page active={shown} /><ConfirmDialogHost /></>;
+  const { rerender } = render(page(active));
   return {
     check,
     saved: () => ai,
-    failNextSave: (message: string) => update.mockRejectedValueOnce(new Error(message)),
-    show: () => rerender(page({ active: true })),
-    reset: () => rerender(page({ active: true, resetSignal: 1 })),
+    failNextSave: (message: string) => setData.mockResolvedValueOnce({ value: undefined, error: message }),
+    show: () => rerender(page(true)),
   };
 }
 
@@ -168,6 +175,7 @@ describe('the AI page in Settings', () => {
     await waitFor(() => expect(screen.getByLabelText('Command path')).toBeEnabled());
     type('Command path', ' /opt/claude ');
     await waitFor(() => expect(saved().providers.claude.commandPath).toBe('/opt/claude'));
+    expect(screen.getByLabelText('Command path')).toHaveValue('/opt/claude');
     await waitFor(() => expect(check).toHaveBeenCalledTimes(7));
     await waitFor(() => expect(screen.getByLabelText('Command path')).toBeEnabled());
     type('Command path', ' ');
@@ -270,13 +278,13 @@ describe('the AI page in Settings', () => {
     openPage({ settings: aiSettingsWith(['claude'], { customCommands: commands }) });
     expect(await screen.findByText('You can save up to 50 commands.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New command' })).toBeDisabled();
-    await expect(updateAiCustomCommands(current => [...current, first])).rejects.toThrow('You can save up to 50 AI commands.');
+    await expect(aiSettings.changeCommands(current => [...current, first])).rejects.toThrow('You can save up to 50 AI commands.');
   });
 
   it('shows a command saved from the ⌘K menu meanwhile', async () => {
     openPage();
     await screen.findByText('First');
-    await act(async () => { await updateAiCustomCommands(current => [...current, { ...first, id: crypto.randomUUID(), name: 'From the menu' }]); });
+    await act(async () => { await aiSettings.changeCommands(current => [...current, { ...first, id: crypto.randomUUID(), name: 'From the menu' }]); });
     expect(await screen.findByText('From the menu')).toBeInTheDocument();
   });
 
@@ -290,9 +298,9 @@ describe('the AI page in Settings', () => {
   });
 
   it('puts everything back with the page\'s Reset, custom commands too', async () => {
-    const { saved, reset } = openPage({ settings: aiSettingsWith(['claude'], { customCommands: [first], translateLanguage: 'Japanese', selectionChip: false }) });
+    const { saved } = openPage({ settings: aiSettingsWith(['claude'], { customCommands: [first], translateLanguage: 'Japanese', selectionChip: false }) });
     await screen.findByText('First');
-    reset();
+    await act(async () => (await plugins.settings()[0].load()).reset());
     await waitFor(() => expect(saved()).toEqual(aiSettingsWith([])));
     await waitFor(() => expect(screen.getByRole('switch', { name: /^Claude/ })).not.toBeChecked());
     expect(screen.queryByText('First')).not.toBeInTheDocument();

@@ -54,6 +54,8 @@ export const MAX_AI_INSTRUCTION_CHARACTERS = 500;
 export const MAX_AI_COMMAND_PROMPT_CHARACTERS = 2_000;
 export const MAX_AI_COMMAND_NAME_CHARACTERS = 60;
 export const MAX_AI_CUSTOM_COMMANDS = 50;
+export const MAX_AI_TRANSLATE_LANGUAGE_CHARACTERS = 64;
+export const MAX_AI_PATH_CHARACTERS = 4_096;
 /** Text around the selection sent along so the result matches its tone; never rewritten. */
 export const MAX_AI_CONTEXT_CHARACTERS = 1_500;
 

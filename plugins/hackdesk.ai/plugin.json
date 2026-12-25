@@ -5,6 +5,7 @@
   "title": "AI",
   "description": "Uses the AI tools on this computer, such as Claude Code and Codex.",
   "contributes": {
+    "slots": [{ "slot": "settings", "id": "hackdesk.ai.settings", "title": "AI", "page": "ai" }],
     "commands": [
       {
         "id": "hackdesk.ai.ask",

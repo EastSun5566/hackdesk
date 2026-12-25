@@ -481,7 +481,12 @@ the user may not wait for its end:
 | `hd.proposed.commands` | ui | `run(id, args, { signal, onProgress })` follows a command: `onProgress` gets what it reports before it is done, and `signal` cancels it. |
 | `hd.proposed.commands` | main | `handle(id, (args, { signal, progress }) => …)` for such a command. Its `signal` also says when the window that ran it has closed. |
 | `hd.proposed.app` | main | HackDesk's `version`, whether it is a development build, its `dataFolder`, and `findHelper(name)` for a program that comes with it on macOS. |
-| `hd.proposed.aiSettings` | main | `get()` and `onDidChange(listener)` for the AI settings, until `hackdesk.ai` keeps them itself. Only `hackdesk.ai` gets it. |
+| `hd.proposed.settings` | ui | `register(slotEntryId, { component, reset })` for a `settings` slot entry, whose `page` is the page of Settings it is on. The component gets `active`, as it is there while the page is hidden, so that the search of Settings finds what it has. The page's Reset runs `reset`. |
+| `@hackdesk/plugin/ui/proposed` | ui | HackDesk's own components, such as buttons, dialogs and the sections of a Settings page. |
+| `hd.storage` | main | The same as in v1. For a built-in plugin it is ready once a command runs, as its `main.ts` starts before HackDesk reads what plugins keep. |
+
+Its settings were `ai` in `settings.json`. They are copied to what the plugin stores the first time, and the old ones
+stay for an older HackDesk.
 
 Its command `hackdesk.ai.ask` asks a provider the user has turned on, always with the provider's own tools off. Like
 every command, it is there for other plugins and for agents too.
@@ -608,8 +613,8 @@ The same notes open on hackmd.io, so plugins may change how a note looks in Hack
   runs them, so a change that breaks the promise turns CI red.
 - The editor's extension point (`@hackdesk/plugin/editor`) is outside the promise: it hands out CodeMirror itself, which
   HackDesk updates and may replace.
-- Proposed API lives under `hd.proposed`. Only built-in plugins can use it. `hd.proposed.hackmd` and
-  `hd.proposed.aiSettings` are stricter: only `hackdesk.hackmd` and `hackdesk.ai` get them.
+- Proposed API lives under `hd.proposed`. Only built-in plugins can use it. `hd.proposed.hackmd` is stricter: only
+  `hackdesk.hackmd` gets it.
 
 ## Plan
 
