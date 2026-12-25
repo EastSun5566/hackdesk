@@ -135,7 +135,7 @@ describe('listing notes', () => {
     const before = provided.notes!.recent();
     expect(before).toEqual([
       { uri: 'hackmd://team/team-a/note/plan', title: 'Plan', workspace: 'Team: team-a' },
-      { uri: 'vault://vault-1/c.md', title: 'v2', workspace: 'Local Vault' },
+      { uri: 'vault://vault-1/c.md', title: 'v2', workspace: 'Our Workspace' },
     ]);
     provided.tell.mockClear();
     rerender({ notes: listed });
@@ -203,7 +203,7 @@ describe('backlinks', () => {
     await expect(provided.notes!.backlinks('hackmd://note/mine')).resolves.toEqual([
       { uri: 'hackmd://team/team-a/note/n', title: 'Roadmap', workspace: 'Team: team-a' },
       { uri: 'hackmd://note/n', title: 'Mine', workspace: 'My Workspace' },
-      { uri: 'vault://vault-1/c.md', title: 'Local', workspace: 'Local Vault' },
+      { uri: 'vault://vault-1/c.md', title: 'Local', workspace: 'Our Workspace' },
     ]);
   });
 });

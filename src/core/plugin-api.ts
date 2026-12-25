@@ -31,7 +31,7 @@ export type PluginNote = {
   /** Its resource URI, such as `hackmd://note/<id>`. */
   uri: string;
   title: string;
-  /** Where it is, for people, such as "My Workspace" or "Local Vault". */
+  /** What its workspace is called, for people, such as "My Workspace". */
   workspace: string;
 };
 

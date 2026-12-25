@@ -56,7 +56,7 @@ test('Local Vault notes link to each other, list their backlinks, and complete l
     await expect(editor(page)).toContainText('B body text.');
 
     await page.getByRole('button', { name: 'Expand note details' }).click();
-    const linkedFrom = page.getByRole('button', { name: /^A\s*Local Vault/ });
+    const linkedFrom = page.getByRole('button', { name: /^A\s*vault/ });
     await expect(linkedFrom).toBeVisible();
     const details = page.getByRole('complementary', { name: 'Note details' });
     await expect(details.locator('header').getByRole('button')).toHaveText(['Backlinks (1)']);
