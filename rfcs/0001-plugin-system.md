@@ -585,9 +585,11 @@ The same notes open on hackmd.io, so plugins may change how a note looks in Hack
 
 ## Versioning
 
-- `@hackdesk/plugin` holds the types and `definePlugin`. `plugin.json` names the major API version (`"api": "1"`).
-- Within `v1`, nothing is removed or changed incompatibly. A breaking change is `v2`, and HackDesk keeps loading `v1`
-  plugins for at least two minor releases after `v2` ships.
+- `@hackdesk/plugin` holds the types and `definePlugin`. `plugin.json` names the API version (`"api": "1"`).
+- Within `v1`, nothing is removed or changed incompatibly. What is added makes the version `1.1`, and so on; a plugin that
+  needs it says `"api": "1.1"`, so an older HackDesk asks for an update instead of calling a new field a mistake. The
+  promise starts with HackDesk 2.0.0: names may still change in the betas before it.
+- A breaking change is `v2`, and HackDesk keeps loading `v1` plugins for at least two minor releases after `v2` ships.
 - Proposed API lives under `hd.proposed`. Only built-in plugins can use it. `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
 
 ## Plan

@@ -15,6 +15,8 @@ const NAME = '[a-z0-9]+(?:-[a-z0-9]+)*';
 const PLUGIN_ID = new RegExp(`^${NAME}\\.${NAME}$`);
 const CONTRIBUTION_NAME = new RegExp(`^${NAME}$`);
 const SETTING_NAME = /^[a-z][a-zA-Z0-9]{0,63}$/;
+/** The version of the plugin API this HackDesk has. The second number grows when something is added. */
+const API_VERSION = '1.0';
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
@@ -139,7 +141,8 @@ const editorSchema = z.strictObject({
 const manifestSchema = z.strictObject({
   id: pluginIdSchema,
   version: z.string().regex(SEMVER, 'Use a semantic version, like 0.1.0.'),
-  api: z.literal('1'),
+  /** The first version of the API that has all the plugin uses. `1` is `1.0`. */
+  api: z.string().regex(/^1(?:\.\d+)?$/, 'Use "1".'),
   title: z.string().trim().min(1).max(80),
   description: z.string().trim().max(500).optional(),
   /** `startup` runs the plugin's code when HackDesk starts, for one that must answer its first key at once, or that waits for a time. */
@@ -169,11 +172,22 @@ function issue(path: (string | number)[], message: string) {
   return new Error(`${path.join('.')}: ${message}`);
 }
 
+/** Goes before the other checks: what a later version added must not read as a mistake in `plugin.json`. */
+function checkApi(api: string) {
+  const [major, minor = 0] = api.split('.').map(Number);
+  const [ownMajor, ownMinor] = API_VERSION.split('.').map(Number);
+  if (major > ownMajor || (major === ownMajor && minor > ownMinor)) {
+    throw issue(['api'], `Update HackDesk. This plugin needs API ${api}, and HackDesk has ${API_VERSION}.`);
+  }
+}
+
 /**
  * Validates a parsed `plugin.json`. Throws an error naming the first field that is wrong, so the
  * Plugins page and `hackdesk plugin check` can say what to fix.
  */
 export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: boolean }): PluginManifest {
+  const given = z.object({ api: z.string() }).safeParse(value);
+  if (given.success) checkApi(given.data.api);
   const result = manifestSchema.safeParse(value);
   if (!result.success) {
     const first = result.error.issues[0];
