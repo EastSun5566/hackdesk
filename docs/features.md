@@ -148,7 +148,7 @@ HackDesk also works with OpenCode, Gemini CLI and GitHub Copilot CLI through the
 
 On a Mac with Apple silicon and macOS 26 or later, you can enable **Apple Intelligence** instead: it uses the model built into macOS, needs no account, and keeps the text on your Mac. Turn on Apple Intelligence in System Settings first. The model is small, so it suits short selections. HackDesk sends it only the selected text, instructions and note title, and asks you to select less when the text does not fit.
 
-Select text and press **Cmd+K** / **Ctrl+K**. Choose an action, review the result, then **Replace**, **Insert**, or **Discard**. Use **Compare changes** for a full-note comparison. For the whole note, choose **Ask AI...** from the Command Palette.
+Select text and press **Cmd+K** / **Ctrl+K**. Choose an action, review the result, then **Replace**, **Insert**, or **Discard**. Use **Compare changes** for a full-note comparison. For the whole note, choose **Ask AI…** from the Command Palette.
 
 Save custom prompts in **Settings → AI**. Except with Apple Intelligence, requests use your CLI account and send note text and context to the provider. Read the [privacy and network details](./code-signing-policy.md#privacy-and-network-behavior).
 

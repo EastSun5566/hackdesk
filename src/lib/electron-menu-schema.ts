@@ -1,7 +1,7 @@
 import type { ElectronActionId } from './electron-api';
 
 export type ElectronMenuSchemaItem =
-  | { type: 'action'; actionId: ElectronActionId }
+  | { type: 'action'; actionId: ElectronActionId; label?: string }
   | { type: 'role'; role: string }
   | { type: 'link'; label: string; url: string }
   | { type: 'separator' };
@@ -21,7 +21,7 @@ export const ELECTRON_MENU_SCHEMA: ElectronMenuSchemaSection[] = [
     items: [
       { type: 'role', role: 'about' },
       { type: 'separator' },
-      { type: 'action', actionId: 'open-settings' },
+      { type: 'action', actionId: 'open-settings', label: 'Settings…' },
       { type: 'separator' },
       { type: 'role', role: 'hide' },
       { type: 'role', role: 'hideOthers' },

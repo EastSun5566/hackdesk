@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react';
 
 import type { PluginApi, PluginDocument, PluginNote, WorkspaceNote } from '@/core/plugin-api';
 import { parseResourceUri } from '@/core/resource-uri';
@@ -86,14 +86,19 @@ export function usePluginNotes({ api, listed, tree, recentNotes, workspaceName, 
   selectTab: (paneId: string, tabId: string) => void;
 }) {
   const list = useMemo(() => listLater(listed, tree, workspaceName), [listed, tree, workspaceName]);
+  /** A listed note has the same name of its workspace everywhere. */
+  const nameNote = useCallback((uri: string, title: string, note: NoteIdentity): PluginNote => (
+    { uri, title, workspace: list().byUri.has(uri) ? workspaceName : nameWorkspace(note) }
+  ), [list, workspaceName]);
   const recent = useMemo(() => {
     // A Local Vault note that is gone has no URI.
     const byUri = new Map(recentNotes.flatMap((entry) => {
       const uri = getNoteUri(getRecentNoteIdentity(entry));
       return uri ? [[uri, entry] as const] : [];
     }));
-    return { byUri, notes: [...byUri].map(([uri, entry]): PluginNote => ({ uri, title: entry.title, workspace: nameWorkspace(entry) })) };
-  }, [getNoteUri, recentNotes]);
+    let notes: PluginNote[] | null = null;
+    return { byUri, list: () => notes ??= [...byUri].map(([uri, entry]) => nameNote(uri, entry.title, getRecentNoteIdentity(entry))) };
+  }, [getNoteUri, nameNote, recentNotes]);
 
   /** Local Vault notes that are gone, or in a folder that isn't open, have no URI and can't be shown. */
   function toPluginNote(target: NoteLinkTarget): PluginNote[] {
@@ -101,7 +106,7 @@ export function usePluginNotes({ api, listed, tree, recentNotes, workspaceName, 
       ? { provider: 'vault', workspace: null, id: target.noteId }
       : { provider: 'hackmd', workspace: target.teamPath, id: target.noteId };
     const uri = getNoteUri(note);
-    return uri ? [{ uri, title: target.title, workspace: nameWorkspace(note) }] : [];
+    return uri ? [nameNote(uri, target.title, note)] : [];
   }
 
   async function backlinks(uri: string) {
@@ -157,6 +162,6 @@ export function usePluginNotes({ api, listed, tree, recentNotes, workspaceName, 
   };
 
   // Every render, so a plugin always reads what the window shows now.
-  useLayoutEffect(() => providePluginNotes({ list: () => list().notes, recent: () => recent.notes, backlinks, search, show }));
+  useLayoutEffect(() => providePluginNotes({ list: () => list().notes, recent: recent.list, backlinks, search, show }));
   useEffect(() => tellPluginsNotesChanged(), [list, recent]);
 }

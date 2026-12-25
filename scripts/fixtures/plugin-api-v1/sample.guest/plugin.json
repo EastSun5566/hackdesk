@@ -1,0 +1,11 @@
+{
+  "id": "sample.guest",
+  "version": "1.0.0",
+  "api": "1.0",
+  "title": "Sample Guest",
+  "requires": ["sample.window"],
+  "activation": ["startup"],
+  "contributes": {
+    "commands": [{ "id": "sample.guest.greet", "title": "Sample Greeting" }]
+  }
+}

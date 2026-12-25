@@ -3,6 +3,7 @@ import type { PluginIconName, PluginManifest } from '@/core/plugin-manifest';
 import type { ProviderFeature } from '@/core/providers/features';
 
 import type { ElectronActionId, PluginCommandId } from './electron-api';
+import { FILE_MANAGER } from './file-manager';
 import {
   displayShortcutConfig,
   getShortcutConflicts,
@@ -342,7 +343,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
   {
     id: 'ai-assist',
-    label: 'Ask AI...',
+    label: 'Ask AI…',
     description: 'Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.',
     keywords: ['ai', 'assist', 'summarize', 'rewrite', 'continue', 'translate', 'codex', 'claude'],
     category: 'note',
@@ -365,7 +366,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
   {
     id: 'attach-image',
-    label: 'Attach Image...',
+    label: 'Attach Image…',
     description: 'Insert an image attachment at the current cursor.',
     keywords: ['image', 'attachment', 'upload', 'insert', 'paste'],
     category: 'note',
@@ -467,7 +468,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
   {
     id: 'reveal-note-in-finder',
-    label: 'Reveal Note in Finder',
+    label: `Reveal Note in ${FILE_MANAGER}`,
     description: 'Show the selected Local Vault note in the file manager.',
     keywords: ['finder', 'explorer', 'file', 'folder', 'show', 'local'],
     category: 'note',
@@ -945,7 +946,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
   {
     id: 'reveal-vault-in-finder',
-    label: 'Reveal Local Vault in Finder',
+    label: `Reveal Local Vault in ${FILE_MANAGER}`,
     description: 'Show the Local Vault folder in the file manager.',
     keywords: ['local', 'vault', 'folder', 'finder', 'explorer', 'show'],
     category: 'app',

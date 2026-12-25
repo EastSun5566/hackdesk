@@ -205,7 +205,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const search = (value: string) => fireEvent.change(within(dialog).getByRole('combobox', { name: 'Search notes and folders' }), { target: { value } });
     const rows = (group: string) => within(within(dialog).getByRole('group', { name: group })).getAllByRole('option').map((row) => row.textContent);
 
-    expect(rows('Recent notes')).toEqual(['Alpha LooseTeam: designCurrent note']);
+    expect(rows('Recent notes')).toEqual(['Alpha LooseDesign TeamCurrent note']);
     search('alpha');
     expect(rows('Notes')).toEqual([
       'Alpha LooseDesign Team · RootCurrent note',
