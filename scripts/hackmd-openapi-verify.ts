@@ -76,6 +76,7 @@ const REQUIRED_OPERATIONS: Array<readonly [string, string]> = [
   ['GET', '/notes/{noteId}/versions/{versionId}'],
   ['GET', '/notes/{noteId}/versions/compare'],
   ['POST', '/notes/{noteId}/images'],
+  ['POST', '/image-token'],
   ['GET', '/history'],
   ['GET', '/folders'],
   ['POST', '/folders'],
@@ -371,6 +372,13 @@ export function verifyHackmdOpenApiContract(contract: OpenApiContract): void {
     'Image upload response missing data.link.',
     failures,
   );
+  // Images in private notes load with this token until it expires.
+  const imageToken = getOperation(contract, 'POST', '/image-token');
+  assert(schemaContainsProperty(contract, getJsonSchema(imageToken), 'client'), 'Image token body missing client.', failures);
+  assert(contract.components?.schemas?.ImageTokenClient?.enum?.includes('desktop'), 'ImageTokenClient missing desktop.', failures);
+  for (const propertyName of ['token', 'expiresAt']) {
+    assert(schemaContainsProperty(contract, getResponseSchema(imageToken, '200'), propertyName), `Image token response missing ${propertyName}.`, failures);
+  }
   assert(
     getOperation(contract, 'GET', '/history')?.parameters?.some((parameter) => parameter.name === 'limit' && parameter.in === 'query'),
     'GET /history missing the limit query parameter.',

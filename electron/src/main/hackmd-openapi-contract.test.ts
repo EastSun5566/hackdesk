@@ -51,6 +51,13 @@ describe('HackMD OpenAPI contract', () => {
     expect(() => verifyHackmdOpenApiContract(contract)).toThrow(/Update version body missing base/);
   });
 
+  it('fails when image tokens stop saying when they expire', () => {
+    const contract = JSON.parse(readFileSync(contractPath, 'utf8'));
+    delete contract.components.schemas.ImageTokenResponse.properties.expiresAt;
+
+    expect(() => verifyHackmdOpenApiContract(contract)).toThrow(/Image token response missing expiresAt/);
+  });
+
   it('keeps only the operations HackDesk calls and the schemas they reference', () => {
     const contract = JSON.parse(readFileSync(contractPath, 'utf8'));
     const spec = {
