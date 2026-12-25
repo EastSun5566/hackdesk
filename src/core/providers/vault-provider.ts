@@ -1,5 +1,6 @@
-import { getLocalFolderPathFromFolderId, type LocalDocument, type LocalFolder, type LocalRevision, type LocalVaultDocumentMutationResult, type LocalVaultSnapshot } from '@/lib/local-vault';
+import { getLocalFolderPathFromFolderId, type LocalDocument, type LocalFolder, type LocalVaultDocumentMutationResult, type LocalVaultSnapshot } from '@/lib/local-vault';
 import { LOCAL_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
+import type { UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
 
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
 import type { NoteProvider, WrittenNote } from './note-provider';
@@ -16,10 +17,11 @@ export type VaultNotes = {
   locate: (noteId: string) => Promise<NoteFile | null>;
   read: (noteId: string) => Promise<LocalDocument>;
   /** Fails when the file is no longer `expectedRevision`, unless it has this very text. */
-  write: (input: { noteId: string; title?: string; content: string; expectedRevision: LocalRevision }) => Promise<LocalVaultDocumentMutationResult>;
+  write: (input: { noteId: string; title?: string; content: string; expectedRevision: string }) => Promise<LocalVaultDocumentMutationResult>;
   create: (input: { title: string; content: string; vaultId: string; parentPath: string | null }) => Promise<LocalVaultDocumentMutationResult>;
   move: (input: { noteId: string; parentPath: string | null }) => Promise<LocalVaultDocumentMutationResult>;
   remove: (noteId: string) => Promise<unknown>;
+  addImage: (input: UploadNoteImageInput & { noteId: string }) => Promise<UploadNoteImageResult>;
   createFolder: (input: { name: string; vaultId: string; parentPath: string | null }) => Promise<LocalFolder>;
   renameFolder: (input: { relativePath: string; vaultId: string; name: string }) => Promise<LocalFolder>;
   moveFolder: (input: { relativePath: string; vaultId: string; parentPath: string | null }) => Promise<unknown>;
@@ -60,9 +62,12 @@ export function createVaultProvider(vault: VaultNotes): NoteProvider {
       const file = await vault.locate(id);
       return file && toUri(file);
     },
-    read: async ({ id }) => vault.read(id),
+    async read({ id }) {
+      const { title, content, revision } = await vault.read(id);
+      return { title, content, revision };
+    },
     async write({ id }, { title, content, base }) {
-      if (!base.revision || typeof base.revision === 'string') throw new Error(LOCAL_NOTE_CHANGED_MESSAGE);
+      if (!base.revision) throw new Error(LOCAL_NOTE_CHANGED_MESSAGE);
       // The title is the file's name, so it is given only to rename it.
       const isRenamed = base.title !== undefined && title !== base.title;
       return toWritten(await vault.write({ noteId: id, ...(isRenamed ? { title } : {}), content, expectedRevision: base.revision }));
@@ -73,6 +78,10 @@ export function createVaultProvider(vault: VaultNotes): NoteProvider {
     moveNote: async ({ id }, folder) => ({ kind: 'vault', ...await vault.move({ noteId: id, parentPath: getLocalFolderPathFromFolderId(folder) }) }),
     async deleteNote({ id }) {
       await vault.remove(id);
+    },
+    async addImage({ id }, image) {
+      const { link } = await vault.addImage({ noteId: id, ...image });
+      return { link };
     },
     createFolder: async (workspace, { name, parent }) => (
       vault.createFolder({ name, vaultId: requireVault(workspace), parentPath: getLocalFolderPathFromFolderId(parent) })

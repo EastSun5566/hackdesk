@@ -47,7 +47,7 @@ import { useSplitStatusLine } from './electron-home/split-status-line-preference
 import { useStatusLineVisible } from './electron-home/status-line-preference';
 import { useElectronSettings } from './electron-home/useElectronSettings';
 import { useLocalVaultSession } from './electron-home/useLocalVaultSession';
-import { adaptLocalVaultSnapshot, toDocumentSummary } from './electron-home/local-vault-adapter';
+import { adaptLocalVaultSnapshot, readVaultDocument } from './electron-home/local-vault-adapter';
 import type { WorkspaceScope } from './electron-home/types';
 import { useElectronHackmdQueries } from './electron-home/useElectronHackmdQueries';
 import { useElectronFocusZones } from './electron-home/useElectronFocusZones';
@@ -1299,7 +1299,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       // holds it. A tab left behind in another scope is never read here.
       const owner = snapshotForLocalNote(identity);
       if (!owner || originScopeKey !== currentScopeKeyRef.current) return undefined;
-      return toDocumentSummary(await api.localVault.readNote(identity.id), owner);
+      return readVaultDocument(api, identity, owner);
     }
     const result = await readRemoteNote(api, identity);
     return result.source === 'error' ? undefined : result.data;
@@ -1400,19 +1400,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       setFinderState,
       switchWorkspaceScope,
       openTrashNote: (note) => void requestSelectNote(note, { focusEditor: true }),
-      renameNoteInline: (note, name) => {
-        if (!api) return;
-        void (async () => {
-          const owner = snapshotForLocalNote(note);
-          if (note.provider === 'vault' && !owner) throw new Error('The local vault is no longer available.');
-          // A rename writes only the title: a HackMD note renames straight from its summary, while
-          // a local write needs the file's content and revision, so only that fetches the document.
-          const result = note.provider === 'vault' && owner
-            ? toDocumentSummary(await api.localVault.readNote(note.id), owner)
-            : note;
-          mutations.updateNoteMutation.mutate({ note: result, input: { title: name } });
-        })().catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to rename note.'));
-      },
+      renameNoteInline: (note, name) => mutations.updateNoteMutation.mutate({ note, input: { title: name } }),
       moveNoteRequest: (note) => overlayControls.set('picker', { mode: 'move-note', search: '', target: { type: 'note', note } }),
       moveFolderRequest: (id) => overlayControls.set('picker', { mode: 'move-folder', search: '', target: { type: 'folder', id } }),
       chooseNewNoteLocation: (folderId) => {

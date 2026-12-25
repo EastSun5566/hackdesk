@@ -106,7 +106,7 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
         const written = await change('write', [id, { title: newTitle, text: content, ...(revision === undefined ? {} : { revision }) }], writtenSchema);
         return written && toWritten(id, { title: newTitle, text: content, ...written });
       };
-      if (typeof base.revision === 'string') {
+      if (base.revision !== undefined) {
         const written = await write(base.revision);
         if (written) return written;
       }

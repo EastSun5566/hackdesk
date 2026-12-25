@@ -1,7 +1,7 @@
 import type { DocumentSummary } from '@/lib/electron-api';
 
 import type { PluginDocument } from '../plugin-api';
-import { requireProvider, type NewNotePlace, type NoteProviders, type Revision, type WrittenNote } from '../providers/note-provider';
+import { requireProvider, type NewNotePlace, type NoteProviders, type WrittenNote } from '../providers/note-provider';
 import { formatResourceUri } from '../resource-uri';
 import { parseDocumentKey, toSavedNoteKey, type NoteIdentity } from './document-key';
 import { deriveNoteTitle } from './note-title';
@@ -16,7 +16,7 @@ import type { NoteToSave, SavedText, UnsavedNoteDetails, UnsavedText } from './u
 /** The saved note to write, or where to make a new one. */
 export type SaveTarget =
   /** `revision` is of the copy the text started from, unless the text says so itself. */
-  | { note: NoteIdentity; revision?: Revision }
+  | { note: NoteIdentity; revision?: string }
   | { provider: string } & NewNotePlace;
 
 export type SaveRequest = {

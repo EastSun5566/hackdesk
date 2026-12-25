@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 
 import type { PluginDocument } from '@/core/plugin-api';
-import { parseResourceUri } from '@/core/resource-uri';
+import { parseResourceUri, type ResourceRef } from '@/core/resource-uri';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { getNoNoteMessage } from '@/lib/note-errors';
@@ -51,6 +51,14 @@ export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localS
     return { uri, title: getTabTitle(tab), text: getTabContent(tab) };
   }
 
+  function findNote(ref: ResourceRef): NoteIdentity | null {
+    if (ref.scheme === 'hackmd') return { provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId };
+    if (ref.scheme === 'plugin') return { provider: ref.provider, workspace: null, id: ref.noteId };
+    const file = ref.scheme === 'vault' && localSnapshots.find((snapshot) => snapshot.vaultId === ref.vaultId)?.notes
+      .find((candidate) => candidate.relativePath === ref.path);
+    return file ? { provider: 'vault', workspace: null, id: file.id } : null;
+  }
+
   async function open(uri: string): Promise<PluginDocument> {
     // A tab in the background may show an old copy, so its note is read again unless it has unsaved text.
     const tab = Object.values(tabs).find((candidate) => (
@@ -61,22 +69,11 @@ export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localS
     if (shown) return shown;
 
     const ref = parseResourceUri(uri);
-    if (api && (ref?.scheme === 'hackmd' || ref?.scheme === 'plugin')) {
-      const result = await readNote(api, ref.scheme === 'hackmd'
-        ? { provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId }
-        : { provider: ref.provider, workspace: null, id: ref.noteId });
-      if (result.source === 'error') throw new Error(result.error);
-      return { uri, title: result.data.title, text: result.data.content };
-    }
-    if (api && ref?.scheme === 'vault') {
-      const note = localSnapshots.find((snapshot) => snapshot.vaultId === ref.vaultId)?.notes
-        .find((candidate) => candidate.relativePath === ref.path);
-      if (note) {
-        const { title, content } = await api.localVault.readNote(note.id);
-        return { uri, title, text: content };
-      }
-    }
-    throw new Error(getNoNoteMessage(uri));
+    const note = ref && findNote(ref);
+    if (!api || !note) throw new Error(getNoNoteMessage(uri));
+    const result = await readNote(api, note);
+    if (result.source === 'error') throw new Error(result.error);
+    return { uri, title: result.data.title, text: result.data.content };
   }
 
   /** The same object while nothing in it changes, so a component can use it as `useSyncExternalStore` needs. */

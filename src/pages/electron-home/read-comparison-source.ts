@@ -1,17 +1,10 @@
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import { type LocalDocumentSummary } from './local-vault-adapter';
 import { readNote } from './read-note';
 
-/** Uses the session-guarded Vault API; never writes the editor's query cache or baseline. */
-export async function readComparisonSource(api: HackDeskElectronAPI | undefined, document: DocumentSummary, signal: AbortSignal, vaultId?: string | null) {
+/** Never writes the editor's query cache or baseline. */
+export async function readComparisonSource(api: HackDeskElectronAPI | undefined, document: DocumentSummary, signal: AbortSignal) {
   if (!api) throw new Error('Comparison needs the HackDesk desktop app.');
   signal.throwIfAborted();
-  if (document.provider === 'vault') {
-    if (!vaultId || (document as Partial<LocalDocumentSummary>).localVaultId !== vaultId) throw new Error('The active Local Vault changed. Reopen the comparison.');
-    const current = await api.localVault.readNote(document.id);
-    signal.throwIfAborted();
-    return { title: current.title, content: current.content };
-  }
   const value = await readNote(api, document, signal);
   signal.throwIfAborted();
   if (value.source !== 'remote') throw new Error('Could not load the latest note. Your draft is kept.');

@@ -12,7 +12,7 @@ import { createUnsavedNotes } from './unsaved-notes';
 const URI = 'hackmd://note/1';
 const FILE = 'vault://v/Plans/A.md';
 const inWorkspace = (scope: string, note: string) => JSON.stringify([scope, note]);
-const revision = { contentHash: 'hash', mtimeMs: 1 };
+const revision = 'hash';
 
 function setup(unsaved: { key: string; text: string }[] = []) {
   const saved = { hackmd: 'Base\r\ntext', file: 'File' };

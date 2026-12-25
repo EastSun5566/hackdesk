@@ -18,7 +18,7 @@ function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocum
     id: 'local-note-1',
     parentPath: 'Projects',
     relativePath: 'Projects/Note.md',
-    revision: { contentHash: 'new', mtimeMs: 2 },
+    revision: 'new',
     title: 'Note',
     updatedAtMillis: 2,
     ...overrides,
@@ -43,7 +43,7 @@ function createSnapshot(document = createLocalDocument()): LocalVaultSnapshot {
 
 function createTab(overrides: Partial<SavedOpenNoteTab> = {}): SavedOpenNoteTab {
   return {
-    localRevision: { contentHash: 'old', mtimeMs: 1 },
+    localRevision: 'old',
     noteId: 'local-note-1',
     shortId: 'Projects/Note.md',
     tabId: 'tab-1',
@@ -79,10 +79,8 @@ function createApi(snapshot = createSnapshot()) {
     title: 'Note copy',
   });
   return {
-    localVault: {
-      createNote: vi.fn(async () => ({ document, snapshot })),
-      getSnapshot: vi.fn(async () => snapshot),
-    },
+    localVault: { getSnapshot: vi.fn(async () => snapshot) },
+    providers: { call: vi.fn(async () => ({ saved: { kind: 'vault', document, snapshot } })) },
   } as unknown as HackDeskElectronAPI;
 }
 
@@ -96,7 +94,7 @@ function createOptions(overrides: Partial<Parameters<typeof useLocalDocumentReco
     api,
     clearDraft: vi.fn(),
     documentQueries: {
-      refetchByIdentity: vi.fn(async () => ({ data: document })),
+      refetchByIdentity: vi.fn(async () => toDocumentSummary(document, snapshot)),
     },
     drafts: {},
     enabled: true,
@@ -126,7 +124,7 @@ describe('useLocalDocumentRecovery', () => {
     });
     expect(options.syncNoteSummary).toHaveBeenCalledWith(expect.objectContaining({
       id: 'local-note-1',
-      localRevision: { contentHash: 'new', mtimeMs: 2 },
+      localRevision: 'new',
     }));
   });
 
@@ -136,7 +134,7 @@ describe('useLocalDocumentRecovery', () => {
       drafts: {
         [getDraftKey(createTab())!]: {
           baseContent: 'Disk body',
-          baseRevision: { contentHash: 'old', mtimeMs: 1 },
+          baseRevision: 'old',
           baseTitle: 'Note',
           content: 'Draft body',
           title: 'Note',
@@ -180,11 +178,9 @@ describe('useLocalDocumentRecovery', () => {
     });
 
     await waitFor(() => {
-      expect(options.api?.localVault.createNote).toHaveBeenCalledWith({
-        content: 'Draft body',
-        parentPath: 'Projects',
-        title: 'Draft title copy',
-      });
+      expect(options.api.providers.call).toHaveBeenCalledExactlyOnceWith(
+        'vault', 'create', { workspace: 'vault-1', folder: 'local-folder:Projects' }, { title: 'Draft title copy', content: 'Draft body' },
+      );
     });
     expect(options.openNote).toHaveBeenCalledWith(expect.objectContaining({
       id: 'copy-note',

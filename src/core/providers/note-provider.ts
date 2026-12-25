@@ -1,5 +1,5 @@
-import type { CreateFolderInput, DocumentSummary, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput } from '@/lib/electron-api';
-import type { LocalRevision, LocalVaultDocumentMutationResult } from '@/lib/local-vault';
+import type { CreateFolderInput, DocumentSummary, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput, UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
+import type { LocalVaultDocumentMutationResult } from '@/lib/local-vault';
 
 import type { NoteIdentity } from '../documents/document-key';
 
@@ -15,7 +15,7 @@ export type NoteProvider = {
   find: (uri: string) => Promise<NoteIdentity | null>;
   /** Where a note is, or null when it is gone. */
   getUri: (note: NoteIdentity) => Promise<string | null>;
-  read: (note: NoteIdentity) => Promise<{ title: string; content: string; revision?: Revision }>;
+  read: (note: NoteIdentity) => Promise<NoteText>;
   /**
    * Never writes over a change `base` doesn't have: it gives the changed note, or fails. A note that has this very
    * text already is not in the way, as an earlier save may have been written although its answer never came.
@@ -25,6 +25,8 @@ export type NoteProvider = {
   /** Takes a note to another folder of its workspace, or out of every folder. */
   moveNote: (note: NoteIdentity, folder: string | null) => Promise<SavedNote>;
   deleteNote: (note: NoteIdentity) => Promise<void>;
+  /** Keeps an image for a note, and gives the link to it as the note's text has it. */
+  addImage?: (note: NoteIdentity, image: UploadNoteImageInput) => Promise<UploadNoteImageResult>;
   createFolder: (workspace: string | null, input: NewFolder) => Promise<{ id: string }>;
   /** Gives the folder's id, which a provider can make from its name. */
   updateFolder: (workspace: string | null, folder: string, details: FolderDetails) => Promise<{ id: string }>;
@@ -33,7 +35,7 @@ export type NoteProvider = {
 };
 
 /** What a window asks of a provider directly. Unsaved text is saved through `save-notes.ts`. */
-export type WorkspaceMethod = 'read' | 'write' | 'create' | 'moveNote' | 'deleteNote' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
+export type WorkspaceMethod = 'read' | 'write' | 'create' | 'moveNote' | 'deleteNote' | 'addImage' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
 
 /** A provider keeps what it can of these, and at least the name. */
 export type FolderDetails = Omit<UpdateFolderInput, 'parentFolderId'> & { name: string };
@@ -54,11 +56,11 @@ export type FolderMove = {
 /** By the scheme of their URIs. Those of plugins come and go. */
 export type NoteProviders = Pick<ReadonlyMap<string, NoteProvider>, 'get'>;
 
-/** Says which version of a note it is. Only its provider reads it. */
-export type Revision = string | LocalRevision;
+/** A saved note. `revision` says which version of it this is, and only its provider reads that. */
+export type NoteText = { title: string; content: string; revision?: string };
 
 /** The saved note a text started from. */
-export type BaseNote = { title?: string; content?: string; revision?: Revision };
+export type BaseNote = Partial<NoteText>;
 
 /** Where a new note goes. Only its provider reads these: null is its main workspace, and no folder. */
 export type NewNotePlace = { workspace: string | null; folder: string | null };
@@ -68,7 +70,7 @@ export type WrittenNote = {
   uri: string;
   title: string;
   /** For providers that need it with the next write. */
-  revision?: LocalRevision;
+  revision?: string;
   /** What the windows get of it. */
   saved: SavedNote;
 };
@@ -90,5 +92,7 @@ export function requireProvider(providers: NoteProviders, scheme: string) {
 }
 
 export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall): Promise<unknown> {
-  return (requireProvider(providers, scheme)[method] as (...args: unknown[]) => Promise<unknown>)(...args);
+  const run = requireProvider(providers, scheme)[method] as ((...args: unknown[]) => Promise<unknown>) | undefined;
+  if (!run) throw new Error(`The notes at ${scheme}:// don't have ${method}.`);
+  return run(...args);
 }

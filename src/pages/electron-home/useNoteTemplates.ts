@@ -9,7 +9,6 @@ import { readNote } from './read-note';
 
 /** A template's text. HackMD gives its cached copy when offline. */
 export async function readTemplateContent(api: HackDeskElectronAPI, note: NoteSummary) {
-  if (note.provider === 'vault') return (await api.localVault.readNote(note.id)).content;
   const result = await readNote(api, note);
   if (result.source === 'error' && !result.data) throw new Error(result.error);
   return result.data!.content;

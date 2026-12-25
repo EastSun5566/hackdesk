@@ -4,13 +4,12 @@ import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/li
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 
-/** Reads a note that HackMD or a plugin keeps. One of the Local Vault is read with its folder's own API. */
+/** Reads a note. One of the Local Vault comes without what its folder's list says of it. */
 export async function readNote(api: HackDeskElectronAPI, note: NoteIdentity, signal?: AbortSignal): Promise<RepositoryValue<DocumentSummary>> {
   if (note.provider === 'hackmd') return runHackmdRequest(api.hackmd, signal, api.hackmd.getNote, [note.id, note.workspace]);
   const identity = toNoteIdentity(note);
   try {
-    const { title, content, revision } = await api.providers.call(note.provider, 'read', identity);
-    return { source: 'remote', data: toPluginDocument(identity, { title, content, revision: typeof revision === 'string' ? revision : undefined }) };
+    return { source: 'remote', data: toPluginDocument(identity, await api.providers.call(note.provider, 'read', identity)) };
   } catch (error) {
     return { source: 'error', error: stripIpcErrorPrefix(error instanceof Error ? error.message : String(error)) };
   }

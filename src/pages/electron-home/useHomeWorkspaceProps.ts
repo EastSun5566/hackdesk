@@ -536,7 +536,7 @@ export function useHomeWorkspaceProps({
       onCopyLink: actions.handleCopyNoteLink,
       onCopyMarkdownLink: actions.handleCopyNoteMarkdownLink,
       onExportMarkdown: actions.handleExportNoteMarkdown,
-      onReadComparison: (document, signal) => readComparisonSource(api, document, signal, localVaultId),
+      onReadComparison: (document, signal) => readComparisonSource(api, document, signal),
       onReloadFromDisk: localDocumentRecovery.reloadFromDisk,
       onReloadRemote: remoteDocumentRecovery.reloadRemote,
       onSave: (tab, input, options) => {

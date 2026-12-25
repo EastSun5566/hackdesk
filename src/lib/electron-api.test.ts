@@ -64,13 +64,13 @@ describe('settings entering the renderer', () => {
         forget: vi.fn(async () => ({ settings: OLD_SHAPE, snapshot: null })),
         updateWorkspace: vi.fn(async () => ({ settings: OLD_SHAPE, snapshot: null })),
         disconnect: vi.fn(async () => OLD_SHAPE),
-        readNote: vi.fn(),
+        revealNote: vi.fn(),
       },
     } as unknown as HackDeskElectronAPI;
     const api = getHackDeskAPI()!;
     expect(getHackDeskAPI()).toBe(api);
     expect(api.platform).toBe('linux');
-    expect(api.localVault.readNote).toBe(window.hackdeskAPI.localVault.readNote);
+    expect(api.localVault.revealNote).toBe(window.hackdeskAPI.localVault.revealNote);
 
     expect((await api.settings.get()).localVault).toEqual(COMPLETE_LOCAL_VAULT);
     expect((await api.settings.update({})).localVault).toEqual(COMPLETE_LOCAL_VAULT);

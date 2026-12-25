@@ -634,7 +634,7 @@ describe('Home window close, import, export and saving', () => {
       id: 'local-note-1',
       parentPath: null,
       relativePath: 'Test note.md',
-      revision: { contentHash: 'old-hash', mtimeMs: 1 },
+      revision: 'old-hash',
       title: 'Test note',
       updatedAtMillis: 1_700_000_000_000,
     };
@@ -648,7 +648,7 @@ describe('Home window close, import, export and saving', () => {
       ...localDocument,
       title: 'Keyboard note',
       relativePath: 'Keyboard note.md',
-      revision: { contentHash: 'saved-hash', mtimeMs: 2 },
+      revision: 'saved-hash',
       updatedAtMillis: 1_700_000_000_001,
     };
     const savedSnapshot = {
@@ -667,10 +667,8 @@ describe('Home window close, import, export and saving', () => {
       },
       localVault: {
         getSnapshot: vi.fn(async () => snapshot),
-        readNote: vi.fn(async () => localDocument),
-        writeNote,
       },
-    });
+    }, { read: async () => localDocument, write: writeNote });
 
     renderHome(api);
     await findRenderedNoteTitle();
@@ -681,7 +679,7 @@ describe('Home window close, import, export and saving', () => {
     await waitFor(() => expect(writeNote).toHaveBeenCalledWith({
       noteId: 'local-note-1',
       content: '# Test note saved',
-      expectedRevision: { contentHash: 'old-hash', mtimeMs: 1 },
+      expectedRevision: 'old-hash',
     }));
     await waitFor(() => expect(screen.getByLabelText('Sync state: Saved')).toBeInTheDocument());
     expect(screen.queryByText('File changed on disk. Your draft is still open.')).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { getNoteIdentityKey, isSameNote, parseDraftKey, toDraftKey, type NoteIdentity } from '@/core/documents/document-key';
+import { getLocalRevision } from '@/core/providers/vault-lists';
 import type { NoteSummary } from '@/lib/electron-api';
-import type { LocalRevision } from '@/lib/local-vault';
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
 
 import {
@@ -40,7 +40,7 @@ export type SavedOpenNoteTab = NoteTabView & {
   title: string;
   shortId: string | null;
   updatedAtMillis: number | null;
-  localRevision?: LocalRevision;
+  localRevision?: string;
   /**
    * A preview tab, shown in italics: the next note opened from the sidebar takes its place. It
    * stays once its note is edited or the tab is double-clicked.
@@ -93,7 +93,7 @@ export type NoteDocumentDraft = {
   content: string;
   baseTitle?: string;
   baseContent?: string;
-  baseRevision?: LocalRevision;
+  baseRevision?: string;
 };
 
 export type OpenDraftNoteOptions = {
@@ -299,15 +299,6 @@ function getTabTitle(note: Pick<NoteSummary, 'title'>) {
   return note.title.trim() || 'Untitled';
 }
 
-function getNoteLocalRevision(note: NoteSummary): LocalRevision | undefined {
-  const revision = (note as Partial<{ localRevision: LocalRevision }>).localRevision;
-  return revision
-    && typeof revision.contentHash === 'string'
-    && typeof revision.mtimeMs === 'number'
-    ? revision
-    : undefined;
-}
-
 function createTabFromNote(note: NoteSummary, tabId = createTabId()): SavedOpenNoteTab {
   return {
     tabId,
@@ -317,7 +308,7 @@ function createTabFromNote(note: NoteSummary, tabId = createTabId()): SavedOpenN
     title: getTabTitle(note),
     shortId: note.shortId || null,
     updatedAtMillis: note.updatedAtMillis,
-    localRevision: getNoteLocalRevision(note),
+    localRevision: getLocalRevision(note),
   };
 }
 
@@ -759,7 +750,7 @@ export function materializeDraftNoteTab(state: NoteWorkspaceState, draftId: stri
       title: currentDraft.title === submittedDraft.title ? getTabTitle(note) : currentDraft.title,
       baseTitle: getTabTitle(note),
       baseContent: submittedDraft.content,
-      baseRevision: getNoteLocalRevision(note),
+      baseRevision: getLocalRevision(note),
     };
   }
 
@@ -1356,7 +1347,7 @@ export function updateNoteTabDraft(state: NoteWorkspaceState, tabId: string, dra
   return edited ? keepNoteTab(next, tabId) : next;
 }
 
-export type SavedNoteDocument = { title: string; content: string; baseRevision?: LocalRevision | null };
+export type SavedNoteDocument = { title: string; content: string; baseRevision?: string | null };
 
 function replaceFirst(content: string, search: string, replacement: string) {
   const index = content.indexOf(search);
@@ -1442,11 +1433,11 @@ export function reconcileSavedNote(
       ...currentDraft,
       baseTitle: submittedDraft.title,
       baseContent: submittedDraft.content,
-      baseRevision: getNoteLocalRevision(note) ?? currentDraft.baseRevision,
+      baseRevision: getLocalRevision(note) ?? currentDraft.baseRevision,
     };
   }
 
-  return { ...state, drafts, tabs: withNoteSummary(state.tabs, matching, note, getNoteLocalRevision(note)) };
+  return { ...state, drafts, tabs: withNoteSummary(state.tabs, matching, note, getLocalRevision(note)) };
 }
 
 function savedTabsOf(state: NoteWorkspaceState, identity: NoteIdentity) {
@@ -1455,7 +1446,7 @@ function savedTabsOf(state: NoteWorkspaceState, identity: NoteIdentity) {
   ));
 }
 
-function withNoteSummary(tabs: NoteWorkspaceState['tabs'], matching: SavedOpenNoteTab[], note: NoteSummary, localRevision: LocalRevision | undefined) {
+function withNoteSummary(tabs: NoteWorkspaceState['tabs'], matching: SavedOpenNoteTab[], note: NoteSummary, localRevision: string | undefined) {
   return {
     ...tabs,
     ...Object.fromEntries(matching.map((tab) => [tab.tabId, {
@@ -1473,7 +1464,7 @@ export function syncNoteTabSummary(state: NoteWorkspaceState, note: NoteSummary)
   if (!matching.length) return state;
   const key = toDraftKey(note);
   const draft = state.drafts[key];
-  const renamedFile = getNoteLocalRevision(note) && matching.some((tab) => tab.shortId !== note.shortId);
+  const renamedFile = getLocalRevision(note) && matching.some((tab) => tab.shortId !== note.shortId);
   const drafts = renamedFile && typeof draft?.baseTitle === 'string'
     ? {
       ...state.drafts,
@@ -1484,7 +1475,7 @@ export function syncNoteTabSummary(state: NoteWorkspaceState, note: NoteSummary)
       },
     }
     : state.drafts;
-  const savedLocalRevision = note.content !== null ? getNoteLocalRevision(note) : undefined;
+  const savedLocalRevision = note.content !== null ? getLocalRevision(note) : undefined;
   return { ...state, drafts, tabs: withNoteSummary(state.tabs, matching, note, savedLocalRevision) };
 }
 
@@ -1528,18 +1519,23 @@ export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState, isStor
   };
 }
 
+/** Earlier versions stored more than the hash of a Local Vault's note. */
+function readStoredRevision(value: unknown): string | undefined {
+  const revision = typeof value === 'object' && value !== null && 'contentHash' in value ? value.contentHash : value;
+  return typeof revision === 'string' ? revision : undefined;
+}
+
 function normalizePersistedDraft(value: unknown): NoteDocumentDraft | null {
   if (!value || typeof value !== 'object') return null;
   const draft = value as Partial<NoteDocumentDraft>;
   if (typeof draft.title !== 'string' || typeof draft.content !== 'string') return null;
-  const revision = draft.baseRevision;
+  const baseRevision = readStoredRevision(draft.baseRevision);
   return {
     title: draft.title,
     content: draft.content,
     ...(typeof draft.baseTitle === 'string' ? { baseTitle: draft.baseTitle } : {}),
     ...(typeof draft.baseContent === 'string' ? { baseContent: draft.baseContent } : {}),
-    ...(revision && typeof revision.contentHash === 'string' && Number.isFinite(revision.mtimeMs)
-      ? { baseRevision: { contentHash: revision.contentHash, mtimeMs: revision.mtimeMs } } : {}),
+    ...(baseRevision ? { baseRevision } : {}),
   };
 }
 
@@ -1649,12 +1645,9 @@ function readNoteWorkspaceLayout(scopeKey: string, layout: unknown, kept: KeptDr
         && typeof tab.provider === 'string'
         && (typeof tab.workspace === 'string' || tab.workspace === null)
         && typeof tab.title === 'string'
-        && (tab.localRevision === undefined || (
-          typeof tab.localRevision.contentHash === 'string'
-          && typeof tab.localRevision.mtimeMs === 'number'
-        ))
       );
-    }).map(([tabId, tab]) => [tabId, isBlankNoteTab(tab) ? tab : { ...tab, view: undefined, viewStates: undefined, ...getTabView(tab) }]),
+    }).map(([tabId, tab]) => [tabId, isBlankNoteTab(tab) || isDraftNoteTab(tab) ? tab : { ...tab, localRevision: readStoredRevision(tab.localRevision) }] as const)
+      .map(([tabId, tab]) => [tabId, isBlankNoteTab(tab) ? tab : { ...tab, view: undefined, viewStates: undefined, ...getTabView(tab) }]),
   );
 
   const panes = value.panes

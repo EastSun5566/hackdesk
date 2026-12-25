@@ -78,7 +78,7 @@ const localVaultMutationResult = vi.hoisted(() => ({
     parentPath: null,
     createdAtMillis: 1,
     updatedAtMillis: 1,
-    revision: { contentHash: 'hash', mtimeMs: 1 },
+    revision: 'hash',
     content: 'Body',
   },
   snapshot: localVaultSnapshot,
@@ -116,7 +116,6 @@ const localVaultServiceMock = vi.hoisted(() => ({
   locateLocalNote: vi.fn(),
   readLocalNote: vi.fn(),
   renameLocalFolder: vi.fn(),
-  renameLocalNote: vi.fn(),
   revealLocalVaultFolder: vi.fn(),
   revealLocalVaultNote: vi.fn(),
   revealLocalVaultRoot: vi.fn(),
@@ -836,6 +835,7 @@ describe('registerIpcHandlers', () => {
     expect(() => ipcHandlers.get(ELECTRON_CHANNELS.localVaultCreateDirectory)?.({}, { parentPath: '/tmp', name: '' })).toThrow();
   });
 
+  const IMAGE = { fileName: 'a.png', mimeType: 'image/png', bytes: new ArrayBuffer(4) };
   /** As a window asks a provider. */
   const callProvider = async (...args: unknown[]) => ipcHandlers.get(ELECTRON_CHANNELS.providersCall)?.({}, ...args);
 
@@ -852,6 +852,8 @@ describe('registerIpcHandlers', () => {
       'moveLocalNote', [{ noteId: 'local-1', parentPath: null }], localVaultMutationResult, { kind: 'vault', ...localVaultMutationResult }],
     ['deleteNote', [{ provider: 'vault', workspace: null, id: 'local-1' }],
       'trashLocalNote', [{ noteId: 'local-1' }, expect.any(Function)], localVaultSnapshot, undefined],
+    ['addImage', [{ provider: 'vault', workspace: null, id: 'local-1' }, IMAGE],
+      'importLocalVaultAttachment', [{ noteId: 'local-1', ...IMAGE }], { attachment: { link: 'attachments/a.png', relativePath: 'A/attachments/a.png' }, snapshot: localVaultSnapshot }, { link: 'attachments/a.png' }],
   ])('makes %s in the Local Vault, and tells every window', async (method, args, name, sent, answer, expected) => {
     (localVaultServiceMock[name] as Mock).mockResolvedValueOnce(answer);
     registerIpcHandlers(windowManager);
@@ -889,6 +891,7 @@ describe('registerIpcHandlers', () => {
       ['hackmd', 'write', { provider: 'hackmd', workspace: null, id: '1' }, { content: 42 }],
       ['hackmd', 'create', null, { title: 'Draft' }],
       ['hackmd', 'deleteNote', { id: '1' }],
+      ['vault', 'addImage', { provider: 'vault', workspace: null, id: '1' }, { ...IMAGE, bytes: [1, 2, 3] }],
       ['hackmd', 'createFolder', null, { name: ' ', parent: null }],
       ['hackmd', 'createFolder', null, { name: 'Work', parent: null, color: 'red' }],
       ['hackmd', 'updateFolder', null, 'folder-1', { name: 'Work', parentFolderId: null }],
@@ -906,10 +909,7 @@ describe('registerIpcHandlers', () => {
     registerIpcHandlers(windowManager);
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetSnapshot)?.({});
 
-    const result = await ipcHandlers.get(ELECTRON_CHANNELS.localVaultCreateNote)?.({}, {
-      title: 'Draft',
-      content: 'Body',
-    });
+    const result = await callProvider('vault', 'create', { workspace: 'vault-1', folder: null }, { title: 'Draft', content: 'Body' });
 
     expect(pause).toHaveBeenCalledOnce();
     expect(resume).toHaveBeenCalledOnce();
@@ -917,7 +917,7 @@ describe('registerIpcHandlers', () => {
     expect(localVaultServiceMock.createLocalNote).toHaveBeenCalledOnce();
     expect(localVaultServiceMock.getActiveLocalVaultSnapshot).toHaveBeenCalledOnce();
     expect(localVaultServiceMock.watchLocalVault).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({ snapshot: localVaultSnapshot });
+    expect(result).toMatchObject({ saved: { snapshot: localVaultSnapshot } });
   });
 
   it('does not restore a disconnected vault after an in-flight mutation finishes', async () => {
@@ -940,10 +940,7 @@ describe('registerIpcHandlers', () => {
     registerIpcHandlers(windowManager);
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetSnapshot)?.({});
 
-    const mutation = ipcHandlers.get(ELECTRON_CHANNELS.localVaultCreateNote)?.({}, {
-      title: 'Draft',
-      content: 'Body',
-    });
+    const mutation = callProvider('vault', 'create', { workspace: 'vault-1', folder: null }, { title: 'Draft', content: 'Body' });
     const mutationRejection = expect(mutation).rejects.toThrow('active local vault changed');
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultDisconnect)?.({});
     finishMutation(localVaultMutationResult);
@@ -1306,13 +1303,17 @@ describe('registerIpcHandlers', () => {
     const send = (sender: typeof one, request: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesSend)?.({ sender }, request);
     send(one, { type: 'start', windowId: 'one' });
     send(two, { type: 'start', windowId: 'two' });
-    const details = { title: '', baseTitle: 'Note', baseContent: '', baseRevision: { contentHash: 'abc', mtimeMs: 1.5 } };
+    const details = { title: '', baseTitle: 'Note', baseContent: '', baseRevision: 'abc' };
     send(one, { type: 'open', id: 'a', key: 'note', text: '', details });
     send(one, { type: 'edit', id: 'a', replicaId: 'r', version: 0, changes: [[0, 'One', 'two']], origin: 'editor' });
     expect(two.send.mock.calls.slice(1)).toEqual([
       [ELECTRON_CHANNELS.unsavedNotesChanged, { type: 'opened', note: { id: 'a', key: 'note', text: '', version: 0, details, windows: 1 } }],
       [ELECTRON_CHANNELS.unsavedNotesChanged, { type: 'edited', id: 'a', version: 1, changes: [[0, 'One', 'two']], origin: 'editor', replicaId: 'r' }],
     ]);
+    // As earlier versions kept it.
+    send(one, { type: 'open', id: 'b', key: 'older', text: '', details: { ...details, baseRevision: { contentHash: 'abc', mtimeMs: 1.5 } } });
+    expect(two.send).toHaveBeenLastCalledWith(ELECTRON_CHANNELS.unsavedNotesChanged, expect.objectContaining({ note: expect.objectContaining({ key: 'older', details }) }));
+    send(one, { type: 'discard', id: 'b', replicaId: 'r', version: 0 });
     for (const wrong of [{ type: 'other' }, { type: 'hold' }, { type: 'details', id: 'a', details: { text: 'x' } }]) {
       expect(() => send(one, wrong)).toThrow(/Invalid unsaved-notes:send payload/);
     }

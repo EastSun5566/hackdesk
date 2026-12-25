@@ -57,7 +57,7 @@ function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocum
     id: 'local-note-1',
     parentPath: null,
     relativePath: 'Local draft.md',
-    revision: { contentHash: 'hash-1', mtimeMs: 1 },
+    revision: 'hash-1',
     title: 'Local draft',
     updatedAtMillis: 1,
     ...overrides,
@@ -190,7 +190,7 @@ describe('useElectronNoteMutations saving text', () => {
   });
 
   it('keeps the revision the text started from, not the one loaded since', async () => {
-    const [original, onDisk] = [{ contentHash: 'original', mtimeMs: 1 }, { contentHash: 'changed', mtimeMs: 2 }];
+    const [original, onDisk] = ['original', 'changed'];
     const note = { ...createDocument({ provider: 'vault', workspace: null }), localRevision: onDisk };
     const { save, saveText } = setup(local, savedAs(note, 'x'));
     await save({ note, draft: { title: 'Draft', content: 'Mine', baseRevision: original } });

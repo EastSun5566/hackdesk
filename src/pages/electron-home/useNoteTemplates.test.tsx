@@ -45,8 +45,8 @@ describe('templates', () => {
 
   it('start a draft with the template text, from HackMD or the vault', async () => {
     const getNote = vi.fn(async () => ({ source: 'cached' as const, data: { content: '# Weekly sync\n\n## Agenda' } }));
-    const readNote = vi.fn(async () => ({ content: '# Vault template' }));
-    const api = { hackmd: { getNote }, localVault: { readNote } } as unknown as HackDeskElectronAPI;
+    const call = vi.fn(async () => ({ title: 'Vault', content: '# Vault template' }));
+    const api = { hackmd: { getNote }, providers: { call } } as unknown as HackDeskElectronAPI;
     const openDraftNote = vi.fn();
     const { result } = renderHook(() => useNoteTemplates({ api, folderTree: tree, openDraftNote, saveAsTemplate: vi.fn() }));
 
@@ -58,7 +58,7 @@ describe('templates', () => {
 
     const vaultTemplate = { note: note('Templates/vault.md', 'Vault', [], 'vault'), folderLabel: '', folderPath: [] };
     await act(() => result.current.chooseTemplate(vaultTemplate));
-    expect(readNote).toHaveBeenCalledWith('Templates/vault.md');
+    expect(call).toHaveBeenCalledWith('vault', 'read', { provider: 'vault', workspace: null, id: 'Templates/vault.md' });
     expect(openDraftNote).toHaveBeenLastCalledWith({ title: 'Vault', content: '# Vault template' });
   });
 

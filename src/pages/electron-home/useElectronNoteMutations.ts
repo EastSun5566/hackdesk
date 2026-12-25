@@ -3,7 +3,7 @@ import { useMutation, useMutationState, useQueryClient, type MutationState, type
 import { toast } from '@/components/ui/toast';
 import { isSameNote, toDraftKey, toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
-import { toNoteSummary } from '@/core/providers/vault-lists';
+import { getLocalRevision, toNoteSummary } from '@/core/providers/vault-lists';
 
 import type {
   CreateFolderInput,
@@ -17,10 +17,10 @@ import type {
   UploadNoteImageInput,
 } from '@/lib/electron-api';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
-import { getLocalRevision, type LocalDocumentSummary } from './local-vault-adapter';
+import type { LocalDocumentSummary } from './local-vault-adapter';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { getLocalVaultDocumentQueryKey, cacheLocalVaultSnapshot as cacheSnapshot } from './useElectronLocalVault';
 import {
@@ -187,27 +187,6 @@ function repositoryDocumentValue(
   };
 }
 
-function getParentPathFromRelativePath(relativePath: string) {
-  const slashIndex = relativePath.lastIndexOf('/');
-  return slashIndex === -1 ? null : relativePath.slice(0, slashIndex);
-}
-
-function localDocumentFromSummary(
-  current: LocalDocument | undefined,
-  document: LocalDocumentSummary,
-): LocalDocument {
-  return {
-    id: document.id,
-    title: document.title,
-    relativePath: document.localRelativePath,
-    parentPath: getParentPathFromRelativePath(document.localRelativePath),
-    createdAtMillis: document.createdAtMillis,
-    updatedAtMillis: document.updatedAtMillis,
-    revision: document.localRevision,
-    content: document.content ?? current?.content ?? '',
-  };
-}
-
 /** Its folder is not in what a save gives, so a note that isn't listed yet waits for the list. */
 function cachePluginNote(queryClient: QueryClient, saved: DocumentSummary) {
   const listKey = getWorkspaceQueryKey({ type: 'plugin', label: '', provider: saved.provider });
@@ -229,10 +208,7 @@ function cachePluginNote(queryClient: QueryClient, saved: DocumentSummary) {
  */
 export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope | null, savedNote: NoteSummary, note: NoteIdentity) {
   if (savedNote.provider === 'vault') {
-    queryClient.setQueryData<LocalDocument | undefined>(
-      getLocalVaultDocumentQueryKey(savedNote.id, (savedNote as LocalDocumentSummary).localVaultId),
-      (current) => localDocumentFromSummary(current, savedNote as LocalDocumentSummary),
-    );
+    queryClient.setQueryData(getLocalVaultDocumentQueryKey(savedNote.id, (savedNote as LocalDocumentSummary).localVaultId), savedNote);
     return;
   }
   if (savedNote.provider !== 'hackmd') {
@@ -574,19 +550,7 @@ export function useElectronNoteMutations({
       return { note: saved.kind === 'vault' ? toNoteSummary(saved.document, saved.snapshot) : saved.document, targetFolderId };
     },
     onSuccess: ({ note, targetFolderId }) => {
-      if (listsFromSnapshot) {
-        queryClient.setQueryData<LocalDocument | undefined>(
-          getLocalVaultDocumentQueryKey(note.id, (note as LocalDocumentSummary).localVaultId),
-          (current) => current ? {
-            ...current,
-            relativePath: (note as LocalDocumentSummary).localRelativePath,
-            parentPath: getParentPathFromRelativePath((note as LocalDocumentSummary).localRelativePath),
-            revision: (note as LocalDocumentSummary).localRevision,
-          } : current,
-        );
-      } else {
-        keepMove(queryClient, scope, { name: 'move-note', variables: { note, targetFolderId } });
-      }
+      if (!listsFromSnapshot) keepMove(queryClient, scope, { name: 'move-note', variables: { note, targetFolderId } });
       onNoteMoved(note, targetFolderId);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to move note.'),

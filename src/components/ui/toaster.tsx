@@ -3,6 +3,7 @@ import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 import { Toast as ToastPrimitive } from '@base-ui/react/toast';
 
 import { Button } from '@/components/ui/button';
+import { stripIpcErrorPrefix } from '@/lib/note-errors';
 import { cn } from '@/lib/utils';
 import { ELEVATED_SURFACE_CLASS, TOAST_LAYER_CLASS } from './layers';
 
@@ -49,7 +50,7 @@ function addToast(variant: ToastVariant, title: React.ReactNode, options: ToastO
 
 export const toast = {
   success: (title: React.ReactNode, options?: ToastOptions) => addToast('success', title, options),
-  error: (title: React.ReactNode, options?: ToastOptions) => addToast('error', title, options),
+  error: (title: React.ReactNode, options?: ToastOptions) => addToast('error', typeof title === 'string' ? stripIpcErrorPrefix(title) : title, options),
   info: (title: React.ReactNode, options?: ToastOptions) => addToast('info', title, options),
   dismiss: (toastId?: string) => toastManager.close(toastId),
 };

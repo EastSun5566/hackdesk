@@ -132,7 +132,7 @@ describe('unsaved notes shared with other windows', () => {
   });
 
   it('knows a file by its vault', () => {
-    const document = { id: 'n1', title: 'Note', content: 'New', relativePath: 'Note.md', parentPath: null, revision: { contentHash: 'h', mtimeMs: 1 }, createdAtMillis: 1, updatedAtMillis: 2 };
+    const document = { id: 'n1', title: 'Note', content: 'New', relativePath: 'Note.md', parentPath: null, revision: 'h', createdAtMillis: 1, updatedAtMillis: 2 };
     const snapshot = { vaultId: 'vault', rootPath: '/', folders: [], notes: [document] };
     const vaultKey = key('home', 'note:["vault",null,"n1"]');
     expect(toSavedInWorkspace({
@@ -167,7 +167,7 @@ describe('unsaved notes shared with other windows', () => {
   });
 
   it('gives unsaved text without a tab one, unless another window has it open', () => {
-    const revision = { contentHash: 'abc', mtimeMs: 1 };
+    const revision = 'abc';
     const page = openWindow('away', [
       { id: 'a', key: key('home'), text: 'Saved here', details: { ...base, title: 'Renamed', baseRevision: revision } },
       { id: 'b', key: key('home', 'draft:d1'), text: 'One', details: { title: 'Plan' } },

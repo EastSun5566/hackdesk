@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, FolderOrder, FolderSummary, RepositoryValue } from '@/lib/electron-api';
-import type { LocalVaultDocumentMutationResult, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalDocument, LocalVaultDocumentMutationResult, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { createHackmdProvider, type HackmdNotes } from './hackmd-provider';
+import { callProvider } from './note-provider';
 import { createVaultProvider, type VaultNotes } from './vault-provider';
 
 /** How they save and read is tested with the notes: `documents/save-notes.test.ts` and `open-notes.test.ts`. */
@@ -180,6 +181,7 @@ describe('the Local Vault provider', () => {
     read: vi.fn<VaultNotes['read']>(),
     write: vi.fn<VaultNotes['write']>(),
     create: vi.fn<VaultNotes['create']>(async () => ({}) as LocalVaultDocumentMutationResult),
+    addImage: vi.fn<VaultNotes['addImage']>(async () => ({ link: 'attachments/a.png' })),
     moveFolder: vi.fn<VaultNotes['moveFolder']>(),
     removeFolder: vi.fn<VaultNotes['removeFolder']>(),
   };
@@ -191,6 +193,20 @@ describe('the Local Vault provider', () => {
     expect(await provider.find('vault://v/Gone.md')).toBeNull();
     expect(await provider.getUri({ provider: 'vault', workspace: null, id: 'gone' })).toBeNull();
     expect(await provider.find('hackmd://note/n1')).toBeNull();
+  });
+
+  it('gives the text of a note, and which version of the file it is', async () => {
+    vault.read.mockResolvedValueOnce({ id: 'n1', title: 'A b', content: 'Text', revision: 'hash', relativePath: 'Plans/A b.md' } as LocalDocument);
+    expect(await provider.read({ provider: 'vault', workspace: null, id: 'n1' })).toEqual({ title: 'A b', content: 'Text', revision: 'hash' });
+  });
+
+  it('keeps an image next to the note', async () => {
+    const image = { fileName: 'a.png', mimeType: 'image/png', bytes: new ArrayBuffer(1) };
+    expect(await provider.addImage!({ provider: 'vault', workspace: null, id: 'n1' }, image)).toEqual({ link: 'attachments/a.png' });
+    expect(vault.addImage).toHaveBeenCalledExactlyOnceWith({ noteId: 'n1', ...image });
+    // Not every provider does.
+    const providers = new Map([['hackmd', createHackmdProvider({} as HackmdNotes)]]);
+    await expect(callProvider(providers, { scheme: 'hackmd', method: 'addImage', args: [] })).rejects.toThrow('hackmd://');
   });
 
   it('changes nothing without the folder it is for', async () => {

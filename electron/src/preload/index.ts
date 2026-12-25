@@ -44,14 +44,10 @@ import type {
   LocalVaultForgetResult,
   LocalWorkspaceMutation,
   LocalWorkspaceMutationResult,
-  LocalVaultCreateNoteInput,
-  LocalVaultImportAttachmentInput,
-  LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
   LocalVaultVaultIdInput,
-  LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
 import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
@@ -240,14 +236,7 @@ const api: HackDeskElectronAPI = {
     getVaultSnapshot: (input: LocalVaultVaultIdInput) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultGetVaultSnapshot, input) as Promise<LocalVaultSnapshot>
     ),
-    readNote: (noteId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultReadNote, noteId),
-    createNote: (input: LocalVaultCreateNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultCreateNote, input),
-    writeNote: (input: LocalVaultWriteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultWriteNote, input),
-    renameNote: (input: LocalVaultRenameNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRenameNote, input),
     revealNote: (input: LocalVaultRevealNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealNote, input),
-    importAttachment: (input: LocalVaultImportAttachmentInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultImportAttachment, input)
-    ),
     revealFolder: (input: LocalVaultRevealFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealFolder, input),
     revealRoot: (input?: LocalVaultFolderTargetInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealRoot, input),
     onDidChange: (callback: (event: LocalVaultChangeEvent) => void) => {

@@ -126,15 +126,12 @@ export function useDocumentCommands({
       return;
     }
 
-    const read = note.provider === 'vault'
-      ? api?.localVault.readNote(note.id).then((document) => document.content)
-      : api && readNote(api, note).then((result) => {
+    if (!api) return;
+    void readNote(api, note)
+      .then((result) => {
         if (result.source === 'error') throw new Error(result.error);
-        return result.data.content;
-      });
-    if (!read) return;
-    void read
-      .then((content) => copyNoteContentText(api, content))
+        return copyNoteContentText(api, result.data.content);
+      })
       .catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to copy note content.'));
   }, [api, documentContent, selectedDocument, selectedNote]);
 

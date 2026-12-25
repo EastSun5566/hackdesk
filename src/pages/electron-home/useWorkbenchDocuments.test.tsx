@@ -2,7 +2,6 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, RepositoryValue } from '@/lib/electron-api';
-import type { LocalRevision } from '@/lib/local-vault';
 import { REMOTE_NOTE_CHANGED_MESSAGE, HACKMD_NOTE_NOT_FOUND_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '@/lib/note-errors';
 
 import {
@@ -48,10 +47,6 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     writePermission: 'owner',
     ...overrides,
   };
-}
-
-function localRevision(contentHash: string, mtimeMs: number): LocalRevision {
-  return { contentHash, mtimeMs };
 }
 
 function createTab(overrides: Partial<SavedOpenNoteTab> = {}): SavedOpenNoteTab {
@@ -128,7 +123,7 @@ describe('useWorkbenchDocuments', () => {
     expect(clearDraft).not.toHaveBeenCalled();
     rerender({ ...options, documentsByKey: new Map([[key, { source: 'cached', data: document }]]) });
     expect(clearDraft).not.toHaveBeenCalled();
-    rerender({ ...options, latestLocalRevisionByNoteId: new Map([[tab.noteId, localRevision('newer', 2)]]) });
+    rerender({ ...options, latestLocalRevisionByNoteId: new Map([[tab.noteId, 'newer']]) });
     expect(clearDraft).not.toHaveBeenCalled();
     rerender({ ...options, documentsByKey: new Map([[key, remoteDocument({ ...document, content: 'Different body' })]]) });
     expect(clearDraft).not.toHaveBeenCalled();
@@ -340,8 +335,8 @@ describe('useWorkbenchDocuments', () => {
   });
 
   it('marks dirty local tabs as failed when the file changed on disk', () => {
-    const baseRevision = localRevision('old', 1);
-    const latestRevision = localRevision('new', 2);
+    const baseRevision = 'old';
+    const latestRevision = 'new';
     const tab = createTab({
       localRevision: baseRevision,
       provider: 'vault', workspace: null,
@@ -352,7 +347,7 @@ describe('useWorkbenchDocuments', () => {
     const document = createDocument({
       id: tab.noteId,
       provider: 'vault', workspace: null,
-    }) as DocumentSummary & { localRevision: LocalRevision };
+    }) as DocumentSummary & { localRevision: string };
     document.localRevision = baseRevision;
     const { result } = renderHook(() => useWorkbenchDocuments(createOptions({
       activeTab: tab,
