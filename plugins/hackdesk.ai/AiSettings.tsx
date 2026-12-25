@@ -120,7 +120,8 @@ function ProviderCard({
   busy: boolean;
   onEnabledChange: (enabled: boolean) => void;
   onModelChange: (model: string | null) => void;
-  onCommandPathChange: (path: string | null) => void;
+  /** Gives whether it was saved. */
+  onCommandPathChange: (path: string | null) => Promise<boolean>;
   onIgnoreApiKeyChange: (ignore: boolean) => void;
   onRefresh: () => void;
 }) {
@@ -132,6 +133,11 @@ function ProviderCard({
   // Only Claude reads ANTHROPIC_API_KEY, and the choice only matters once a key is exported.
   const showApiKeyChoice = id === 'claude' && (status?.apiKeyInEnvironment || settings.ignoreApiKey);
   const [typedPath, setTypedPath] = useState<string | null>(null);
+  const saveTypedPath = async () => {
+    if (typedPath === null) return;
+    const next = typedPath.trim() || null;
+    if (next === settings.commandPath || await onCommandPathChange(next)) setTypedPath(null);
+  };
   const checking = status?.phase === 'checking';
   const modelLabels: Record<string, string> = {
     [DEFAULT_MODEL_VALUE]: 'Default',
@@ -232,12 +238,7 @@ function ProviderCard({
                 spellCheck={false}
                 disabled={busy}
                 onChange={event => setTypedPath(event.target.value)}
-                onBlur={() => {
-                  if (typedPath === null) return;
-                  const next = typedPath.trim() || null;
-                  if (next !== settings.commandPath) onCommandPathChange(next);
-                  setTypedPath(null);
-                }}
+                onBlur={() => void saveTypedPath()}
               />
             </div>
           )}
@@ -274,14 +275,17 @@ export function AiSettingsSections({ active, settings, check }: { active: boolea
     for (const id of AI_PROVIDER_IDS) void refresh(id);
   }, [active, refresh]);
 
+  /** Gives whether it was saved, so that a field can keep what was typed when it was not. */
   const save = async (changes: Partial<AiSettings>, refreshId?: AiProviderId) => {
     setBusy(true);
     setError(null);
     try {
       await settings.set(changes);
       if (refreshId) await refresh(refreshId);
+      return true;
     } catch (saveError) {
       setError(errorMessage(saveError));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -294,7 +298,7 @@ export function AiSettingsSections({ active, settings, check }: { active: boolea
     const defaultProvider = current.defaultProvider && providers[current.defaultProvider].enabled
       ? current.defaultProvider
       : AI_PROVIDER_IDS.find(providerId => providers[providerId].enabled) ?? null;
-    void save({ providers, defaultProvider }, refreshAfter ? id : undefined);
+    return save({ providers, defaultProvider }, refreshAfter ? id : undefined);
   };
 
   const handleEnabledChange = async (id: AiProviderId, enabled: boolean) => {
@@ -311,7 +315,7 @@ export function AiSettingsSections({ active, settings, check }: { active: boolea
       });
       if (!confirmed) return;
     }
-    updateProvider(id, { enabled }, true);
+    void updateProvider(id, { enabled }, true);
   };
 
   const enabledIds = AI_PROVIDER_IDS.filter(id => aiSettings.providers[id].enabled);
@@ -335,9 +339,9 @@ export function AiSettingsSections({ active, settings, check }: { active: boolea
             isDefault={aiSettings.defaultProvider === id && enabledIds.length > 1}
             busy={busy}
             onEnabledChange={enabled => void handleEnabledChange(id, enabled)}
-            onModelChange={model => updateProvider(id, { model })}
+            onModelChange={model => void updateProvider(id, { model })}
             onCommandPathChange={commandPath => updateProvider(id, { commandPath }, true)}
-            onIgnoreApiKeyChange={ignoreApiKey => updateProvider(id, { ignoreApiKey }, true)}
+            onIgnoreApiKeyChange={ignoreApiKey => void updateProvider(id, { ignoreApiKey }, true)}
             onRefresh={() => void refresh(id)}
           />
         ))}
@@ -387,7 +391,7 @@ export function AiSettingsSections({ active, settings, check }: { active: boolea
           <TranslateLanguageField
             value={aiSettings.translateLanguage}
             disabled={busy}
-            onCommit={translateLanguage => void save({ translateLanguage })}
+            onCommit={translateLanguage => save({ translateLanguage })}
           />
         </SettingsSection>
       ) : null}
@@ -507,8 +511,12 @@ function CustomCommandsSection({
   );
 }
 
-function TranslateLanguageField({ value, disabled, onCommit }: { value: string; disabled: boolean; onCommit: (value: string) => void }) {
+function TranslateLanguageField({ value, disabled, onCommit }: { value: string; disabled: boolean; onCommit: (value: string) => Promise<boolean> }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const saveDraft = async () => {
+    const next = draft?.trim();
+    if (!next || next === value || await onCommit(next)) setDraft(null);
+  };
   return (
     <div className="grid gap-2 text-sm">
       <label htmlFor="settings-ai-translate-language" className="font-medium">Translate into</label>
@@ -518,11 +526,7 @@ function TranslateLanguageField({ value, disabled, onCommit }: { value: string; 
         maxLength={MAX_AI_TRANSLATE_LANGUAGE_CHARACTERS}
         disabled={disabled}
         onChange={event => setDraft(event.target.value)}
-        onBlur={() => {
-          const next = draft?.trim();
-          if (next && next !== value) onCommit(next);
-          setDraft(null);
-        }}
+        onBlur={() => void saveDraft()}
       />
     </div>
   );

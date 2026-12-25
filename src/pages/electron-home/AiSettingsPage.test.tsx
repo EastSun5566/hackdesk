@@ -49,7 +49,7 @@ function openPage({ settings = aiSettingsWith(['claude'], { customCommands: [fir
   return {
     check,
     saved: () => ai,
-    failNextSave: (message: string) => setData.mockResolvedValueOnce({ value: undefined, error: message }),
+    failNextSave: (message: string) => setData.mockImplementationOnce(async ({ key }) => ({ value: ai[key as keyof AiSettings], error: message })),
     show: () => rerender(page(true)),
   };
 }
@@ -295,6 +295,26 @@ describe('the AI page in Settings', () => {
     fireEvent.click(chip);
     expect(await screen.findByRole('alert')).toHaveTextContent('Disk full');
     await waitFor(() => expect(chip).toBeEnabled());
+  });
+
+  it.each([
+    ['Command path', '/opt/claude'],
+    ['Translate into', 'Japanese'],
+  ])('keeps what was typed in %s while it is saved, and when that fails', async (label, value) => {
+    const { failNextSave, saved } = openPage();
+    const field = await screen.findByLabelText(label);
+    await waitFor(() => expect(field).toBeEnabled());
+    failNextSave('Disk full');
+    type(label, value);
+    expect(field).toHaveValue(value);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Disk full');
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveValue(value);
+
+    // Leaving the field again tries again.
+    fireEvent.blur(field);
+    await waitFor(() => expect(JSON.stringify(saved())).toContain(value));
+    expect(field).toHaveValue(value);
   });
 
   it('puts everything back with the page\'s Reset, custom commands too', async () => {
