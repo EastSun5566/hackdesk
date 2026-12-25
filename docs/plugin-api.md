@@ -196,7 +196,7 @@ import { useSyncExternalStore } from 'react';
 import { definePlugin } from '@hackdesk/plugin';
 
 export default definePlugin((hd) => {
-  hd.slots.render('me.daily.tasks', () => {
+  hd.slots.register('me.daily.tasks', () => {
     const note = useSyncExternalStore(hd.documents.onDidChange, hd.documents.active);
     const left = note?.text.match(/^\s*[-*] \[ \]/gm)?.length ?? 0;
     return left ? `${left} to do` : null;
@@ -294,7 +294,7 @@ Its React component gets the note's `uri`, and `setCount` to show a number after
 import { definePlugin } from '@hackdesk/plugin';
 
 export default definePlugin((hd) => {
-  hd.slots.render('me.daily.section', ({ uri }) => <p>About {uri}</p>);
+  hd.slots.register('me.daily.section', ({ uri }) => <p>About {uri}</p>);
 });
 ```
 
@@ -322,7 +322,7 @@ export default definePlugin((hd) => {
 
   hd.commands.handle('me.daily.toggle', () => hd.storage.set('end', secondsLeft() ? undefined : Date.now() + 25 * 60_000));
 
-  hd.slots.render('me.daily.timer', () => {
+  hd.slots.register('me.daily.timer', () => {
     const [seconds, setSeconds] = useState(secondsLeft);
     useEffect(() => {
       const show = () => setSeconds(secondsLeft());
@@ -383,7 +383,7 @@ Notes then show what the plugin draws in place of a ` ```chart ` fence, until th
 import { definePlugin } from '@hackdesk/plugin';
 
 export default definePlugin((hd) => {
-  hd.markdown.fences.register('chart', ({ text }, element) => {
+  hd.fences.register('chart', ({ text }, element) => {
     for (const line of text.split('\n')) {
       const size = Number(line);
       if (Number.isNaN(size)) throw new Error(`"${line}" is not a number.`);
@@ -469,7 +469,7 @@ export default definePlugin((hd) => {
 });
 ```
 
-`main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.resources`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
+`main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.providers`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
 
 - **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
 - **Other programs**: with the `shell` permission, `main.ts` finds the programs a terminal finds, also when HackDesk was opened from the Dock.
@@ -576,7 +576,7 @@ function checkOnlyFile(gist: Gist) {
 }
 
 export default definePlugin((hd) => {
-  hd.resources.registerProvider('gist', {
+  hd.providers.register('gist', {
     async list() {
       const lines = await gh(['gists?per_page=100', '--paginate', '--jq', '.[]']);
       return {
@@ -625,19 +625,19 @@ export default definePlugin((hd) => {
 
 | | |
 | --- | --- |
-| `list()` | All the notes, each with an `id` and a `title`, and if you have them a `folder` and `updatedAt`. Also `folders`, each with an `id`, a `name` and a `parent`. |
+| `list()` | All the notes, each with an `id` and a `title`, and if you have them a `folder` and `updatedAt`. Also `folders`, each with an `id`, a `title` and a `parent`. |
 | `read(id)` | The note's `title`, `text` and `revision`, or null when there is none. |
 | `write(id, { title, text, revision })` | Saves it and returns the new `revision`. Return null, and save nothing, when the note is no longer at the `revision` you get. |
 | `create({ title, text, folder })` | Optional. Returns the new note's `id` and `revision`. |
 | `delete(id)`, `moveNote(id, folder)` | Optional. |
-| `createFolder({ name, parent })` | Optional. Returns the new folder's `id`. |
-| `updateFolder(id, { name })`, `moveFolder(id, parent)`, `deleteFolder(id)` | Optional. |
+| `createFolder({ title, parent })` | Optional. Returns the new folder's `id`. |
+| `updateFolder(id, { title })`, `moveFolder(id, parent)`, `deleteFolder(id)` | Optional. |
 
 - **Offer only what works**: HackDesk shows **New Note**, **Delete** and the rest only when the provider has them.
 - **`id`** always stays the same, also when the title changes.
 - **`revision`** is anything that changes with the note: a hash, a date, a version. Without it, HackDesk reads the note before it saves and compares the text, which takes longer.
 - **Errors**: throw one with a message for the user. HackDesk shows it and keeps the unsaved text. A call that takes 30 seconds fails.
-- **Start**: call `registerProvider` before the function you export ends. HackDesk starts the plugin when it needs its notes, so it needs no `"activation"`.
+- **Start**: call `hd.providers.register` before the function you export ends. HackDesk starts the plugin when it needs its notes, so it needs no `"activation"`.
 
 ## When a note is saved
 

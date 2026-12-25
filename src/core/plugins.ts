@@ -14,7 +14,7 @@ export type PluginDataStore = {
 };
 
 /** What the app gives plugins besides what they register. */
-type PluginServices = Omit<PluginApi, 'commands' | 'markdown' | 'onStop' | 'plugins' | 'settings' | 'slots' | 'storage' | 'views'> & {
+type PluginServices = Omit<PluginApi, 'commands' | 'fences' | 'onStop' | 'plugins' | 'settings' | 'slots' | 'storage' | 'views'> & {
   data: PluginDataStore;
   proposed: Omit<ProposedApi, 'editors'>;
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
@@ -313,7 +313,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
         },
         run: runAnyCommand,
       },
-      markdown: { fences: { register: registerIn(run.fences) } },
+      fences: { register: registerIn(run.fences) },
       onStop: onStopOf(run),
       plugins: {
         get: <Exports>(id: string) => {
@@ -331,7 +331,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
         },
         onDidChange: watchData('settings'),
       },
-      slots: { render: registerIn(run.slots) },
+      slots: { register: registerIn(run.slots) },
       storage: {
         get: <Value,>(key: string) => data.get(pluginId, 'storage', key) as Value | undefined,
         set: (key, value) => data.set(pluginId, 'storage', key, value),

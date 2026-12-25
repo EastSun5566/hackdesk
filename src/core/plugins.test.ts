@@ -212,7 +212,7 @@ describe('loading plugins', () => {
     it('lists entries from plugin.json, and starts the plugin once when two are first used together', async () => {
       const Section = () => null;
       const code = entry((hd) => {
-        hd.slots.render('acme.outline.section', Section);
+        hd.slots.register('acme.outline.section', Section);
         hd.commands.handle('acme.outline.show', () => 'shown');
       });
       const { slots, runCommand } = load([source(outline, code)]);
@@ -224,7 +224,7 @@ describe('loading plugins', () => {
     });
 
     it('lets a plugin render only the entries it declares, and asks it to render each', async () => {
-      const other = load([source(outline, (hd) => { hd.slots.render('acme.other.section', () => null); })]);
+      const other = load([source(outline, (hd) => { hd.slots.register('acme.other.section', () => null); })]);
       await expect(other.slots()[0].load()).rejects.toThrow('acme.other.section is not declared in acme.outline\'s plugin.json.');
 
       const none = load([source(outline, () => undefined)]);
@@ -246,7 +246,7 @@ describe('loading plugins', () => {
     const chart = (id: string) => ({ ...manifest(id, []), contributes: { fences: [{ language: 'chart', title: 'Chart' }] } });
     const render = vi.fn();
     const plugins = load([
-      source(chart('acme.charts'), (hd) => { hd.markdown.fences.register('chart', render); }),
+      source(chart('acme.charts'), (hd) => { hd.fences.register('chart', render); }),
       source(chart('acme.other')),
     ]);
     expect(plugins.fences()).toEqual([expect.objectContaining({ id: 'chart', title: 'Chart', pluginId: 'acme.charts' })]);

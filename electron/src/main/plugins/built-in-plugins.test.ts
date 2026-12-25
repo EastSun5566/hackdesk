@@ -71,7 +71,7 @@ describe('the built-in plugins of the main process', () => {
   it('let no other plugin ask HackMD, or have notes it does not declare', () => {
     const { proposed } = vaultApi.hd!;
     expect(() => proposed.hackmd).toThrow("hackdesk.vault can't use hd.proposed.hackmd.");
-    expect(() => proposed.resources.registerNotes('hackmd', plugins.notes.get('hackmd')!)).toThrow("hackmd is not a provider in hackdesk.vault's plugin.json.");
-    expect(() => proposed.resources.registerProvider('hackmd', plugins.vault)).toThrow('is not a provider');
+    expect(() => proposed.providers.registerNotes('hackmd', plugins.notes.get('hackmd')!)).toThrow("hackmd is not a provider in hackdesk.vault's plugin.json.");
+    expect(() => proposed.providers.register('hackmd', plugins.vault)).toThrow('is not a provider');
   });
 });

@@ -26,7 +26,7 @@ const ui = (label: string) => `
 
   export default definePlugin((hd) => {
     hd.commands.handle('acme.reading-time.say', () => hd.ui.notify('${label}: ' + minutes(countWordsInText(hd.documents.active()?.text ?? '')) + ' min'));
-    hd.slots.render('acme.reading-time.details', () => {
+    hd.slots.register('acme.reading-time.details', () => {
       const [count, setCount] = useState(0);
       return <button className="reading-time" onClick={() => setCount(count + 1)}>${label} {count}</button>;
     });
@@ -213,7 +213,7 @@ test('shows a plugin\'s item in the status line, which goes on while the user wr
       import { definePlugin } from '@hackdesk/plugin';
       export default definePlugin((hd) => {
         hd.commands.handle('me.timer.toggle', () => hd.storage.set('on', !hd.storage.get('on')));
-        hd.slots.render('me.timer.time', () => {
+        hd.slots.register('me.timer.time', () => {
           const [on, setOn] = useState(hd.storage.get('on'));
           useEffect(() => hd.storage.onDidChange(() => setOn(hd.storage.get('on'))), []);
           return on ? 'Timer runs' : 'Start timer';
@@ -270,7 +270,7 @@ test('lets a plugin follow the notes, show one, and reach the user while HackDes
           await hd.notes.show(note.uri);
         });
         hd.commands.handle('me.links.later', () => hd.ui.notify('Later is now', { description: 'From Links' }));
-        hd.slots.render('me.links.status', () => {
+        hd.slots.register('me.links.status', () => {
           const note = useSyncExternalStore(hd.documents.onDidChange, hd.documents.active);
           const notes = useSyncExternalStore(hd.notes.onDidChange, hd.notes.list);
           return (note ? note.title + ' has ' + note.text.trim().length : 'nothing') + ' of ' + notes.map(({ title }) => title).sort().join('');
@@ -412,7 +412,7 @@ test('runs a plugin\'s main.ts apart from the windows, and goes on when it fails
     'ui.tsx': `import { useSyncExternalStore } from 'react';
       import { definePlugin } from '@hackdesk/plugin';
       export default definePlugin((hd) => {
-        hd.slots.render('me.timer.status', () => {
+        hd.slots.register('me.timer.status', () => {
           const count = useSyncExternalStore(hd.storage.onDidChange, () => hd.storage.get<number>('count') ?? 0);
           const starts = useSyncExternalStore(hd.storage.onDidChange, () => hd.storage.get<number>('starts') ?? 0);
           return 'Count ' + count + ' in ' + starts;
@@ -491,7 +491,7 @@ test('reads and saves the notes one plugin provides for another', async ({ hackd
       type Notes = Record<string, { title: string; text: string; revision: number }>;
       const load = async () => JSON.parse(await readFile(file, 'utf8')) as Notes;
       export default definePlugin((hd) => {
-        hd.resources.registerProvider('box', {
+        hd.providers.register('box', {
           list: async () => ({ notes: Object.entries(await load()).map(([id, { title }]) => ({ id, title })) }),
           read: async (id) => {
             const note = (await load())[id];

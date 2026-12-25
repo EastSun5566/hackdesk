@@ -204,6 +204,10 @@ export type PluginApi = {
     /** Reads a note by its URI, open or not. Fails when it can't be read. */
     open: (uri: string) => Promise<PluginDocument>;
   };
+  fences: {
+    /** Shows code fences of a language this plugin's `plugin.json` declares, while the cursor is not in them. */
+    register: (language: string, render: FenceRenderer) => void;
+  };
   folders: {
     /**
      * The folders in the workspace the window shows, each before the ones in it. The first is Root, with the
@@ -216,12 +220,6 @@ export type PluginApi = {
     onDidChange: (listener: () => void) => () => void;
     /** Selects a folder in the sidebar and shows it there. Fails when `list` doesn't have it. */
     show: (folderId: string) => Promise<void>;
-  };
-  markdown: {
-    fences: {
-      /** Shows code fences of a language this plugin's `plugin.json` declares, while the cursor is not in them. */
-      register: (language: string, render: FenceRenderer) => void;
-    };
   };
   notes: {
     /** The notes in the workspace the window shows. The same array until something in it changes. */
@@ -272,7 +270,7 @@ export type PluginApi = {
   };
   slots: {
     /** Shows `component` as a slot entry this plugin's `plugin.json` declares. */
-    render: (entryId: string, component: SlotComponent) => void;
+    register: (entryId: string, component: SlotComponent) => void;
   };
   /**
    * JSON values the plugin keeps, also after a restart and in every window: 1 MB at most in all. They are in a

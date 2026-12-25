@@ -214,7 +214,15 @@ describe('plugin manifests', () => {
     expect(parse({ contributes: { commands: [{ ...command, aliases: [] }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "aliases"/);
     expect(parse({ contributes: { commands: [{ ...command, when: 'view == \'editor\'' }] } })).toThrow(/^contributes\.commands\.0\.when: /);
     expect(parse({ contributes: { commands: [{ ...command, icon: 'rocket' }] } })).toThrow(/^contributes\.commands\.0\.icon: /);
-    expect(parse({ api: '2' })).toThrow(/^api: /);
     expect(parse({ version: 'one' })).toThrow('version: Use a semantic version, like 0.1.0.');
+  });
+
+  it('asks for a newer HackDesk, not for other fields, when the plugin was made for a later API', () => {
+    expect(parse({ api: '1.0' })().api).toBe('1.0');
+    for (const api of ['1.1', '1.10', '2', '2.0']) {
+      expect(parse({ api, contributes: { themes: [] } }), api).toThrow(`api: Update HackDesk. This plugin needs API ${api}, and HackDesk has 1.0.`);
+    }
+    for (const api of ['', '0', '0.9', 'one', '1.', '1.0.0']) expect(parse({ api }), api).toThrow('api: Use "1".');
+    expect(parse({ api: 1 })).toThrow(/^api: /);
   });
 });

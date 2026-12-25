@@ -38,8 +38,8 @@ export function startBuiltInPlugins({ hackmd, listFolders, files, log }: BuiltIn
         files,
         folders: { list: listFolders },
         log: (message, error) => log(`${manifest.id}: ${message}`, error),
-        resources: {
-          registerProvider: (scheme, provider) => {
+        providers: {
+          register: (scheme, provider) => {
             requireDeclared(scheme);
             providers.set(scheme, provider);
             return { changed: (lists) => { for (const listener of listeners) listener(scheme, lists); } };

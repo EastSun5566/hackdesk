@@ -4,7 +4,7 @@ import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { PluginDocument } from '../../../../src/core/plugin-api';
 import { getMethodFeatures, type PluginProvider } from '../../../../src/core/providers/features';
 import type { NoteProvider } from '../../../../src/core/providers/note-provider';
-import { createPluginProvider, type ResourceProviderMethod } from '../../../../src/core/providers/plugin-provider';
+import { createPluginProvider, type ProviderMethod } from '../../../../src/core/providers/plugin-provider';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
 import type { FromPluginHost, FromPluginThread, NoteEvent, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
 
@@ -306,7 +306,7 @@ export function createPluginHost(options: PluginHostOptions) {
     return done.handled ? done : null;
   }
 
-  async function callProvider(plugin: RunningPlugin, scheme: string, method: ResourceProviderMethod, args: unknown[]) {
+  async function callProvider(plugin: RunningPlugin, scheme: string, method: ProviderMethod, args: unknown[]) {
     if (plugins.get(plugin.id)?.build !== plugin.build) throw new Error(`${plugin.manifest.title} was turned off or reloaded.`);
     const run = runs.get(plugin.id) ?? start(plugin);
     await run.ready.promise;

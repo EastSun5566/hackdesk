@@ -4,20 +4,20 @@ import type { FolderSummary, RepositoryValue } from '@/lib/electron-api';
 import { getNoNoteMessage } from '@/lib/note-errors';
 
 import type { NoteIdentity } from '../documents/document-key';
-import type { ResourceProvider } from '../plugin-main-api';
+import type { Provider } from '../plugin-main-api';
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
 import type { NoteProvider, WrittenNote } from './note-provider';
 import { toPluginDocument, toPluginNoteSummary } from './plugin-notes';
 
-export type ResourceProviderMethod = keyof ResourceProvider;
+export type ProviderMethod = keyof Provider;
 /** Calls the plugin, which starts for it. Fails when the plugin does, or doesn't have the method. */
-export type CallPlugin = (method: ResourceProviderMethod, args: unknown[]) => Promise<unknown>;
+export type CallPlugin = (method: ProviderMethod, args: unknown[]) => Promise<unknown>;
 
 const idSchema = z.string().min(1).max(2_000);
 const revisionSchema = z.string().max(2_000).optional();
 const listSchema = z.object({
   notes: z.array(z.object({ id: idSchema, title: z.string(), folder: idSchema.nullish(), updatedAt: z.number().nullish() })),
-  folders: z.array(z.object({ id: idSchema, name: z.string(), parent: idSchema.nullish() })).default([]),
+  folders: z.array(z.object({ id: idSchema, title: z.string(), parent: idSchema.nullish() })).default([]),
 });
 const readSchema = z.object({ title: z.string(), text: z.string(), revision: revisionSchema }).nullable();
 const writtenSchema = z.object({ revision: revisionSchema }).nullable();
@@ -27,8 +27,8 @@ const folderSchema = z.object({ id: idSchema });
 type List = z.infer<typeof listSchema>;
 type SavedText = { title: string; text: string; revision?: string };
 
-function toFolderSummary({ id, name, parent }: List['folders'][number]): FolderSummary {
-  return { id, name, parentId: parent ?? null, description: null, icon: null, color: null, clientId: null, createdAtMillis: null, updatedAtMillis: null };
+function toFolderSummary({ id, title, parent }: List['folders'][number]): FolderSummary {
+  return { id, name: title, parentId: parent ?? null, description: null, icon: null, color: null, clientId: null, createdAtMillis: null, updatedAtMillis: null };
 }
 
 /** The folders from the top to the one with this id. A folder that is in itself ends it. */
@@ -53,7 +53,7 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
     { note: toNote(id), uri: toUri(id), title: saved.title, saved: { kind: 'plugin', document: toDocument(id, saved) } }
   );
 
-  async function call<T>(method: ResourceProviderMethod, args: unknown[], schema: z.ZodType<T>): Promise<T> {
+  async function call<T>(method: ProviderMethod, args: unknown[], schema: z.ZodType<T>): Promise<T> {
     const answer = schema.safeParse(await callPlugin(method, args));
     if (answer.success) return answer.data;
     const [{ path, message }] = answer.error.issues;
@@ -71,7 +71,7 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
     return asked;
   }
   /** After this, a list from before it is no longer right. */
-  async function change<T>(method: ResourceProviderMethod, args: unknown[], schema: z.ZodType<T>) {
+  async function change<T>(method: ProviderMethod, args: unknown[], schema: z.ZodType<T>) {
     try {
       return await call(method, args, schema);
     } finally {
@@ -130,8 +130,8 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
     async deleteNote({ id }) {
       await change('delete', [id], z.unknown());
     },
-    createFolder: (_workspace, { name, parent }) => change('createFolder', [{ name, parent }], folderSchema),
-    updateFolder: async (_workspace, folder, { name }) => await change('updateFolder', [folder, { name }], folderSchema.nullish()) ?? { id: folder },
+    createFolder: (_workspace, { name, parent }) => change('createFolder', [{ title: name, parent }], folderSchema),
+    updateFolder: async (_workspace, folder, { name }) => await change('updateFolder', [folder, { title: name }], folderSchema.nullish()) ?? { id: folder },
     async moveFolder(_workspace, folder, { from, to }) {
       if (from !== to) await change('moveFolder', [folder, to], z.unknown());
     },

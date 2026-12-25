@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ResourceProvider } from '../plugin-main-api';
-import { createPluginProvider, type ResourceProviderMethod } from './plugin-provider';
+import type { Provider } from '../plugin-main-api';
+import { createPluginProvider, type ProviderMethod } from './plugin-provider';
 
 type Note = { title: string; text: string; revision?: string };
 const A = { provider: 'gist', workspace: null, id: 'a' };
 
 /** A plugin with these notes. Each save gives the next revision, unless it has none. */
-function setup(own: Partial<ResourceProvider> = {}, notes: Record<string, Note> = { a: { title: 'Plan', text: 'Base', revision: '1' } }) {
-  const asked: [ResourceProviderMethod, ...unknown[]][] = [];
-  const plugin: ResourceProvider = {
+function setup(own: Partial<Provider> = {}, notes: Record<string, Note> = { a: { title: 'Plan', text: 'Base', revision: '1' } }) {
+  const asked: [ProviderMethod, ...unknown[]][] = [];
+  const plugin: Provider = {
     list: () => ({ notes: Object.entries(notes).map(([id, { title }]) => ({ id, title })) }),
     read: (id) => notes[id] ?? null,
     write: (id, { title, text, revision }) => {
@@ -43,7 +43,7 @@ describe('the notes of a plugin', () => {
         { id: 'a', title: 'Plan', folder: 'in', updatedAt: 5 }, { id: 'b', title: 'Loose' },
         { id: 'c', title: 'Lost', folder: 'gone' }, { id: 'd', title: 'Round', folder: 'x' },
       ],
-      folders: [{ id: 'top', name: 'Top' }, { id: 'in', name: 'In', parent: 'top' }, { id: 'x', name: 'X', parent: 'y' }, { id: 'y', name: 'Y', parent: 'x' }],
+      folders: [{ id: 'top', title: 'Top' }, { id: 'in', title: 'In', parent: 'top' }, { id: 'x', title: 'X', parent: 'y' }, { id: 'y', title: 'Y', parent: 'x' }],
     }));
     const { provider } = setup({ list });
     const [notes, folders] = await Promise.all([provider.listNotes(null), provider.listFolders(null)]);
@@ -51,7 +51,7 @@ describe('the notes of a plugin', () => {
       ['a', 5, ['top', 'in']], ['b', null, []], ['c', null, []], ['d', null, ['y', 'x']],
     ]);
     expect(notes.data![0]).toMatchObject({ ...A, title: 'Plan', content: null });
-    expect(folders.data!.map(({ id, parentId }) => [id, parentId])).toEqual([['top', null], ['in', 'top'], ['x', 'y'], ['y', 'x']]);
+    expect(folders.data!.map(({ id, name, parentId }) => [id, name, parentId])).toEqual([['top', 'Top', null], ['in', 'In', 'top'], ['x', 'X', 'y'], ['y', 'Y', 'x']]);
     expect(list).toHaveBeenCalledOnce();
     await provider.listNotes(null);
     expect(list).toHaveBeenCalledTimes(2);
@@ -63,7 +63,7 @@ describe('the notes of a plugin', () => {
     await expect(provider.read({ ...A, id: 'gone' })).rejects.toThrow('There is no note at gist://note/gone.');
   });
 
-  it.each<[string, Partial<ResourceProvider>, string]>([
+  it.each<[string, Partial<Provider>, string]>([
     ['list', { list: () => ({ notes: [{ id: '', title: 'A' }] }) }, 'The plugin\'s list returned something wrong: notes.0.id: '],
     ['read', { read: () => ({ title: 'A' }) as never }, 'The plugin\'s read returned something wrong: text: '],
     ['write', { write: () => undefined as never }, 'The plugin\'s write returned something wrong: '],
@@ -160,7 +160,7 @@ describe('changing the notes and folders of a plugin', () => {
       create: vi.fn(() => ({ id: 'new', revision: '1' })), delete: vi.fn(), moveNote: vi.fn(),
       createFolder: vi.fn(() => ({ id: 'f' })), updateFolder: vi.fn<() => { id: string } | void>(), moveFolder: vi.fn(), deleteFolder: vi.fn(),
     };
-    const { provider } = setup({ ...own, list: () => ({ notes: [{ id: 'a', title: 'Plan', folder: 'f', updatedAt: 9 }], folders: [{ id: 'f', name: 'F' }] }) });
+    const { provider } = setup({ ...own, list: () => ({ notes: [{ id: 'a', title: 'Plan', folder: 'f', updatedAt: 9 }], folders: [{ id: 'f', title: 'F' }] }) });
     expect(await provider.create({ workspace: null, folder: 'f' }, { title: 'New', content: 'Text' })).toMatchObject({ uri: 'gist://note/new', saved: { document: { etag: '1' } } });
     expect(own.create).toHaveBeenCalledExactlyOnceWith({ title: 'New', text: 'Text', folder: 'f' });
     expect(await provider.moveNote(A, 'f')).toMatchObject({ document: { content: 'Base', updatedAtMillis: 9, folderPaths: [{ id: 'f' }] } });
@@ -168,11 +168,11 @@ describe('changing the notes and folders of a plugin', () => {
     await provider.deleteNote(A);
     expect(own.delete).toHaveBeenCalledExactlyOnceWith('a');
     expect(await provider.createFolder(null, { name: 'F', parent: null, color: 'red' })).toEqual({ id: 'f' });
-    expect(own.createFolder).toHaveBeenCalledExactlyOnceWith({ name: 'F', parent: null });
+    expect(own.createFolder).toHaveBeenCalledExactlyOnceWith({ title: 'F', parent: null });
     expect(await provider.updateFolder(null, 'f', { name: 'G' })).toEqual({ id: 'f' });
     own.updateFolder.mockReturnValue({ id: 'g' });
     expect(await provider.updateFolder(null, 'f', { name: 'G' })).toEqual({ id: 'g' });
-    expect(own.updateFolder).toHaveBeenLastCalledWith('f', { name: 'G' });
+    expect(own.updateFolder).toHaveBeenLastCalledWith('f', { title: 'G' });
     await provider.moveFolder(null, 'f', { from: null, to: null, siblings: ['f'] });
     expect(own.moveFolder).not.toHaveBeenCalled();
     await provider.moveFolder(null, 'f', { from: null, to: 'g' });

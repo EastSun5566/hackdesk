@@ -1,5 +1,5 @@
 import type { NoteIdentity } from '../documents/document-key';
-import type { ResourceProvider } from '../plugin-main-api';
+import type { Provider } from '../plugin-main-api';
 
 /** What a place that keeps notes can have besides notes to open and save. */
 export type ProviderFeature =
@@ -32,7 +32,7 @@ export type ProviderFeature =
   | 'deleteFolders';
 
 /** What a plugin's provider has, by the method that does it. */
-const FEATURE_OF_METHOD: Readonly<Partial<Record<keyof ResourceProvider, ProviderFeature>>> = {
+const FEATURE_OF_METHOD: Readonly<Partial<Record<keyof Provider, ProviderFeature>>> = {
   create: 'newNotes',
   moveNote: 'moveNotes',
   delete: 'deleteNotes',
@@ -51,7 +51,7 @@ export type PluginProvider = {
   features: ProviderFeature[] | null;
 };
 
-export const getMethodFeatures = (methods: readonly (keyof ResourceProvider)[]) => methods.flatMap((method) => FEATURE_OF_METHOD[method] ?? []);
+export const getMethodFeatures = (methods: readonly (keyof Provider)[]) => methods.flatMap((method) => FEATURE_OF_METHOD[method] ?? []);
 
 /**
  * By the scheme of a provider's URIs. The UI offers only what is listed here, so a provider with nothing but
