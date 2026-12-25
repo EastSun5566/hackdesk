@@ -29,7 +29,7 @@ export function inspectArchive(archive: string) {
 }
 
 /**
- * `requireNativeHelpers` is for macOS packages: electron-builder only warns when the dictation
+ * `requireNativeHelpers` is for macOS packages: electron-builder only warns when a native
  * helper is missing, so the artifact itself is checked.
  */
 /** Every icon the running app can switch to, and the macOS menu bar template. */

@@ -23,6 +23,7 @@ const MESSAGES: Record<string, string> = {
   'unsupported-language': 'Apple Intelligence does not support this language.',
   refused: 'Apple Intelligence declined this request.',
   busy: 'Apple Intelligence is busy. Try again in a moment.',
+  'timed-out': 'Apple Intelligence took too long to answer. Try again.',
   revised: 'Apple Intelligence changed its answer while writing. Try again.',
 };
 

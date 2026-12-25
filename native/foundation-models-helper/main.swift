@@ -27,13 +27,14 @@ func fail(_ code: String) -> Never {
 /// The code HackDesk turns into a sentence; Apple's own descriptions are written for a log.
 func errorCode(_ error: any Error) -> String {
   guard let error = error as? LanguageModelSession.GenerationError else {
-    // macOS 27 throws LanguageModelError instead, a type the macOS 26 SDK does not declare, so its
-    // cases are told apart by name.
+    // Foundation Models can throw LanguageModelError instead, which only the macOS 27 SDK declares.
+    // Its cases are told apart by name so this builds, and works, with either SDK.
     switch Mirror(reflecting: error).children.first?.label {
     case "contextSizeExceeded": return "too-long"
     case "unsupportedLanguageOrLocale": return "unsupported-language"
     case "guardrailViolation", "refusal": return "refused"
     case "rateLimited": return "busy"
+    case "timeout": return "timed-out"
     default: return "failed"
     }
   }
