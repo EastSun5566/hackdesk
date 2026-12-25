@@ -7,6 +7,8 @@ export type LocalVaultSkippedFile = {
 export type ChooseLocalVaultResult = {
   canceled: boolean;
   settings?: import('./electron-api').ElectronSafeSettings;
+  /** What the folder holds, which was read to add it. */
+  lists?: import('@/core/providers/note-provider').WorkspaceLists;
 };
 
 export type LocalDirectoryEntry = {

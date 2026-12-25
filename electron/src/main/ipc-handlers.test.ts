@@ -740,7 +740,7 @@ describe('registerIpcHandlers', () => {
     register();
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultChoosePath);
 
-    expect(await handler?.({}, { path: '/tmp/picked' })).toMatchObject({ canceled: false });
+    expect(await handler?.({}, { path: '/tmp/picked' })).toMatchObject({ canceled: false, lists: vaultLists });
     // The page confirms the folder in its own dialog first.
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
     expect(folderPickerMock.resolveLocalDirectory).toHaveBeenCalledWith('/tmp/picked');

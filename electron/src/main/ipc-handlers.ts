@@ -435,7 +435,7 @@ export function registerIpcHandlers(
     const settings = await updateStoredSettings({ localVaultPath: path });
     options.onSettingsUpdated?.(settings);
     onVaultLists(lists, 'read');
-    return { canceled: false, settings };
+    return { canceled: false, settings, lists };
   };
   ipcMain.handle(ELECTRON_CHANNELS.localVaultChoose, async () => {
     const targetWindow = windowManager.getTargetWindow();

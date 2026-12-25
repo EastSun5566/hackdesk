@@ -35,15 +35,16 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function fixture(pickFolder?: () => Promise<string | null>) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Fresh for a minute, as in App.tsx.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
   const read = vi.fn(async (_scheme: string, _method: string, id: string) => listing(id.split('/').at(-1)!));
   const api = {
     settings: { get: vi.fn(async () => settings('/tmp/A')) },
     providers: { call: read },
     localVault: {
-      choose: vi.fn(async () => ({ canceled: false, settings: settings('/tmp/B') })),
+      choose: vi.fn(async () => ({ canceled: false, settings: settings('/tmp/B'), lists: listing('B') })),
       measure: vi.fn(async ({ path }: { path: string }) => ({ path, name: path.split('/').at(-1), notes: 2, exceedsLimit: false, limit: 20_000 })),
-      choosePath: vi.fn(async ({ path }: { path: string }) => ({ canceled: false as const, settings: settings(path) })),
+      choosePath: vi.fn(async ({ path }: { path: string }) => ({ canceled: false as const, settings: settings(path), lists: listing(path.split('/').at(-1)!) })),
       disconnect: vi.fn(async () => settings(null)),
       activate: vi.fn(async () => settings('/tmp/B')),
       forget: vi.fn(async () => settings(null)),
@@ -347,6 +348,9 @@ describe('Local Vault session', () => {
     }));
     expect(f.api.localVault.choosePath).toHaveBeenCalledWith({ path: '/tmp/C' });
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('C'));
+    expect(f.result.current.session.lists?.workspace).toBe('C');
+    // The main process read it to add it, so it isn't read again.
+    expect(f.read).not.toHaveBeenCalledWith('vault', 'list', 'vault-/tmp/C');
   });
 
   it('adds nothing when the folder is not confirmed', async () => {
