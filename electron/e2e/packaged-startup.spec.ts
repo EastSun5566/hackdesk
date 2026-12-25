@@ -183,6 +183,11 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await page.waitForURL('hackdesk://renderer/index.html#/electron', {
       waitUntil: 'domcontentloaded',
     });
+    if (process.platform !== 'darwin') {
+      // Loads the real speech recognizer from the package, without its model.
+      const dictation = await page.evaluate(() => window.hackdeskAPI!.dictation!.status());
+      expect(dictation).toMatchObject({ available: true, message: null, model: { installed: false } });
+    }
     if (isAppImage || isDeb) {
       // Whether the sandbox can run depends on the machine, not the build, so it is recorded. A CI
       // step that knows what the machine allows sets HACKDESK_EXPECT_SANDBOX to check it.

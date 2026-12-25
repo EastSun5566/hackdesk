@@ -123,6 +123,8 @@ const api: HackDeskElectronAPI = {
     ),
     stop: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStop, requestId),
     cancel: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationCancel, requestId),
+    sendAudio: (requestId: string, samples: Float32Array) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationAudio, { requestId, samples }),
+    removeModel: () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationRemoveModel),
   },
   agentBridge: {
     getInfo: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeGetInfo),

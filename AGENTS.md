@@ -55,6 +55,11 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   test passed only on retry.
 - For app-wide flows such as startup, workspaces, tabs, and settings, verify the full E2E suite in CI
   or locally. To run it locally, omit the spec path from the command above.
+- Dictation on Windows and Linux runs `electron/src/dictation-engine/` in a process of its own, with native
+  libraries that `scripts/dictation-engine-files.ts` copies to `build/native/dictation-engine`. E2E specs replace
+  it with a stand-in (`HACKDESK_DICTATION_ENGINE`) and record Chromium's fake microphone. To try the real
+  recognizer in a development build without downloading its 850 MB model again, set `HACKDESK_DICTATION_MODEL`
+  to the GGUF file.
 - Before refactoring a flow, land characterization tests. Verify that each test fails when the
   behavior it covers is removed.
 

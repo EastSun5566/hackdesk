@@ -360,7 +360,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   {
     id: 'dictate',
     label: 'Start Dictation',
-    description: 'Dictate at the cursor. Press again or Enter to insert the text; Escape cancels. Speech is recognized on this Mac.',
+    description: 'Dictate at the cursor. Press again or Enter to insert the text; Escape cancels. Speech is recognized on this computer.',
     keywords: ['dictation', 'dictate', 'voice', 'speech', 'microphone', 'transcribe'],
     category: 'note',
     scope: 'editor',
