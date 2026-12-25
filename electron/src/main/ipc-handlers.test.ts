@@ -44,9 +44,8 @@ const hackmdServiceMock = vi.hoisted(() => ({
   listTeamFolders: vi.fn(),
   getFolderOrder: vi.fn(),
   getTeamFolderOrder: vi.fn(),
-  getNoteIfChanged: vi.fn(),
   resolveNote: vi.fn(),
-  restoreNote: vi.fn(),
+  getNote: vi.fn(),
   listTrash: vi.fn(),
   restoreNotes: vi.fn(),
   listNoteComments: vi.fn(),
@@ -149,8 +148,8 @@ vi.mock('./hackmd-service', () => ({
   deleteTeamNote: vi.fn(),
   getCurrentUser: vi.fn(),
   getFolderOrder: hackmdServiceMock.getFolderOrder,
-  getNote: vi.fn(),
-  getNoteIfChanged: hackmdServiceMock.getNoteIfChanged,
+  getNote: hackmdServiceMock.getNote,
+  getNoteIfChanged: vi.fn(),
   getTeamFolderOrder: hackmdServiceMock.getTeamFolderOrder,
   listFolders: hackmdServiceMock.listFolders,
   listHistory: vi.fn(),
@@ -158,7 +157,6 @@ vi.mock('./hackmd-service', () => ({
   listTeamFolders: hackmdServiceMock.listTeamFolders,
   listTeamNotes: hackmdServiceMock.listTeamNotes,
   listTeams: vi.fn(),
-  restoreNote: hackmdServiceMock.restoreNote,
   listTrash: hackmdServiceMock.listTrash,
   restoreNotes: hackmdServiceMock.restoreNotes,
   listNoteComments: hackmdServiceMock.listNoteComments,
@@ -361,19 +359,19 @@ describe('registerIpcHandlers', () => {
 
   it('validates request IDs and cancels only the trusted owner request', async () => {
     const registration = register();
-    const read = ipcHandlers.get(ELECTRON_CHANNELS.hackmdGetNoteIfChanged)!;
-    const cancel = ipcHandlers.get(ELECTRON_CHANNELS.hackmdCancelRequest)!;
+    const read = (options: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.providersCall)!({ sender }, { scheme: 'hackmd', method: 'readDocument', args: [HACKMD_NOTE] }, options);
+    const cancel = ipcHandlers.get(ELECTRON_CHANNELS.providersCancelRequest)!;
     const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
     const other = Object.assign(new EventEmitter(), { isDestroyed: () => false });
     const requestId = '930d83f6-a454-4a54-9d7c-0535ab682112';
-    expect(() => read({ sender }, 'note-1', null, '"1"', { requestId: 'invalid' })).toThrow(/Invalid/);
-    expect(hackmdServiceMock.getNoteIfChanged).not.toHaveBeenCalled();
+    await expect(read({ requestId: 'invalid' })).rejects.toThrow(/Invalid/);
+    expect(hackmdServiceMock.getNote).not.toHaveBeenCalled();
     let signal!: AbortSignal;
-    hackmdServiceMock.getNoteIfChanged.mockImplementationOnce((_id, _team, _etag, input: AbortSignal) => {
+    hackmdServiceMock.getNote.mockImplementationOnce((_id, _team, input: AbortSignal) => {
       signal = input;
       return new Promise((_resolve, reject) => input.addEventListener('abort', () => reject(input.reason), { once: true }));
     });
-    const pending = expect(read({ sender }, 'note-1', null, '"1"', { requestId })).rejects.toMatchObject({ name: 'AbortError' });
+    const pending = expect(read({ requestId })).rejects.toMatchObject({ name: 'AbortError' });
     cancel({ sender: other }, requestId);
     expect(signal.aborted).toBe(false);
     windowManager.isTrustedIpcSender.mockReturnValueOnce(false);
@@ -387,7 +385,9 @@ describe('registerIpcHandlers', () => {
 
   it('reads the lists of a workspace, until the window no longer wants them', async () => {
     const registration = register();
-    const list = ipcHandlers.get(ELECTRON_CHANNELS.providersList)!;
+    const list = (event: object, scheme: string, method: string, workspace: string | null, options?: unknown) => (
+      ipcHandlers.get(ELECTRON_CHANNELS.providersCall)!(event, { scheme, method, args: [workspace] }, options)
+    );
     const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false });
     const requestId = '930d83f6-a454-4a54-9d7c-0535ab682112';
     const remote = (data: unknown) => ({ source: 'remote', data });
@@ -398,13 +398,13 @@ describe('registerIpcHandlers', () => {
     hackmdServiceMock.getFolderOrder.mockResolvedValueOnce(remote({ root: ['b'] }));
     hackmdServiceMock.getTeamFolderOrder.mockResolvedValueOnce(remote({}));
 
-    expect(await list({ sender }, 'hackmd', 'listNotes', null, undefined)).toEqual(remote(['mine']));
-    expect(await list({ sender }, 'hackmd', 'listNotes', 'team-a', undefined)).toEqual(remote(['the team’s']));
-    expect(await list({ sender }, 'hackmd', 'listFolders', null, undefined)).toEqual(remote([second, first]));
-    expect(await list({ sender }, 'hackmd', 'listFolders', 'team-a', undefined)).toEqual(remote([first, second]));
+    expect(await list({ sender }, 'hackmd', 'listNotes', null)).toEqual(remote(['mine']));
+    expect(await list({ sender }, 'hackmd', 'listNotes', 'team-a')).toEqual(remote(['the team’s']));
+    expect(await list({ sender }, 'hackmd', 'listFolders', null)).toEqual(remote([second, first]));
+    expect(await list({ sender }, 'hackmd', 'listFolders', 'team-a')).toEqual(remote([first, second]));
     expect([hackmdServiceMock.listTeamNotes, hackmdServiceMock.listTeamFolders, hackmdServiceMock.getTeamFolderOrder].map((read) => read.mock.calls[0][0]))
       .toEqual(['team-a', 'team-a', 'team-a']);
-    expect(await list({ sender }, 'vault', 'listNotes', 'vault-1', undefined)).toEqual(remote([]));
+    expect(await list({ sender }, 'vault', 'listNotes', 'vault-1')).toEqual(remote([]));
     expect(vault.list).toHaveBeenCalledExactlyOnceWith('vault-1');
 
     const signals: AbortSignal[] = [];
@@ -415,13 +415,10 @@ describe('registerIpcHandlers', () => {
       });
     }
     const pending = expect(list({ sender }, 'hackmd', 'listFolders', null, { requestId })).rejects.toMatchObject({ name: 'AbortError' });
-    ipcHandlers.get(ELECTRON_CHANNELS.hackmdCancelRequest)!({ sender }, requestId);
+    ipcHandlers.get(ELECTRON_CHANNELS.providersCancelRequest)!({ sender }, requestId);
     await pending;
     expect(signals.map((signal) => signal.aborted)).toEqual([true, true]);
 
-    for (const input of [['hackmd', 'deleteNote', null], ['hackmd', 'listNotes', 1], ['hackmd', 'listNotes', null, { requestId: 'invalid' }], ['ftp', 'listNotes', null]]) {
-      expect(() => list({ sender }, ...input)).toThrow(/Invalid|No plugin that is on has notes at ftp/);
-    }
     registration.dispose();
   });
 
@@ -514,9 +511,9 @@ describe('registerIpcHandlers', () => {
     await ipcHandlers.get(ELECTRON_CHANNELS.noteIndexBacklinks)?.({}, { target });
     expect(noteIndexMock.backlinks).toHaveBeenCalledWith({ target });
 
-    await ipcHandlers.get(ELECTRON_CHANNELS.hackmdResolveNote)?.({}, ' @fixture/beta ');
+    hackmdServiceMock.resolveNote.mockResolvedValueOnce({ noteId: 'note-2', teamPath: 'team-a', title: 'Beta', shortId: 'beta' });
+    expect(await callProvider('hackmd', 'resolveLink', ' @fixture/beta ')).toEqual({ title: 'Beta', shortId: 'beta', note: { provider: 'hackmd', workspace: 'team-a', id: 'note-2' } });
     expect(hackmdServiceMock.resolveNote.mock.calls[0]?.[0]).toBe('@fixture/beta');
-    expect(() => ipcHandlers.get(ELECTRON_CHANNELS.hackmdResolveNote)?.({}, '')).toThrow();
   });
 
   it('imports hackmd-cli token by validating then saving it', async () => {
@@ -674,7 +671,8 @@ describe('registerIpcHandlers', () => {
 
   const IMAGE = { fileName: 'a.png', mimeType: 'image/png', bytes: new ArrayBuffer(4) };
   /** As a window asks a provider. */
-  const callProvider = async (...args: unknown[]) => ipcHandlers.get(ELECTRON_CHANNELS.providersCall)?.({}, ...args);
+  const callProvider = async (scheme: string, method: string, ...args: unknown[]) => ipcHandlers.get(ELECTRON_CHANNELS.providersCall)?.({}, { scheme, method, args });
+  const HACKMD_NOTE = { provider: 'hackmd', workspace: null, id: 'note-1' };
   const openFolder = (id = 'vault-1') => callProvider('vault', 'list', id);
 
   it('applies a local workspace edit without reading a folder', async () => {
@@ -847,7 +845,33 @@ describe('registerIpcHandlers', () => {
       ['hackmd', 'updateFolder', null, 'folder-1', { name: 'Work', parentFolderId: null }],
       ['hackmd', 'moveFolder', null, 'folder-1', { from: null, to: null, siblings: [42] }],
       ['hackmd', 'deleteFolder', null],
-    ]) await expect(callProvider(...wrong), JSON.stringify(wrong)).rejects.toThrow(/Invalid providers:call payload/);
+      ['hackmd', 'listNotes', 1],
+      ['hackmd', 'listTrash', ''],
+      ['hackmd', 'updateDetails', HACKMD_NOTE, { title: 'New', content: 'Text' }],
+      ['hackmd', 'resolveLink', ' '],
+      ['hackmd', 'restoreNotes', null, []],
+      ['hackmd', 'restoreNotes', null, ['note-1', '']],
+      ['hackmd', 'restoreNotes', null, 'note-1'],
+      ['hackmd', 'restoreNotes', null, Array.from({ length: 101 }, (_, index) => `note-${index}`)],
+      ['hackmd', 'listComments', HACKMD_NOTE, { page: 0 }],
+      ['hackmd', 'listComments', HACKMD_NOTE, { limit: 5 }],
+      ['hackmd', 'setCommentResolved', HACKMD_NOTE, 'c-1/../x', true],
+      ['hackmd', 'setCommentResolved', HACKMD_NOTE, '930d83f6-a454-4a54-9d7c-0535ab682112', 'yes'],
+      ['hackmd', 'listVersions', HACKMD_NOTE, { page: 0 }],
+      ['hackmd', 'listVersions', HACKMD_NOTE, { limit: 500 }],
+      ['hackmd', 'listVersions', HACKMD_NOTE, { sort: 'asc' }],
+      ['hackmd', 'getVersion', HACKMD_NOTE, ''],
+      ['hackmd', 'compareVersions', HACKMD_NOTE, 'version:v-1&target=x', 'note_content'],
+      ['hackmd', 'compareVersions', HACKMD_NOTE, 'HEAD', 'note_content'],
+      ['hackmd', 'createVersion', HACKMD_NOTE, { name: '   ' }],
+      ['hackmd', 'createVersion', HACKMD_NOTE, { name: 'x'.repeat(81) }],
+      ['hackmd', 'createVersion', HACKMD_NOTE, { name: 'ok', description: 'x'.repeat(501) }],
+      ['hackmd', 'createVersion', HACKMD_NOTE, { name: 'ok', base: 'HEAD' }],
+      ['hackmd', 'updateVersion', HACKMD_NOTE, 'v/2', { name: 'x', description: '' }],
+      ['hackmd', 'updateVersion', HACKMD_NOTE, 'v-2', { name: '  ', description: '' }],
+      ['hackmd', 'updateVersion', HACKMD_NOTE, 'v-2', { name: 'x', description: 'x'.repeat(501) }],
+      ['hackmd', 'updateVersion', HACKMD_NOTE, 'v-2', { name: 'x' }],
+    ] as [string, string, ...unknown[]][]) await expect(callProvider(...wrong), JSON.stringify(wrong)).rejects.toThrow(/Invalid providers:call payload/);
     await expect(callProvider('example', 'deleteFolder', null, 'folder-1')).rejects.toThrow('No plugin that is on has notes at example://.');
   });
 
@@ -875,51 +899,33 @@ describe('registerIpcHandlers', () => {
     expect(noteIndexMock.forgetVault).not.toHaveBeenCalled();
   });
 
-  it('validates conditional note reads and restores before calling HackMD', () => {
+  it('asks HackMD for what only it keeps, about a note or its workspace', async () => {
+    const service = await import('./hackmd-service') as unknown as Record<string, Mock>;
     register();
-
-    ipcHandlers.get(ELECTRON_CHANNELS.hackmdGetNoteIfChanged)?.({}, 'note-1', null, 'W/"1"');
-    ipcHandlers.get(ELECTRON_CHANNELS.hackmdRestoreNote)?.({}, 'note-1');
-
-    expect(hackmdServiceMock.getNoteIfChanged).toHaveBeenCalledWith('note-1', null, 'W/"1"');
-    expect(hackmdServiceMock.restoreNote).toHaveBeenCalledWith('note-1');
-    expect(() => ipcHandlers.get(ELECTRON_CHANNELS.hackmdGetNoteIfChanged)?.({}, 'note-1', null, '')).toThrow();
-    expect(() => ipcHandlers.get(ELECTRON_CHANNELS.hackmdRestoreNote)?.({}, '')).toThrow();
-  });
-
-  it('lists the trash and bounds a batch restore before calling HackMD', () => {
-    hackmdServiceMock.restoreNotes.mockResolvedValueOnce({});
-    register();
-    const list = ipcHandlers.get(ELECTRON_CHANNELS.hackmdListTrash);
-    const restore = ipcHandlers.get(ELECTRON_CHANNELS.hackmdRestoreNotes);
-
-    list?.({}, null);
-    restore?.({}, [' note-1 ', 'note-2']);
-
-    expect(hackmdServiceMock.listTrash).toHaveBeenCalledWith(null);
-    list?.({}, 'team/path');
-    expect(hackmdServiceMock.listTrash).toHaveBeenCalledWith('team/path');
-    expect(() => list?.({}, '')).toThrow();
-    expect(hackmdServiceMock.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2']);
-    expect(() => restore?.({}, [])).toThrow();
-    expect(() => restore?.({}, ['note-1', ''])).toThrow();
-    expect(() => restore?.({}, [1])).toThrow();
-    expect(() => restore?.({}, 'note-1')).toThrow();
-    expect(() => restore?.({}, Array.from({ length: 101 }, (_, index) => `note-${index}`))).toThrow();
-    expect(() => list?.({}, null, { requestId: 'invalid' })).toThrow(/Invalid/);
-  });
-
-  it.each<[keyof typeof ELECTRON_CHANNELS, unknown[], object, unknown?]>([
-    ['hackmdCreateNote', [{ title: 'New' }], { workspace: null, note: { id: 'note-1' } }, { id: 'note-1' }],
-    ['hackmdCreateTeamNote', ['team-a', { title: 'New' }], { workspace: 'team-a', note: { id: 'note-1' } }, { id: 'note-1' }],
-    ['hackmdUpdateNote', ['note-1', { title: 'New' }], { workspace: null, note: { id: 'note-1' } }, { id: 'note-1' }],
-    ['hackmdUpdateTeamNote', ['team-a', 'note-1', { title: 'New' }], { workspace: 'team-a', note: { id: 'note-1' } }, { id: 'note-1' }],
-    ['hackmdRestoreNote', ['note-1'], { workspace: null, lists: ['notes', 'trash'], noteIds: ['note-1'] }],
-    ['hackmdRestoreNotes', [['note-1', 'note-2'], 'team-a'], { workspace: 'team-a', lists: ['notes', 'trash'], noteIds: ['note-2'] },
-      { 'note-1': { status: 'failure', reason: 'NOT_FOUND' }, 'note-2': { status: 'success' } }],
-  ])('tells every window of %s once HackMD has it', async (channel, args, change, answer) => {
-    const name = channel.replace(/^hackmd(.)/, (_match, first: string) => first.toLowerCase());
-    expect((await expectNotice(name, answer, () => ipcHandlers.get(ELECTRON_CHANNELS[channel])?.({}, ...args), change)).result).toEqual(answer);
+    const commentId = '930d83f6-a454-4a54-9d7c-0535ab682112';
+    const query = { namedOnly: true, page: 2, limit: 20 };
+    for (const [method, args, name, ...sent] of [
+      ['listHistory', [40], 'listHistory', 40],
+      ['listTrash', [null], 'listTrash', null],
+      ['listTrash', ['team/path'], 'listTrash', 'team/path'],
+      ['readDocument', [{ ...HACKMD_NOTE, workspace: 'team-a' }], 'getNote', 'note-1', 'team-a'],
+      ['listComments', [HACKMD_NOTE, { page: 2 }], 'listNoteComments', 'note-1', { page: 2 }],
+      ['setCommentResolved', [HACKMD_NOTE, commentId, true], 'setNoteCommentResolved', 'note-1', commentId, true],
+      ['listVersions', [HACKMD_NOTE, query], 'listNoteVersions', 'note-1', query],
+      ['getVersion', [HACKMD_NOTE, 'v-1'], 'getNoteVersion', 'note-1', 'v-1'],
+      ['compareVersions', [HACKMD_NOTE, 'version:v-1', 'note_content'], 'compareNoteVersions', 'note-1', 'version:v-1', 'note_content'],
+      ['createVersion', [HACKMD_NOTE, { name: '  Before launch  ', description: ' Ready ' }], 'createNoteVersion', 'note-1', { name: 'Before launch', description: 'Ready' }],
+      ['createVersion', [HACKMD_NOTE, { name: 'Draft A', base: 'version:v-1' }], 'createNoteVersion', 'note-1', { name: 'Draft A', base: 'version:v-1' }],
+      ['updateVersion', [HACKMD_NOTE, 'v-2', { name: ' Launch v2 ', description: '' }], 'updateNoteVersion', 'note-1', 'v-2', { name: 'Launch v2', description: '' }],
+      ['addImage', [HACKMD_NOTE, IMAGE], 'uploadNoteImage', 'note-1', IMAGE],
+    ] as [string, unknown[], string, ...unknown[]][]) {
+      const answer = { from: name };
+      service[name].mockResolvedValueOnce(answer);
+      expect(await callProvider('hackmd', method, ...args), method).toBe(answer);
+      expect(service[name].mock.lastCall!.slice(0, sent.length), method).toEqual(sent);
+    }
+    // None of these changes a list or a note.
+    expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
   });
 
   /** Every window hears of `change` once the HackMD call `name` gives `answer`, and not before. */
@@ -934,27 +940,39 @@ describe('registerIpcHandlers', () => {
     expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
     pending.resolve(answer);
     const result = await request;
-    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.hackmdDidChange, change);
+    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.providersDidChange, 'hackmd', change);
     return { result, sent: hackmdService[name].mock.lastCall };
   }
 
+  it('tells every window of a new HackMD note, and what it is', async () => {
+    const answer = { provider: 'hackmd', workspace: 'team-a', id: 'note-1', title: 'New' };
+    const details = { description: 'About', tags: ['a'], readPermission: 'signed_in', writePermission: 'owner' };
+    const { sent } = await expectNotice('createTeamNote', answer, () => (
+      callProvider('hackmd', 'create', { workspace: 'team-a', folder: 'top' }, { title: 'New', content: 'Text', ...details })
+    ), { workspace: 'team-a', note: { ...answer, content: 'Text' } });
+    expect(sent).toEqual(['team-a', { title: 'New', content: 'Text', ...details, parentFolderId: 'top' }]);
+  });
+
   const made = { id: 'folder-1' };
+  const RESTORED = { 'note-1': { status: 'failure', reason: 'NOT_FOUND' }, 'note-2': { status: 'success' } };
   it.each<[string, unknown[], string, unknown[], object, unknown, unknown?]>([
     ['createFolder', [{ name: 'Work', icon: '1F4C1', parent: 'top' }], 'create*Folder', [{ name: 'Work', icon: '1F4C1', parentFolderId: 'top' }], { lists: ['folders'] }, made, made],
     ['updateFolder', ['folder-1', { name: 'Work', color: null }], 'update*Folder', ['folder-1', { name: 'Work', color: null }], { lists: ['folders'] }, made, made],
     ['moveFolder', ['folder-1', { from: null, to: 'top' }], 'update*Folder', ['folder-1', { parentFolderId: 'top' }], { lists: ['folders'] }, made],
     // The notes in the folder move out of it.
     ['deleteFolder', ['folder-1'], 'delete*Folder', ['folder-1'], { lists: ['notes', 'folders'] }, undefined],
+    ['restoreNotes', [['note-1', 'note-2']], 'restoreNotes', [['note-1', 'note-2']], { lists: ['notes', 'trash'], noteIds: ['note-2'] }, RESTORED, RESTORED],
   ])('tells every window of a HackMD %s once it is made', async (method, args, name, sent, change, answer, expected) => {
     for (const workspace of [null, 'team-a']) {
       vi.mocked(windowManager.sendToAllMainWindows).mockClear();
       const notice = await expectNotice(name.replace('*', workspace ? 'Team' : ''), answer, () => callProvider('hackmd', method, workspace, ...args), { workspace, ...change });
-      expect(notice).toEqual({ result: expected, sent: workspace ? [workspace, ...sent] : sent });
+      expect(notice).toEqual({ result: expected, sent: workspace && name.includes('*') ? [workspace, ...sent] : sent });
     }
   });
 
   it.each<[string, unknown[], string, unknown[], object, unknown, unknown?]>([
     ['moveNote', ['top'], 'update*Note', [{ parentFolderId: 'top' }], { note: { id: 'note-1' } }, { id: 'note-1' }, { kind: 'hackmd', document: { id: 'note-1' } }],
+    ['updateDetails', [{ tags: ['a'] }], 'update*Note', [{ tags: ['a'] }], { note: { id: 'note-1' } }, { id: 'note-1' }, { id: 'note-1' }],
     ['deleteNote', [], 'delete*Note', [], { lists: ['notes', 'trash'], noteIds: ['note-1'] }, undefined],
   ])('tells every window of a HackMD %s once it is made', async (method, args, name, sent, change, answer, expected) => {
     for (const workspace of [null, 'team-a']) {
@@ -971,77 +989,8 @@ describe('registerIpcHandlers', () => {
     register();
 
     await expect(callProvider('hackmd', 'deleteFolder', null, 'folder-1')).rejects.toThrow('Unable to reach HackMD.');
-    await ipcHandlers.get(ELECTRON_CHANNELS.hackmdRestoreNotes)?.({}, ['note-1'], null);
+    await callProvider('hackmd', 'restoreNotes', null, ['note-1']);
     expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
-  });
-
-  it('validates comment reads and resolutions before calling HackMD', () => {
-    register();
-    const list = ipcHandlers.get(ELECTRON_CHANNELS.hackmdListNoteComments);
-    const resolve = ipcHandlers.get(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved);
-    const commentId = '930d83f6-a454-4a54-9d7c-0535ab682112';
-
-    list?.({}, 'note-1', { page: 2 });
-    resolve?.({}, 'note-1', commentId, true);
-
-    expect(hackmdServiceMock.listNoteComments).toHaveBeenCalledWith('note-1', { page: 2 });
-    expect(hackmdServiceMock.setNoteCommentResolved).toHaveBeenCalledWith('note-1', commentId, true);
-    expect(() => list?.({}, 'note-1', { page: 0 })).toThrow();
-    expect(() => list?.({}, 'note-1', { limit: 5 })).toThrow();
-    expect(() => resolve?.({}, 'note-1', 'c-1/../x', true)).toThrow();
-    expect(() => resolve?.({}, 'note-1', commentId, 'yes')).toThrow();
-    expect(() => resolve?.({}, '', commentId, false)).toThrow();
-  });
-
-  it('validates version history reads before calling HackMD', () => {
-    register();
-    const list = ipcHandlers.get(ELECTRON_CHANNELS.hackmdListNoteVersions);
-    const read = ipcHandlers.get(ELECTRON_CHANNELS.hackmdGetNoteVersion);
-    const compare = ipcHandlers.get(ELECTRON_CHANNELS.hackmdCompareNoteVersions);
-
-    list?.({}, 'note-1', { namedOnly: true, page: 2, limit: 20 });
-    read?.({}, 'note-1', 'v-1');
-    compare?.({}, 'note-1', 'version:v-1', 'note_content');
-
-    expect(hackmdServiceMock.listNoteVersions).toHaveBeenCalledWith('note-1', { namedOnly: true, page: 2, limit: 20 });
-    expect(hackmdServiceMock.getNoteVersion).toHaveBeenCalledWith('note-1', 'v-1');
-    expect(hackmdServiceMock.compareNoteVersions).toHaveBeenCalledWith('note-1', 'version:v-1', 'note_content');
-    expect(() => list?.({}, 'note-1', { page: 0 })).toThrow();
-    expect(() => list?.({}, 'note-1', { limit: 500 })).toThrow();
-    expect(() => list?.({}, 'note-1', { sort: 'asc' })).toThrow();
-    expect(() => compare?.({}, 'note-1', 'version:v-1&target=x', 'note_content')).toThrow();
-    expect(() => compare?.({}, 'note-1', 'HEAD', 'note_content')).toThrow();
-    expect(() => read?.({}, 'note-1', '')).toThrow();
-  });
-
-  it('trims and bounds a new version name before calling HackMD', () => {
-    register();
-    const create = ipcHandlers.get(ELECTRON_CHANNELS.hackmdCreateNoteVersion);
-
-    create?.({}, 'note-1', { name: '  Before launch  ', description: ' Ready ' });
-
-    expect(hackmdServiceMock.createNoteVersion).toHaveBeenCalledWith('note-1', { name: 'Before launch', description: 'Ready' });
-    expect(() => create?.({}, 'note-1', { name: '   ' })).toThrow();
-    expect(() => create?.({}, 'note-1', { name: 'x'.repeat(81) })).toThrow();
-    expect(() => create?.({}, 'note-1', { name: 'ok', description: 'x'.repeat(501) })).toThrow();
-    expect(() => create?.({}, 'note-1', { name: 'ok', base: 'HEAD' })).toThrow();
-  });
-
-  it('accepts a version base when naming, and bounds a version edit', () => {
-    register();
-    const create = ipcHandlers.get(ELECTRON_CHANNELS.hackmdCreateNoteVersion);
-    const update = ipcHandlers.get(ELECTRON_CHANNELS.hackmdUpdateNoteVersion);
-
-    create?.({}, 'note-1', { name: 'Draft A', base: 'version:v-1' });
-    update?.({}, 'note-1', 'v-2', { name: ' Launch v2 ', description: '' });
-
-    expect(hackmdServiceMock.createNoteVersion).toHaveBeenCalledWith('note-1', { name: 'Draft A', base: 'version:v-1' });
-    expect(hackmdServiceMock.updateNoteVersion).toHaveBeenCalledWith('note-1', 'v-2', { name: 'Launch v2', description: '' });
-    expect(() => create?.({}, 'note-1', { name: 'x', base: 'version:v-1&x' })).toThrow();
-    expect(() => update?.({}, 'note-1', 'v/2', { name: 'x', description: '' })).toThrow();
-    expect(() => update?.({}, 'note-1', 'v-2', { name: '  ', description: '' })).toThrow();
-    expect(() => update?.({}, 'note-1', 'v-2', { name: 'x', description: 'x'.repeat(501) })).toThrow();
-    expect(() => update?.({}, 'note-1', 'v-2', { name: 'x' })).toThrow();
   });
 
   it('validates and forwards quick capture submissions', () => {

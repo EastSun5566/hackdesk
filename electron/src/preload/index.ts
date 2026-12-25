@@ -6,14 +6,12 @@ import type { PluginPermission } from '../../../src/core/plugin-manifest';
 import type { AgentProposalDecision, AgentRequestAck } from '../../../src/lib/agent-bridge';
 import type {
   ConfirmDialogOptions,
-  CreateNoteInput,
   ElectronSettingsUpdate,
   FatalRendererError,
   HackDeskCloseRequest,
   HackDeskCommandPaletteCommand,
   HackDeskElectronAPI,
-  HackmdChange,
-  HackmdRequestOptions,
+  RequestOptions,
   NewWindowInput,
   ThemeSurfaceInput,
   OpenTextFileInput,
@@ -21,14 +19,7 @@ import type {
   PresentationDeck,
   QuickCaptureSubmissionAck,
   SaveTextFileInput,
-  UpdateNoteInput,
-  UploadNoteImageInput,
-  NoteVersionRef,
-  NoteCommentsQuery,
-  NoteVersionsQuery,
-  CreateNoteVersionInput,
   ElectronSafeSettings,
-  UpdateNoteVersionInput,
   PopupMenuInput,
   WindowControlAction,
   WindowPresentationState,
@@ -48,7 +39,7 @@ import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
 import type { NoteBacklinksInput, NotePassagesInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
 import type { PluginProvider } from '../../../src/core/providers/features';
-import type { WorkspaceLists } from '../../../src/core/providers/note-provider';
+import type { WorkspaceChange, WorkspaceLists } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 
 /** Passes a request's streamed dictation events to `onEvent` until the request settles. */
@@ -94,64 +85,9 @@ const api: HackDeskElectronAPI = {
     importHackmdCliToken: () => ipcRenderer.invoke(ELECTRON_CHANNELS.settingsImportHackmdCliToken),
   },
   hackmd: {
-    cancelRequest: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdCancelRequest, requestId),
-    validateToken: (token: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdValidateToken, token, options),
-    getCurrentUser: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetCurrentUser, options),
-    listTeams: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeams, options),
-    listHistory: (limit?: number, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListHistory, limit, options),
-    getNote: (noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetNote, noteId, teamPath, options)
-    ),
-    getNoteIfChanged: (noteId: string, teamPath: string | null, etag: string, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, noteId, teamPath, etag, options)
-    ),
-    resolveNote: (ref: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdResolveNote, ref, options),
-    createNote: (input: CreateNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdCreateNote, input),
-    createTeamNote: (teamPath: string, input: CreateNoteInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdCreateTeamNote, teamPath, input)
-    ),
-    updateNote: (noteId: string, input: UpdateNoteInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateNote, noteId, input)
-    ),
-    updateTeamNote: (teamPath: string, noteId: string, input: UpdateNoteInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateTeamNote, teamPath, noteId, input)
-    ),
-    restoreNote: (noteId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdRestoreNote, noteId),
-    listTrash: (teamPath: string | null, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTrash, teamPath, options)
-    ),
-    restoreNotes: (noteIds: string[], teamPath: string | null) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdRestoreNotes, noteIds, teamPath),
-    onDidChange: (callback: (change: HackmdChange) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, change: HackmdChange) => callback(change);
-      ipcRenderer.on(ELECTRON_CHANNELS.hackmdDidChange, listener);
-      return () => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.hackmdDidChange, listener);
-      };
-    },
-    listNoteComments: (noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListNoteComments, noteId, query, options)
-    ),
-    setNoteCommentResolved: (noteId: string, commentId: string, resolved: boolean) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteId, commentId, resolved)
-    ),
-    uploadNoteImage: (noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUploadNoteImage, noteId, input, options)
-    ),
-    listNoteVersions: (noteId: string, query: NoteVersionsQuery, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListNoteVersions, noteId, query, options)
-    ),
-    getNoteVersion: (noteId: string, versionId: string, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetNoteVersion, noteId, versionId, options)
-    ),
-    createNoteVersion: (noteId: string, input: CreateNoteVersionInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdCreateNoteVersion, noteId, input)
-    ),
-    updateNoteVersion: (noteId: string, versionId: string, input: UpdateNoteVersionInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, noteId, versionId, input)
-    ),
-    compareNoteVersions: (noteId: string, base: NoteVersionRef, target: NoteVersionRef, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdCompareNoteVersions, noteId, base, target, options)
-    ),
+    validateToken: (token: string, options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdValidateToken, token, options),
+    getCurrentUser: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetCurrentUser, options),
+    listTeams: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeams, options),
   },
   ai: {
     listProviders: () => ipcRenderer.invoke(ELECTRON_CHANNELS.aiListProviders),
@@ -280,12 +216,12 @@ const api: HackDeskElectronAPI = {
     },
   },
   providers: {
-    listNotes: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listNotes', workspace, options),
-    listFolders: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listFolders', workspace, options),
-    call: (scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, scheme, method, ...args) as never,
+    call: (scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, { scheme, method, args }) as never,
+    callWithId: (requestId, scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, { scheme, method, args }, { requestId }) as never,
+    cancelRequest: (requestId) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCancelRequest, requestId),
     onDidChange: (callback) => {
-      const listener = (_event: Electron.IpcRendererEvent, scheme: string, lists?: WorkspaceLists) => {
-        callback(scheme, lists);
+      const listener = (_event: Electron.IpcRendererEvent, scheme: string, change?: WorkspaceLists | WorkspaceChange) => {
+        callback(scheme, change);
       };
       ipcRenderer.on(ELECTRON_CHANNELS.providersDidChange, listener);
       return () => {

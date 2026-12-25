@@ -533,14 +533,6 @@ describe('hackmd-service request mapping', () => {
     await expect(service.updateNote('note-1', { content: 'Saved' })).resolves.toMatchObject({ content: 'Saved', etag: 'W/"3"' });
   });
 
-  it('restores a personal note from the trash', async () => {
-    const { calls, service } = createService([textResponse('', { status: 204 })]);
-
-    await service.restoreNote('note/1');
-    expect(calls[0].url).toBe('https://api.test/v1/trash/note%2F1/restore');
-    expect(calls[0].init.method).toBe('PUT');
-  });
-
   it('lists the trash newest first with seconds and nullable removal dates', async () => {
     const { calls, service } = createService([jsonResponse([
       { id: 'old', title: 'Old', tags: ['a', 1], deletedAt: 1_760_000_000, ownerId: 'u', teamId: null, shortId: 's1', publishType: 'edit', permanentDeletedAt: 1_762_592_000 },

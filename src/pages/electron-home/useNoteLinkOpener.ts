@@ -77,10 +77,10 @@ export async function openNoteLink({ target, kind = 'url', document, openNoteTar
     return note;
   }
 
-  if (hackmd && api?.hackmd.resolveNote) {
+  if (hackmd && api) {
     try {
-      const { teamPath, ...found } = await api.hackmd.resolveNote(target);
-      const note = { ...found, provider: 'hackmd', workspace: teamPath, lastOpenedAtMillis: Date.now() };
+      const { note: { id: noteId, ...place }, ...found } = await api.providers.call('hackmd', 'resolveLink', target);
+      const note = { ...place, ...found, noteId, lastOpenedAtMillis: Date.now() };
       openNoteTarget(note);
       return note;
     } catch {

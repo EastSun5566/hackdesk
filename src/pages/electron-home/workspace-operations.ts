@@ -1,25 +1,24 @@
 import { toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
 import type { SaveTarget } from '@/core/documents/save-notes';
-import { getWorkspaceProvider } from '@/core/providers/features';
+import { getFeatures, getWorkspaceProvider, noteHas } from '@/core/providers/features';
+import type { NewNote, NoteDetailsUpdate } from '@/core/providers/note-provider';
 import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
+import { callCancellable } from '@/lib/cancellable-requests';
 import type {
-  CreateNoteInput,
   DocumentSummary,
   HackDeskElectronAPI,
   NoteSummary,
-  UpdateNoteInput,
   UploadNoteImageInput,
   UploadNoteImageResult,
 } from '@/lib/electron-api';
-import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 
+import { readNote } from './read-note';
 import type { WorkspaceScope } from './types';
 
 /**
- * What each workspace operation sends to the backend that stores it: a HackMD workspace (My Workspace or a team),
- * or a provider. Folders, moves and deletes of every workspace go through a provider.
+ * What each workspace operation asks of the provider that keeps its notes. Folders, moves and deletes are asked for directly.
  *
  * Creating a note follows the workspace on screen. Operations on one note (its details, uploads)
  * follow where that note lives, whatever is on screen.
@@ -37,72 +36,48 @@ export type NoteOperations = {
   /** Deleted notes can come back from HackMD's trash. Only personal notes can; teams have no restore. */
   readonly restoresFromTrash: boolean;
   /** Changes a note's title, tags or sharing. The main process saves its text (`save-notes.ts`). */
-  updateNote(note: NoteSummary, payload: Omit<UpdateNoteInput, 'content'>): Promise<DocumentSummary>;
+  updateNote(note: NoteSummary, details: NoteDetailsUpdate): Promise<DocumentSummary>;
   uploadImage(note: NoteSummary, input: UploadNoteImageInput, signal?: AbortSignal): Promise<UploadNoteImageResult>;
 };
 
-export type NewNoteInput = Omit<CreateNoteInput, 'parentFolderId'> & { parentFolderId?: string | null };
+export type NewNoteInput = NewNote & { parentFolderId?: string | null };
 
 type Backend = Omit<WorkspaceOperations, 'importNote' | 'saveTemplate'>;
 
-/** A HackMD workspace: a team's when `teamPath` is set, otherwise My Workspace. */
-function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string | null): Backend & NoteOperations {
-  const createNote = (input: CreateNoteInput) => (teamPath ? hackmd.createTeamNote(teamPath, input) : hackmd.createNote(input));
-  const updateNote = (noteId: string, input: UpdateNoteInput) => (
-    teamPath ? hackmd.updateTeamNote(teamPath, noteId, input) : hackmd.updateNote(noteId, input)
+/** What a provider does. `getWorkspace` says where new notes go. */
+function getBackend(api: HackDeskElectronAPI, provider: string, getWorkspace: () => string | null): Backend & Omit<NoteOperations, 'restoresFromTrash'> {
+  // The others' notes have a title and text, and nothing else to copy or change.
+  const hasDetails = getFeatures(provider).includes('noteSettings');
+  const create = async (workspace: string | null, folder: string | null | undefined, input: NewNote) => (
+    (await api.providers.call(provider, 'create', { workspace, folder: folder || null }, input)).saved.document
   );
   return {
-    restoresFromTrash: !teamPath,
-    createNote({ parentFolderId, ...input }) {
-      return createNote({ ...input, ...(parentFolderId ? { parentFolderId } : {}) });
-    },
+    createNote: async ({ parentFolderId, ...input }) => create(getWorkspace(), parentFolderId, input),
     async duplicateNote(note) {
-      const result = await hackmd.getNote(note.id, note.workspace);
-      if (result.source === 'error') throw new Error(result.error);
-      const source = result.data;
-      const parentFolderId = source.folderPaths.at(-1)?.id;
-      return createNote({
-        title: `Copy of ${source.title.trim() || 'Untitled'}`,
-        content: source.content,
-        description: source.description,
-        tags: source.tags,
-        readPermission: source.readPermission,
-        writePermission: source.writePermission,
-        ...(parentFolderId ? { parentFolderId } : {}),
+      const read = await readNote(api, note);
+      if (read.source === 'error') throw new Error(read.error);
+      const { title, content, description, tags, readPermission, writePermission } = read.data;
+      // Beside the note, which can be in another folder of a set than the one that is open.
+      const workspace = (note as Partial<LocalNoteListSummary>).localVaultId ?? getWorkspace();
+      // A provider without details doesn't say here where the note is.
+      const { folderPaths } = hasDetails ? read.data : note;
+      return create(workspace, folderPaths.at(-1)?.id, {
+        title: `Copy of ${title.trim() || 'Untitled'}`,
+        content: content ?? '',
+        ...(hasDetails ? { description, tags, readPermission, writePermission } : {}),
       });
     },
-    updateNote(note, payload) {
-      return updateNote(note.id, payload);
-    },
-    uploadImage(note, input, signal) {
-      return runHackmdRequest(hackmd, signal, hackmd.uploadNoteImage, [note.id, input]);
-    },
-  };
-}
-
-/** The Local Vault and plugins, whose notes have a title and text, and nothing else to copy or change. */
-function providerBackend(api: HackDeskElectronAPI, provider: string, getWorkspace: () => string | null): Backend & NoteOperations {
-  const create = async (workspace: string | null, folder: string | null | undefined, { title, content }: { title: string; content: string }) => (
-    (await api.providers.call(provider, 'create', { workspace, folder: folder || null }, { title, content })).saved.document
-  );
-  return {
-    restoresFromTrash: false,
-    createNote: async ({ title = 'Untitled', content = '', parentFolderId }) => create(getWorkspace(), parentFolderId, { title, content }),
-    async duplicateNote(note) {
-      const { title, content } = await api.providers.call(provider, 'read', toNoteIdentity(note));
-      // Beside the note, which can be in another folder of a set than the one that is open.
-      const workspace = (note as Partial<LocalNoteListSummary>).localVaultId ?? note.workspace;
-      return create(workspace, note.folderPaths.at(-1)?.id, { title: `Copy of ${title.trim() || 'Untitled'}`, content });
-    },
-    async updateNote(note, { title }) {
-      if (title === undefined || title === note.title) return note as DocumentSummary;
+    async updateNote(note, details) {
       const identity = toNoteIdentity(note);
+      if (hasDetails) return api.providers.call(provider, 'updateDetails', identity, details);
+      const { title } = details;
+      if (title === undefined || title === note.title) return note as DocumentSummary;
       const base = await api.providers.call(provider, 'read', identity);
       const written = await api.providers.call(provider, 'write', identity, { title, content: base.content, base });
       if ('changed' in written) throw new Error(REMOTE_NOTE_CHANGED_MESSAGE);
       return written.saved.document;
     },
-    uploadImage: (note, image) => api.providers.call(provider, 'addImage', toNoteIdentity(note), image),
+    uploadImage: (note, image, signal) => callCancellable(api, signal, provider, 'addImage', toNoteIdentity(note), image),
   };
 }
 
@@ -137,9 +112,7 @@ export function getWorkspaceOperations(
   scope: WorkspaceScope,
   localVaultId: string | null,
 ): WorkspaceOperations {
-  const backend = scope.type === 'local' || scope.type === 'plugin'
-    ? providerBackend(api, getWorkspaceProvider(scope), () => getWorkspacePlace(scope, localVaultId).workspace)
-    : hackmdBackend(api.hackmd, scope.type === 'team' ? scope.teamPath : null);
+  const backend = getBackend(api, getWorkspaceProvider(scope), () => getWorkspacePlace(scope, localVaultId).workspace);
   return withComposedOperations(backend, () => {
     const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
     return api.providers.call(provider, 'createFolder', workspace, { name: TEMPLATES_FOLDER_NAME, parent: null });
@@ -159,10 +132,13 @@ export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string |
   return { ...getWorkspacePlace(scope, localVaultId), folder: parentFolderId || null };
 }
 
-/** The backend a note lives in: its HackMD workspace, or its provider. */
+/** What the provider a note lives in does. */
 export function getNoteOperations(
   api: HackDeskElectronAPI,
   note: Pick<NoteIdentity, 'provider' | 'workspace'>,
 ): NoteOperations {
-  return note.provider === 'hackmd' ? hackmdBackend(api.hackmd, note.workspace) : providerBackend(api, note.provider, () => note.workspace);
+  return {
+    ...getBackend(api, note.provider, () => note.workspace),
+    restoresFromTrash: noteHas(note, 'trash') && note.workspace === null,
+  };
 }

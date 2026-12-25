@@ -27,14 +27,7 @@ import {
 } from '@/lib/note-errors';
 
 import type { WorkspaceScope } from './types';
-import { getRestoredIds, getTrashErrorMessage, trashTeamPathForScope, useRestoreNotes, useTrashList } from './useTrash';
-
-const FAILURE_MESSAGES: Record<RestoreTrashFailureReason, string> = {
-  NOT_FOUND: 'Already removed or restored.',
-  PERMISSION_DENIED: 'You can’t restore this note.',
-  INTERNAL_ERROR: 'HackMD couldn’t restore it. Try again.',
-  UNKNOWN: 'HackMD didn’t restore it. Try again.',
-};
+import { getRestoredIds, getTrashErrorMessage, RESTORE_FAILURE_MESSAGES, trashTeamPathForScope, useRestoreNotes, useTrashList } from './useTrash';
 
 export type TrashNavigatorViewProps = {
   open: boolean;
@@ -108,7 +101,7 @@ function TrashRow({
   // One line like the tree: the title, with the deleted date as quiet trailing meta. A failed
   // restore adds a second line saying why.
   const subtitle = failure
-    ? <span id={failureId} className="text-destructive-default">{FAILURE_MESSAGES[failure]}</span>
+    ? <span id={failureId} className="text-destructive-default">{RESTORE_FAILURE_MESSAGES[failure]}</span>
     : undefined;
 
   const entity = (
@@ -260,7 +253,7 @@ export function TrashNavigatorList({
 
   const openRestoredNote = useCallback(async (noteId: string) => {
     try {
-      const value = await getHackDeskAPI()?.hackmd.getNote(noteId, null);
+      const value = await getHackDeskAPI()?.providers.call('hackmd', 'readDocument', { provider: 'hackmd', workspace: null, id: noteId });
       if (!value?.data) throw new Error(value?.source === 'error' ? value.error : 'Could not open the note.');
       onOpenNote(value.data);
       leaveTrash();

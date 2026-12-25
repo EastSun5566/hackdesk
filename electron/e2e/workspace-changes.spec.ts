@@ -95,7 +95,7 @@ test('a change shows at once, and asks HackMD only for what it changed', async (
     await page.keyboard.press('Enter');
   }, [...folders, 'PATCH /folders/home'], ['2 House', '3 Beta', '2 Work', '3 Alpha']);
   await check(() => remove(page, 'Beta'), ['DELETE /notes/note-beta', notes, 'GET /notes/note-beta'], ['2 House', '2 Work', '3 Alpha']);
-  await check(() => page.getByRole('button', { name: 'Undo' }).click(), [notes, 'PUT /trash/note-beta/restore'], ['2 House', '3 Beta', '2 Work', '3 Alpha']);
+  await check(() => page.getByRole('button', { name: 'Undo' }).click(), [notes, 'PUT /trash/batch-restore'], ['2 House', '3 Beta', '2 Work', '3 Alpha']);
   await check(async () => {
     await choose(page, 'Work', 'New Folder Inside');
     await page.getByRole('dialog').getByRole('textbox', { name: /name/i }).first().fill('Inner');

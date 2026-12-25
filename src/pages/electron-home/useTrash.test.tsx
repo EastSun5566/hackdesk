@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RestoreTrashResult } from '@/lib/electron-api';
+import { callFakeHackmd } from '@/test/fake-hackmd';
 
 import { trashListQueryKey, useRestoreNotes, useTrashList } from './useTrash';
 import type { WorkspaceScope } from './types';
@@ -17,11 +18,12 @@ function succeed(noteIds: string[]): RestoreTrashResult {
 }
 
 function renderRestore(restoreNotes: (noteIds: string[]) => Promise<RestoreTrashResult>) {
-  window.hackdeskAPI = { hackmd: { restoreNotes: vi.fn(restoreNotes) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+  const asked = vi.fn(restoreNotes);
+  window.hackdeskAPI = { providers: { call: callFakeHackmd({ restoreNotes: asked }) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
   const queryClient = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
   const { result } = renderHook(() => useRestoreNotes(personalScope), { wrapper });
-  return { result, restoreNotes: window.hackdeskAPI.hackmd.restoreNotes };
+  return { result, restoreNotes: asked };
 }
 
 describe('useTrashList', () => {
@@ -31,7 +33,7 @@ describe('useTrashList', () => {
 
   it('keeps personal and team trash in separate query keys', () => {
     window.hackdeskAPI = {
-      hackmd: { listTrash: vi.fn(async () => []) },
+      providers: { call: callFakeHackmd({ listTrash: async () => [] }) },
     } as unknown as NonNullable<typeof window.hackdeskAPI>;
     const queryClient = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -66,7 +68,7 @@ describe('useRestoreNotes', () => {
       outcome = await result.current.mutateAsync(ids);
     });
 
-    expect(vi.mocked(restoreNotes).mock.calls.map(([noteIds]) => noteIds.length)).toEqual([100, 100, 5]);
+    expect(restoreNotes.mock.calls.map(([noteIds]) => noteIds.length)).toEqual([100, 100, 5]);
     expect(Object.keys(outcome!)).toHaveLength(205);
   });
 

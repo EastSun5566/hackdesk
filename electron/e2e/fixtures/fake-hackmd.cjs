@@ -327,10 +327,6 @@ async function handle(input, init) {
     return new Response(null, { status: 204 });
   }
 
-  const restoreMatch = /^\/trash\/([^/]+)\/restore$/.exec(path);
-  if (method === 'PUT' && restoreMatch) {
-    return restore(decodeURIComponent(restoreMatch[1])) ? new Response(null, { status: 204 }) : error(404, 'Note not found in trash');
-  }
   if (method === 'PUT' && path === '/trash/batch-restore') {
     const outcomes = body.noteIds.map(id => [id, restore(id) ? { status: 'success' } : { status: 'failure', reason: 'NOT_FOUND' }]);
     return json(Object.fromEntries(outcomes), { status: outcomes.every(([, { status }]) => status === 'success') ? 200 : 207 });

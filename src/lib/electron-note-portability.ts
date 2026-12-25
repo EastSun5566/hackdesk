@@ -1,5 +1,4 @@
 import type {
-  CreateNoteInput,
   OpenTextFileResult,
 } from './electron-api';
 
@@ -53,7 +52,7 @@ export function extractMarkdownTitle(content: string, fileName: string) {
     : getFallbackTitleFromFileName(fileName);
 }
 
-export function buildMarkdownImportInput(file: OpenTextFileResult, parentFolderId?: string): CreateNoteInput {
+export function buildMarkdownImportInput(file: OpenTextFileResult, parentFolderId?: string) {
   return {
     title: extractMarkdownTitle(file.content, file.fileName),
     content: file.content,

@@ -7,7 +7,6 @@ import { getLocalRevision, type LocalDocumentSummary } from '@/core/providers/va
 
 import type {
   CreateFolderInput,
-  CreateNoteInput,
   DocumentSummary,
   HackDeskElectronAPI,
   NoteSummary,
@@ -28,11 +27,12 @@ import {
 } from './repository';
 import { noteVersionsKeys } from './useNoteVersions';
 import { noteCommentsKeys } from './useNoteComments';
+import { RESTORE_FAILURE_MESSAGES } from './useTrash';
 import type { NoteDocumentDraft } from './note-workspace';
 import { draftSyncKey, noteSyncKey, type SyncActivityEvent, type SyncKey } from './note-sync-activity';
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { createQuickNoteContent } from './ui';
-import { getNewNoteTarget, getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, getWorkspacePlace } from './workspace-operations';
+import { getNewNoteTarget, getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, getWorkspacePlace, type NewNoteInput } from './workspace-operations';
 import { keepMove, type NoteMove } from './pending-moves';
 import { toSavedInWorkspace } from './useUnsavedNotes';
 
@@ -224,9 +224,9 @@ export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope |
     (current) => repositoryDocumentValue(current, savedNote as DocumentSummary),
   );
   // HackMD may save a version with each write. Refresh only version views that are open.
-  void queryClient.invalidateQueries({ queryKey: noteVersionsKeys.all(note.id), refetchType: 'active' });
+  void queryClient.invalidateQueries({ queryKey: noteVersionsKeys.all(note), refetchType: 'active' });
   // A write can move comment anchors too.
-  void queryClient.invalidateQueries({ queryKey: noteCommentsKeys.all(note.id), refetchType: 'active' });
+  void queryClient.invalidateQueries({ queryKey: noteCommentsKeys.all(note), refetchType: 'active' });
 }
 
 function removeNoteFromRepositoryValue(
@@ -450,7 +450,7 @@ export function useElectronNoteMutations({
   });
 
   const importMarkdownNoteMutation = useWorkspaceMutation(scope, 'import-note', {
-    mutationFn: (input: CreateNoteInput) => workspaceOperations().importNote(input),
+    mutationFn: (input: NewNoteInput) => workspaceOperations().importNote(input),
     onSuccess: (createdNote) => {
       if (!isToldLists) {
         seedWorkspaceNote(createdNote);
@@ -528,7 +528,8 @@ export function useElectronNoteMutations({
 
   const restoreNoteMutation = useWorkspaceMutation(scope, 'restore-note', {
     mutationFn: async (note: DocumentSummary) => {
-      await requireApi().hackmd.restoreNote(note.id);
+      const { [note.id]: outcome } = await requireApi().providers.call(note.provider, 'restoreNotes', note.workspace, [note.id]);
+      if (outcome.status === 'failure') throw new Error(RESTORE_FAILURE_MESSAGES[outcome.reason]);
       return note;
     },
     onSuccess: (note) => {

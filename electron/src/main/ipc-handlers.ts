@@ -5,26 +5,17 @@ import { basename, join } from 'node:path';
 
 import type {
   ConfirmDialogOptions,
-  CreateNoteInput,
   OpenTextFileInput,
   PresentationDeck,
   QuickCaptureSubmissionAck,
   SaveTextFileInput,
-  UpdateNoteInput,
   FatalRendererError,
   ThemeSurfaceInput,
-  UploadNoteImageInput,
-  NoteVersionRef,
-  NoteCommentsQuery,
-  NoteVersionsQuery,
-  CreateNoteVersionInput,
-  UpdateNoteVersionInput,
-  HackmdChange,
-  HackmdRequestOptions,
+  RequestOptions,
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import { createHackmdProvider } from '../../../src/core/providers/hackmd-provider';
-import { callProvider, requireProvider, type NoteProviders, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
+import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceChange, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import type { DictationEvent } from '../../../src/lib/dictation';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -49,7 +40,6 @@ import {
   listTeamFolders,
   listTeamNotes,
   listTeams,
-  restoreNote,
   listTrash,
   restoreNotes,
   listNoteComments,
@@ -115,9 +105,7 @@ import {
   notePassagesInputSchema,
   noteBacklinksInputSchema,
   resolveNoteLinkInputSchema,
-  hackmdNoteRefSchema,
   confirmDialogOptionsSchema,
-  createNoteInputSchema,
   fatalRendererErrorSchema,
   localVaultVaultIdInputSchema,
   localVaultWorkspaceInputSchema,
@@ -132,7 +120,6 @@ import {
   pluginPermissionsSchema,
   presentationDeckSchema,
   providerCallSchema,
-  providerListSchema,
   quickCaptureContentSchema,
   quickCapturePinnedSchema,
   quickCaptureSubmissionAckSchema,
@@ -144,30 +131,21 @@ import {
   themeSurfaceInputSchema,
   windowControlSchema,
   windowTranslucencySchema,
-  updateNoteInputSchema,
-  uploadNoteImageInputSchema,
-  noteVersionRefSchema,
-  createNoteVersionInputSchema,
-  updateNoteVersionInputSchema,
-  noteVersionIdSchema,
-  restoreNotesInputSchema,
-  noteCommentsQuerySchema,
-  noteCommentIdSchema,
-  noteVersionsQuerySchema,
   newWindowInputSchema,
-  hackmdRequestOptionsSchema,
+  requestOptionsSchema,
   unsavedNotesRequestSchema,
   saveRequestSchema,
   validateIpcInput,
   validateBoolean,
   validateNonEmptyString,
-  listTrashTeamPathSchema,
-  validateOptionalNumber,
   validateString,
 } from './ipc-validation';
 
 /** What a window asks of a provider that changes nothing. */
-const READING_METHODS = new Set<WorkspaceMethod>(['list', 'read', 'revealNote', 'revealFolder']);
+const READING_METHODS = new Set<WorkspaceMethod>([
+  'list', 'listNotes', 'listFolders', 'read', 'readDocument', 'resolveLink', 'listHistory', 'listTrash', 'listVersions', 'getVersion', 'compareVersions',
+  'listComments', 'revealNote', 'revealFolder',
+]);
 
 export function registerIpcHandlers(
   windowManager: Pick<WindowManager,
@@ -201,17 +179,17 @@ export function registerIpcHandlers(
   const requests = createHackmdRequests();
   const runRequest = <const A extends unknown[], T>(
     event: IpcMainInvokeEvent,
-    options: HackmdRequestOptions | undefined,
+    options: RequestOptions | undefined,
     method: (...args: NoInfer<[...A, AbortSignal?]>) => Promise<T>,
     args: A,
   ) => {
-    const metadata = validateIpcInput('hackmd:request', hackmdRequestOptionsSchema, options);
+    const metadata = validateIpcInput('request', requestOptionsSchema, options);
     if (metadata) return requests.run(event.sender, metadata.requestId, signal => method(...args, signal));
     const parameters: [...A, AbortSignal?] = [...args];
     return method(...parameters);
   };
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCancelRequest, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.hackmdCancelRequest, hackmdRequestOptionsSchema, { requestId })!;
+  ipcMain.handle(ELECTRON_CHANNELS.providersCancelRequest, (event, requestId) => {
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.providersCancelRequest, requestOptionsSchema, { requestId })!;
     requests.cancel(event.sender, metadata.requestId);
   });
   const ai = createAiService({
@@ -243,7 +221,7 @@ export function registerIpcHandlers(
     }));
   });
   ipcMain.handle(ELECTRON_CHANNELS.aiCancelTurn, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.aiCancelTurn, hackmdRequestOptionsSchema, { requestId })!;
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.aiCancelTurn, requestOptionsSchema, { requestId })!;
     aiTurns.cancel(event.sender, metadata.requestId);
   });
   const dictation = createDictationService(() => locateSpeechHelper(app));
@@ -267,11 +245,11 @@ export function registerIpcHandlers(
     ));
   });
   ipcMain.handle(ELECTRON_CHANNELS.dictationStop, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationStop, hackmdRequestOptionsSchema, { requestId })!;
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationStop, requestOptionsSchema, { requestId })!;
     if (dictationRequests.owns(event.sender, metadata.requestId)) dictation.stop(metadata.requestId);
   });
   ipcMain.handle(ELECTRON_CHANNELS.dictationCancel, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationCancel, hackmdRequestOptionsSchema, { requestId })!;
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationCancel, requestOptionsSchema, { requestId })!;
     dictationRequests.cancel(event.sender, metadata.requestId);
   });
   const { vault } = options.builtInPlugins;
@@ -376,10 +354,6 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexBacklinks, (_event, input) => (
     noteIndex.backlinks(validateIpcInput(ELECTRON_CHANNELS.noteIndexBacklinks, noteBacklinksInputSchema, input))
   ));
-  // One HackMD API call; the renderer asks only when the user opens a link nothing local resolves.
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdResolveNote, (event, ref: unknown, options?: HackmdRequestOptions) => (
-    runRequest(event, options, resolveNote, [validateIpcInput(ELECTRON_CHANNELS.hackmdResolveNote, hackmdNoteRefSchema, ref)])
-  ));
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexClear, () => {
     // The in-memory fallback goes too, so nothing cached survives the request.
     clearHackmdCache();
@@ -397,17 +371,6 @@ export function registerIpcHandlers(
     if (reason === 'save') setImmediate(tellOfVaultChange, lists);
   };
   options.builtInPlugins.onDidChange((_scheme, lists) => onVaultLists(lists, 'change'));
-
-  /**
-   * Tells every window of a change on HackMD once it is made. A failed one tells no one: without a
-   * connection, reading again would only empty the lists.
-   */
-  const tellOfChange = async <T>(request: Promise<T>, change: HackmdChange | ((result: T) => HackmdChange | null)) => {
-    const result = await request;
-    const made = typeof change === 'function' ? change(result) : change;
-    if (made) windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.hackmdDidChange, made);
-    return result;
-  };
 
   ipcMain.handle(ELECTRON_CHANNELS.settingsGet, () => getSafeSettings());
   ipcMain.handle(ELECTRON_CHANNELS.settingsUpdate, async (_event, settings) => {
@@ -509,126 +472,11 @@ export function registerIpcHandlers(
     options.onSettingsUpdated?.(settings);
     return settings;
   });
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdValidateToken, (event, token: string, options?: HackmdRequestOptions) => (
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdValidateToken, (event, token: string, options?: RequestOptions) => (
     runRequest(event, options, validateToken, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdValidateToken, token)])
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetCurrentUser, (event, options?: HackmdRequestOptions) => runRequest(event, options, getCurrentUser, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeams, (event, options?: HackmdRequestOptions) => runRequest(event, options, listTeams, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListHistory, (event, limit?: number, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listHistory, [validateOptionalNumber(ELECTRON_CHANNELS.hackmdListHistory, limit)])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNote, (event, noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getNote, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNote, noteId),
-      teamPath == null ? teamPath : validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNote, teamPath),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, (event, noteId: string, teamPath: string | null, etag: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getNoteIfChanged, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, noteId),
-      teamPath == null ? null : validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, teamPath),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, etag),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateNote, (_event, input: CreateNoteInput) => (
-    tellOfChange(createNote(validateIpcInput(ELECTRON_CHANNELS.hackmdCreateNote, createNoteInputSchema, input)), (note) => ({ workspace: null, note }))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateTeamNote, (_event, teamPath: string, input: CreateNoteInput) => (
-    tellOfChange(
-      createTeamNote(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateTeamNote, teamPath),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdCreateTeamNote, createNoteInputSchema, input),
-      ),
-      (note) => ({ workspace: teamPath, note }),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateNote, (_event, noteId: string, input: UpdateNoteInput) => (
-    tellOfChange(
-      updateNote(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateNote, noteId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNote, updateNoteInputSchema, input),
-      ),
-      (note) => ({ workspace: null, note }),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateTeamNote, (_event, teamPath: string, noteId: string, input: UpdateNoteInput) => (
-    tellOfChange(
-      updateTeamNote(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, teamPath),
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, noteId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamNote, updateNoteInputSchema, input),
-      ),
-      (note) => ({ workspace: teamPath, note }),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNote, (_event, noteId: string) => (
-    tellOfChange(restoreNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdRestoreNote, noteId)), { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] })
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTrash, (event, teamPath: string | null, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listTrash, [
-      validateIpcInput(ELECTRON_CHANNELS.hackmdListTrash, listTrashTeamPathSchema, teamPath),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNotes, (_event, noteIds: string[], teamPath: string | null) => (
-    tellOfChange(restoreNotes(validateIpcInput(ELECTRON_CHANNELS.hackmdRestoreNotes, restoreNotesInputSchema, noteIds)), (result) => {
-      const restored = Object.keys(result).filter((noteId) => result[noteId].status === 'success');
-      return restored.length > 0 ? { workspace: teamPath ?? null, lists: ['notes', 'trash'], noteIds: restored } : null;
-    })
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListNoteComments, (event, noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listNoteComments, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdListNoteComments, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdListNoteComments, noteCommentsQuerySchema, query),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, (_event, noteId: string, commentId: string, resolved: boolean) => (
-    setNoteCommentResolved(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteCommentIdSchema, commentId),
-      validateBoolean(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, resolved),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUploadNoteImage, (event, noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => (
-    runRequest(event, options, uploadNoteImage, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUploadNoteImage, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUploadNoteImage, uploadNoteImageInputSchema, input),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListNoteVersions, (event, noteId: string, query: NoteVersionsQuery, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listNoteVersions, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdListNoteVersions, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdListNoteVersions, noteVersionsQuerySchema, query),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNoteVersion, (event, noteId: string, versionId: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getNoteVersion, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteVersion, noteId),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteVersion, versionId),
-    ])
-  ));
-  ipcMain.handle(
-    ELECTRON_CHANNELS.hackmdCompareNoteVersions,
-    (event, noteId: string, base: NoteVersionRef, target: NoteVersionRef, options?: HackmdRequestOptions) => (
-      runRequest(event, options, compareNoteVersions, [
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdCompareNoteVersions, noteId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdCompareNoteVersions, noteVersionRefSchema, base) as NoteVersionRef,
-        validateIpcInput(ELECTRON_CHANNELS.hackmdCompareNoteVersions, noteVersionRefSchema, target) as NoteVersionRef,
-      ])
-    ),
-  );
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, (_event, noteId: string, versionId: string, input: UpdateNoteVersionInput) => (
-    updateNoteVersion(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, noteVersionIdSchema, versionId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, updateNoteVersionInputSchema, input),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateNoteVersion, (_event, noteId: string, input: CreateNoteVersionInput) => (
-    createNoteVersion(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateNoteVersion, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdCreateNoteVersion, createNoteVersionInputSchema, input) as CreateNoteVersionInput,
-    )
-  ));
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetCurrentUser, (event, options?: RequestOptions) => runRequest(event, options, getCurrentUser, []));
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeams, (event, options?: RequestOptions) => runRequest(event, options, listTeams, []));
   ipcMain.handle(ELECTRON_CHANNELS.shellOpenExternal, (_event, url: string) => (
     openExternalUrl(validateNonEmptyString(ELECTRON_CHANNELS.shellOpenExternal, url))
   ));
@@ -767,53 +615,44 @@ export function registerIpcHandlers(
     return { confirmed: result.response === 0 };
   });
 
+  const tellOfHackmdChange = (change: WorkspaceChange) => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'hackmd', change);
   const builtInProviders: NoteProviders = new Map([
     ['hackmd', createHackmdProvider({
       listNotes: (teamPath, signal) => (teamPath ? listTeamNotes(teamPath, signal) : listNotes(signal)),
       listFolders: (teamPath, signal) => (teamPath ? listTeamFolders(teamPath, signal) : listFolders(signal)),
-      read: ({ id, workspace: teamPath }) => getNote(id, teamPath),
+      read: ({ id, workspace: teamPath }, signal) => getNote(id, teamPath, signal),
       readIfChanged: ({ id, workspace: teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
-      write: ({ id, workspace: teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
+      update: ({ id, workspace: teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
       create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
-      move: ({ id, workspace: teamPath }, parentFolderId) => tellOfChange(
-        teamPath ? updateTeamNote(teamPath, id, { parentFolderId }) : updateNote(id, { parentFolderId }),
-        (note) => ({ workspace: teamPath, note }),
-      ),
-      remove: ({ id, workspace: teamPath }) => tellOfChange(
-        teamPath ? deleteTeamNote(teamPath, id) : deleteNote(id),
-        { workspace: teamPath, lists: ['notes', 'trash'], noteIds: [id] },
-      ),
-      createFolder: (teamPath, input) => tellOfChange(
-        teamPath ? createTeamFolder(teamPath, input) : createFolder(input),
-        { workspace: teamPath, lists: ['folders'] },
-      ),
-      updateFolder: (teamPath, id, input) => tellOfChange(
-        teamPath ? updateTeamFolder(teamPath, id, input) : updateFolder(id, input),
-        { workspace: teamPath, lists: ['folders'] },
-      ),
-      // Its notes move out of it.
-      removeFolder: (teamPath, id) => tellOfChange(
-        teamPath ? deleteTeamFolder(teamPath, id) : deleteFolder(id),
-        { workspace: teamPath, lists: ['notes', 'folders'] },
-      ),
+      remove: ({ id, workspace: teamPath }) => (teamPath ? deleteTeamNote(teamPath, id) : deleteNote(id)),
+      restore: restoreNotes,
+      async resolveLink(link, signal) {
+        const { noteId, teamPath, ...found } = await resolveNote(link, signal);
+        return { ...found, note: { provider: 'hackmd', workspace: teamPath, id: noteId } };
+      },
+      createFolder: (teamPath, input) => (teamPath ? createTeamFolder(teamPath, input) : createFolder(input)),
+      updateFolder: (teamPath, id, input) => (teamPath ? updateTeamFolder(teamPath, id, input) : updateFolder(id, input)),
+      removeFolder: (teamPath, id) => (teamPath ? deleteTeamFolder(teamPath, id) : deleteFolder(id)),
       readFolderOrder: (teamPath, signal) => (teamPath ? getTeamFolderOrder(teamPath, signal) : getFolderOrder(signal)),
-      writeFolderOrder: (teamPath, order) => tellOfChange(
-        teamPath ? updateTeamFolderOrder(teamPath, order) : updateFolderOrder(order),
-        { workspace: teamPath, lists: ['folders'] },
-      ),
-    })],
+      writeFolderOrder: (teamPath, order) => (teamPath ? updateTeamFolderOrder(teamPath, order) : updateFolderOrder(order)),
+      listHistory,
+      listTrash,
+      listVersions: ({ id }, query, signal) => listNoteVersions(id, query, signal),
+      getVersion: ({ id }, version, signal) => getNoteVersion(id, version, signal),
+      compareVersions: ({ id }, base, target, signal) => compareNoteVersions(id, base, target, signal),
+      createVersion: ({ id }, input) => createNoteVersion(id, input),
+      updateVersion: ({ id }, version, input) => updateNoteVersion(id, version, input),
+      listComments: ({ id }, query, signal) => listNoteComments(id, query, signal),
+      setCommentResolved: ({ id }, comment, resolved) => setNoteCommentResolved(id, comment, resolved),
+      addImage: ({ id }, image, signal) => uploadNoteImage(id, image, signal),
+    }, tellOfHackmdChange)],
     ['vault', createVaultProvider(vault, onVaultLists)],
   ]);
   const providers: NoteProviders = { get: (scheme) => builtInProviders.get(scheme) ?? pluginHost?.getProvider(scheme) };
-  ipcMain.handle(ELECTRON_CHANNELS.providersList, (event, ...input: unknown[]) => {
-    const [scheme, method, workspace, options] = validateIpcInput(ELECTRON_CHANNELS.providersList, providerListSchema, input);
-    const provider = requireProvider(providers, scheme);
-    return runRequest<[string | null], unknown>(event, options, provider[method], [workspace]);
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.providersCall, async (_event, scheme: unknown, method: unknown, ...args: unknown[]) => {
-    const call = validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, { scheme, method, args });
+  ipcMain.handle(ELECTRON_CHANNELS.providersCall, async (event, input: unknown, options?: RequestOptions) => {
+    const call = validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, input);
     try {
-      return await callProvider(providers, call);
+      return await runRequest(event, options, (asked: ProviderCall, signal?: AbortSignal) => callProvider(providers, asked, signal), [call]);
     } finally {
       // A change that failed may still have been made. HackMD and the Local Vault tell of theirs themselves.
       if (!READING_METHODS.has(call.method) && !builtInProviders.get(call.scheme)) {
