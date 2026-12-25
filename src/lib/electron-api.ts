@@ -30,7 +30,7 @@ import type {
   ResolveNoteLinkInput,
 } from './note-index';
 import type { AppSettings } from './settings';
-import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, PluginQuestion, RunningPlugins, UserPlugins } from './user-plugins';
+import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins, UserPlugins } from './user-plugins';
 import type { WindowTranslucency } from './window-translucency';
 
 export type RuntimeEnvironment = 'electron' | 'web';
@@ -701,6 +701,9 @@ export type HackDeskElectronAPI = {
     readData?: () => Promise<Record<string, PluginData>>;
     setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
     onDidChangeData?: (callback: (change: PluginDataChange) => void) => () => void;
+    /** The names of a plugin's secrets that the user filled in. No window gets a secret itself. */
+    listSecrets?: (id: string) => Promise<string[]>;
+    setSecret?: (update: PluginSecretUpdate) => Promise<void>;
   };
   /** The places that keep notes, by the scheme of their URIs. They run in the main process, which tells every window what changed. */
   providers: {

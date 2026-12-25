@@ -32,6 +32,7 @@ type PluginHostOptions = {
   /** The `PATH` for a plugin that runs other programs, or null for HackDesk's own. */
   readPath: () => Promise<string | null>;
   setData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
+  getSecret: (id: string, name: string) => Promise<string | null>;
   notify: (message: string, description?: string) => void;
   getNoteOpener: () => NoteOpener;
   /** Runs a command in a window. Fails when none is open. */
@@ -275,6 +276,9 @@ export function createPluginHost(options: PluginHostOptions) {
       case 'set-data':
         // Its own data, whatever it says.
         answer(run, message.request, options.setData({ ...message.update, id }));
+        return;
+      case 'get-secret':
+        answer(run, message.request, options.getSecret(id, message.name));
         return;
       case 'stopped':
         host?.postMessage({ key: run.key, end: true });

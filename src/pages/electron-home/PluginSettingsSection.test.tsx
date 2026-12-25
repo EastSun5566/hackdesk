@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { parsePluginManifest } from '@/core/plugin-manifest';
 
@@ -18,10 +18,10 @@ const manifest = parsePluginManifest({
 }, { builtIn: false });
 
 const kept = (name: string) => pluginData.get(ID, 'settings', name);
-beforeEach(() => { render(<PluginSettingsSection plugin={manifest} />); });
-afterEach(() => receivePluginData({ id: ID }));
-
 describe('a plugin\'s settings', () => {
+  beforeEach(() => { render(<PluginSettingsSection plugin={manifest} />); });
+  afterEach(() => receivePluginData({ id: ID }));
+
   it('show their defaults, and keep what the user chooses', async () => {
     expect(screen.getByRole('heading', { name: 'Pomodoro' })).toBeInTheDocument();
     expect(screen.getByLabelText('Minutes')).toHaveValue(25);
@@ -66,5 +66,81 @@ describe('a plugin\'s settings', () => {
     expect(screen.getByLabelText('Minutes')).toHaveValue(25);
     expect(screen.getByLabelText('Label')).toHaveValue('');
     expect(kept('minutes')).toBeUndefined();
+  });
+});
+
+describe('a plugin\'s secret', () => {
+  const GIST = 'acme.gist';
+  const token = { type: 'secret', title: 'API token', description: 'From your account page.' };
+  const showWith = (settings: object, kept: string[] = []) => {
+    const listSecrets = vi.fn(async () => kept);
+    const setSecret = vi.fn(async (_update: object) => undefined);
+    window.hackdeskAPI = { getRuntimeEnvironment: () => 'electron', plugins: { listSecrets, setSecret } } as unknown as typeof window.hackdeskAPI;
+    render(<PluginSettingsSection plugin={parsePluginManifest({
+      id: GIST, version: '0.1.0', api: '1', title: 'Gist', permissions: ['secrets'], contributes: { settings },
+    }, { builtIn: false })} />);
+    return { listSecrets, setSecret, field: screen.getByLabelText<HTMLInputElement>('API token') };
+  };
+  const button = (name: string) => screen.queryByRole('button', { name });
+  afterEach(() => { delete window.hackdeskAPI; });
+
+  it('is saved and removed, and never shown again', async () => {
+    const { listSecrets, setSecret, field } = showWith({ token });
+    expect(field).toHaveAttribute('type', 'password');
+    expect(field).toHaveAccessibleName('API token');
+    expect(screen.getByText('From your account page.')).toBeInTheDocument();
+    await waitFor(() => expect(listSecrets).toHaveBeenCalledWith(GIST));
+    expect(button('Save API token')).toBeDisabled();
+    expect(button('Remove API token')).toBeNull();
+    // It has no default to go back to.
+    expect(button('Reset Gist to defaults')).toBeNull();
+
+    fireEvent.change(field, { target: { value: 'ghp_1' } });
+    fireEvent.click(button('Show API token')!);
+    expect(field).toHaveAttribute('type', 'text');
+    fireEvent.click(button('Save API token')!);
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(setSecret).toHaveBeenLastCalledWith({ id: GIST, name: 'token', value: 'ghp_1' });
+    expect(field).toHaveAttribute('type', 'password');
+    expect(field).toHaveAttribute('placeholder', 'Saved');
+    expect(pluginData.get(GIST, 'settings', 'token')).toBeUndefined();
+
+    fireEvent.click(button('Remove API token')!);
+    await waitFor(() => expect(button('Remove API token')).toBeNull());
+    expect(setSecret).toHaveBeenLastCalledWith({ id: GIST, name: 'token', value: null });
+    expect(field).not.toHaveAttribute('placeholder');
+  });
+
+  it('is saved with Enter, but not the Enter that ends a composition', async () => {
+    const { setSecret, field } = showWith({ token });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.change(field, { target: { value: 'ghp_1' } });
+    fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    expect(setSecret).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(setSecret).toHaveBeenCalledOnce();
+  });
+
+  it('stays in the field when it could not be saved, which says why', async () => {
+    const { setSecret, field } = showWith({ token }, ['token']);
+    await waitFor(() => expect(field).toHaveAttribute('placeholder', 'Saved'));
+    setSecret.mockRejectedValueOnce(new Error("Error invoking remote method 'plugins:set-secret': Error: Secure storage is unavailable."));
+    fireEvent.change(field, { target: { value: 'ghp_2' } });
+    fireEvent.click(button('Save API token')!);
+    await waitFor(() => expect(field).toBeInvalid());
+    expect(field).toHaveAccessibleDescription('Secure storage is unavailable.');
+    expect(field).toHaveValue('ghp_2');
+    fireEvent.change(field, { target: { value: 'ghp_3' } });
+    expect(field).toBeValid();
+  });
+
+  it('stays when the settings beside it go back to their defaults', () => {
+    const { setSecret } = showWith({ token, minutes: { type: 'number', title: 'Every', default: 5 } });
+    fireEvent.change(screen.getByLabelText('Every'), { target: { value: '9' } });
+    expect(pluginData.get(GIST, 'settings', 'minutes')).toBe(9);
+    fireEvent.click(button('Reset Gist to defaults')!);
+    expect(pluginData.get(GIST, 'settings', 'minutes')).toBeUndefined();
+    expect(setSecret).not.toHaveBeenCalled();
   });
 });

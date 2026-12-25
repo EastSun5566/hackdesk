@@ -35,6 +35,7 @@ let processes: ReturnType<typeof createProcess>[];
 let data: Record<string, PluginData>;
 const readPath = vi.fn(async () => '/opt/homebrew/bin:/usr/bin');
 const setData = vi.fn(async ({ value }: { value: unknown }) => ({ value }));
+const getSecret = vi.fn(async (id: string, name: string): Promise<string | null> => `${id} ${name}`);
 const notify = vi.fn();
 const runInWindow = vi.fn(async (commandId: string): Promise<unknown> => `window ran ${commandId}`);
 const addToLog = vi.fn();
@@ -47,7 +48,7 @@ const create = () => createPluginHost({
   fork: () => { const made = createProcess(); processes.push(made); return made as never; },
   getMainPath: ({ id, build }) => `/builds/${id}/${build}/main.mjs`,
   readData: async () => data,
-  readPath, setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
+  readPath, setData, getSecret, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
 });
 
 beforeEach(() => {
@@ -156,7 +157,7 @@ describe('the plugin host', () => {
     const reading = createPluginHost({
       fork: () => { const made = createProcess(); processes.push(made); return made as never; },
       getMainPath: () => '/main.mjs', readData: () => new Promise((resolve) => { read = resolve; }),
-      readPath, setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
+      readPath, setData, getSecret, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
     });
     reading.run([plugin('acme.timer')]);
     await settle();
@@ -175,6 +176,14 @@ describe('the plugin host', () => {
     await settle();
     expect(setData).toHaveBeenCalledWith({ id: 'acme.timer', kind: 'storage', key: 'a', value: 2 });
     expect(processes[1].take()).toEqual([{ key: 1, message: { type: 'answer', request: 1, value: { value: 2 } } }]);
+    processes[1].say(1, { type: 'get-secret', request: 2, name: 'token' });
+    getSecret.mockRejectedValueOnce(new Error('Could not unlock key.'));
+    processes[1].say(1, { type: 'get-secret', request: 3, name: 'key' });
+    await settle();
+    expect(processes[1].take()).toEqual([
+      { key: 1, message: { type: 'answer', request: 2, value: 'acme.timer token' } },
+      { key: 1, message: { type: 'answer', request: 3, error: 'Could not unlock key.' } },
+    ]);
     processes[1].say(1, { type: 'notify', message: 'Hi', description: 'there' });
     expect(notify).toHaveBeenCalledWith('Hi', 'there');
   });

@@ -223,8 +223,11 @@ export function SettingsInput(props: ComponentProps<typeof Input>) {
 export function SettingsSecretInput({
   visible,
   onVisibleChange,
+  secretName = 'token',
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & {
+  /** What the button shows and hides. */
+  secretName?: string;
   visible: boolean;
   onVisibleChange: (visible: boolean) => void;
 }) {
@@ -240,7 +243,7 @@ export function SettingsSecretInput({
       <Toggle
         pressed={visible}
         onPressedChange={onVisibleChange}
-        aria-label={visible ? 'Hide token' : 'Show token'}
+        aria-label={`${visible ? 'Hide' : 'Show'} ${secretName}`}
         size="sm"
         variant="field-end"
       >

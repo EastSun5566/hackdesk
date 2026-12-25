@@ -82,6 +82,7 @@ const pluginHost = createPluginHost({
   readData: () => plugins.data.readAll(),
   readPath: readTerminalPath,
   setData: update => plugins.data.set(update),
+  getSecret: (id, name) => plugins.secrets.get(id, name),
   notify: (message, description) => {
     const command = { type: 'app:notify', message, description } as const;
     if (windowManager.sendCommandToWindowInFront(command)) return;

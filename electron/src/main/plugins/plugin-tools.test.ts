@@ -63,7 +63,7 @@ async function readExamples(guide: string) {
 it('finds no errors in the examples of the guides', async () => {
   const examples = [...await readExamples('docs/plugin-api.md'), ...await readExamples('docs/plugins.md')];
   expect(examples.length).toBeGreaterThan(8);
-  expect(examples.filter(({ entry }) => entry === 'main.ts')).toHaveLength(5);
+  expect(examples.filter(({ entry }) => entry === 'main.ts')).toHaveLength(6);
   await Promise.all(examples.map(async ({ entry, code }, index) => {
     const id = `test.example-${index}`;
     const folder = join(output, id);

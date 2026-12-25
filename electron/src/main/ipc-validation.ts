@@ -5,6 +5,7 @@ import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGT
 import type { NoteVersionRef } from '../../../src/lib/electron-api';
 import type { WorkspaceMethod, WorkspaceMethodArgs } from '../../../src/core/providers/note-provider';
 import { isPluginId, PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
+import { MAX_SECRET_TEXT } from '../../../src/core/plugin-settings';
 import { MAX_DICTATION_SAMPLES } from '../../../src/lib/dictation';
 import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
 import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
@@ -553,11 +554,19 @@ const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceM
 const forMethod = (method: WorkspaceMethod) => z.strictObject({ scheme: nonEmptyStringSchema, method: z.literal(method), args: providerMethodSchemas[method] });
 export const providerCallSchema = z.discriminatedUnion('method', (Object.keys(providerMethodSchemas) as WorkspaceMethod[]).map(forMethod) as [ReturnType<typeof forMethod>]);
 
+export const pluginIdSchema = z.string().refine(isPluginId);
+
 export const pluginDataUpdateSchema = z.strictObject({
-  id: z.string().refine(isPluginId),
+  id: pluginIdSchema,
   kind: z.enum(['settings', 'storage']),
   key: z.string().min(1).max(200),
   value: z.unknown(),
+});
+
+export const pluginSecretUpdateSchema = z.strictObject({
+  id: pluginIdSchema,
+  name: z.string().min(1).max(64),
+  value: z.string().min(1).max(MAX_SECRET_TEXT).nullable(),
 });
 
 export const pluginLogEntrySchema = z.strictObject({

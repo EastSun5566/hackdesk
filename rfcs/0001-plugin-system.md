@@ -296,7 +296,7 @@ What `plugin.json` declares under `contributes.<kind>`, the code gives with `hd.
 | `hd.ui` | both | `notify` (a system notification while HackDesk isn't in front), `confirm`, `pick` (a list to choose from), `input`. |
 | `hd.settings` | both | `get(key)`, `onDidChange`, for the plugin's own settings. |
 | `hd.storage` | both | JSON values that belong to the plugin and survive restarts and reloads. |
-| `hd.secrets` | main | `get`, `set`, `delete` for the plugin's own secrets, kept in the system keychain. It never reaches another plugin's secrets or the core's. |
+| `hd.secrets` | main | `get` for the plugin's own secrets: settings of the type `secret`, which the user fills in on the Plugins page. HackDesk keeps them encrypted with the system keyring. No window gets them, and it never reaches another plugin's secrets or the core's. |
 | `hd.plugins` | both | `get(id)`: what another plugin offers. The plugin must be listed in `requires`. |
 | `hd.onStop` | both | `onStop(callback)`: when the plugin is turned off or reloaded, for what `hd` doesn't take away itself, such as a timer. |
 | `hd.events` | both | `on(name, handler)` for core events: `window.focus`, `tab.open`, `tab.close`, `app.quit`. |
