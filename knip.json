@@ -26,6 +26,7 @@
     "plugins/**/*.{ts,tsx}",
     "electron/src/**/*.ts",
     "scripts/**/*.ts",
+    "!scripts/fixtures/plugin-api-v1/**",
     "docs/**/*.ts"
   ],
   "ignoreExportsUsedInFile": true,

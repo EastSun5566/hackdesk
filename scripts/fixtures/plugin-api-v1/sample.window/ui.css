@@ -1,0 +1,5 @@
+.sample-box {
+  color: var(--text-default);
+  background: var(--background-muted);
+  border: 1px solid var(--border-subtle);
+}

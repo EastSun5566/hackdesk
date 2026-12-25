@@ -6,6 +6,12 @@ import { version } from 'esbuild';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 import { checkPlugin } from './check-plugin';
+import * as uiApi from '../../../../src/core/plugin-api';
+import * as mainApi from '../../../../src/core/plugin-main-api';
+import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
+import { createPlugins } from '../../../../src/core/plugins';
+import { pluginServices } from '../../../../src/core/plugins.test-utils';
+import { createPluginThread } from '../../plugin-host/plugin-thread';
 import { PROVIDED_PACKAGES } from '../../../../src/lib/user-plugins';
 import { buildPluginTools } from '../../../../scripts/plugin-tools';
 
@@ -72,6 +78,55 @@ it('finds no errors in the examples of the guides', async () => {
     await writeFile(join(folder, entry), code);
     await expect(checkPlugin(folder, id, tools()), code).resolves.toBeUndefined();
   }));
+});
+
+const samples = join(root, 'scripts/fixtures/plugin-api-v1');
+const readSampleIds = async () => (await readdir(samples)).filter((name) => name.startsWith('sample.'));
+
+it('still takes the plugins written for v1', async () => {
+  const ids = await readSampleIds();
+  expect(ids).toHaveLength(3);
+  await Promise.all(ids.map(async (id) => {
+    await expect(checkPlugin(join(samples, id), id, tools()), id).resolves.toBeUndefined();
+  }));
+});
+
+/** The names of the functions on `hd`, such as `notes.list`. */
+function listFunctions(value: object, path = ''): string[] {
+  // Reading `proposed` fails outside a built-in plugin.
+  return Object.keys(value).filter((name) => name !== 'proposed').flatMap((name) => {
+    const part = (value as Record<string, unknown>)[name];
+    return typeof part === 'function' ? [`${path}${name}`] : listFunctions(part as object, `${path}${name}.`);
+  });
+}
+
+it('has a plugin for v1 that uses each part of the API', async () => {
+  const manifest = { id: 'acme.a', version: '1.0.0', api: '1', title: 'A', activation: ['startup'] };
+  let ui!: object;
+  const plugins = createPlugins(pluginServices);
+  plugins.add([{ folder: manifest.id, manifest, builtIn: false, load: async () => ({ default: (hd: object) => { ui = hd; } }) }]);
+  await plugins.start(manifest.id);
+  let main!: object;
+  await createPluginThread({ id: manifest.id, url: '', manifest: parsePluginManifest(manifest, { builtIn: false }), data: { settings: {}, storage: {} }, path: null }, {
+    send: () => undefined,
+    importCode: async () => ({ default: (hd: object) => { main = hd; } }),
+  }).start();
+
+  const ids = await readSampleIds();
+  const read = async (names: string[]) => (await Promise.all(ids.flatMap((id) => names.map((name) => readFile(join(samples, id, name), 'utf8').catch(() => ''))))).join('\n');
+  const unused = async (hd: object, api: object, types: string, code: string) => [
+    ...listFunctions(hd).map((name) => `hd.${name}`),
+    ...Object.keys(api),
+    ...[...(await readFile(join(root, 'src/core', types), 'utf8')).matchAll(/^export type (?:(\w+) =|\{ (.*) \})/gm)].flatMap(([, one, more]) => one ?? more.split(', ')),
+  ].filter((name) => !new RegExp(`(?<![\\w.])${name.replaceAll('.', '\\.')}\\b`).test(code));
+  // Add a plugin that uses it to scripts/fixtures/plugin-api-v1.
+  expect(await unused(ui, uiApi, 'plugin-api.ts', await read(['ui.ts', 'ui.tsx']))).toEqual([]);
+  expect(await unused(main, mainApi, 'plugin-main-api.ts', await read(['main.ts']))).toEqual([]);
+
+  const contributed = await Promise.all(ids.map(async (id) => parsePluginManifest(JSON.parse(await readFile(join(samples, id, 'plugin.json'), 'utf8')), { builtIn: false }).contributes));
+  const missing = Object.keys(contributed[0]).filter((kind) => contributed.every((contributes) => Object.keys(contributes[kind as keyof typeof contributes]).length === 0));
+  // Only built-in plugins can have one.
+  expect(missing).toEqual(['editors']);
 });
 
 it('comes with the guide', async () => {

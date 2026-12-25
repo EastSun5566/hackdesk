@@ -43,5 +43,8 @@ command) and `hackdesk.backlinks` (a section) are small examples to copy; `hackd
 `hackdesk.outline` a view that edits, `hackdesk.search` a list, `hackdesk.markdown` has fences and `hackdesk.editor` is
 the editor.
 
+What `@hackdesk/plugin` and `@hackdesk/plugin/main` have is a promise to the plugins people write. The ones in
+[`scripts/fixtures/plugin-api-v1`](../scripts/fixtures/plugin-api-v1/README.md) use all of it, and tests run them.
+
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.
