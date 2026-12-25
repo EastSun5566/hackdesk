@@ -128,6 +128,7 @@ vi.mock('electron', () => ({
   app: {
     getName: vi.fn(() => 'HackDesk'),
     getVersion: vi.fn(() => '1.0.0'),
+    getAppPath: vi.fn(() => '/app'),
     getPath: vi.fn((name: string) => (name === 'userData' ? join(tmpdir(), 'hackdesk-ipc-handlers-test') : '/home/test')),
   },
   clipboard: clipboardMock,
@@ -143,6 +144,12 @@ vi.mock('electron', () => ({
 
 vi.mock('./settings', () => settingsMock);
 vi.mock('./ai/ai-service', () => ({ createAiService: vi.fn(() => aiServiceMock) }));
+const engineDictationMock = vi.hoisted(() => ({ start: vi.fn(), receiveAudio: vi.fn(), stop: vi.fn(), dispose: vi.fn() }));
+vi.mock('./dictation/engine-dictation-service', () => ({
+  // As on Windows and Linux, wherever this test runs.
+  locateDictationEngine: () => ({ script: 'engine.cjs', modelPath: null, isIncluded: true, env: {} }),
+  createEngineDictationService: () => engineDictationMock,
+}));
 vi.mock('./local-vault-service', () => localVaultServiceMock);
 const noteIndexMock = vi.hoisted(() => ({
   hackmdFallback: null,
@@ -270,6 +277,7 @@ vi.mock('./global-shortcuts', () => ({
   })),
 }));
 
+import { isDictating } from './dictation/dictating-windows';
 import { registerIpcHandlers } from './ipc-handlers';
 import { clearHackmdCache } from './hackmd-service';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
@@ -378,6 +386,38 @@ describe('registerIpcHandlers', () => {
     expect(() => ask({ sender }, { ...input, sources: [] })).toThrow(/Invalid/);
     expect(() => ask({ sender }, { ...input, sources: Array.from({ length: 9 }, () => input.sources[0]) })).toThrow(/Invalid/);
     expect(() => ask({ sender }, { ...input, history: [{ question: 'a', answer: 'x'.repeat(2_001) }] })).toThrow(/Invalid/);
+  });
+
+  it('opens the microphone to a window only while it dictates, and takes audio only from there', async () => {
+    registerIpcHandlers(windowManager);
+    const createSender = () => Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() });
+    const sender = createSender();
+    const window = sender as unknown as Electron.WebContents;
+    const requestId = '930d83f6-a454-4a54-9d7c-0535ab682112';
+    let finish!: (text: string) => void;
+    let capture!: () => void;
+    engineDictationMock.start.mockImplementationOnce((_id, _locale, _signal, onEvent: (event: { type: 'capture' }) => void) => {
+      capture = () => onEvent({ type: 'capture' });
+      return new Promise((resolve) => { finish = resolve; });
+    });
+    const transcript = ipcHandlers.get(ELECTRON_CHANNELS.dictationStart)!({ sender }, { requestId, locale: 'en' });
+    expect(isDictating(window)).toBe(false);
+    capture();
+    expect(isDictating(window)).toBe(true);
+
+    const sendAudio = ipcHandlers.get(ELECTRON_CHANNELS.dictationAudio)!;
+    const samples = new Float32Array(1_600);
+    sendAudio({ sender: createSender() }, { requestId, samples });
+    expect(engineDictationMock.receiveAudio).not.toHaveBeenCalled();
+    for (const bad of [new Float32Array(0), new Float32Array(16_001), [0.1]]) {
+      expect(() => sendAudio({ sender }, { requestId, samples: bad })).toThrow(/Invalid/);
+    }
+    sendAudio({ sender }, { requestId, samples });
+    expect(engineDictationMock.receiveAudio).toHaveBeenCalledExactlyOnceWith(requestId, samples);
+
+    finish('Hello');
+    await expect(transcript).resolves.toBe('Hello');
+    expect(isDictating(window)).toBe(false);
   });
 
   it('validates request IDs and cancels only the trusted owner request', async () => {
