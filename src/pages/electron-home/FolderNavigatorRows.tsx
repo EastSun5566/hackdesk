@@ -43,6 +43,7 @@ import { buildNoteDragId, parseNoteDragId } from '@/lib/hackmd-note-dnd';
 import type { FolderTree, FolderTreeNode, FolderTreeNote } from '@/lib/hackmd-folders';
 import { createTagGroupFocusId } from '@/lib/electron-tag-groups';
 import { Tooltip } from '@/components/ui/tooltip';
+import { FILE_MANAGER } from '@/lib/file-manager';
 import { cn } from '@/lib/utils';
 
 import { ActionMenuShortcut, useActionShortcut } from './ActionShortcutContext';
@@ -367,7 +368,7 @@ function NoteRowView({
         {isFile && onRevealInFinder ? (
           <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRevealInFinder(entry.note))}>
             <FolderOpen aria-hidden="true" className="h-4 w-4" />
-            Reveal in Finder
+            Reveal in {FILE_MANAGER}
           </ContextMenuItem>
         ) : null}
         {noteHas(entry.note, 'newNotes') ? (
@@ -562,7 +563,7 @@ function FolderButtonView({
       {isLocalFolder && onRevealInFinder ? (
         <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRevealInFinder(node.id))}>
           <FolderOpen aria-hidden="true" className="h-4 w-4" />
-          Reveal in Finder
+          Reveal in {FILE_MANAGER}
         </ContextMenuItem>
       ) : null}
       {has('deleteFolders') ? <ContextMenuItem destructive onSelect={() => runAfterMenuClose(rowId, () => onDeleteFolder(node.id))}>
@@ -844,7 +845,7 @@ function PreviewFolderRow({ node, expanded, folderLabel, onOpen, onToggle, onAct
     <ContextMenuSeparator />
     <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => setRenaming(true))}><FolderPen className="size-4" />Rename</ContextMenuItem>
     <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onAction('move'))}><FolderOpen className="size-4" />Move to…</ContextMenuItem>
-    <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onAction('reveal'))}><FolderOpen className="size-4" />Reveal in Finder</ContextMenuItem>
+    <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onAction('reveal'))}><FolderOpen className="size-4" />Reveal in {FILE_MANAGER}</ContextMenuItem>
     <ContextMenuItem destructive onSelect={() => runAfterMenuClose(rowId, () => onAction('delete'))}><Trash2 className="size-4" />Move to Trash</ContextMenuItem>
   </>);
   return <div ref={overlayRef} data-folder-tree-row-id={rowId}>

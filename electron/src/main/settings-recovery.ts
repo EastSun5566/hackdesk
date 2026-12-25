@@ -1,6 +1,7 @@
-import { dialog, shell } from 'electron';
+import { shell } from 'electron';
 
 import { writeLog } from './logging';
+import { showMessageBox } from './message-box';
 import { inspectSettingsFile, resetDamagedSettingsFile, type SettingsFileProblem } from './settings';
 
 type MessageBoxOptions = Electron.MessageBoxOptions;
@@ -16,7 +17,7 @@ const defaultDependencies: SettingsRecoveryDependencies = {
   inspect: inspectSettingsFile,
   reset: resetDamagedSettingsFile,
   reveal: (path) => shell.showItemInFolder(path),
-  showMessageBox: (options) => dialog.showMessageBox(options),
+  showMessageBox: (options) => showMessageBox(null, options),
 };
 
 const TRY_AGAIN = 0;

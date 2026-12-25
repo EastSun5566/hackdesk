@@ -7,18 +7,18 @@ import { killApp } from './fixtures/process';
 const repoRoot = resolve(import.meta.dirname, '../..');
 const DAMAGED = '{"title":"Workspace","hackmdApiTokenEncrypted":{"version":1},"localVault":{"path":"/tmp/vault"}';
 
-// Native message boxes cannot be clicked from Playwright, so a preloaded stub answers them in order.
+// Native message boxes cannot be clicked from Playwright, so a preloaded stub clicks these buttons in order.
 const DIALOG_STUB = `
 const { dialog } = require('electron');
 const { appendFileSync } = require('node:fs');
 const responses = JSON.parse(process.env.HACKDESK_E2E_DIALOG_RESPONSES);
 dialog.showMessageBox = async (options) => {
   appendFileSync(process.env.HACKDESK_E2E_DIALOG_LOG, JSON.stringify(options.message) + '\\n');
-  return { response: responses.shift() ?? 3 };
+  return { response: options.buttons.indexOf(responses.shift() ?? 'Quit') };
 };
 `;
 
-async function launchWithDamagedSettings(responses: number[]) {
+async function launchWithDamagedSettings(responses: string[]) {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-smoke-'));
   const settingsDir = join(home, '.hackdesk');
   await mkdir(settingsDir, { recursive: true });
@@ -43,7 +43,7 @@ async function launchWithDamagedSettings(responses: number[]) {
 }
 
 test('quitting damaged settings recovery leaves the file unchanged and opens no window', async () => {
-  const { app, settingsDir, readDialogs } = await launchWithDamagedSettings([3]);
+  const { app, settingsDir, readDialogs } = await launchWithDamagedSettings(['Quit']);
   const child = app.process();
   try {
     const exitCode = child.exitCode ?? await new Promise<number | null>((resolveExit) => child.once('exit', resolveExit));
@@ -57,7 +57,7 @@ test('quitting damaged settings recovery leaves the file unchanged and opens no 
 });
 
 test('confirmed reset backs up damaged settings and opens the app with valid defaults', async () => {
-  const { app, settingsDir, readDialogs } = await launchWithDamagedSettings([2, 0, 0]);
+  const { app, settingsDir, readDialogs } = await launchWithDamagedSettings(['Back Up and Reset…', 'Back Up and Reset', 'Continue']);
   try {
     const main = await app.firstWindow();
     await expect(main.locator('body')).toContainText('HackMD');

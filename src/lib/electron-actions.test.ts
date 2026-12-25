@@ -246,7 +246,7 @@ describe('electron action registry', () => {
     expect(getElectronAction('hackdesk.export.markdown').menuAccelerator).toBeUndefined();
     expect(getElectronAction('hackdesk.slides.view')).toMatchObject({ label: 'Show Slides', icon: 'slides', scope: 'editor' });
     expect(getElectronAction('attach-image')).toMatchObject({
-      label: 'Attach Image...',
+      label: 'Attach Image…',
     });
     expect(getElectronAction('attach-image').shortcut).toBeUndefined();
     expect(getElectronAction('attach-image').menuAccelerator).toBeUndefined();

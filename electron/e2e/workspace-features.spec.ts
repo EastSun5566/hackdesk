@@ -1,3 +1,4 @@
+import { fileManagerName } from '../../src/lib/file-manager';
 import { expect, primary, test } from './fixtures/hackdesk';
 
 const NOT_AVAILABLE = 'Not available in this workspace.';
@@ -23,7 +24,7 @@ test('a workspace offers only the commands it has', async ({ hackdesk }) => {
     await expect(palette).toBeHidden();
   };
   const ofHackmd = ['Go to History', 'Show Trash', 'Copy Note Link', 'Open Note in HackMD', 'Share Note', 'Show Version History', 'Note Settings'];
-  const commands = (inHackmd: boolean) => ({ ...Object.fromEntries(ofHackmd.map((label) => [label, inHackmd])), 'Reveal Note in Finder': !inHackmd });
+  const commands = (inHackmd: boolean) => ({ ...Object.fromEntries(ofHackmd.map((label) => [label, inHackmd])), [`Reveal Note in ${fileManagerName(process.platform)}`]: !inHackmd });
 
   await expect(page.locator('.cm-content')).toContainText('Alpha body');
   await expect(page.getByTestId('sidebar-destinations')).toHaveCount(0);
