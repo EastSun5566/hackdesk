@@ -649,6 +649,12 @@ describe('settings helpers', () => {
         "model": null,
         "commandPath": null,
         "ignoreApiKey": false
+      },
+      "apple": {
+        "enabled": false,
+        "model": null,
+        "commandPath": null,
+        "ignoreApiKey": false
       }
     },
     "defaultProvider": null,

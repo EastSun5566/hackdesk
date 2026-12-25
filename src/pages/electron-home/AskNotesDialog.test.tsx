@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AiProviderStatus, AskNotesInput } from '@/lib/ai';
@@ -56,6 +56,22 @@ async function ask(question: string) {
 
 afterEach(() => {
   delete window.hackdeskAPI;
+});
+
+describe('useAskNotes', () => {
+  it('leaves out Apple Intelligence, even as the default, and says so when nothing else is on', async () => {
+    const api = installApi({ passages: [], askNotes: async () => '' });
+    api.settings.get.mockResolvedValue({ ai: { ...defaultSettings.ai, defaultProvider: 'apple' } });
+    api.ai.listProviders.mockResolvedValue([status('claude', true), status('apple', true)]);
+    const both = renderHook(() => useAskNotes(SCOPE));
+    await waitFor(() => expect(both.result.current.providerId).toBe('claude'));
+    expect(both.result.current).toMatchObject({ providers: ['claude'], available: true, needsAnotherProvider: false });
+
+    api.ai.listProviders.mockResolvedValue([status('claude', false), status('apple', true)]);
+    const onlyApple = renderHook(() => useAskNotes(SCOPE));
+    await waitFor(() => expect(onlyApple.result.current.needsAnotherProvider).toBe(true));
+    expect(onlyApple.result.current.available).toBe(false);
+  });
 });
 
 describe('AskNotesDialog', () => {

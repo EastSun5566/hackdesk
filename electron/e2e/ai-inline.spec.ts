@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+import { createFakeAppleHelper } from '../src/main/ai/fake-apple-helper';
 import { createFakeCli } from '../src/main/ai/fake-cli-fixtures';
 import { defaultSettings, type AiCustomCommand } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
@@ -11,21 +12,21 @@ const repoRoot = resolve(import.meta.dirname, '../..');
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 /** Opens HackDesk on a one-note vault with a provider on, backed by a fake CLI that answers "Hello". */
-async function launch(customCommands: AiCustomCommand[] = [], provider: 'claude' | 'opencode' = 'claude') {
+async function launch(customCommands: AiCustomCommand[] = [], provider: 'claude' | 'opencode' | 'apple' = 'claude') {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-ai-inline-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
   await mkdir(vault);
   await writeFile(join(vault, 'Draft.md'), '# Draft\n\nHelo wrold\n');
   // A configured command path keeps the real CLI on the login shell's PATH out of the test.
-  const fake = await createFakeCli(provider);
+  const fake = provider === 'apple' ? await createFakeAppleHelper() : await createFakeCli(provider);
   await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
     ...defaultSettings,
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
     ai: {
       ...defaultSettings.ai,
-      providers: { ...defaultSettings.ai.providers, [provider]: { enabled: true, model: null, commandPath: fake.executable } },
+      providers: { ...defaultSettings.ai.providers, [provider]: { enabled: true, model: null, commandPath: provider === 'apple' ? null : fake.executable } },
       defaultProvider: provider,
       customCommands,
     },
@@ -34,6 +35,8 @@ async function launch(customCommands: AiCustomCommand[] = [], provider: 'claude'
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home, ZDOTDIR: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
+  // Development builds run this stand-in instead of the real helper.
+  if (provider === 'apple') env.HACKDESK_FOUNDATION_MODELS_HELPER = fake.executable;
   const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
   return { app, page: await app.firstWindow(), vault };
 }
@@ -181,6 +184,26 @@ test('an ACP agent fixes selected text and is listed in Settings', async () => {
     await settings.getByRole('tab', { name: 'AI' }).click();
     await expect(settings.getByRole('switch', { name: 'OpenCode' })).toBeChecked();
     await expect(settings.getByText('Ready · 2 models')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('Apple Intelligence fixes selected text and is listed in Settings', async () => {
+  test.skip(process.platform === 'win32', 'It ships only on macOS, and Windows cannot start the stand-in helper script.');
+  const { app, page } = await launch([], 'apple');
+  try {
+    await selectDraftLine(page);
+    await page.keyboard.press(`${mod}+k`);
+    await page.getByRole('dialog', { name: 'Ask AI' }).getByText('Fix spelling & grammar').click();
+    await expect(page.locator('.cm-ai-inserted')).toHaveText('Hello');
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press(`${mod}+,`);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: 'AI' }).click();
+    await expect(settings.getByRole('switch', { name: 'Apple Intelligence' })).toBeChecked();
+    await expect(settings.getByText('Ready', { exact: true })).toBeVisible();
   } finally {
     await app.close();
   }

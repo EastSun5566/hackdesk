@@ -31,6 +31,7 @@ import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
 import { createAiService } from './ai/ai-service';
+import { locateAppleIntelligence } from './ai/apple-intelligence';
 import { setDictating } from './dictation/dictating-windows';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
 import { createEngineDictationService, locateDictationEngine } from './dictation/engine-dictation-service';
@@ -161,6 +162,7 @@ export function registerIpcHandlers(
     appVersion: app.getVersion(),
     rootPath: join(getHackDeskRootPath(), 'ai'),
     readSettings: readStoredSettings,
+    locateApple: () => locateAppleIntelligence(app),
   });
   // Same per-window ownership as HackMD requests: a closed or reloaded window cancels its turns.
   const aiTurns = createHackmdRequests('AI');

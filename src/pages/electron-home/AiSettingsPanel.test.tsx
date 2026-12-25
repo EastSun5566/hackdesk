@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AiProviderId, AiProviderStatus } from '@/lib/ai';
@@ -78,6 +78,26 @@ describe('AiSettingsPanel', () => {
     expect(await screen.findByText(/goes to OpenCode and the model provider it is set up with.*turns off its tools/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
     await waitFor(() => expect(update.mock.calls.at(-1)?.[0].ai.providers.opencode.enabled).toBe(true));
+  });
+
+  it('offers Apple Intelligence where it is supported, with no command or model to choose', async () => {
+    const { update } = installApi({ installed: ['apple'] });
+    render(<><AiSettingsPanel active /><ConfirmDialogHost /></>);
+    fireEvent.click(await screen.findByRole('switch', { name: 'Apple Intelligence' }));
+    expect(await screen.findByText(/stays on this Mac/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
+    await waitFor(() => expect(update.mock.calls.at(-1)?.[0].ai.providers.apple.enabled).toBe(true));
+    const card = screen.getByRole('switch', { name: 'Apple Intelligence' }).closest('[data-settings-flush]') as HTMLElement;
+    await within(card).findByRole('button', { name: 'Refresh' });
+    expect(within(card).queryByLabelText('Command path')).not.toBeInTheDocument();
+    expect(within(card).queryByLabelText('Model')).not.toBeInTheDocument();
+  });
+
+  it('does not list Apple Intelligence on a computer without it', async () => {
+    installApi({ installed: ['codex', 'claude', 'opencode'] });
+    render(<AiSettingsPanel active />);
+    await screen.findByRole('switch', { name: 'OpenCode' });
+    expect(screen.queryByRole('switch', { name: 'Apple Intelligence' })).not.toBeInTheDocument();
   });
 
   it('shows an agent that was found but cannot run, with its reason and command path', async () => {

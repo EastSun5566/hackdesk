@@ -146,9 +146,11 @@ Install and sign in to the Codex or Claude CLI, then enable the provider in **Se
 
 HackDesk also works with OpenCode, Gemini CLI and GitHub Copilot CLI through the [Agent Client Protocol](https://agentclientprotocol.com). They appear in **Settings → AI** once they are installed. HackDesk starts each one with its tools turned off, including tools from MCP servers you set up there. This needs Copilot CLI 1.0.123 or later, and does not work with Gemini CLI on a computer that has system-wide policies.
 
+On a Mac with Apple silicon and macOS 26 or later, you can enable **Apple Intelligence** instead: it uses the model built into macOS, needs no account, and keeps the text on your Mac. Turn on Apple Intelligence in System Settings first. The model is small, so it suits short selections. HackDesk sends it only the selected text, instructions and note title, and asks you to select less when the text does not fit. **Ask Your Notes** needs one of the other providers.
+
 Select text and press **Cmd+K** / **Ctrl+K**. Choose an action, review the result, then **Replace**, **Insert**, or **Discard**. Use **Compare changes** for a full-note comparison. For the whole note, choose **Ask AI...** from the Command Palette.
 
-Save custom prompts in **Settings → AI**. Requests use your CLI account and send note text and context to the provider. Read the [privacy and network details](./code-signing-policy.md#privacy-and-network-behavior).
+Save custom prompts in **Settings → AI**. Except with Apple Intelligence, requests use your CLI account and send note text and context to the provider. Read the [privacy and network details](./code-signing-policy.md#privacy-and-network-behavior).
 
 ### Ask your notes
 

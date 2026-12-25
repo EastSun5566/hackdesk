@@ -14,7 +14,7 @@
   },
   "scripts": {
     "dev": "node scripts/electron-dev.ts",
-    "build": "node scripts/build-speech-helper.ts && node scripts/electron-build.ts && vite build",
+    "build": "node scripts/build-native-helpers.ts && node scripts/electron-build.ts && vite build",
     "icons:generate": "node scripts/generate-icons.ts",
     "preview": "vite preview",
     "design:audit": "node scripts/design-audit.ts",
@@ -119,6 +119,10 @@
         {
           "from": "build/native/hackdesk-speech",
           "to": "native/hackdesk-speech"
+        },
+        {
+          "from": "build/native/hackdesk-foundation-models",
+          "to": "native/hackdesk-foundation-models"
         },
         {
           "from": "build/bin/hackdesk",
