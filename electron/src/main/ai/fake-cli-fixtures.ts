@@ -167,7 +167,7 @@ function handle(message) {
     case 'session/new':
       if (env.FAKE_SIGNED_OUT) return out({ id: message.id, error: { code: -32000, message: 'Authentication required' } });
       return reply({ sessionId: 's1', configOptions: [
-        { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }] },
+        { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: env.FAKE_KEEPS_TOOLS ? 'build' : JSON.parse(env.OPENCODE_CONFIG_CONTENT || '{}').default_agent || 'build', options: [{ value: 'build', name: 'Build' }] },
         { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'a/one', options: [
           { group: 'a', name: 'A', options: [{ value: 'a/one', name: 'A / One' }] },
           { group: 'b', name: 'B', options: [{ value: 'b/two', name: 'B / Two' }] },
@@ -179,6 +179,8 @@ function handle(message) {
       if (env.FAKE_MODE === 'hang') return say('partial');
       if (env.FAKE_MODE === 'crash') { process.stderr.write('crashed mid-turn\n', () => process.exit(1)); return; }
       if (env.FAKE_MODE === 'error') return out({ id: message.id, error: { code: -32603, message: 'Internal error', data: { details: 'Usage limit reached' } } });
+      if (env.FAKE_MODE === 'silent') return out({ id: message.id, result: { stopReason: 'end_turn' } });
+      if (env.FAKE_MODE === 'tool') { say('Let me look. '); update({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'Run a command' }); return answer(); }
       if (env.FAKE_MODE === 'ask') return out({ id: 'ask-1', method: 'session/request_permission', params: {
         sessionId: 's1', toolCall: { toolCallId: 'c1', title: 'Run a command' },
         options: [{ optionId: 'once', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }],

@@ -649,12 +649,6 @@ describe('settings helpers', () => {
         "model": null,
         "commandPath": null,
         "ignoreApiKey": false
-      },
-      "cursor": {
-        "enabled": false,
-        "model": null,
-        "commandPath": null,
-        "ignoreApiKey": false
       }
     },
     "defaultProvider": null,

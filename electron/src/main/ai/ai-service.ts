@@ -2,7 +2,6 @@ import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
-  ACP_AGENT_ARGS,
   AI_PROVIDER_COMMANDS,
   AI_PROVIDER_IDS,
   AI_PROVIDER_TITLES,
@@ -16,6 +15,7 @@ import {
 } from '../../../../src/lib/ai';
 import type { AppSettings } from '../../../../src/lib/settings';
 import { createAcpProvider } from './acp-agent';
+import { ACP_AGENT_STARTS } from './acp-agents';
 import { claudeProvider } from './claude-cli';
 import { createCodexProvider } from './codex-app-server';
 import { resolveCommand, type LocatorOptions } from './executable-locator';
@@ -40,7 +40,7 @@ const ANTHROPIC_KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
 
 function createAdapter(id: AiProviderId, appVersion: string): AiProviderAdapter {
   if (isAcpAgent(id)) {
-    return createAcpProvider({ title: AI_PROVIDER_TITLES[id], args: ACP_AGENT_ARGS[id], signInCommand: AI_SIGN_IN_COMMANDS[id], appVersion });
+    return createAcpProvider({ title: AI_PROVIDER_TITLES[id], start: ACP_AGENT_STARTS[id], signInCommand: AI_SIGN_IN_COMMANDS[id], appVersion });
   }
   return id === 'codex' ? createCodexProvider(appVersion) : claudeProvider;
 }
@@ -85,7 +85,7 @@ export function createAiService(options: AiServiceOptions) {
     const located = await locate(id, settings);
     if (!located.ok) {
       const phase = located.reason === 'unsupported-shim' ? 'failed' : 'not-installed';
-      return { ...emptyStatus(id, enabled), phase, message: located.message };
+      return { ...emptyStatus(id, enabled), phase, message: located.message, command: located.command ?? null };
     }
     const found = { ...emptyStatus(id, enabled), command: located.command, apiKeyInEnvironment: located.apiKeyInEnvironment };
     // Locating the command runs nothing; only a provider the user turned on is started.
@@ -151,6 +151,7 @@ export function createAiService(options: AiServiceOptions) {
         onDelta(delta);
       },
     });
+    if (!text.trim()) throw new Error(`${title} returned no answer. Try again.`);
     return text;
   }
 

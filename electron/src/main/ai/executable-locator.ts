@@ -26,7 +26,8 @@ type LocatorFiles = {
 export type ResolvedCommand =
   /** `prefixArgs` come before the CLI's own arguments: the script when an npm shim runs it with Node. */
   | { ok: true; executable: string; prefixArgs: string[]; env: NodeJS.ProcessEnv }
-  | { ok: false; reason: 'missing' | 'invalid-path' | 'unsupported-shim'; message: string };
+  /** `command` is what was found but cannot be run. */
+  | { ok: false; reason: 'missing' | 'invalid-path' | 'unsupported-shim'; message: string; command?: string };
 
 let cachedLoginShellPath: Promise<string | null> | null = null;
 
@@ -183,7 +184,7 @@ async function launchFor(
 ): Promise<ResolvedCommand> {
   if (platform === 'win32' && /\.cmd$/i.test(path)) {
     const shim = await resolveCmdShim(path, searchPath, files);
-    if ('error' in shim) return { ok: false, reason: 'unsupported-shim', message: shim.error };
+    if ('error' in shim) return { ok: false, reason: 'unsupported-shim', message: shim.error, command: path };
     return { ok: true, ...shim, env: childEnvironment(shim.executable, searchPath, env, platform) };
   }
   return { ok: true, executable: path, prefixArgs: [], env: childEnvironment(path, searchPath, env, platform) };
