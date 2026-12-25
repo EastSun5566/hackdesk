@@ -620,6 +620,10 @@ export type HackDeskElectronAPI = {
     start: (input: DictationStartInput, onEvent: (event: DictationEvent) => void) => Promise<string | null>;
     stop: (requestId: string) => Promise<void>;
     cancel: (requestId: string) => Promise<void>;
+    /** Passes on what the microphone heard, after a `capture` event asked for it. */
+    sendAudio: (requestId: string, samples: Float32Array) => Promise<void>;
+    /** Deletes the model that `install` downloaded, on Windows and Linux. */
+    removeModel: () => Promise<void>;
   };
   /** Optional for renderer hot reloads against an older preload. */
   agentBridge?: {

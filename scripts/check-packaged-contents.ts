@@ -5,6 +5,7 @@ import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { APP_ICON_VARIANT_IDS } from '../src/lib/app-icons.ts';
+import { WINDOWS_RUNTIME } from './dictation-engine-files.ts';
 
 // Read archives with the same library/version as our installed packager.
 const builderRequire = createRequire(import.meta.resolve('electron-builder'));
@@ -44,11 +45,18 @@ export function packagedCommandFiles(platform: NodeJS.Platform) {
   return platform === 'win32' ? ['bin/hackdesk.cmd', 'bin/hackdesk.ps1'] : ['bin/hackdesk'];
 }
 
+/** What speech recognition can't start without on Windows and Linux; the libraries for each processor come on top. */
+export function packagedDictationEngineFiles(platform: NodeJS.Platform) {
+  return ['koffi.node', ...(platform === 'win32'
+    ? ['transcribe.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu-x64.dll', ...WINDOWS_RUNTIME]
+    : ['libtranscribe.so', 'libggml.so', 'libggml-base.so'])];
+}
+
 export async function checkPackagedContents(resources: string, { requireSpeechHelper = false, platform = process.platform } = {}) {
   const archive = join(resources, 'app.asar');
   const contents = inspectArchive(archive);
   assert(!contents.files.some(name => name.split('/').includes('node_modules')), 'Packaged npm files duplicate bundled dependencies');
-  for (const file of ['electron/dist/main.cjs', 'electron/dist/preload.cjs', 'electron/dist/quick-capture-preload.cjs', 'electron/dist/presentation-preload.cjs', 'electron/dist/plugin-host.cjs', 'electron/dist/plugin-thread.cjs', 'dist/index.html', 'electron/dist/third-party/packages.json', 'LICENSE']) {
+  for (const file of ['electron/dist/main.cjs', 'electron/dist/preload.cjs', 'electron/dist/quick-capture-preload.cjs', 'electron/dist/presentation-preload.cjs', 'electron/dist/plugin-host.cjs', 'electron/dist/plugin-thread.cjs', 'electron/dist/dictation-engine.cjs', 'dist/index.html', 'electron/dist/third-party/packages.json', 'LICENSE']) {
     assert(contents.files.includes(file), `Missing packaged file: ${file}`);
   }
   const notices = JSON.parse(asar.extractFile(archive, join('electron', 'dist', 'third-party', 'packages.json')).toString());
@@ -86,6 +94,12 @@ export async function checkPackagedContents(resources: string, { requireSpeechHe
   for (const name of ['typescript/lib.esnext.d.ts', 'plugin-types/tsconfig.json', 'plugin-types/README.md']) {
     await access(join(resources, name)).catch(() => {
       throw new Error(`Missing packaged plugin tool: ${name}`);
+    });
+  }
+  // macOS recognizes speech through the helper below.
+  for (const name of platform === 'darwin' ? [] : packagedDictationEngineFiles(platform)) {
+    await access(join(resources, 'native/dictation-engine', name)).catch(() => {
+      throw new Error(`Missing packaged dictation engine file: ${name}`);
     });
   }
   if (requireSpeechHelper) {

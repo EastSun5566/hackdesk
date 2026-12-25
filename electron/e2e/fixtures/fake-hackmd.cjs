@@ -265,6 +265,7 @@ async function handle(input, init) {
     return json(state.trash.filter(item => (item.teamPath ?? null) === teamPath)
       .map(item => ({ ...toDto(item), deletedAt: item.deletedAt ?? null, permanentDeletedAt: item.permanentDeletedAt ?? null })));
   }
+  if (method === 'POST' && path === '/image-token') return json({ token: 'fake-image-token', expiresAt: Date.now() + 3_600_000 });
   if (path.startsWith('/folders')) return handleFolders({ method, path, teamPath, body });
   if (method === 'GET' && path === '/notes') return json(state.notes.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));
 

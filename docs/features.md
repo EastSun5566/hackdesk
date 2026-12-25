@@ -86,6 +86,8 @@ Known notes open in tabs; other links open in your browser. Resolving an unknown
 
 For local images, use a path relative to the note, such as `![Diagram](./images/diagram.png)`. Paths must stay inside the vault. New drafts need to be saved before relative images can resolve.
 
+Images uploaded to private HackMD notes show when the connected account can view them.
+
 ### Insert Markdown syntax
 
 Start typing syntax to see suggestions. Use arrow keys and Enter to choose, or Escape to dismiss.
@@ -158,12 +160,13 @@ Local agents can read notes, open drafts, and propose edits. Follow [Work with c
 
 ## Dictate
 
-On macOS 26 or later, enable **Settings → Dictation**, choose a language, and download its speech model.
+On macOS 26 or later, Windows (x64), and Linux, enable **Settings → Dictation**, choose a language, and download the speech model. On Windows and Linux, one 850 MB model recognizes every language in the list; it uses about 1 GB of memory while you dictate. You can delete it in the same place.
 
-1. Press **Cmd+Shift+D** in a note. Allow microphone access when prompted.
-2. Speak. Press **Cmd+Shift+D** again or **Enter** to insert the text, or **Escape** to cancel.
+1. Press **Cmd+Shift+D** (**Ctrl+Shift+D** on Windows and Linux) in a note. On macOS, allow microphone access when prompted.
+2. Speak. On Windows and Linux, the text appears each time you pause.
+3. Press the shortcut again or **Enter** to insert the text, or **Escape** to cancel.
 
-A recording stops after five minutes. Speech recognition runs on your Mac; HackDesk does not save the audio. With AI enabled, select **Clean up dictation** to review a revised version before replacing the text.
+A recording stops after five minutes. Speech recognition runs on your computer; HackDesk does not save the audio. With AI enabled, select **Clean up dictation** to review a revised version before replacing the text.
 
 ## Edit Note Details
 

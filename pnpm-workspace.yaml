@@ -7,6 +7,8 @@ allowBuilds:
   electron: true
   electron-winstaller: true
   esbuild: true
+  # Its prebuilt module for each platform is a package of its own.
+  koffi: false
   simple-git-hooks: true
 overrides:
   esbuild: 0.28.1
