@@ -59,12 +59,13 @@ export class Segmenter {
 
   /** Ends the audio and returns the last segment, if there is speech in it. */
   flush(): Float32Array | null {
-    if (this.rest.length) this.add(this.rest);
+    // Without cutting: a pause that ends right here must not end a segment that nobody takes.
+    if (this.rest.length) this.hear(this.rest);
     this.rest = new Float32Array(0);
     return this.take(this.frames.length);
   }
 
-  private add(samples: Float32Array): Float32Array | null {
+  private hear(samples: Float32Array) {
     const level = decibels(samples);
     this.floor = Math.max(LOWEST_FLOOR_DB, Math.min(level, this.floor + FLOOR_RISE_DB, HIGHEST_FLOOR_DB));
     this.frames.push({ samples, level });
@@ -74,6 +75,10 @@ export class Segmenter {
     } else {
       this.quiet += 1;
     }
+  }
+
+  private add(samples: Float32Array): Float32Array | null {
+    this.hear(samples);
     if (this.speech === 0) {
       if (this.frames.length > LEAD_IN) this.frames.shift();
       return null;
