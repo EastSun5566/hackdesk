@@ -2,6 +2,7 @@ import type { ElectronApplication, Page } from '@playwright/test';
 import { readdir, readFile, rename, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
+import { fileManagerName } from '../../src/lib/file-manager';
 import { expect, primary, runCommand, test, type HackDesk } from './fixtures/hackdesk';
 
 const mainWindows = (app: ElectronApplication) => app.windows().filter((page) => page.url().includes('#/electron'));
@@ -52,11 +53,11 @@ test('two windows each keep to their own folder', async ({ hackdesk }) => {
 
   // B is the folder opened last. The first window goes on in A.
   await runCommand(page, 'Refresh Notes');
-  await runCommand(page, 'Reveal Local Vault in Finder');
+  await runCommand(page, `Reveal Local Vault in ${fileManagerName(process.platform)}`);
   await expect.poll(revealed).toEqual(['A']);
   await row(page, 'Alpha').click();
   await expect(page.locator('.cm-content')).toContainText('In A');
-  await runCommand(page, 'Reveal Note in Finder');
+  await runCommand(page, `Reveal Note in ${fileManagerName(process.platform)}`);
   await expect.poll(revealed).toEqual(['A', 'Alpha.md']);
 
   // Other programs' changes.

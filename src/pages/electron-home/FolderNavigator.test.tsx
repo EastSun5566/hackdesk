@@ -3,6 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import type { ComponentProps } from 'react';
 
 import { getFeatures } from '@/core/providers/features';
+import { FILE_MANAGER } from '@/lib/file-manager';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { FolderPathSummary, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
@@ -1275,7 +1276,7 @@ describe('FolderNavigator', () => {
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Loose note' }));
     const menu = await screen.findByRole('menu');
     for (const label of ['Open in HackMD', 'Copy HackMD Link', 'Copy Markdown Link']) expect(within(menu).queryAllByText(label)).toHaveLength(onHackmd ? 1 : 0);
-    expect(within(menu).queryAllByText('Reveal in Finder')).toHaveLength(onHackmd ? 0 : 1);
+    expect(within(menu).queryAllByText(`Reveal in ${FILE_MANAGER}`)).toHaveLength(onHackmd ? 0 : 1);
   });
 
   it('does not show folder reveal actions for notes already rendered in the folder tree', async () => {

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { TooltipProvider } from '@/components/ui/tooltip';
+import { FILE_MANAGER } from '@/lib/file-manager';
 import { EDITOR_CONTENT_MAX_WIDTH, EDITOR_SIDE_PADDING } from '@/lib/editor-content-layout';
 import { toast } from '@/components/ui/toast';
 import { openDocument } from '@/core/documents/open-documents';
@@ -1005,8 +1006,8 @@ describe('DocumentDetail', () => {
   });
 
   it.each([
-    ['HackMD', 'hackmd', ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link'], ['Reveal in Finder']],
-    ['Local Vault', 'vault', ['Reveal in Finder'], ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link']],
+    ['HackMD', 'hackmd', ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link'], [`Reveal in ${FILE_MANAGER}`]],
+    ['Local Vault', 'vault', [`Reveal in ${FILE_MANAGER}`], ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link']],
   ])('offers in the menu what a %s note has', async (_, provider, offered, left) => {
     renderDocumentDetail({
       actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() },
@@ -1047,7 +1048,7 @@ describe('DocumentDetail', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'More actions' }));
 
     await screen.findByRole('menu');
-    expect(screen.getByText('Reveal in Finder')).toBeVisible();
+    expect(screen.getByText(`Reveal in ${FILE_MANAGER}`)).toBeVisible();
     expect(screen.getByText('Move to Trash')).toBeVisible();
     expect(screen.queryByText('Open in HackMD')).not.toBeInTheDocument();
     expect(screen.queryByText('Share…')).not.toBeInTheDocument();
