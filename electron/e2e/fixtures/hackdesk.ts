@@ -41,6 +41,8 @@ export type LaunchOptions = {
   hackmdFolders?: Array<{ id: string; name: string; parentId: string | null }>;
   /** Teams the user is in. Needs `hackmdNotes`. */
   hackmdTeams?: Array<{ id: string; path: string; name: string; visibility: string }>;
+  /** More environment variables. */
+  env?: Record<string, string>;
   /** More command-line arguments, such as the flag a login item starts HackDesk with. */
   args?: string[];
 };
@@ -111,8 +113,8 @@ async function quit(app: ElectronApplication, page: Page) {
   await exited;
 }
 
-function environment(home: string) {
-  const env = definedEnvironment(process.env);
+function environment(home: string, more: LaunchOptions['env']) {
+  const env = { ...definedEnvironment(process.env), ...more };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   // Local Vault uses the OS trash. On Linux that follows XDG_DATA_HOME, so trashed test files
@@ -127,19 +129,19 @@ export const test = base.extend<{ hackdesk: Launch }>({
   hackdesk: async ({}, provide) => {
     const processes: ReturnType<ElectronApplication['process']>[] = [];
 
-    const launch = async (home: string, fakeHackmd: boolean, args: string[]) => {
+    const launch = async (home: string, { fakeHackmd = false, env, args = [] }: LaunchOptions) => {
       const entry = fakeHackmd ? fakeHackmdEntry : repoRoot;
       const app = await electron.launch({
         args: [entry, `--hackdesk-home=${home}`, `--user-data-dir=${join(home, 'user-data')}`, ...args],
         cwd: repoRoot,
-        env: environment(home),
+        env: environment(home, env),
       });
       processes.push(app.process());
       return app;
     };
 
-    const start = async (home: string, vault: string, fakeHackmd: boolean, args: string[] = []): Promise<HackDesk> => {
-      const app = await launch(home, fakeHackmd, args);
+    const start = async (home: string, vault: string, options: LaunchOptions): Promise<HackDesk> => {
+      const app = await launch(home, options);
       const page = await app.firstWindow();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const settingsPath = join(home, '.hackdesk', 'settings.json');
@@ -161,11 +163,11 @@ export const test = base.extend<{ hackdesk: Launch }>({
         setHackmdFaults: (faults) => writeFile(join(home, 'fake-hackmd-faults.json'), JSON.stringify(faults)),
         restart: async (restartArgs) => {
           await quit(app, page);
-          return start(home, vault, fakeHackmd, restartArgs);
+          return start(home, vault, { ...options, args: restartArgs });
         },
         crash: async () => {
           await killApp(app);
-          return start(home, vault, fakeHackmd);
+          return start(home, vault, { ...options, args: undefined });
         },
       };
     };
@@ -208,11 +210,11 @@ export const test = base.extend<{ hackdesk: Launch }>({
 
     const hackdesk = async (options: LaunchOptions = {}) => {
       const { home, vault } = await prepare(options);
-      return start(home, vault, options.fakeHackmd ?? false, options.args);
+      return start(home, vault, options);
     };
     hackdesk.inBackground = async (options: LaunchOptions = {}): Promise<BackgroundHackDesk> => {
       const { home } = await prepare(options);
-      const app = await launch(home, options.fakeHackmd ?? false, options.args ?? []);
+      const app = await launch(home, options);
       const settingsPath = join(home, '.hackdesk', 'settings.json');
       return {
         app,

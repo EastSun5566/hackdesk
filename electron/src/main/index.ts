@@ -25,6 +25,7 @@ import { createPathOpener } from './open-paths';
 import { getHackDeskRootPath } from './paths';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import type { NoteOpener } from '../../../src/core/documents/open-notes';
+import { readTerminalPath } from './ai/executable-locator';
 import { createPluginHost } from './plugins/plugin-host';
 import { locatePluginTools } from './plugins/plugin-tools';
 import { createTrayCommandRunner, listTrayCommands, type TrayCommand } from './plugins/tray-commands';
@@ -77,6 +78,7 @@ const pluginHost = createPluginHost({
   fork: () => utilityProcess.fork(join(__dirname, 'plugin-host.cjs'), [], { serviceName: 'HackDesk Plugins' }),
   getMainPath: plugin => plugins.getMainPath(plugin),
   readData: () => plugins.data.readAll(),
+  readPath: readTerminalPath,
   setData: update => plugins.data.set(update),
   notify: (message, description) => {
     const command = { type: 'app:notify', message, description } as const;

@@ -29,6 +29,8 @@ type PluginHostOptions = {
   /** The file with the plugin's built `main.ts`. */
   getMainPath: (plugin: RunningPlugin) => string;
   readData: () => Promise<Record<string, PluginData>>;
+  /** The `PATH` for a plugin that runs other programs, or null for HackDesk's own. */
+  readPath: () => Promise<string | null>;
   setData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
   notify: (message: string, description?: string) => void;
   getNoteOpener: () => NoteOpener;
@@ -176,11 +178,12 @@ export function createPluginHost(options: PluginHostOptions) {
     const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), muted: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
     runs.set(id, run);
     runsByKey.set(run.key, run);
-    void Promise.resolve(last?.gone.promise).then(options.readData).then((all) => {
+    const readPath = manifest.permissions.includes('shell') ? options.readPath : () => null;
+    void Promise.resolve(last?.gone.promise).then(() => Promise.all([options.readData(), readPath()])).then(([all, path]) => {
       if (runsByKey.get(run.key) !== run) return;
       getHost().postMessage({
         key: run.key,
-        start: { id, manifest, url: pathToFileURL(options.getMainPath(plugin)).href, data: all[id] ?? { settings: {}, storage: {} } },
+        start: { id, manifest, url: pathToFileURL(options.getMainPath(plugin)).href, data: all[id] ?? { settings: {}, storage: {} }, path },
       });
       run.starting = setTimeout(() => failToStart(run, `It did not start within ${START_WITHIN_MS / 1000} seconds.`), START_WITHIN_MS);
       const early = run.early ?? [];

@@ -62,6 +62,8 @@ export function useElectronHomeStatus({
     const showingCachedFallback =
       isShowingCachedFallback(queries.notesQuery.data)
       || isShowingCachedFallback(queries.foldersQuery.data);
+    // Not the same as a workspace without notes.
+    const couldNotLoad = scope.type !== 'local' && !!notesError && !isShowingCachedFallback(queries.notesQuery.data);
     const accountError = userError ?? teamsError;
     const accountShowingCachedFallback =
       isShowingCachedFallback(queries.userQuery.data)
@@ -72,6 +74,8 @@ export function useElectronHomeStatus({
       ? pluginProblem.replace(/\.$/, '')
       : scope.type !== 'plugin' && !hasToken
       ? 'Connect HackMD'
+      : couldNotLoad
+      ? 'Could not load notes'
       : finderActive
         ? 'No matching notes'
         : selectedFolder
@@ -83,6 +87,8 @@ export function useElectronHomeStatus({
       ? 'Turn it on in Settings.'
       : scope.type !== 'plugin' && !hasToken
       ? 'Add an API token to load your notes and teams.'
+      : couldNotLoad
+      ? ''
       : finderActive
         ? 'Try a different search, sort, or filter.'
         : selectedFolder
@@ -99,6 +105,7 @@ export function useElectronHomeStatus({
       navigatorStatus: {
         activeError,
         canCreate,
+        couldNotLoad,
         features,
         hasLocalVault,
         isTurnedOff: !!pluginProblem,

@@ -38,7 +38,7 @@ You need no Node.js. For an npm package, install it in the plugin's folder. Don'
 
 ```text
 ~/.hackdesk/plugins/me.daily/
-  plugin.json     what the plugin declares: its commands, their keys, its sections, its views, its fences, its settings
+  plugin.json     what the plugin declares: its commands, their keys, its sections, its views, its fences, its settings, its notes
   ui.tsx          what it does in each window (or ui.ts); it can import other files in the folder, CSS included
   main.ts         what it does without a window; a plugin has this, ui.tsx or both
   tsconfig.json   for your code editor; HackDesk doesn't use it
@@ -445,9 +445,10 @@ export default definePlugin((hd) => {
 });
 ```
 
-`main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
+`main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.resources`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
 
 - **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
+- **Other programs**: with the `shell` permission, `main.ts` finds the programs a terminal finds, also when HackDesk was opened from the Dock.
 - **Clean up**: timers and servers end with the plugin. Use `hd.onStop` for what would stay, such as a file; it has 2 seconds.
 - **Start**: the function you export has 30 seconds. Don't wait in it for what takes longer.
 - **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
@@ -490,6 +491,129 @@ export default definePlugin((hd) => {
 - **Otherwise** HackDesk saves your edit at once, and an open tab shows it. `onWillSave` and `onDidSave` don't hear of it.
 - **Positions** are in `note.text`. To edit again, use the note that `edit` returns: `note = await note.edit(…)`.
 - **Someone else changed the note** since you opened it: `edit` fails. Open it again.
+
+## Notes from somewhere else
+
+A plugin can bring in notes from another place. They get a workspace of their own, below My Workspace, and open, change and save like any other. HackDesk keeps the unsaved text, and asks the user what to do when a note was changed elsewhere.
+
+This one shows the user's gists. It is all of `~/.hackdesk/plugins/me.gist`, and needs [GitHub CLI](https://cli.github.com), logged in with `gh auth login`:
+
+```json
+{
+  "id": "me.gist",
+  "version": "0.1.0",
+  "api": "1",
+  "title": "GitHub Gist",
+  "description": "Opens your gists as notes.",
+  "permissions": ["background", "network", "shell"],
+  "contributes": {
+    "providers": [{ "scheme": "gist", "title": "GitHub Gist" }]
+  }
+}
+```
+
+```ts
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { definePlugin } from '@hackdesk/plugin/main';
+
+type File = { filename: string; content?: string; truncated?: boolean };
+type Gist = { id: string; updated_at: string; files: Record<string, File>; history?: { version: string }[] };
+
+async function gh(args: string[], body?: object) {
+  const running = promisify(execFile)('gh', ['api', ...args, ...(body ? ['--input', '-'] : [])], { maxBuffer: 64 * 1024 * 1024 });
+  if (body) running.child.stdin?.end(JSON.stringify(body));
+  const { stdout } = await running.catch((error) => {
+    throw new Error(error.code === 'ENOENT' ? 'Install GitHub CLI and run: gh auth login' : error.stderr?.trim() || error.message);
+  });
+  return stdout;
+}
+
+const toGist = (json: string) => JSON.parse(json) as Gist;
+/** Null when there is no such gist any more. */
+const getGist = (id: string) => gh([`gists/${id}`]).then(toGist, (error: Error) => {
+  if (error.message.includes('HTTP 404')) return null;
+  throw error;
+});
+const change = (id: string, files: object) => gh([`gists/${id}`, '--method', 'PATCH'], { files }).then(toGist);
+
+/** A gist is a note if it has a Markdown file: the first one. */
+const getFiles = ({ files }: Gist) => Object.values(files).filter(({ filename }) => /\.(md|markdown)$/i.test(filename));
+const getFile = (gist: Gist) => getFiles(gist).at(0);
+const getTitle = ({ filename }: File) => filename.replace(/\.\w+$/, '');
+const getRevision = ({ history }: Gist) => history?.[0]?.version;
+
+function checkText(text: string) {
+  if (!text.trim()) throw new Error('A gist can’t be empty.');
+}
+/** Without this file or its name, another one could be the first. */
+function checkOnlyFile(gist: Gist) {
+  if (getFiles(gist).length > 1) throw new Error('This gist has more than one Markdown file. Rename or delete it on GitHub.');
+}
+
+export default definePlugin((hd) => {
+  hd.resources.registerProvider('gist', {
+    async list() {
+      const lines = await gh(['gists?per_page=100', '--paginate', '--jq', '.[]']);
+      return {
+        notes: lines.split('\n').filter(Boolean).map(toGist).flatMap((gist) => {
+          const file = getFile(gist);
+          return file ? [{ id: gist.id, title: getTitle(file), updatedAt: Date.parse(gist.updated_at) }] : [];
+        }),
+      };
+    },
+    async read(id) {
+      const gist = await getGist(id);
+      const file = gist && getFile(gist);
+      if (!file) return null;
+      if (file.truncated) throw new Error('This gist is over 1 MB. GitHub gives only a part of it.');
+      return { title: getTitle(file), text: file.content ?? '', revision: getRevision(gist) };
+    },
+    async write(id, { title, text, revision }) {
+      checkText(text);
+      const gist = await getGist(id);
+      const file = gist && getFile(gist);
+      if (!file || getRevision(gist) !== revision) return null;
+      if (title !== getTitle(file)) checkOnlyFile(gist);
+      const filename = title + file.filename.slice(getTitle(file).length);
+      return { revision: getRevision(await change(id, { [file.filename]: { filename, content: text } })) };
+    },
+    async create({ title, text }) {
+      checkText(text);
+      const files = { [`${title}.md`]: { content: text } };
+      const gist = toGist(await gh(['gists', '--method', 'POST'], { public: false, files }));
+      return { id: gist.id, revision: getRevision(gist) };
+    },
+    async delete(id) {
+      const gist = await getGist(id);
+      const file = gist && getFile(gist);
+      if (!file) return;
+      checkOnlyFile(gist);
+      // Its other files stay.
+      if (Object.keys(gist.files).length > 1) await change(id, { [file.filename]: null });
+      else await gh([`gists/${id}`, '--method', 'DELETE']);
+    },
+  });
+});
+```
+
+`scheme` is a word of 2 to 20 lowercase letters. It names the notes, as in `gist://note/<id>`. `title` is what people see.
+
+| | |
+| --- | --- |
+| `list()` | All the notes, each with an `id` and a `title`, and if you have them a `folder` and `updatedAt`. Also `folders`, each with an `id`, a `name` and a `parent`. |
+| `read(id)` | The note's `title`, `text` and `revision`, or null when there is none. |
+| `write(id, { title, text, revision })` | Saves it and returns the new `revision`. Return null, and save nothing, when the note is no longer at the `revision` you get. |
+| `create({ title, text, folder })` | Optional. Returns the new note's `id` and `revision`. |
+| `delete(id)`, `moveNote(id, folder)` | Optional. |
+| `createFolder({ name, parent })` | Optional. Returns the new folder's `id`. |
+| `updateFolder(id, { name })`, `moveFolder(id, parent)`, `deleteFolder(id)` | Optional. |
+
+- **Offer only what works**: HackDesk shows **New Note**, **Delete** and the rest only when the provider has them.
+- **`id`** always stays the same, also when the title changes.
+- **`revision`** is anything that changes with the note: a hash, a date, a version. Without it, HackDesk reads the note before it saves and compares the text, which takes longer.
+- **Errors**: throw one with a message for the user. HackDesk shows it and keeps the unsaved text. A call that takes 30 seconds fails.
+- **Start**: call `registerProvider` before the function you export ends. HackDesk starts the plugin when it needs its notes, so it needs no `"activation"`.
 
 ## When a note is saved
 

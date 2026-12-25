@@ -1173,6 +1173,14 @@ describe('FolderNavigator', () => {
       expect(actions.onFolderDrop).not.toHaveBeenCalled();
     });
 
+    it('offers to read the notes again when that failed, and no new one', () => {
+      const onRefresh = vi.fn();
+      renderFolderNavigator({ scope, tree: buildHackmdFolderTree([]), entries: [], actions: { onRefresh }, status: { features: ['newNotes'], canCreate: true, couldNotLoad: true } });
+      expect(screen.queryByRole('button', { name: 'Create Note' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(onRefresh).toHaveBeenCalledOnce();
+    });
+
     it('opens Settings while the plugin is off', () => {
       const onOpenSettings = vi.fn();
       renderFolderNavigator({ scope, tree: buildHackmdFolderTree([]), entries: [], actions: { onOpenSettings }, status: { features: [], isTurnedOff: true } });

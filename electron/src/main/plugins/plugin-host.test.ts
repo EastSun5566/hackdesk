@@ -6,10 +6,10 @@ import type { PluginData, RunningPlugin } from '../../../../src/lib/user-plugins
 import type { FromPluginHost, FromPluginThread, ToPluginHost } from '../../shared/plugin-host';
 import { createPluginHost } from './plugin-host';
 
-const plugin = (id: string, build = '1', { startup = true, hasMain = true, schemes = [] as string[] } = {}): RunningPlugin => ({
+const plugin = (id: string, build = '1', { startup = true, hasMain = true, schemes = [] as string[], shell = false } = {}): RunningPlugin => ({
   id, build, codeUrl: null, styleUrl: null, packages: [], hasMain,
   manifest: parsePluginManifest({
-    id, version: '1.0.0', api: '1', title: id, permissions: ['background'], activation: startup ? ['startup'] : [],
+    id, version: '1.0.0', api: '1', title: id, permissions: shell ? ['background', 'shell'] : ['background'], activation: startup ? ['startup'] : [],
     contributes: { commands: [{ id: `${id}.run`, title: 'Run' }], providers: schemes.map((scheme) => ({ scheme, title: scheme })) },
   }, { builtIn: false }),
 });
@@ -33,6 +33,7 @@ function createProcess() {
 
 let processes: ReturnType<typeof createProcess>[];
 let data: Record<string, PluginData>;
+const readPath = vi.fn(async () => '/opt/homebrew/bin:/usr/bin');
 const setData = vi.fn(async ({ value }: { value: unknown }) => ({ value }));
 const notify = vi.fn();
 const runInWindow = vi.fn(async (commandId: string): Promise<unknown> => `window ran ${commandId}`);
@@ -46,7 +47,7 @@ const create = () => createPluginHost({
   fork: () => { const made = createProcess(); processes.push(made); return made as never; },
   getMainPath: ({ id, build }) => `/builds/${id}/${build}/main.mjs`,
   readData: async () => data,
-  setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
+  readPath, setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
 });
 
 beforeEach(() => {
@@ -58,6 +59,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('the plugin host', () => {
+  it('gives a plugin that runs other programs the PATH of a terminal, and looks for it only then', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    expect(processes[0].received[0]).toMatchObject({ start: { id: 'acme.timer', path: null } });
+    expect(readPath).not.toHaveBeenCalled();
+    host.run([plugin('acme.timer'), plugin('acme.git', '1', { shell: true })]);
+    await settle();
+    expect(processes[0].received.at(-1)).toMatchObject({ start: { id: 'acme.git', path: '/opt/homebrew/bin:/usr/bin' } });
+  });
+
   it('has no process until a plugin has a main.ts to run, and none after the last one is off', async () => {
     const host = create();
     host.run([plugin('acme.window', '1', { hasMain: false }), plugin('acme.lazy', '1', { startup: false })]);
@@ -144,7 +156,7 @@ describe('the plugin host', () => {
     const reading = createPluginHost({
       fork: () => { const made = createProcess(); processes.push(made); return made as never; },
       getMainPath: () => '/main.mjs', readData: () => new Promise((resolve) => { read = resolve; }),
-      setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
+      readPath, setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
     });
     reading.run([plugin('acme.timer')]);
     await settle();

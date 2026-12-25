@@ -42,7 +42,7 @@ function pathDelimiter(platform: NodeJS.Platform) {
  * Finder and the Dock start apps with a bare PATH, so Homebrew and npm CLIs are invisible.
  * The login shell knows the PATH the user sees in Terminal; `printenv` reads it in any shell.
  */
-export function readLoginShellPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform) {
+export function readLoginShellPath(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, timeout = LOGIN_SHELL_TIMEOUT_MS) {
   if (platform === 'win32') return Promise.resolve(null);
   cachedLoginShellPath ??= new Promise<string | null>((resolve) => {
     const fallbackShell = platform === 'darwin' ? '/bin/zsh' : '/bin/bash';
@@ -50,7 +50,8 @@ export function readLoginShellPath(env: NodeJS.ProcessEnv = process.env, platfor
     execFile(
       shell,
       ['-ilc', `echo ${PATH_MARKER}; printenv PATH; echo ${PATH_MARKER}`],
-      { env, timeout: LOGIN_SHELL_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      // An interactive shell ignores SIGTERM, so one that waits for something would never end.
+      { env, timeout, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 },
       // A noisy or failing rc file still prints the markers, so the output is read either way.
       (_error, stdout) => resolve(parseLoginShellPath(String(stdout ?? ''))),
     );
@@ -99,6 +100,20 @@ export function buildSearchPath(
     ...wellKnownDirectories(platform, home, env),
   ].map(entry => entry.trim()).filter(Boolean);
   return [...new Set(entries)];
+}
+
+/**
+ * The PATH the user has in a terminal, for a plugin that runs other programs. Null on Windows, where an app has
+ * that one already.
+ */
+export async function readTerminalPath({
+  env = process.env,
+  platform = process.platform,
+  home = homedir(),
+  loginShellPath = () => readLoginShellPath(env, platform),
+}: Omit<LocatorOptions, 'files'> = {}) {
+  if (platform === 'win32') return null;
+  return buildSearchPath(await loginShellPath(), env, platform, home).join(pathDelimiter(platform));
 }
 
 async function isExecutableFile(path: string, platform: NodeJS.Platform) {
