@@ -42,8 +42,6 @@ export type PickRequest = {
 
 /** The list the window shows to pick from. */
 export type PickerState = { search: string } & (
-  /** `openedFrom` commands: Escape steps back to the command palette instead of closing. */
-  | { mode: 'quick-open'; openedFrom?: 'commands'; target?: undefined }
   /** Lists folders: to move the selected note or `target` to, or for a new note. */
   | { mode: 'move-note' | 'move-folder' | 'choose-note-folder'; target?: FolderPickerTarget }
   | { mode: 'plugin'; request: PickRequest; target?: undefined }

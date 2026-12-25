@@ -45,12 +45,18 @@ export function useNoteKind(note: NoteKindSource | null | undefined): NoteKind {
     (listener) => (noteId ? subscribe(noteId, listener) : () => undefined),
     () => (noteId ? slideByContent.get(noteId) : undefined),
   );
-  if (!note) return 'note';
+  return note ? decideNoteKind(note, slideFromOpenText) : 'note';
+}
+
+function decideNoteKind(note: NoteKindSource, slideFromOpenText: boolean | undefined): NoteKind {
   if (note.publishType === 'book') return 'book';
   if (note.publishType === 'slide') return 'slide';
   const slide = slideFromOpenText ?? (note.content ? hasSlideType(note.content) : false);
   return slide ? 'slide' : 'note';
 }
+
+/** A note's kind as it is now, for what doesn't draw it. */
+export const getNoteKind = (note: NoteKindSource) => decideNoteKind(note, slideByContent.get(note.id));
 
 /** The note's icon: a page, a slide deck or a book. Takes the size and colour classes of the icon it replaces. */
 export function NoteKindIcon({ kind, className }: { kind: NoteKind; className?: string }) {

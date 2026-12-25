@@ -59,7 +59,6 @@ function renderWorkbench(initial: Partial<WorkbenchState> = {}) {
   const { store, wrapper } = createOverlayWrapper();
   const calls = {
     runAction: vi.fn(),
-    openQuickOpen: vi.fn((openedFrom?: 'commands') => store.controls.set('picker', { mode: 'quick-open', search: '', openedFrom })),
     showFinderResults: vi.fn(),
     connectHackmd: vi.fn(),
     disconnectHackmd: vi.fn(),
@@ -77,23 +76,15 @@ function renderWorkbench(initial: Partial<WorkbenchState> = {}) {
       ],
       listChoices: () => getChoiceCommands({ ...state, ...calls, themePresets: HACKDESK_THEME_PRESETS }),
       runAction: calls.runAction,
-      openQuickOpen: calls.openQuickOpen,
       showFinderResults: calls.showFinderResults,
     });
     return (
       <WorkbenchPicker
         state={useOverlay(overlays => overlays.picker)}
         folderTree={buildHackmdFolderTree([])}
-        recentNotes={[]}
-        scope={{ type: 'personal', label: 'My Workspace' }}
-        selectedNoteId={null}
         selectedFolderId={null}
         onStateChange={next => store.controls.set('picker', next)}
-        onMoveNoteToFolder={vi.fn()}
-        onSelectNote={vi.fn()}
-        onSelectRecentNote={vi.fn()}
-        onSelectFolder={vi.fn()}
-        onShowCommands={() => runPluginCommand('hackdesk.palette.show')}
+        onPickFolder={vi.fn()}
         onClosed={onClosed}
       />
     );
@@ -358,9 +349,9 @@ describe('hd.ui.pick', () => {
 
   it('resolves to null when it is closed, or when another list takes its place', async () => {
     const first = pickOne({ title: 'Fruit', items: fruit });
-    act(() => first.store.controls.set('picker', { mode: 'quick-open', search: '' }));
+    act(() => first.store.controls.set('picker', { mode: 'move-note', search: '' }));
     expect(await first.picked).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Quick Open' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Move Note to Folder' })).toBeInTheDocument();
 
     let second!: Promise<PickItem | null>;
     act(() => { second = pickFromList(first.store, { title: 'Fruit', items: fruit }); });

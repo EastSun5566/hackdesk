@@ -9,11 +9,11 @@ node scripts/benchmark-command-palette.ts --output=.local/benchmarks/command-pal
 ```
 
 `--ref=HEAD` measures committed source; omitting `--ref` measures the working tree.
-Use a different commit with `--ref` when needed; it must have `src/pages/electron-home/WorkbenchPicker.tsx`. Compare the same fixtures and
+Use a different commit with `--ref` when needed; it must have `plugins/hackdesk.search`. Compare the same fixtures and
 installed dependencies without competing tests or builds.
 
-The harness bundles the real picker, showing Quick Open, in an isolated Electron window with synthetic
-notes. It does not load personal settings, IPC, clipboard contents, or user notes.
+The harness bundles the real picker dialog, showing what the Quick Open plugin finds, in an isolated Electron
+window with synthetic notes. It does not load personal settings, IPC, clipboard contents, or user notes.
 Each of the 1,000- and 10,000-note cases has one warmup and five measured runs,
 covering closed parent updates, opening, and queries.
 

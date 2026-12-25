@@ -18,16 +18,9 @@ function createProps(overrides: Partial<ElectronHomeOverlaysProps> = {}): Electr
     picker: {
       folderTree: buildHackmdFolderTree([]),
       onClosed: vi.fn(),
-      onMoveNoteToFolder: vi.fn(),
-      onSelectFolder: vi.fn(),
-      onSelectNote: vi.fn(),
-      onSelectRecentNote: vi.fn(),
-      onShowCommands: vi.fn(),
+      onPickFolder: vi.fn(),
       onStateChange: vi.fn(),
-      recentNotes: [],
-      scope: { type: 'personal', label: 'My Workspace' },
       selectedFolderId: null,
-      selectedNoteId: null,
       state: null,
     },
     dialogs: {
@@ -106,10 +99,10 @@ describe('ElectronHomeOverlays', () => {
   it('wires the picker and dialog callbacks through overlay composition', () => {
     const onCreateNote = vi.fn();
     const props = createProps({ dialogs: { ...createProps().dialogs, onCreateNote } });
-    props.picker.state = { mode: 'quick-open', search: 'plan' };
+    props.picker.state = { mode: 'move-note', search: 'plan' };
     render(<ElectronHomeOverlays {...props} />, { wrapper: createOverlayWrapper().wrapper });
 
-    expect(screen.getByRole('dialog', { name: 'Quick Open' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Move Note to Folder' })).toBeInTheDocument();
     fireEvent.click(screen.getByText('Dialogs mock'));
     expect(onCreateNote).toHaveBeenCalledWith('Draft');
   });

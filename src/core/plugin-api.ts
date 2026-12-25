@@ -2,8 +2,11 @@ import type { ComponentType, ReactNode } from 'react';
 
 /** Splits a note into its front matter and the text after it, as HackDesk reads it. */
 export { splitFrontMatter } from '@/lib/front-matter';
-/** Finds and ranks what matches a query, as HackDesk's own searches do: typos, initials and words in any order count. */
-export { fuzzySearch } from '@/lib/fuzzy-search';
+/**
+ * Finds and ranks what matches a query, as HackDesk's own searches do: typos, initials and words in any order count.
+ * `createFuzzySearch` prepares one list for many queries, for `items` of `hd.ui.pick`.
+ */
+export { createFuzzySearch, fuzzySearch } from '@/lib/fuzzy-search';
 /** Counts words as HackDesk shows them: each Chinese, Japanese or Korean character is one. */
 export { countWordsInText } from '@/lib/count-words';
 /** The one edit that turns a text into another and leaves the rest alone, so cursors stay in place. */
@@ -28,7 +31,7 @@ export type PluginNote = {
   /** Its resource URI, such as `hackmd://note/<id>`. */
   uri: string;
   title: string;
-  /** Where it is, for people: "My Workspace", "Team: design" or "Local Vault". */
+  /** Where it is, for people, such as "My Workspace" or "Local Vault". */
   workspace: string;
 };
 
@@ -36,6 +39,8 @@ export type PluginNote = {
 export type WorkspaceNote = PluginNote & {
   /** The id of its folder in `hd.folders.list`, or null when that list doesn't have it. */
   folder: string | null;
+  /** What it opens as. */
+  type: 'note' | 'slide' | 'book';
   tags: string[];
   /** When it last changed, in milliseconds since 1970; null when nothing says so. */
   updatedAt: number | null;
@@ -221,7 +226,10 @@ export type PluginApi = {
   notes: {
     /** The notes in the workspace the window shows. The same array until something in it changes. */
     list: () => readonly WorkspaceNote[];
-    /** The notes opened last, in any workspace, newest first. The same array until something in it changes. */
+    /**
+     * The notes opened last, newest first: HackMD notes of any workspace, and those of the open Local Vault folder.
+     * The same array until something in it changes.
+     */
     recent: () => readonly PluginNote[];
     /** Calls `listener` when `list` or `recent` gives something else, such as after a note is deleted. Returns a function that stops that. */
     onDidChange: (listener: () => void) => () => void;

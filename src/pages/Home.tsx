@@ -29,7 +29,7 @@ import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { DocumentSummary, ElectronSafeSettings, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { getNoteCurrentFolderId } from '@/lib/hackmd-note-dnd';
-import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
+import type { FolderSearchResult } from '@/lib/folder-search';
 import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getLocalVaults, getLocalWorkspaces } from '@/lib/settings';
 
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
@@ -52,7 +52,7 @@ import { readVaultDocument, toShownVaultLists } from './electron-home/local-vaul
 import type { WorkspaceScope } from './electron-home/types';
 import { useElectronHackmdQueries } from './electron-home/useElectronHackmdQueries';
 import { useElectronFocusZones } from './electron-home/useElectronFocusZones';
-import { useHomeQuickOpen } from './electron-home/useHomeQuickOpen';
+import { useOpenNoteTarget } from './electron-home/useOpenNoteTarget';
 import { useElectronHomeModel } from './electron-home/useElectronHomeModel';
 import { applyEditorTranslucency, applySidebarTranslucency, applyWindowVibrancy } from './electron-home/sidebar-translucency-preference';
 import { useElectronHomeRecentNotes } from './electron-home/useElectronHomeRecentNotes';
@@ -123,6 +123,7 @@ const EMPTY_LOCAL_VAULTS: { id: string; path: string }[] = [];
 const EMPTY_VAULT_IDS: string[] = [];
 
 const showCommandPalette = () => runPluginCommand('hackdesk.palette.show');
+const showQuickOpen = () => runPluginCommand('hackdesk.search.quick-open');
 
 /** The workbench, once the main process has told which notes have unsaved text. */
 export function Home() {
@@ -865,28 +866,19 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   });
 
   const {
-    quickOpenProps,
-    openQuickOpen,
     openNoteTarget,
     switchWorkspaceScope,
-  } = useHomeQuickOpen({
+  } = useOpenNoteTarget({
     localVaultId: vaultSession.vaultId,
     listedNotes,
-    displayScope,
     expandNavigator,
     focusNavigator: () => focusZone('navigator'),
     isWorkspaceFetching,
     isWorkspaceLoading,
-    recentNotes,
     removeRecentNoteEntry,
     requestSelectNote,
-    revealFolderIds,
     revealNoteEntry,
     scope,
-    selectedFolderId,
-    selectedNoteId: selectedNote?.id ?? null,
-    overlayControls,
-    setSelectedFolderId,
     setWorkspaceScope,
     teams,
     tree: folderTree,
@@ -897,6 +889,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     listed: listedNotes,
     tree: folderTree,
     recentNotes,
+    workspaceName: displayScope.label,
     searchScope: getNoteSearchScope(scope),
     vaultLists,
     workspace: noteWorkspace.state,
@@ -1003,7 +996,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     navigateBack: noteWorkspace.navigateBack,
     navigateForward: noteWorkspace.navigateForward,
     noteDirty,
-    openQuickOpen,
     refreshWorkspace,
     renameFolder: folderCommands.handleRenameFolder,
     requestCloseOtherTabs,
@@ -1113,7 +1105,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       selectThemePreset: setPresetId,
     }),
     runAction: runPaletteAction,
-    openQuickOpen,
     showFinderResults: handleShowFinderResults,
   });
 
@@ -1239,7 +1230,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   }, [overlayControls]);
   const openSettingsTab = overlayControls.openSettings;
   const { handleNoteMove } = workbenchNavigator;
-  const moveSelectedNoteToFolder = useCallback((folder: QuickOpenFolderResult) => {
+  const moveSelectedNoteToFolder = useCallback((folder: FolderSearchResult) => {
     // What the picker was opened for; closing it clears that (and hands back to New Note).
     const action = overlayStore.getState().picker?.target;
     const targetFolderId = folder.id === UNFILED_FOLDER_ID ? null : folder.id;
@@ -1402,7 +1393,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       openHackmdTokenSetup,
       openVaultSettings: () => openSettingsTab('vault'),
       openPalette: showCommandPalette,
-      openQuickOpen,
+      openQuickOpen: showQuickOpen,
       setFinderState,
       switchWorkspaceScope,
       openTrashNote: (note) => void requestSelectNote(note, { focusEditor: true }),
@@ -1455,11 +1446,11 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const overlayProps = useHomeOverlayProps({
     api,
     picker: {
-      ...quickOpenProps,
       state: overlays.picker,
+      folderTree,
+      selectedFolderId,
       onStateChange: (next) => overlayControls.set('picker', next),
-      onMoveNoteToFolder: moveSelectedNoteToFolder,
-      onShowCommands: showCommandPalette,
+      onPickFolder: moveSelectedNoteToFolder,
       onClosed: handlePickerClosed,
     },
     overlayControls,

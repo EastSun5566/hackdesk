@@ -40,7 +40,7 @@ which uses `@hackdesk/plugin/main/proposed` (`src/core/plugin-main-api-proposed.
 `@hackdesk/plugin`, `@hackdesk/plugin/proposed` and `@hackdesk/plugin/main/proposed` are the only parts of HackDesk a
 built-in plugin may import; a lint rule refuses the rest. The first is `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a
 command) and `hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view,
-`hackdesk.outline` a view that edits, `hackdesk.palette` a list, `hackdesk.markdown` has fences and `hackdesk.editor` is
+`hackdesk.outline` a view that edits, `hackdesk.search` a list, `hackdesk.markdown` has fences and `hackdesk.editor` is
 the editor.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off

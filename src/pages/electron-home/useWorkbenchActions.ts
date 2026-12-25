@@ -83,7 +83,6 @@ export type WorkbenchActionHandlers = {
   moveTabToOtherPane: () => void;
   navigateBack: () => void;
   navigateForward: () => void;
-  openQuickOpen: () => void;
   openSettings: () => void;
   openSelectedWebEditor: () => void;
   showNoteVersions: () => void;
@@ -285,9 +284,6 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       return scrollFocusedRegion(-1);
     case 'scroll-half-page-down':
       return scrollFocusedRegion(1);
-    case 'open-quick-open':
-      handlers.openQuickOpen();
-      break;
     case 'new-window':
       handlers.openNewWindow();
       break;

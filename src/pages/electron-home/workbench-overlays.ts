@@ -16,7 +16,7 @@ import type { ElectronFocusZone } from './useElectronFocusZones';
  * animates out. Several can be open at once (a dialog over the Trash panel, say).
  */
 export type WorkbenchOverlays = {
-  /** The list to pick from: the command palette, Quick Open or a folder picker. */
+  /** The list to pick from: a plugin's, such as the command palette, or a folder picker. */
   picker: PickerState | null;
   createNote: CreateNoteDialogState;
   createFolder: CreateFolderDialogState;

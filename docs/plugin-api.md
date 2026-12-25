@@ -141,8 +141,8 @@ Each note has a URI, such as `hackmd://note/<id>` or `vault://<folder>/<path>`. 
 | `hd.documents.active()` | The open note: its `uri`, `title` and `text`, with unsaved changes. Null when none is open. |
 | `hd.documents.open(uri)` | The same for any note, open or not. |
 | `hd.documents.onDidChange(listener)` | Calls `listener` when `active()` gives something else, also as the user types. |
-| `hd.notes.list()` | The notes in the workspace the window shows: each one's `uri`, `title`, `workspace`, `folder`, `tags` and `updatedAt`. |
-| `hd.notes.recent()` | The notes opened last, in any workspace, newest first. |
+| `hd.notes.list()` | The notes in the workspace the window shows: each one's `uri`, `title`, `workspace`, `folder`, `type`, `tags` and `updatedAt`. |
+| `hd.notes.recent()` | The notes opened last, newest first: HackMD notes of any workspace, and those of the open Local Vault folder. |
 | `hd.notes.search(query)` | The listed notes with these words, each with a `snippet` of its text. HackMD notes count once they were opened in HackDesk. |
 | `hd.notes.onDidChange(listener)` | Calls `listener` when `list()` or `recent()` changes, such as after a note is deleted. |
 | `hd.notes.backlinks(uri)` | The notes that link to an open or listed note. HackMD notes count once they were opened in HackDesk. |

@@ -137,6 +137,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'Projects' } });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Projects/ }));
+    await waitFor(() => expect(palette).not.toBeInTheDocument());
 
     await selectCurrentFolderScope();
     // The scope narrows a search; on its own it leaves the tree.
@@ -165,6 +166,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'Root' } });
     const folders = await within(palette).findByRole('group', { name: 'Folders' });
     fireEvent.click(within(folders).getByRole('option', { name: /^Root/ }));
+    await waitFor(() => expect(palette).not.toBeInTheDocument());
 
     await selectCurrentFolderScope();
     // The scope narrows a search; on its own it leaves the tree.
@@ -173,6 +175,65 @@ describe('Home quick open, recent notes and workspace switching', () => {
     await screen.findByText('1 result');
     expect(getNoteRow('Root Note')).toBeInTheDocument();
     expect(queryNoteRow('Folder Note')).not.toBeInTheDocument();
+  });
+
+  it('says where each result of Quick Open is, and which one is open', async () => {
+    const archive = { ...folder, id: 'archive', name: 'Archive', parentId: folder.id };
+    const notes = [
+      { ...note, id: 'plan', title: 'Alpha Plan', shortId: 'plan', tags: ['work', 'q3', 'later'], folderPaths: [folder, archive], workspace: 'design', updatedAtMillis: 3000 },
+      { ...note, id: 'deck', title: 'Alpha Deck', shortId: 'deck', tags: [], folderPaths: [folder], workspace: 'design', publishType: 'slide' as const, updatedAtMillis: 2000 },
+      { ...note, id: 'loose', title: 'Alpha Loose', shortId: 'loose', tags: [], folderPaths: [], workspace: 'design', updatedAtMillis: 1000 },
+    ];
+    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'team', label: 'Old Name', teamPath: 'design' }));
+    renderHome(createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder, archive] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
+        listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [{ ...team, path: 'design', name: 'Design Team' }] })),
+        getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { ...document, id: noteId, title: 'Alpha Loose', content: '# Alpha Loose', workspace: 'design' } })),
+      },
+    }));
+    fireEvent.click(await findNoteRow('Alpha Loose', { timeout: 5_000 }));
+    await findRenderedNoteTitle('Alpha Loose');
+
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Quick Open' });
+    const search = (value: string) => fireEvent.change(within(dialog).getByRole('combobox', { name: 'Search notes and folders' }), { target: { value } });
+    const rows = (group: string) => within(within(dialog).getByRole('group', { name: group })).getAllByRole('option').map((row) => row.textContent);
+
+    expect(rows('Recent notes')).toEqual(['Alpha LooseTeam: designCurrent note']);
+    search('alpha');
+    expect(rows('Notes')).toEqual([
+      'Alpha LooseDesign Team · RootCurrent note',
+      'Alpha PlanDesign Team · Projects / Archive · work, q3',
+      'Alpha DeckDesign Team · Projects',
+    ]);
+    const isDeck = (name: RegExp) => Boolean(within(dialog).getByRole('option', { name }).querySelector('.lucide-presentation'));
+    expect([isDeck(/^Alpha Deck/), isDeck(/^Alpha Plan/)]).toEqual([true, false]);
+    search('projects');
+    expect(rows('Folders')).toEqual(['ProjectsProjects · 2 notes', 'ArchiveProjects / Archive · 1 note']);
+    search('nothing like it');
+    expect(dialog).toHaveTextContent('No notes or folders found.');
+  });
+
+  it('shows notes in Quick Open that were still loading when it opened', async () => {
+    let load = (_notes: (typeof note)[]) => {};
+    const listNotes = vi.fn(() => new Promise<{ source: 'remote'; data: (typeof note)[] }>((resolve) => {
+      load = (data) => resolve({ source: 'remote', data });
+    }));
+    renderHome(createApi({ providers: { listNotes } }));
+    await waitFor(() => expect(listNotes).toHaveBeenCalled());
+    fireEvent.keyDown(window, { key: 'p', metaKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Quick Open' });
+    fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'late' } });
+    expect(within(dialog).queryByRole('option')).not.toBeInTheDocument();
+
+    await act(async () => load([{ ...note, id: 'late', title: 'Late Note', shortId: 'late' }]));
+
+    expect(await within(dialog).findByRole('option', { name: /^Late Note/ })).toBeInTheDocument();
   });
 
   it('applies the command palette query to Note Finder results', async () => {

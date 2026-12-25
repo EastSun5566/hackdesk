@@ -65,8 +65,8 @@ test('the palette highlights matches, moves and renames notes, and opens a Setti
 hackdeskTest('the palette leads to Quick Open and back, and to themes, the Finder and Connect HackMD', async ({ hackdesk }) => {
   const { page } = await hackdesk({
     vault: { 'Plan.md': '# Plan\n\nShip it.\n', 'Archive/Old.md': '# Old\n\nLast year.\n' },
-    // A shortcut chosen in an earlier version still opens the palette.
-    settings: { shortcuts: { 'open-command-palette': 'mod+j' } },
+    // Shortcuts chosen in an earlier version still work.
+    settings: { shortcuts: { 'open-command-palette': 'mod+j', 'open-quick-open': 'mod+alt+o' } },
   });
   const palette = page.getByRole('dialog', { name: 'Command Palette' });
   const quickOpen = page.getByRole('dialog', { name: 'Quick Open' });
@@ -101,6 +101,13 @@ hackdeskTest('the palette leads to Quick Open and back, and to themes, the Finde
   await expect(editor).toContainText('Last year.');
   await expect(quickOpen).toBeHidden();
   await expect(editor).toBeFocused();
+
+  // So does one chosen for Quick Open. A folder is selected in the sidebar, which then has the focus.
+  await page.keyboard.press(`${primary}+Alt+o`);
+  await quickOpen.getByRole('combobox').fill('Archive');
+  await quickOpen.getByRole('group', { name: 'Folders' }).getByRole('option', { name: /^Archive/ }).click();
+  await expect(quickOpen).toBeHidden();
+  await expect(page.getByRole('treeitem', { name: /^Archive/ })).toBeFocused();
 
   await page.keyboard.press(`${primary}+j`);
   await palette.getByRole('combobox').fill('dark theme');

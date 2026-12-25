@@ -2,103 +2,47 @@ import { Profiler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 
-import type { FolderSummary, NoteSummary } from '@/lib/electron-api';
-import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
+import type { WorkspaceNote } from '@/core/plugin-api';
+import { PickerDialog } from '@/pages/electron-home/PickerDialog';
 
-import { WorkbenchPicker, type WorkbenchPickerProps } from '@/pages/electron-home/WorkbenchPicker';
+import { createQuickOpen } from '@plugins/hackdesk.search/items';
 
-const folder: FolderSummary = {
-  clientId: null,
-  color: null,
-  createdAtMillis: 1,
-  description: null,
-  icon: null,
-  id: 'folder-alpha',
-  name: 'Alpha Folder',
-  parentId: null,
-  updatedAtMillis: 1,
-};
-
-function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): NoteSummary {
-  return {
-    content: null,
-    createdAtMillis: null,
-    description: '',
-    folderPaths: [],
-    lastChangeUser: null,
-    permalink: null,
-    publishLink: '',
-    publishedAtMillis: null,
-    publishType: 'edit',
-    readPermission: 'owner',
-    shortId: input.id,
-    tags: [],
-    tagsUpdatedAtMillis: null,
-    teamPath: null,
-    titleUpdatedAtMillis: null,
-    updatedAtMillis: null,
-    userPath: null,
-    writePermission: 'owner',
-    ...input,
-  };
-}
-
-function paletteProps(folderTree: WorkbenchPickerProps['folderTree']) {
-  const props: WorkbenchPickerProps = {
-    folderTree,
-    onMoveNoteToFolder: () => {},
-    onSelectFolder: () => {},
-    onSelectNote: () => {},
-    onSelectRecentNote: () => {},
-    onStateChange: () => {},
-    onShowCommands: () => {},
-    onClosed: () => {},
-    recentNotes: [
-      {
-        lastOpenedAtMillis: 500,
-        noteId: 'exact',
-        shortId: 'exact-short',
-        teamPath: null,
-        title: 'Alpha',
-      },
-      {
-        lastOpenedAtMillis: 400,
-        noteId: 'contains-recent',
-        shortId: 'contains-recent',
-        teamPath: null,
-        title: 'Planning Alpha Ideas',
-      },
-    ],
-    scope: { label: 'My Workspace', type: 'personal' },
-    selectedFolderId: 'folder-alpha',
-    selectedNoteId: 'exact',
-    state: null,
-  };
-
-  return props;
-}
-
+const folders = [{ id: 'root', title: 'Root', parent: null }, { id: 'folder-alpha', title: 'Alpha Folder', parent: null }];
+const recent = ['Note 1 project planning', 'Note 2 project planning'].map((title, index) => (
+  { uri: `hackmd://note/${index + 1}`, title, workspace: 'My Workspace' }
+));
+const none = () => {};
 
 const frames = () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 const root = createRoot(document.getElementById('root')!);
 
 async function measure(count: number) {
-  const tree = buildHackmdFolderTree(Array.from({ length: count }, (_, index) => note({
-    id: String(index), title: `Note ${index} project planning`, tags: ['project'],
-    updatedAtMillis: index, folderPaths: [folder],
-  })), [folder]);
-  const props = paletteProps(tree);
+  const notes = Array.from({ length: count }, (_, index): WorkspaceNote => ({
+    uri: `hackmd://note/${index}`, title: `Note ${index} project planning`, workspace: 'My Workspace',
+    folder: 'folder-alpha', type: 'note', tags: ['project'], updatedAt: index, keywords: [String(index)],
+  }));
+  const hd = {
+    documents: { active: () => null },
+    folders: { list: () => folders, active: () => 'folder-alpha' },
+    notes: { list: () => notes, recent: () => recent },
+  } as unknown as Parameters<typeof createQuickOpen>[0];
   const rows = [];
-  // Notes are searched in Quick Open; the command list only matches commands.
   // One warmup, followed by five measured runs. Keep input references stable.
   for (let run = 0; run < 6; run++) {
     const samples = { closed: [] as number[], open: [] as number[], query: [] as number[] };
     let lastRender = 0;
-    const commit = (open: boolean, search: string) => {
+    let search = createQuickOpen(hd);
+    const Picker = ({ open, query }: { open: boolean; query: string }) => (
+      <PickerDialog
+        open={open} pickerKey={open ? 'quick-open' : 'closed'} title="Quick Open" label="Search notes and folders" empty="None"
+        search={query} items={open ? search(query) : []} onSearchChange={none} onPick={none} onClose={none} onClosed={none}
+      />
+    );
+    const commit = (open: boolean, query: string) => {
       lastRender = 0;
       flushSync(() => root.render(
         <Profiler id="palette" onRender={(_id, _phase, duration) => { lastRender += duration; }}>
-          <WorkbenchPicker {...props} state={open ? { mode: 'quick-open', search } : null} />
+          <Picker open={open} query={query} />
         </Profiler>,
       ));
       return lastRender;
@@ -106,6 +50,7 @@ async function measure(count: number) {
     commit(false, '');
     await frames();
     for (let index = 0; index < 30; index++) samples.closed.push(commit(false, ''));
+    search = createQuickOpen(hd);
     samples.open.push(commit(true, ''));
     await frames();
     for (let index = 0; index < 30; index++) {

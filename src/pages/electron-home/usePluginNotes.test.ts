@@ -7,6 +7,7 @@ import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import type { NoteLinkTarget, NoteSearchInput, NoteSearchScope } from '@/lib/note-index';
 
+import { rememberNoteSlideType } from './note-kind';
 import type { NoteIdentity, OpenNoteTab } from './note-workspace';
 import { usePluginNotes } from './usePluginNotes';
 
@@ -30,7 +31,7 @@ const listed = [
     id: 'mine', shortId: 'short-mine', permalink: null, userPath: 'me', provider: 'hackmd', workspace: null, title: 'Mine',
     description: 'About me', tags: ['work'], updatedAtMillis: 5, folderPaths: [folder('plans'), folder('plans-2026', 'plans')],
   },
-  { id: 'theirs', shortId: 'short-theirs', permalink: null, userPath: null, provider: 'hackmd', workspace: 'team-a', title: 'Theirs', description: '', tags: [], updatedAtMillis: null, folderPaths: [] },
+  { id: 'theirs', shortId: 'short-theirs', permalink: null, userPath: null, provider: 'hackmd', workspace: 'team-a', title: 'Theirs', description: '', tags: [], publishType: 'slide', updatedAtMillis: null, folderPaths: [] },
   local('v2', 'c.md'),
 ] as NoteSummary[];
 const linking: NoteLinkTarget[] = [
@@ -73,6 +74,7 @@ function setup(searchScope: NoteSearchScope | null = { type: 'local', vaultId: '
     listed: notes,
     tree,
     recentNotes: recent,
+    workspaceName: 'Our Workspace',
     searchScope,
     vaultLists: [{ workspace: 'vault-1', notes: [{ id: 'v3', path: 'Not listed.md' }] }] as never,
     workspace: {
@@ -101,15 +103,25 @@ describe('listing notes', () => {
     const root = allListed.unfiled.id;
     expect(provided.notes!.list()).toEqual([
       {
-        uri: 'hackmd://note/mine', title: 'Mine', workspace: 'My Workspace', folder: 'plans-2026',
+        uri: 'hackmd://note/mine', title: 'Mine', workspace: 'Our Workspace', folder: 'plans-2026', type: 'note',
         tags: ['work'], updatedAt: 5, keywords: ['About me', 'short-mine', 'me'],
       },
       {
-        uri: 'hackmd://team/team-a/note/theirs', title: 'Theirs', workspace: 'Team: team-a', folder: root,
+        uri: 'hackmd://team/team-a/note/theirs', title: 'Theirs', workspace: 'Our Workspace', folder: root, type: 'slide',
         tags: [], updatedAt: null, keywords: ['short-theirs', 'team-a'],
       },
-      expect.objectContaining({ uri: 'vault://vault-1/c.md', title: 'v2', workspace: 'Local Vault', folder: root }),
+      expect.objectContaining({ uri: 'vault://vault-1/c.md', title: 'v2', workspace: 'Our Workspace', folder: root }),
     ]);
+  });
+
+  it('says that a note is a deck once opening it shows that', () => {
+    setup();
+    const [mine] = provided.notes!.list();
+    expect(mine.type).toBe('note');
+    rememberNoteSlideType('mine', true);
+    expect(mine.type).toBe('slide');
+    rememberNoteSlideType('mine', false);
+    expect(mine.type).toBe('note');
   });
 
   it('gives no folder for a note of another Local Vault folder than the open one', () => {
@@ -152,7 +164,7 @@ describe('searching the text of notes', () => {
   it('gives the listed notes that match, each with the text around the match', async () => {
     setup();
     await expect(provided.notes!.search(' milk ')).resolves.toEqual([
-      expect.objectContaining({ uri: 'vault://vault-1/c.md', title: 'v2', workspace: 'Local Vault', snippet: 'buy milk and milk' }),
+      expect.objectContaining({ uri: 'vault://vault-1/c.md', title: 'v2', workspace: 'Our Workspace', snippet: 'buy milk and milk' }),
     ]);
     expect(searchText).toHaveBeenCalledExactlyOnceWith({ query: 'milk', scope: { type: 'local', vaultId: 'vault-1' } });
     await provided.notes!.search('a'.repeat(300));
@@ -200,7 +212,7 @@ describe('a note of another plugin', () => {
   it('is listed, has no backlinks, and opens listed or not', async () => {
     const { rerender } = setup();
     rerender({ notes: [{ id: 'a', shortId: 'a', title: 'A', provider: 'box', workspace: null } as NoteSummary] });
-    expect(provided.notes!.list()).toEqual([expect.objectContaining({ uri: 'box://note/a', title: 'A', workspace: 'box' })]);
+    expect(provided.notes!.list()).toEqual([expect.objectContaining({ uri: 'box://note/a', title: 'A', workspace: 'Our Workspace' })]);
     expect(await provided.notes!.backlinks('box://note/a')).toEqual([]);
     expect(backlinks).not.toHaveBeenCalled();
     await provided.notes!.show('box://note/a');

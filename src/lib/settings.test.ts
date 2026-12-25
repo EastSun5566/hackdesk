@@ -330,11 +330,11 @@ describe('settings helpers', () => {
       title: 'Workspace',
       shortcuts: {
         'hackdesk.palette.show': 'mod+shift+p',
-        'open-quick-open': 'none',
+        'hackdesk.search.quick-open': 'none',
       },
     })).shortcuts).toEqual({
       'hackdesk.palette.show': 'mod+shift+p',
-      'open-quick-open': 'none',
+      'hackdesk.search.quick-open': 'none',
     });
 
     // A command that no longer exists, or a plugin's, keeps its shortcut (RFC 0001, Keys).

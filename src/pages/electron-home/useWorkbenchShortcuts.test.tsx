@@ -95,14 +95,14 @@ describe('useWorkbenchShortcuts', () => {
     fireEvent.keyDown(window, { key: 'p', metaKey: true, shiftKey: true });
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
 
-    expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show'], ['hackdesk.palette.show'], ['open-quick-open']]);
+    expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show'], ['hackdesk.palette.show'], ['hackdesk.search.quick-open']]);
   });
 
   it('uses custom shortcut overrides and replaces default aliases', () => {
     const handlers = createHandlers({
       shortcuts: {
         'hackdesk.palette.show': 'mod+e',
-        'open-quick-open': 'none',
+        'hackdesk.search.quick-open': 'none',
       },
     });
 
@@ -135,7 +135,7 @@ describe('useWorkbenchShortcuts', () => {
     fireEvent.keyDown(window, { key: 'p', ctrlKey: true, shiftKey: true });
     fireEvent.keyDown(window, { key: 'p', ctrlKey: true });
 
-    expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show'], ['open-quick-open']]);
+    expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show'], ['hackdesk.search.quick-open']]);
   });
 
   it('keeps bare Option+B for text input and uses Cmd+B for the sidebar', () => {

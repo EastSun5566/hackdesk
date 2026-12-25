@@ -66,7 +66,6 @@ export type WorkbenchActionHandlersOptions = {
   toggleHackMode: () => void;
   openViewOptions: () => void;
   focusNextRegion: (backwards?: boolean) => boolean;
-  openQuickOpen: () => void;
   refreshWorkspace: () => void;
   renameFolder: (folderId: string) => void;
   requestCloseOtherTabs: (paneId: string, tabId: string) => Promise<unknown>;
@@ -143,7 +142,6 @@ export function useWorkbenchActionHandlers({
   toggleHackMode,
   openViewOptions,
   focusNextRegion,
-  openQuickOpen,
   refreshWorkspace,
   renameFolder,
   requestCloseOtherTabs,
@@ -261,7 +259,6 @@ export function useWorkbenchActionHandlers({
     toggleHackMode,
     openViewOptions,
     focusNextRegion,
-    openQuickOpen,
     openNewWindow: () => {
       void api?.app.newWindow?.().catch((error) => {
         toast.error(error instanceof Error ? error.message : 'Failed to open a new window.');
@@ -407,7 +404,6 @@ export function useWorkbenchActionHandlers({
     toggleHackMode,
     openViewOptions,
     focusNextRegion,
-    openQuickOpen,
     refreshWorkspace,
     renameFolder,
     reopenLastClosedTab,

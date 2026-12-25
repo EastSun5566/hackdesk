@@ -131,13 +131,13 @@ describe('the plugin host', () => {
     child.say(1, { type: 'started' });
     child.say(2, { type: 'started' });
     child.take();
-    child.say(1, { type: 'run-command', request: 1, commandId: 'open-quick-open', args: undefined });
+    child.say(1, { type: 'run-command', request: 1, commandId: 'hackdesk.search.quick-open', args: undefined });
     child.say(1, { type: 'run-command', request: 2, commandId: 'acme.other.run', args: 'x' });
     // It has no handler of its own, so its window may.
     child.say(1, { type: 'run-command', request: 3, commandId: 'acme.timer.run', args: undefined });
     await settle();
     expect(child.take()).toEqual(expect.arrayContaining([
-      { key: 1, message: { type: 'answer', request: 1, value: 'window ran open-quick-open' } },
+      { key: 1, message: { type: 'answer', request: 1, value: 'window ran hackdesk.search.quick-open' } },
       { key: 1, message: { type: 'answer', request: 3, value: 'window ran acme.timer.run' } },
       { key: 2, message: { type: 'command', request: 1, commandId: 'acme.other.run', args: 'x' } },
     ]));
@@ -145,7 +145,7 @@ describe('the plugin host', () => {
     await settle();
     expect(child.take()).toEqual([{ key: 1, message: { type: 'answer', request: 2, value: 'window ran acme.other.run' } }]);
     runInWindow.mockRejectedValueOnce(new Error('No HackDesk window is open.'));
-    child.say(1, { type: 'run-command', request: 4, commandId: 'open-quick-open', args: undefined });
+    child.say(1, { type: 'run-command', request: 4, commandId: 'hackdesk.search.quick-open', args: undefined });
     await settle();
     expect(child.take()).toEqual([{ key: 1, message: { type: 'answer', request: 4, error: 'No HackDesk window is open.' } }]);
   });
