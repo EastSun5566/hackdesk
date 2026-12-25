@@ -17,7 +17,7 @@ HackDesk is a desktop editor for HackMD notes and local Markdown files.
 - **HackMD:** Browse personal and team notes, organize folders, view history, and read opened notes offline.
 - **Local Vault:** Open a folder of Markdown files without an account.
 - **Markdown:** Link notes, use templates, read books, and present slides.
-- **AI and dictation:** Rewrite with your installed Codex, Claude, OpenCode, Gemini, Copilot or Cursor CLI, ask questions across your notes, and dictate on macOS 26 or later.
+- **AI and dictation:** Rewrite with your installed Codex, Claude, OpenCode, Gemini, Copilot or Cursor CLI, and ask questions across your notes. On macOS 26 or later, dictate and rewrite with Apple Intelligence.
 - **Customize:** Change themes, fonts, editor modes, and shortcuts in Settings.
 
 <picture>

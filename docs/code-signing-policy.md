@@ -44,7 +44,10 @@ Opening a Local Vault keeps its files on your computer.
   for these writing requests. OpenCode, Gemini CLI, GitHub Copilot and Cursor work the
   same way, except that HackDesk cannot disable their tools: it runs them in an empty
   folder and declines every permission they request, but they can still use what their
-  own settings allow without asking, and may keep a record of the request. The provider's account terms and data controls apply;
+  own settings allow without asking, and may keep a record of the request. Apple
+  Intelligence is the exception: macOS runs its model on this Mac, so AI actions do not
+  send the text to a service. HackDesk does not use it for **Ask Your Notes**. For the
+  other providers, their account terms and data controls apply;
   see the [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) and
   [Anthropic privacy policy](https://www.anthropic.com/legal/privacy).
 - **Agent access:** Off by default. Turning it on in **Settings → AI** lets coding

@@ -16,6 +16,7 @@ import {
 } from '../../../../src/lib/ai';
 import type { AppSettings } from '../../../../src/lib/settings';
 import { createAcpProvider } from './acp-agent';
+import { appleIntelligenceProvider, type locateAppleIntelligence } from './apple-intelligence';
 import { claudeProvider } from './claude-cli';
 import { createCodexProvider } from './codex-app-server';
 import { resolveCommand, type LocatorOptions } from './executable-locator';
@@ -29,6 +30,7 @@ export type AiServiceOptions = {
   readSettings: () => Promise<AppSettings>;
   adapters?: Partial<Record<AiProviderId, AiProviderAdapter>>;
   locator?: LocatorOptions;
+  locateApple: () => ReturnType<typeof locateAppleIntelligence>;
 };
 
 function emptyStatus(id: AiProviderId, enabled: boolean): AiProviderStatus {
@@ -42,6 +44,7 @@ function createAdapter(id: AiProviderId, appVersion: string): AiProviderAdapter 
   if (isAcpAgent(id)) {
     return createAcpProvider({ title: AI_PROVIDER_TITLES[id], args: ACP_AGENT_ARGS[id], signInCommand: AI_SIGN_IN_COMMANDS[id], appVersion });
   }
+  if (id === 'apple') return appleIntelligenceProvider;
   return id === 'codex' ? createCodexProvider(appVersion) : claudeProvider;
 }
 
@@ -60,6 +63,12 @@ export function createAiService(options: AiServiceOptions) {
 
   /** Finds the CLI and the environment it runs with; only `resolveLaunch` also prepares its folder. */
   async function locate(id: AiProviderId, settings: AppSettings) {
+    if (id === 'apple') {
+      // Part of HackDesk, so there is no command to look for and no path to choose.
+      const helper = options.locateApple();
+      if (helper.path === null) return { ok: false as const, reason: 'missing' as const, message: helper.message };
+      return { ok: true as const, executable: helper.path, prefixArgs: [], env: process.env, apiKeyInEnvironment: false, command: helper.path };
+    }
     const providerSettings = settings.ai.providers[id];
     const resolved = await resolveCommand(AI_PROVIDER_COMMANDS[id], providerSettings.commandPath, options.locator);
     if (!resolved.ok) return resolved;
@@ -155,7 +164,9 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   function runTurn(input: AiTurnInput, signal: AbortSignal, onDelta: (text: string) => void) {
-    return streamTurn(input.providerId, { system: AI_SYSTEM_PROMPT, prompt: buildAiPrompt(input) }, signal, onDelta);
+    // Apple's small context window is better spent on the text itself than on what surrounds it.
+    const sent = input.providerId === 'apple' ? { ...input, context: undefined } : input;
+    return streamTurn(input.providerId, { system: AI_SYSTEM_PROMPT, prompt: buildAiPrompt(sent) }, signal, onDelta);
   }
 
   function askNotes(input: AskNotesInput, signal: AbortSignal, onDelta: (text: string) => void) {

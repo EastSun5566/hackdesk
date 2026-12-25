@@ -1,6 +1,15 @@
-/** Agent CLIs HackDesk drives with the account the user already signed in on this computer. */
-export const AI_PROVIDER_IDS = ['codex', 'claude', 'opencode', 'gemini', 'copilot', 'cursor'] as const;
+/**
+ * Agent CLIs HackDesk drives with the account the user already signed in on this computer, and
+ * `apple`, the model built into macOS.
+ */
+export const AI_PROVIDER_IDS = ['codex', 'claude', 'opencode', 'gemini', 'copilot', 'cursor', 'apple'] as const;
 export type AiProviderId = typeof AI_PROVIDER_IDS[number];
+type AiCliId = Exclude<AiProviderId, 'apple'>;
+
+/** Apple's model holds a few thousand tokens, fewer than the passages of one question can take. */
+export function canAskNotes(id: AiProviderId) {
+  return id !== 'apple';
+}
 
 /** An object with one entry per provider, such as its settings. */
 export function forEachAiProvider<T>(create: (id: AiProviderId) => T) {
@@ -60,9 +69,10 @@ export const AI_PROVIDER_TITLES: Record<AiProviderId, string> = {
   gemini: 'Gemini CLI',
   copilot: 'GitHub Copilot',
   cursor: 'Cursor',
+  apple: 'Apple Intelligence',
 };
 
-export const AI_PROVIDER_COMMANDS: Record<AiProviderId, string> = {
+export const AI_PROVIDER_COMMANDS: Record<AiCliId, string> = {
   codex: 'codex',
   claude: 'claude',
   opencode: 'opencode',
@@ -71,7 +81,7 @@ export const AI_PROVIDER_COMMANDS: Record<AiProviderId, string> = {
   cursor: 'cursor-agent',
 };
 
-export const AI_SIGN_IN_COMMANDS: Record<AiProviderId, string> = {
+export const AI_SIGN_IN_COMMANDS: Record<AiCliId, string> = {
   codex: 'codex login',
   claude: 'claude auth login',
   opencode: 'opencode auth login',

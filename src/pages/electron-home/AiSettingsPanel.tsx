@@ -32,10 +32,13 @@ import { AgentAccessSection } from './AgentAccessSection';
 import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 
 const DEFAULT_MODEL_VALUE = '__default__';
-const PROVIDER_VENDORS: Record<Exclude<AiProviderId, AcpAgentId>, string> = { codex: 'OpenAI', claude: 'Anthropic' };
+const PROVIDER_VENDORS: Record<Exclude<AiProviderId, AcpAgentId | 'apple'>, string> = { codex: 'OpenAI', claude: 'Anthropic' };
 
 function describeAiProviderAccess(id: AiProviderId) {
   const title = AI_PROVIDER_TITLES[id];
+  if (id === 'apple') {
+    return 'Text you send with AI actions stays on this Mac: the model built into macOS works on it, with no account and no usage fees. The model is small, so it suits short text and may make more mistakes. Ask Your Notes needs another provider.';
+  }
   // An ACP agent brings its own tools and settings, which HackDesk has no way to switch off.
   if (isAcpAgent(id)) {
     return `Text you send with AI actions goes to ${title} and the model provider it is set up with, and counts toward your usage there. HackDesk runs it in a private empty folder and declines every permission it asks for, but cannot turn off its tools: anything your ${title} settings already allow, such as reading files or running commands, it can do without asking, and text in a note could prompt it to.`;
@@ -43,10 +46,10 @@ function describeAiProviderAccess(id: AiProviderId) {
   return `Text you send with AI actions goes to ${PROVIDER_VENDORS[id]} through your own ${title} account and counts toward its usage limits. HackDesk turns off its tools, never reads or stores its keys, and runs it in a private empty folder.`;
 }
 
-/** Codex and Claude are always offered; other agents only once they are found on this computer. */
+/** Codex and Claude are always offered; the others only once they are found on this computer. */
 function isProviderListed(id: AiProviderId, settings: AiSettings, status: AiProviderStatus | undefined) {
   const { enabled, commandPath } = settings.providers[id];
-  return !isAcpAgent(id) || enabled || commandPath !== null || Boolean(status?.command);
+  return id === 'codex' || id === 'claude' || enabled || commandPath !== null || Boolean(status?.command);
 }
 
 export function describeAiProviderStatus(status: AiProviderStatus | undefined) {
@@ -161,7 +164,7 @@ function ProviderCard({
           <div className="flex items-start justify-between gap-3 text-sm">
             <div className="min-w-0">
               <p className="text-xs leading-5 text-text-subtle" role={status?.phase === 'failed' ? 'alert' : undefined}>
-                {status?.phase === 'sign-in-required'
+                {status?.phase === 'sign-in-required' && id !== 'apple'
                   ? `Run \`${AI_SIGN_IN_COMMANDS[id]}\` in a terminal, then refresh.`
                   : status?.message ?? (status?.version ? `${title} ${status.version}` : null)}
               </p>
@@ -174,7 +177,7 @@ function ProviderCard({
             </Button>
           </div>
 
-          {settings.enabled && status?.phase === 'ready' ? (
+          {settings.enabled && status?.phase === 'ready' && id !== 'apple' ? (
             <div className="grid gap-2 text-sm">
               <label htmlFor={modelId} className="font-medium">Model</label>
               <Select
@@ -217,21 +220,23 @@ function ProviderCard({
             </div>
           ) : null}
 
-          <div className="grid gap-2 text-sm">
-            <label htmlFor={pathId} className="font-medium">Command path</label>
-            <Input
-              id={pathId}
-              value={commandPath}
-              placeholder={status?.command ?? 'Automatic'}
-              spellCheck={false}
-              disabled={busy}
-              onChange={event => setCommandPath(event.target.value)}
-              onBlur={() => {
-                const next = commandPath.trim() || null;
-                if (next !== settings.commandPath) onCommandPathChange(next);
-              }}
-            />
-          </div>
+          {id === 'apple' ? null : (
+            <div className="grid gap-2 text-sm">
+              <label htmlFor={pathId} className="font-medium">Command path</label>
+              <Input
+                id={pathId}
+                value={commandPath}
+                placeholder={status?.command ?? 'Automatic'}
+                spellCheck={false}
+                disabled={busy}
+                onChange={event => setCommandPath(event.target.value)}
+                onBlur={() => {
+                  const next = commandPath.trim() || null;
+                  if (next !== settings.commandPath) onCommandPathChange(next);
+                }}
+              />
+            </div>
+          )}
         </div>
       ) : null}
     </div>
@@ -305,7 +310,9 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
       const title = AI_PROVIDER_TITLES[id];
       const { confirmed } = await confirmDialog({
         title: `Turn on ${title}?`,
-        message: `Let HackDesk run the ${AI_PROVIDER_COMMANDS[id]} command signed in on this computer?`,
+        message: id === 'apple'
+          ? 'Let HackDesk use the AI model built into macOS?'
+          : `Let HackDesk run the ${AI_PROVIDER_COMMANDS[id]} command signed in on this computer?`,
         detail: describeAiProviderAccess(id),
         confirmLabel: 'Turn On',
         cancelLabel: 'Cancel',
@@ -359,7 +366,7 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
     <SettingsPage>
       <SettingsSection
         title="Providers"
-        description="Uses the AI command-line tools signed in on this computer."
+        description="Uses the AI tools set up on this computer."
         onRevert={revertProviders}
         revertLabel="Turn providers off and clear the default"
       >
