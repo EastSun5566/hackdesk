@@ -244,8 +244,8 @@ export type PluginApi = {
      */
     search: (query: string) => Promise<(WorkspaceNote & { snippet: string })[]>;
     /**
-     * Shows a note in a tab. With `reveal`, also in the sidebar, which then goes to the note's workspace. Fails when
-     * there is none at `uri`.
+     * Shows a note in a tab. With `reveal`, also in the sidebar, which then goes to the note's workspace, unless no
+     * workspace lists it, as for someone else's note. Fails when there is none at `uri`.
      */
     show: (uri: string, options?: { reveal?: boolean }) => Promise<void>;
   };
