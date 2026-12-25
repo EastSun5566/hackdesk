@@ -117,7 +117,7 @@ it('has a plugin for v1 that uses each part of the API', async () => {
   const unused = async (hd: object, api: object, types: string, code: string) => [
     ...listFunctions(hd).map((name) => `hd.${name}`),
     ...Object.keys(api),
-    ...[...(await readFile(join(root, 'src/core', types), 'utf8')).matchAll(/^export type (?:(\w+) =|\{ (.*) \})/gm)].flatMap(([, one, more]) => one ?? more.split(', ')),
+    ...[...(await readFile(join(root, 'src/core', types), 'utf8')).matchAll(/^export type (?:(\w+)\b|\{ (.*) \})/gm)].flatMap(([, one, more]) => one ?? more.split(', ')),
   ].filter((name) => !new RegExp(`(?<![\\w.])${name.replaceAll('.', '\\.')}\\b`).test(code));
   // Add a plugin that uses it to scripts/fixtures/plugin-api-v1.
   expect(await unused(ui, uiApi, 'plugin-api.ts', await read(['ui.ts', 'ui.tsx']))).toEqual([]);
