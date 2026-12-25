@@ -38,6 +38,7 @@ const setData = vi.fn(async ({ value }: { value: unknown }) => ({ value }));
 const getSecret = vi.fn(async (id: string, name: string): Promise<string | null> => `${id} ${name}`);
 const notify = vi.fn();
 const runInWindow = vi.fn(async (commandId: string): Promise<unknown> => `window ran ${commandId}`);
+const runBuiltIn = vi.fn(async (_commandId: string, _args: unknown, _run?: unknown): Promise<{ handled: boolean; value?: unknown } | null> => null);
 const addToLog = vi.fn();
 const onDidChange = vi.fn();
 const onDidChangeProviders = vi.fn();
@@ -48,7 +49,7 @@ const create = () => createPluginHost({
   fork: () => { const made = createProcess(); processes.push(made); return made as never; },
   getMainPath: ({ id, build }) => `/builds/${id}/${build}/main.mjs`,
   readData: async () => data,
-  readPath, setData, getSecret, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
+  readPath, setData, getSecret, notify, getNoteOpener: () => opener, runInWindow, runBuiltIn, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
 });
 
 beforeEach(() => {
@@ -124,6 +125,18 @@ describe('the plugin host', () => {
     await expect(host.runCommand('acme.gone.run', 3)).rejects.toThrow('No plugin handles acme.gone.run.');
   });
 
+  it('runs a command of a built-in plugin\'s main.ts without a process, for whoever asks', async () => {
+    const host = create();
+    const follow = { signal: new AbortController().signal, progress: () => undefined };
+    runBuiltIn.mockResolvedValue({ handled: true, value: 'built in' });
+    await expect(host.runCommand('hackdesk.slow.ask', 'a', follow)).resolves.toBe('built in');
+    expect(runBuiltIn).toHaveBeenLastCalledWith('hackdesk.slow.ask', 'a', follow);
+    await expect(host.runAnywhere('hackdesk.slow.ask', 'b')).resolves.toBe('built in');
+    expect(processes).toHaveLength(0);
+    expect(runInWindow).not.toHaveBeenCalled();
+    runBuiltIn.mockReset().mockResolvedValue(null);
+  });
+
   it('runs what a main.ts asks for: another plugin\'s command, one of a window, or an error', async () => {
     const host = create();
     host.run([plugin('acme.timer'), plugin('acme.other')]);
@@ -157,7 +170,7 @@ describe('the plugin host', () => {
     const reading = createPluginHost({
       fork: () => { const made = createProcess(); processes.push(made); return made as never; },
       getMainPath: () => '/main.mjs', readData: () => new Promise((resolve) => { read = resolve; }),
-      readPath, setData, getSecret, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
+      readPath, setData, getSecret, notify, getNoteOpener: () => opener, runInWindow, runBuiltIn, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
     });
     reading.run([plugin('acme.timer')]);
     await settle();

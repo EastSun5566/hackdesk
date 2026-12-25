@@ -204,6 +204,7 @@ import { registerIpcHandlers } from './ipc-handlers';
 import { createHackmdProvider, type HackmdNotes } from '../../../plugins/hackdesk.hackmd/provider';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import type { BuiltInPlugins } from './plugins/built-in-plugins';
+import type { PluginHost } from './plugins/plugin-host';
 import type { UserPluginsService } from './plugins/user-plugins';
 
 const windowManager = {
@@ -270,7 +271,7 @@ const notes = new Map([['hackmd', createHackmdProvider(hackmdMock.notes, (change
 
 const register = (options: Partial<Parameters<typeof registerIpcHandlers>[1]> = {}) => registerIpcHandlers(windowManager, {
   hackmd: hackmdMock,
-  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes },
+  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null },
   ...options,
 });
 
@@ -314,6 +315,45 @@ describe('registerIpcHandlers', () => {
     await pending;
     registration.dispose();
     expect(aiServiceMock.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('gives a window what the command it ran reports, and lets only that window cancel it', async () => {
+    const runCommand = vi.fn<PluginHost['runCommand']>(async () => 'done');
+    const plugins = { listRunning: async () => [] } as Partial<UserPluginsService> as UserPluginsService;
+    const registration = register({ plugins, pluginHost: { runCommand } as Partial<PluginHost> as PluginHost });
+    const run = ipcHandlers.get(ELECTRON_CHANNELS.pluginsRunInBackground)!;
+    const cancel = ipcHandlers.get(ELECTRON_CHANNELS.pluginsCancelRun)!;
+    const createWindow = () => Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() });
+    const sender = createWindow();
+    const other = createWindow();
+    await expect(run({ sender }, 'acme.a.run', 1)).resolves.toBe('done');
+    expect(runCommand).toHaveBeenLastCalledWith('acme.a.run', 1);
+
+    const requestId = '6c4a1a39-5d9b-4c4f-9a43-5f1c2b0d9e11';
+    let follow!: NonNullable<Parameters<PluginHost['runCommand']>[2]>;
+    runCommand.mockImplementation((_commandId, _args, given) => {
+      follow = given!;
+      return new Promise((_resolve, reject) => follow.signal.addEventListener('abort', () => reject(follow.signal.reason), { once: true }));
+    });
+    const pending = expect(run({ sender }, 'acme.a.run', 1, { requestId })).rejects.toMatchObject({ name: 'AbortError' });
+    follow.progress('Hel');
+    expect(sender.send.mock.calls).toEqual([[ELECTRON_CHANNELS.pluginsRunProgress, requestId, { value: 'Hel' }]]);
+    expect(other.send).not.toHaveBeenCalled();
+    cancel({ sender: other }, requestId);
+    expect(follow.signal.aborted).toBe(false);
+    cancel({ sender }, requestId);
+    await pending;
+    follow.progress('late');
+    expect(sender.send.mock.calls.slice(1)).toEqual([[ELECTRON_CHANNELS.pluginsRunProgress, requestId, null]]);
+    expect(() => run({ sender }, 'acme.a.run', 1, { requestId: 'mine' })).toThrow(/Invalid/);
+
+    // A window that closes, and HackDesk when it quits, end what still runs.
+    const closed = expect(run({ sender }, 'acme.a.run', 1, { requestId })).rejects.toMatchObject({ name: 'AbortError' });
+    sender.emit('destroyed');
+    await closed;
+    const quit = expect(run({ sender: other }, 'acme.a.run', 1, { requestId })).rejects.toMatchObject({ name: 'AbortError' });
+    registration.dispose();
+    await quit;
   });
 
   it('validates questions about notes and streams their answers to the asking window', async () => {

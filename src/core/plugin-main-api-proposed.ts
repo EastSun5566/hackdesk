@@ -134,7 +134,19 @@ export type HackmdCache = {
   invalidate: (matches: (key: string) => boolean) => void;
 };
 
+/** The run a command's handler works for. */
+export type CommandRun = {
+  /** Aborted when whoever ran the command no longer waits for it, such as a window that closed. */
+  signal: AbortSignal;
+  /** Tells whoever ran the command something before it is done, such as the next words of an answer. */
+  progress: (value: unknown) => void;
+};
+
 export type ProposedMainApi = {
+  commands: {
+    /** `hd.commands.handle` of `@hackdesk/plugin/main`, for a command that takes a while. */
+    handle: (commandId: string, handler: (args: unknown, run: CommandRun) => unknown) => void;
+  };
   /** For `hackdesk.hackmd` alone. Other plugins get an error. */
   hackmd: { request: HackmdRequest; cache: HackmdCache };
   files: {

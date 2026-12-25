@@ -93,6 +93,8 @@ const pluginHost = createPluginHost({
   // Plugins start later than it.
   getNoteOpener: () => noteOpener!,
   runInWindow,
+  // They start later than it, too.
+  runBuiltIn: (commandId, args, run) => builtInPlugins.runCommand(commandId, args, run),
   addToLog: entry => plugins.log(entry),
   onDidChange: () => { void plugins.refresh(); },
   onDidChangeProviders: providers => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersPluginsChanged, providers),
