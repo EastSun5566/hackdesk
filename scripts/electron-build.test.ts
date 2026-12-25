@@ -3,6 +3,7 @@ import { build, context, type BuildOptions, type BuildResult, type PluginBuild }
 import { buildTargets } from './electron-build';
 
 vi.mock('./plugin-tools.ts', () => ({ buildPluginTools: vi.fn() }));
+vi.mock('./dictation-engine-files.ts', () => ({ copyDictationEngine: vi.fn(), dictationEnginePlugin: { name: 'dictation-engine', setup: vi.fn() } }));
 vi.mock('./third-party-notices.ts', () => ({ writeThirdPartyNotices: vi.fn() }));
 
 const watchers = vi.hoisted(() => [] as {
@@ -36,6 +37,7 @@ describe('Electron build readiness', () => {
     expect(vi.mocked(build).mock.calls.map(([options]) => options!.outfile)).toEqual([
       'electron/dist/main.cjs', 'electron/dist/preload.cjs', 'electron/dist/quick-capture-preload.cjs',
       'electron/dist/presentation-preload.cjs', 'electron/dist/plugin-host.cjs', 'electron/dist/plugin-thread.cjs',
+      'electron/dist/dictation-engine.cjs',
     ]);
     expect(context).not.toHaveBeenCalled();
   });
@@ -43,7 +45,7 @@ describe('Electron build readiness', () => {
   it('waits for every first watch build without an extra explicit build, then keeps watching', async () => {
     let ready = false;
     const pending = buildTargets(true).then(() => { ready = true; });
-    await vi.waitFor(() => expect(watchers).toHaveLength(6));
+    await vi.waitFor(() => expect(watchers).toHaveLength(7));
     watchers[0].finish({ ...success, errors: [] });
     watchers[1].finish(success);
     await Promise.resolve();
@@ -56,12 +58,12 @@ describe('Electron build readiness', () => {
     // Later rebuilds keep the existing watchers instead of restarting Electron.
     watchers[0].finish({ ...success, errors: [{ text: 'rebuild error' } as BuildResult['errors'][number]] });
     watchers[0].finish({ ...success, errors: [] });
-    expect(context).toHaveBeenCalledTimes(6);
+    expect(context).toHaveBeenCalledTimes(7);
   });
 
   it('rejects an unbundled package before announcing watch readiness', async () => {
     const pending = expect(buildTargets(true)).rejects.toThrow('Initial Electron build failed');
-    await vi.waitFor(() => expect(watchers).toHaveLength(6));
+    await vi.waitFor(() => expect(watchers).toHaveLength(7));
     watchers[0].finish({ ...success, errors: [], metafile: {
       inputs: {}, outputs: { 'main.cjs': { imports: [{ path: 'missing-package', external: true, kind: 'require-call' }], exports: [], inputs: {}, bytes: 1 } },
     } });
@@ -71,7 +73,7 @@ describe('Electron build readiness', () => {
 
   it('rejects the initial build and disposes all watchers if any output fails', async () => {
     const pending = expect(buildTargets(true)).rejects.toThrow('Initial Electron build failed: electron/dist/preload.cjs');
-    await vi.waitFor(() => expect(watchers).toHaveLength(6));
+    await vi.waitFor(() => expect(watchers).toHaveLength(7));
     watchers[0].finish({ ...success, errors: [] });
     watchers[1].finish({ ...success, errors: [{ text: 'invalid source' } as BuildResult['errors'][number]] });
     await pending;
