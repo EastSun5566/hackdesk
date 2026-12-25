@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BuiltInMainApi, HackmdRequestInit } from '../../../../src/core/plugin-main-api-proposed';
+import { defaultSettings } from '../../../../src/lib/settings';
 import { startBuiltInPlugins, type BuiltInPlugins } from './built-in-plugins';
 
 const vaultApi = vi.hoisted(() => ({ hd: null as BuiltInMainApi | null }));
@@ -24,8 +25,6 @@ const cache = {
   invalidate: vi.fn(),
 };
 
-const log = vi.fn();
-
 let folder: string;
 let plugins: BuiltInPlugins;
 beforeEach(async () => {
@@ -33,10 +32,12 @@ beforeEach(async () => {
   await writeFile(join(folder, 'One.md'), 'First');
   vi.clearAllMocks();
   plugins = startBuiltInPlugins({
+    app: { version: '1.0.0', isPackaged: true, dataFolder: folder, findHelper: () => null },
+    readAiSettings: async () => defaultSettings.ai,
     hackmd: { request, cache } as unknown as Parameters<typeof startBuiltInPlugins>[0]['hackmd'],
     listFolders: async () => [{ id: 'stored', path: folder }],
     files: { trash: vi.fn(), show: vi.fn(), open: vi.fn() },
-    log,
+    log: vi.fn(),
   });
 });
 afterEach(async () => {
@@ -89,19 +90,15 @@ describe('the built-in plugins of the main process', () => {
     expect(progress).toHaveBeenCalledExactlyOnceWith('Hel');
     controller.abort(new Error('Stop'));
     await expect(plugins.runCommand('hackdesk.vault.ask', 1, { signal: controller.signal, progress })).rejects.toThrow('Stop');
-    expect(log).not.toHaveBeenCalled();
     // An agent only waits for the answer.
     expect(await plugins.runCommand('hackdesk.vault.ask', 2)).toEqual({ handled: true, value: 2 });
-    const problem = new Error('Sign in first');
-    commands.handle('hackdesk.vault.ask', () => { throw problem; });
-    await expect(plugins.runCommand('hackdesk.vault.ask', 3)).rejects.toThrow('Sign in first');
-    expect(log).toHaveBeenCalledExactlyOnceWith('hackdesk.vault.ask failed', problem);
     expect(() => commands.handle('hackdesk.vault.other', () => 1)).toThrow("hackdesk.vault.other is not a command in hackdesk.vault's plugin.json.");
   });
 
   it('let no other plugin ask HackMD, or have notes it does not declare', () => {
     const { proposed } = vaultApi.hd!;
     expect(() => proposed.hackmd).toThrow("hackdesk.vault can't use hd.proposed.hackmd.");
+    expect(() => proposed.aiSettings).toThrow("hackdesk.vault can't use hd.proposed.aiSettings.");
     expect(() => proposed.providers.registerNotes('hackmd', plugins.notes.get('hackmd')!)).toThrow("hackmd is not a provider in hackdesk.vault's plugin.json.");
     expect(() => proposed.providers.register('hackmd', plugins.vault)).toThrow('is not a provider');
   });

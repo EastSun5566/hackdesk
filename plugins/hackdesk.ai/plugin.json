@@ -1,0 +1,49 @@
+{
+  "id": "hackdesk.ai",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "AI",
+  "description": "Uses the AI tools on this computer, such as Claude Code and Codex.",
+  "contributes": {
+    "commands": [
+      {
+        "id": "hackdesk.ai.ask",
+        "title": "Ask AI",
+        "description": "Gives the answer of an AI provider that is on in Settings › AI.",
+        "args": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["codex", "claude", "opencode", "gemini", "copilot", "apple"] },
+            "prompt": { "type": "string" },
+            "instructions": { "type": "string", "description": "What the AI should be and do." }
+          },
+          "required": ["provider", "prompt"]
+        }
+      },
+      {
+        "id": "hackdesk.ai.check",
+        "title": "Check AI Provider",
+        "description": "Says whether an AI provider is installed, on and ready.",
+        "args": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["codex", "claude", "opencode", "gemini", "copilot", "apple"] }
+          },
+          "required": ["provider"]
+        }
+      },
+      {
+        "id": "hackdesk.ai.prepare",
+        "title": "Prepare AI Provider",
+        "description": "Starts an AI provider, so its next answer comes sooner.",
+        "args": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["codex", "claude", "opencode", "gemini", "copilot", "apple"] }
+          },
+          "required": ["provider"]
+        }
+      }
+    ]
+  }
+}

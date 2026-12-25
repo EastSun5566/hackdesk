@@ -13,9 +13,9 @@ import {
   type SystemPrompt,
 } from '@agentclientprotocol/sdk';
 
-import type { AiModel } from '../../../../src/lib/ai';
+import type { AiModel } from './ai';
 import type { AcpStart } from './acp-agents';
-import { createStderrTail, onCliGone, spawnCli, terminate } from './cli-process';
+import { createStderrTail, onCliGone, spawnCli, terminate } from '@hackdesk/plugin/main/proposed';
 import { AiTurnCancelledError, cliArgs, type AiProviderAdapter, type ProviderLaunch, type ProviderProbe, type ProviderTurn } from './provider-types';
 
 export type AcpAgentOptions = {

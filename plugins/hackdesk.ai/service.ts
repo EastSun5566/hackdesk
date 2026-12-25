@@ -1,6 +1,8 @@
 import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import type { AiSettings } from '@hackdesk/plugin/main/proposed';
+
 import {
   AI_PROVIDER_COMMANDS,
   AI_PROVIDER_IDS,
@@ -10,23 +12,20 @@ import {
   isAcpAgent,
   type AiProviderId,
   type AiProviderStatus,
-  type AiTurnInput,
-} from '../../../../src/lib/ai';
-import type { AppSettings } from '../../../../src/lib/settings';
+} from './ai';
 import { createAcpProvider } from './acp-agent';
 import { ACP_AGENT_STARTS } from './acp-agents';
 import { appleIntelligenceProvider, type locateAppleIntelligence } from './apple-intelligence';
 import { claudeProvider } from './claude-cli';
 import { createCodexProvider } from './codex-app-server';
 import { resolveCommand, type LocatorOptions } from './executable-locator';
-import { AI_SYSTEM_PROMPT, buildAiPrompt } from './prompts';
 import type { AiProviderAdapter, ProviderLaunch } from './provider-types';
 
-export type AiServiceOptions = {
+type AiServiceOptions = {
   appVersion: string;
   /** `~/.hackdesk/ai`; each provider gets its own private, empty working folder inside. */
   rootPath: string;
-  readSettings: () => Promise<AppSettings>;
+  readSettings: () => Promise<AiSettings>;
   adapters?: Partial<Record<AiProviderId, AiProviderAdapter>>;
   locator?: LocatorOptions;
   locateApple: () => ReturnType<typeof locateAppleIntelligence>;
@@ -35,6 +34,16 @@ export type AiServiceOptions = {
 function emptyStatus(id: AiProviderId, enabled: boolean): AiProviderStatus {
   return { id, enabled, phase: 'idle', message: null, version: null, command: null, plan: null, models: [], usage: null, apiKeyInEnvironment: false };
 }
+
+/** Every provider runs with its tools off. This says so to the model as well, whoever asks. */
+const NO_TOOLS = 'Do not use tools, read files, run commands, inspect the environment, or access the network.';
+
+export type AiQuestion = {
+  provider: AiProviderId;
+  prompt: string;
+  /** What the model should be and do. */
+  instructions?: string;
+};
 
 /** Claude Code bills an exported key instead of the claude.ai sign-in, so these can be held back. */
 const ANTHROPIC_KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
@@ -49,7 +58,6 @@ function createAdapter(id: AiProviderId, appVersion: string): AiProviderAdapter 
 
 export function createAiService(options: AiServiceOptions) {
   const adapters = forEachAiProvider(id => options.adapters?.[id] ?? createAdapter(id, options.appVersion));
-  const statuses = new Map<AiProviderId, AiProviderStatus>();
   const refreshes = new Map<AiProviderId, Promise<AiProviderStatus>>();
 
   async function prepareWorkspace(id: AiProviderId) {
@@ -61,14 +69,14 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   /** Finds the CLI and the environment it runs with; only `resolveLaunch` also prepares its folder. */
-  async function locate(id: AiProviderId, settings: AppSettings) {
+  async function locate(id: AiProviderId, settings: AiSettings) {
     if (id === 'apple') {
       // Part of HackDesk, so there is no command to look for and no path to choose.
       const helper = options.locateApple();
       if (helper.path === null) return { ok: false as const, reason: 'missing' as const, message: helper.message };
       return { ok: true as const, executable: helper.path, prefixArgs: [], env: process.env, apiKeyInEnvironment: false, command: helper.path };
     }
-    const providerSettings = settings.ai.providers[id];
+    const providerSettings = settings.providers[id];
     const resolved = await resolveCommand(AI_PROVIDER_COMMANDS[id], providerSettings.commandPath, options.locator);
     if (!resolved.ok) return resolved;
     const env = { ...resolved.env };
@@ -81,7 +89,7 @@ export function createAiService(options: AiServiceOptions) {
     return { ...resolved, env, apiKeyInEnvironment, command };
   }
 
-  async function resolveLaunch(id: AiProviderId, settings: AppSettings): Promise<ProviderLaunch | { error: string }> {
+  async function resolveLaunch(id: AiProviderId, settings: AiSettings): Promise<ProviderLaunch | { error: string }> {
     const located = await locate(id, settings);
     if (!located.ok) return { error: located.message };
     return { executable: located.executable, prefixArgs: located.prefixArgs, env: located.env, cwd: await prepareWorkspace(id) };
@@ -89,7 +97,7 @@ export function createAiService(options: AiServiceOptions) {
 
   async function check(id: AiProviderId): Promise<AiProviderStatus> {
     const settings = await options.readSettings();
-    const enabled = settings.ai.providers[id].enabled;
+    const enabled = settings.providers[id].enabled;
     const located = await locate(id, settings);
     if (!located.ok) {
       const phase = located.reason === 'unsupported-shim' ? 'failed' : 'not-installed';
@@ -107,51 +115,32 @@ export function createAiService(options: AiServiceOptions) {
     return { ...found, ...probe };
   }
 
+  /** Finds a provider, and asks it how it is when the user turned it on. */
   function refresh(id: AiProviderId) {
     const running = refreshes.get(id);
     if (running) return running;
     const task = check(id)
       .catch((error: unknown): AiProviderStatus => ({
-        ...(statuses.get(id) ?? emptyStatus(id, false)),
+        ...emptyStatus(id, false),
         phase: 'failed',
         message: error instanceof Error ? error.message : String(error),
       }))
-      .then((status) => {
-        statuses.set(id, status);
-        return status;
-      })
       .finally(() => refreshes.delete(id));
     refreshes.set(id, task);
     return task;
   }
 
-  async function listProviders() {
+  async function ask({ provider, prompt, instructions }: AiQuestion, signal: AbortSignal, onDelta: (text: string) => void) {
     const settings = await options.readSettings();
-    return AI_PROVIDER_IDS.map((id) => {
-      const enabled = settings.ai.providers[id].enabled;
-      const cached = statuses.get(id);
-      if (!cached) return emptyStatus(id, enabled);
-      // A provider switched off since its last check keeps nothing from the time it ran.
-      return cached.enabled === enabled ? cached : { ...emptyStatus(id, enabled), command: cached.command };
-    });
-  }
-
-  async function streamTurn(
-    providerId: AiProviderId,
-    { system, prompt }: { system: string; prompt: string },
-    signal: AbortSignal,
-    onDelta: (text: string) => void,
-  ) {
-    const settings = await options.readSettings();
-    const providerSettings = settings.ai.providers[providerId];
-    const title = AI_PROVIDER_TITLES[providerId];
-    if (!providerSettings.enabled) throw new Error(`Turn on ${title} in Settings › AI before using it.`);
-    const launch = await resolveLaunch(providerId, settings);
+    const { enabled, model } = settings.providers[provider];
+    const title = AI_PROVIDER_TITLES[provider];
+    if (!enabled) throw new Error(`Turn on ${title} in Settings › AI before using it.`);
+    const launch = await resolveLaunch(provider, settings);
     if ('error' in launch) throw new Error(launch.error);
     let text = '';
-    await adapters[providerId].stream(launch, {
-      model: providerSettings.model,
-      system,
+    await adapters[provider].stream(launch, {
+      model,
+      system: instructions ? `${instructions} ${NO_TOOLS}` : NO_TOOLS,
       prompt,
       signal,
       onDelta: (delta) => {
@@ -163,25 +152,19 @@ export function createAiService(options: AiServiceOptions) {
     return text;
   }
 
-  function runTurn(input: AiTurnInput, signal: AbortSignal, onDelta: (text: string) => void) {
-    // Apple's small context window is better spent on the text itself than on what surrounds it.
-    const sent = input.providerId === 'apple' ? { ...input, context: undefined } : input;
-    return streamTurn(input.providerId, { system: AI_SYSTEM_PROMPT, prompt: buildAiPrompt(sent) }, signal, onDelta);
-  }
-
   /** Best effort: a menu opening starts the provider so the first words arrive sooner. */
   async function prewarm(id: AiProviderId) {
     const adapter = adapters[id];
     if (!adapter.prewarm) return;
     const settings = await options.readSettings();
-    if (!settings.ai.providers[id].enabled) return;
+    if (!settings.providers[id].enabled) return;
     const launch = await resolveLaunch(id, settings);
     if ('error' in launch) return;
     await adapter.prewarm(launch).catch(() => undefined);
   }
 
   /** Called after settings change: a provider switched off must not keep a process running. */
-  function applySettings(settings: AppSettings['ai']) {
+  function applySettings(settings: AiSettings) {
     for (const id of AI_PROVIDER_IDS) {
       if (!settings.providers[id].enabled) adapters[id].dispose?.();
     }
@@ -191,5 +174,5 @@ export function createAiService(options: AiServiceOptions) {
     for (const adapter of Object.values(adapters)) adapter.dispose?.();
   }
 
-  return { listProviders, refresh, runTurn, prewarm, applySettings, dispose };
+  return { refresh, ask, prewarm, applySettings, dispose };
 }

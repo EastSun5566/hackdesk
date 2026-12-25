@@ -1,0 +1,110 @@
+import type { ChildProcess } from 'node:child_process';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type * as PluginApi from '@hackdesk/plugin/main/proposed';
+import type { AiSettings, BuiltInMainApi, CommandRun } from '@hackdesk/plugin/main/proposed';
+
+import { AI_PROVIDER_IDS, forEachAiProvider } from './ai';
+import { createFakeCli } from './fake-cli-fixtures';
+import startAi from './main';
+import manifest from './plugin.json';
+
+const started = vi.hoisted((): ChildProcess[] => []);
+vi.mock('@hackdesk/plugin/main/proposed', async (importOriginal) => {
+  const api = await importOriginal<typeof PluginApi>();
+  return {
+    ...api,
+    spawnCli: (...args: Parameters<typeof api.spawnCli>) => {
+      const child = api.spawnCli(...args);
+      started.push(child);
+      return child;
+    },
+  };
+});
+
+let settings: AiSettings;
+let changed: (settings: AiSettings) => void;
+let stop: () => void;
+const handlers = new Map<string, (args: unknown, run: CommandRun) => unknown>();
+
+function run(name: string, args: unknown, { signal = new AbortController().signal, progress = vi.fn() } = {}) {
+  return Promise.resolve().then(() => handlers.get(`hackdesk.ai.${name}`)!(args, { signal, progress }));
+}
+async function turnOn(id: 'claude' | 'codex') {
+  const fake = await createFakeCli(id);
+  settings.providers[id] = { enabled: true, model: null, commandPath: fake.executable, ignoreApiKey: false };
+}
+
+beforeEach(async () => {
+  started.length = 0;
+  settings = {
+    providers: forEachAiProvider(() => ({ enabled: false, model: null, commandPath: null, ignoreApiKey: false })),
+    defaultProvider: null, translateLanguage: 'English', selectionChip: true, customCommands: [],
+  };
+  const dataFolder = await mkdtemp(join(tmpdir(), 'hackdesk-ai-'));
+  startAi({
+    onStop: (callback) => { stop = callback as () => void; },
+    proposed: {
+      aiSettings: { get: async () => settings, onDidChange: (listener) => { changed = listener; } },
+      app: { version: '1.0.0', isPackaged: true, dataFolder, findHelper: () => null },
+      commands: { handle: (id, handler) => { handlers.set(id, handler); } },
+    } as Partial<BuiltInMainApi['proposed']> as BuiltInMainApi['proposed'],
+  });
+});
+afterEach(() => stop());
+
+describe('the AI plugin', () => {
+  it('handles every command it declares, for every provider there is', () => {
+    expect([...handlers.keys()].sort()).toEqual(manifest.contributes.commands.map(({ id }) => id).sort());
+    for (const { args } of manifest.contributes.commands) expect(args.properties.provider.enum).toEqual(AI_PROVIDER_IDS);
+  });
+
+  it('asks a provider, gives its words as they come, and stops when it is cancelled', async () => {
+    await turnOn('claude');
+    const progress = vi.fn();
+    const answer = await run('ask', { provider: 'claude', prompt: 'Helo' }, { progress });
+    expect(answer).toBe('Hello');
+    expect(progress.mock.calls.flat().join('')).toBe('Hello');
+    await expect(run('ask', { provider: 'claude', prompt: 'Helo' }, { signal: AbortSignal.abort() })).rejects.toThrow('cancelled');
+    expect(await run('check', { provider: 'claude' })).toMatchObject({ id: 'claude', enabled: true, phase: 'ready' });
+  });
+
+  it('keeps a provider it prepared running until it is turned off, or HackDesk ends', async () => {
+    const isRunning = () => started.at(-1)!.exitCode === null && started.at(-1)!.signalCode === null;
+    const prepare = async () => {
+      started.length = 0;
+      await run('prepare', { provider: 'codex' });
+      expect(started).toHaveLength(1);
+      expect(isRunning()).toBe(true);
+    };
+    await turnOn('codex');
+    settings.providers.codex.enabled = false;
+    await run('prepare', { provider: 'codex' });
+    expect(started).toHaveLength(0);
+    settings.providers.codex.enabled = true;
+    await prepare();
+    changed(settings);
+    expect(started.at(-1)!.killed).toBe(false);
+    settings.providers.codex.enabled = false;
+    changed(settings);
+    await vi.waitFor(() => expect(isRunning()).toBe(false), { timeout: 5_000 });
+
+    settings.providers.codex.enabled = true;
+    await prepare();
+    stop();
+    await vi.waitFor(() => expect(isRunning()).toBe(false), { timeout: 5_000 });
+  });
+
+  it('refuses what it can not ask', async () => {
+    await expect(run('ask', { provider: 'claude', prompt: 'x' })).rejects.toThrow('Turn on Claude in Settings › AI');
+    for (const args of [undefined, {}, { provider: 'other', prompt: 'x' }]) await expect(run('ask', args)).rejects.toThrow('provider must be one of codex, claude');
+    await expect(run('check', { provider: '__proto__' })).rejects.toThrow('provider must be one of');
+    await expect(run('prepare', {})).rejects.toThrow('provider must be one of');
+    for (const prompt of [undefined, ' ', 1]) await expect(run('ask', { provider: 'claude', prompt })).rejects.toThrow('prompt must be text.');
+    await expect(run('ask', { provider: 'claude', prompt: 'x', instructions: {} })).rejects.toThrow('instructions must be text.');
+    await expect(run('ask', { provider: 'claude', prompt: 'x'.repeat(250_001) })).rejects.toThrow('too long');
+  });
+});

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiProviderId, AiProviderStatus } from '@/lib/ai';
 import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { defaultSettings, type AiSettings } from '@/lib/settings';
+import { createFakeAi } from '@/test/fake-ai';
 
 import { AiSettingsPanel, describeAiProviderStatus } from './AiSettingsPanel';
 
@@ -27,20 +28,18 @@ function installApi({ apiKeyInEnvironment = false, installed = ['codex', 'claude
     ai = input.ai;
     return { ai };
   });
+  const fake = createFakeAi({
+    check: async id => installed.includes(id)
+      ? status(id, { apiKeyInEnvironment: id === 'claude' && apiKeyInEnvironment })
+      : status(id, { phase: 'not-installed', command: null }),
+  });
   window.hackdeskAPI = {
     getRuntimeEnvironment: () => 'electron',
     settings: { get: vi.fn(async () => ({ ai })), update },
     app: { confirm: vi.fn(async () => ({ confirmed: true })) },
-    ai: {
-      listProviders: vi.fn(async () => [status('codex'), status('claude', { apiKeyInEnvironment })]),
-      refreshProvider: vi.fn(async (id: AiProviderId) => installed.includes(id)
-        ? status(id, { apiKeyInEnvironment: id === 'claude' && apiKeyInEnvironment })
-        : status(id, { phase: 'not-installed', command: null })),
-      runTurn: vi.fn(),
-      cancelTurn: vi.fn(),
-    },
+    plugins: fake.plugins,
   } as unknown as typeof window.hackdeskAPI;
-  return { update };
+  return { update, check: fake.check };
 }
 
 afterEach(() => {
@@ -101,8 +100,7 @@ describe('AiSettingsPanel', () => {
   });
 
   it('shows an agent that was found but cannot run, with its reason and command path', async () => {
-    installApi({ installed: [] });
-    vi.mocked(window.hackdeskAPI!.ai!.refreshProvider).mockImplementation(async id => id === 'gemini'
+    installApi({ installed: [] }).check.mockImplementation(async id => id === 'gemini'
       ? status(id, { phase: 'failed', message: 'Set the command path.', command: 'C:\\bin\\gemini.cmd' })
       : status(id, { phase: 'not-installed', command: null }));
     render(<AiSettingsPanel active />);

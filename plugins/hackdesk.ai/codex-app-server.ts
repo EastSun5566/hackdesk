@@ -1,6 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
-import type { AiModel, AiUsageWindow } from '../../../../src/lib/ai';
+import type { AiModel, AiUsageWindow } from './ai';
 import {
   createLineSplitter,
   createStderrTail,
@@ -10,7 +10,7 @@ import {
   runCli,
   spawnCli,
   terminate,
-} from './cli-process';
+} from '@hackdesk/plugin/main/proposed';
 import { AiTurnCancelledError, cliArgs, type AiProviderAdapter, type ProviderLaunch, type ProviderProbe, type ProviderTurn } from './provider-types';
 
 type JsonObject = Record<string, unknown>;

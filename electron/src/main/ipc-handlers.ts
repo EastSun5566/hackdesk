@@ -29,8 +29,6 @@ import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
 import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
-import { createAiService } from './ai/ai-service';
-import { locateAppleIntelligence } from './ai/apple-intelligence';
 import { setDictating } from './dictation/dictating-windows';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
 import { createEngineDictationService, locateDictationEngine } from './dictation/engine-dictation-service';
@@ -60,8 +58,6 @@ import { isTrayAvailable } from './tray-availability';
 import { getLoginItem, setLoginItem } from './login-item';
 import { exportDebugLogs, recordFatalRendererError, writeLog } from './logging';
 import {
-  aiProviderIdInputSchema,
-  aiTurnInputSchema,
   dictationAudioInputSchema,
   dictationInstallInputSchema,
   dictationStartInputSchema,
@@ -157,32 +153,6 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.providersCancelRequest, (event, requestId) => {
     const metadata = validateIpcInput(ELECTRON_CHANNELS.providersCancelRequest, requestOptionsSchema, { requestId })!;
     requests.cancel(event.sender, metadata.requestId);
-  });
-  const ai = createAiService({
-    appVersion: app.getVersion(),
-    rootPath: join(getHackDeskRootPath(), 'ai'),
-    readSettings: readStoredSettings,
-    locateApple: () => locateAppleIntelligence(app),
-  });
-  // Same per-window ownership as HackMD requests: a closed or reloaded window cancels its turns.
-  const aiTurns = createHackmdRequests('AI');
-  ipcMain.handle(ELECTRON_CHANNELS.aiListProviders, () => ai.listProviders());
-  ipcMain.handle(ELECTRON_CHANNELS.aiRefreshProvider, (_event, providerId) => (
-    ai.refresh(validateIpcInput(ELECTRON_CHANNELS.aiRefreshProvider, aiProviderIdInputSchema, providerId))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.aiPrewarm, (_event, providerId) => (
-    ai.prewarm(validateIpcInput(ELECTRON_CHANNELS.aiPrewarm, aiProviderIdInputSchema, providerId))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.aiRunTurn, (event, input) => {
-    const turn = validateIpcInput(ELECTRON_CHANNELS.aiRunTurn, aiTurnInputSchema, input);
-    const sender = event.sender;
-    return aiTurns.run(sender, turn.requestId, signal => ai.runTurn(turn, signal, (text) => {
-      if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.aiTurnDelta, { requestId: turn.requestId, text });
-    }));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.aiCancelTurn, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.aiCancelTurn, requestOptionsSchema, { requestId })!;
-    aiTurns.cancel(event.sender, metadata.requestId);
   });
   const dictationEngine = locateDictationEngine(app);
   const engineDictation = dictationEngine && createEngineDictationService({
@@ -363,7 +333,7 @@ export function registerIpcHandlers(
     if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) hackmd.clearCache();
     if (update.offline) noteIndex.setKeepHackmdNotes(update.offline.keepHackmdNotes);
     if (update.agentBridge) void agentBridge.setEnabled(update.agentBridge.enabled);
-    if (nextSettings.ai) ai.applySettings(nextSettings.ai);
+    if (nextSettings.ai) options.builtInPlugins.receiveAiSettings(nextSettings.ai);
     options.onSettingsUpdated?.(nextSettings);
     return nextSettings;
   });
@@ -717,9 +687,7 @@ export function registerIpcHandlers(
       unsavedNotes.dispose();
       agentBridge.dispose();
       requests.dispose();
-      aiTurns.dispose();
       commandRuns.dispose();
-      ai.dispose();
       dictationRequests.dispose();
       dictation.dispose();
       hackmd.setDurableFallback(null);

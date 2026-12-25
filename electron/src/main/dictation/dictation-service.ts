@@ -10,8 +10,9 @@ import {
   runCli,
   spawnCli,
   terminate,
-} from '../ai/cli-process';
-import { findNativeHelper, isMacOS26OrLater, type HelperApp } from '../native-helper';
+} from '../../../../src/lib/cli-process';
+import { isMacOS26OrLater } from '../../../../src/lib/macos';
+import { findNativeHelper, type HelperApp } from '../native-helper';
 
 /** A whole five-minute transcript fits easily; anything longer is not the helper talking. */
 const MAX_LINE_CHARACTERS = 1024 * 1024;

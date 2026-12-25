@@ -3,28 +3,24 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { notifyAiSettingsChanged, type AiProviderStatus } from '@/lib/ai';
-import { defaultSettings, type AiCustomCommand } from '@/lib/settings';
+import { notifyAiSettingsChanged, type AiProviderId } from '@/lib/ai';
+import type { AiCustomCommand } from '@/lib/settings';
+import { aiSettingsWith, createFakeAi } from '@/test/fake-ai';
 
 import { closeAiInline, getAiInlineState } from './state';
 import { useAiInline, type AiInline } from './useAiInline';
 
-function status(id: AiProviderStatus['id'], enabled: boolean): AiProviderStatus {
-  return { id, enabled, phase: 'ready', message: null, version: '1', command: null, plan: null, models: [], usage: null, apiKeyInEnvironment: false };
-}
-
 /** Settings and AI providers the test can change, as Settings would. */
-function installApi({ enabled = true }: { enabled?: boolean } = {}) {
-  const saved = { enabled, customCommands: [] as AiCustomCommand[] };
-  const runTurn = vi.fn(() => new Promise<string>(() => undefined));
-  const cancelTurn = vi.fn(async () => undefined);
-  const listProviders = vi.fn(async () => [status('codex', false), status('claude', saved.enabled)]);
+function installApi(providers: AiProviderId[] = ['claude']) {
+  const saved = { providers, customCommands: [] as AiCustomCommand[] };
+  const { plugins, ask, cancel, prepare } = createFakeAi();
+  const readSettings = vi.fn(async () => ({ ai: aiSettingsWith(saved.providers, { customCommands: saved.customCommands }) }));
   window.hackdeskAPI = {
     getRuntimeEnvironment: () => 'electron',
-    settings: { get: vi.fn(async () => ({ ai: { ...defaultSettings.ai, customCommands: saved.customCommands } })) },
-    ai: { listProviders, refreshProvider: vi.fn(), runTurn, cancelTurn, prewarm: vi.fn(async () => undefined) },
+    settings: { get: readSettings },
+    plugins,
   } as unknown as typeof window.hackdeskAPI;
-  return { saved, runTurn, cancelTurn, listProviders };
+  return { saved, ask, cancel, prepare, readSettings };
 }
 
 let ai: AiInline;
@@ -58,7 +54,7 @@ afterEach(() => {
 
 describe('useAiInline', () => {
   it('runs a saved command with its placement and reloads commands when Settings saves', async () => {
-    const { saved, runTurn } = installApi();
+    const { saved, ask } = installApi();
     saved.customCommands = [{ id: 'c1', name: 'To-dos', prompt: 'List the to-dos', delivery: 'insert-below' }];
     render(<Note />);
     const view = openEditor();
@@ -66,7 +62,8 @@ describe('useAiInline', () => {
 
     fireEvent.click(await screen.findByText('To-dos'));
     expect(getAiInlineState(view.state)).toMatchObject({ phase: 'running', delivery: 'insert-below' });
-    expect(runTurn).toHaveBeenCalledWith(expect.objectContaining({ action: 'custom', instruction: 'List the to-dos', delivery: 'insert-below' }), expect.any(Function));
+    await waitFor(() => expect(ask).toHaveBeenCalledOnce());
+    expect(ask.mock.calls[0]![0].prompt).toContain('reply with only the new text to add after it: "List the to-dos"');
 
     saved.customCommands = [];
     act(() => notifyAiSettingsChanged());
@@ -78,15 +75,46 @@ describe('useAiInline', () => {
   });
 
   it('picks up a provider turned on in Settings without reopening the note', async () => {
-    const api = installApi({ enabled: false });
+    const api = installApi([]);
     render(<Note />);
     const view = openEditor();
-    await waitFor(() => expect(api.listProviders).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.readSettings).toHaveBeenCalledOnce());
     expect(openMenu()).toBe(false);
 
-    api.saved.enabled = true;
+    api.saved.providers = ['claude'];
     act(() => notifyAiSettingsChanged());
     await waitFor(() => expect(openMenu()).toBe(true));
+    view.destroy();
+  });
+
+  it('sends the text around the selection with it, except to Apple Intelligence', async () => {
+    const api = installApi();
+    render(<Note />);
+    const view = openEditor('Before. Helo. After.');
+    act(() => view.dispatch({ selection: { anchor: 8, head: 13 } }));
+    const fix = async () => {
+      await waitFor(() => expect(openMenu()).toBe(true));
+      fireEvent.click(await screen.findByText('Fix spelling & grammar'));
+      await waitFor(() => expect(api.ask).toHaveBeenCalled());
+      return api.ask.mock.lastCall![0];
+    };
+    const { provider, prompt, instructions } = await fix();
+    expect(api.prepare).toHaveBeenCalledExactlyOnceWith('claude');
+    expect(provider).toBe('claude');
+    expect(instructions).toContain('Only the <selection> may change');
+    expect(prompt).toContain('Note title: Note\n\n<before>\nBefore. \n</before>\n<selection>\nHelo.\n</selection>\n<after>\n After.\n</after>');
+
+    act(() => view.dispatch({ effects: closeAiInline.of(null) }));
+    expect(api.cancel).toHaveBeenCalledOnce();
+    api.saved.providers = ['apple'];
+    api.ask.mockClear();
+    api.readSettings.mockClear();
+    act(() => notifyAiSettingsChanged());
+    await waitFor(() => expect(api.readSettings).toHaveBeenCalled());
+    await act(async () => undefined);
+    const apple = await fix();
+    expect(apple).toMatchObject({ provider: 'apple', prompt: expect.stringContaining('<selection>\nHelo.\n</selection>') });
+    expect(apple.prompt).not.toMatch(/<before>|<after>/);
     view.destroy();
   });
 

@@ -1,13 +1,14 @@
-import { findNativeHelper, isMacOS26OrLater, type HelperApp } from '../native-helper';
 import {
   createLineSplitter,
   createStderrTail,
+  isMacOS26OrLater,
   onCliGone,
   parseJsonObject,
   runCli,
   spawnCli,
   terminate,
-} from './cli-process';
+  type ProposedMainApi,
+} from '@hackdesk/plugin/main/proposed';
 import { AiTurnCancelledError, cliArgs, type AiProviderAdapter, type ProviderLaunch, type ProviderProbe, type ProviderTurn } from './provider-types';
 
 const MAX_LINE_CHARACTERS = 1024 * 1024;
@@ -35,13 +36,13 @@ function describeCode(code: unknown) {
  * Finds the helper, or says why this computer has none. Development and tests may point
  * HACKDESK_FOUNDATION_MODELS_HELPER at a stand-in.
  */
-export function locateAppleIntelligence(app: HelperApp): { path: string } | { path: null; message: string } {
+export function locateAppleIntelligence(app: Pick<ProposedMainApi['app'], 'isPackaged' | 'findHelper'>): { path: string } | { path: null; message: string } {
   const override = app.isPackaged ? undefined : process.env.HACKDESK_FOUNDATION_MODELS_HELPER;
   if (override) return { path: override };
   if (!isMacOS26OrLater() || process.arch !== 'arm64') {
     return { path: null, message: 'Apple Intelligence needs a Mac with Apple silicon and macOS 26 or later.' };
   }
-  const path = findNativeHelper(app, 'hackdesk-foundation-models');
+  const path = app.findHelper('hackdesk-foundation-models');
   return path ? { path } : { path: null, message: 'This build of HackDesk does not include Apple Intelligence.' };
 }
 
