@@ -98,7 +98,7 @@ and a test lists those.
 | `read` | search, versions, selection | Runs |
 | `view` | open a note, split a pane, show the sidebar | Runs |
 | `edit` | change text, new note | Runs. Unsaved, can be undone |
-| `save` | save, rename, move, new folder | Runs when **Let agents save** is on |
+| `save` | save, rename, move, new folder | Runs when **Let agents save** is on. It is off at first |
 | `confirm` | delete, share, close a tab with unsaved text | The user confirms in HackDesk, each time |
 | `never` | read a token, change agent access, answer a confirmation | Refused |
 
@@ -109,6 +109,12 @@ and a test lists those.
 
 **What this protects against:** an agent's mistake, and a note whose text tells an agent to do something. **What it
 doesn't:** a program that means harm. It runs as the user, and can change the files of a vault without HackDesk.
+
+### Which notes agents can read
+
+At first, those they can read today: Local Vault notes, and the HackMD notes the user opened in HackDesk. A separate
+switch, off at first, adds the HackMD notes the user never opened. It is separate because it shows agents, and their
+providers, far more notes. While it is off, a command that needs such a note fails and names the switch.
 
 ## How it works
 
@@ -130,6 +136,9 @@ POST /run    arg=edit  arg=vault://k3/Weekly.md  arg=--old  arg=…   stdin=…
 The bridge keeps its loopback address, token, and refusal of browsers. HackDesk never opens a file an argument names: text
 comes in through standard input.
 
+**With several windows,** `state` describes the one used last, and a command without a target works there. There is no
+`--window`: a note's URI is enough to edit it, whichever window has it. We add the option when someone needs it.
+
 **The skill is short.** It says what HackDesk is, when to use it, and to run `hackdesk help`. The guide comes from the running
 app, so it always fits it.
 
@@ -144,7 +153,7 @@ at first, as it sends the selection to the agent's provider every time.
 1. **One list.** Give each command an effect, a target and arguments. The app behaves as before.
 2. **See and show.** The new CLI and `/run`, with `state`, `list`, `search`, `read` and every `view` command. The old API goes.
 3. **Edit.** `edit`, `write`, `new`, undo and the mark on the tab.
-4. **Save and confirm.** The setting, and the question in HackDesk.
+4. **Save and confirm.** Both switches, and the question in HackDesk.
 5. **Follow along.** `watch` and the hook.
 
 Steps 2 and 3 ship in one release, so agents never lose the ability to write.
@@ -157,11 +166,4 @@ Steps 2 and 3 ship in one release, so agents never lose the ability to write.
 - **Claude Code's editor protocol.** It sends the selection as it changes, but we found no public specification, and other
   agents don't use it.
 - **Approving each program**, as the Ardia browser does. Many agents run as `node` or `python`, which can't be told apart
-  safely, so the user would be asked again and again. We keep one switch.
-
-## Open questions
-
-1. **HackMD notes the user never opened.** Agents can't read them today, though the user can see them in HackDesk. By the
-   rule in the summary they should. Proposed: a separate switch, off at first, as it shows agents far more notes.
-2. **Is Let agents save on or off at first?** Proposed: off.
-3. **More than one window.** `state` describes the one used last. Do commands need `--window`?
+  safely, so the user would be asked again and again. The switches are for all agents alike.
