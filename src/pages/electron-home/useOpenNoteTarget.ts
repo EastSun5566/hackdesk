@@ -1,8 +1,9 @@
 import { useCallback, useEffect } from 'react';
 
+import { toast } from '@/components/ui/toast';
 import type { NoteSummary, TeamSummary } from '@/lib/electron-api';
 import type { NoteIdentity } from '@/core/documents/document-key';
-import { recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
+import { getRecentNoteIdentity, recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
 import { readFocusEditorOnOpen } from './note-focus-preference';
@@ -45,13 +46,30 @@ export function useOpenNoteTarget({
   teams,
   tree,
 }: UseOpenNoteTargetOptions) {
+  const openNote = useCallback((note: NoteSummary, inPlace?: InPlaceTarget) => {
+    void requestSelectNote(note, { focusEditor: readFocusEditorOnOpen(), trackRecent: true, inPlace });
+  }, [requestSelectNote]);
+
+  /**
+   * A Local Vault lists all its notes, so one that it doesn't list is gone. A HackMD workspace doesn't list
+   * someone else's note; reading it by ID tells whether it is still there.
+   */
+  const openUnlistedNote = useCallback((entry: ElectronRecentNote) => {
+    if (entry.provider !== 'vault') {
+      openNote(linkedNoteSummary(entry));
+      return;
+    }
+    removeRecentNoteEntry(getRecentNoteIdentity(entry));
+    toast.info(`“${entry.title || 'Untitled'}” is no longer available in this workspace.`);
+  }, [openNote, removeRecentNoteEntry]);
+
   const {
     clearPendingRecentNote,
     queuePendingRecentNote,
   } = usePendingRecentNoteRestore({
     isWorkspaceFetching,
     isWorkspaceLoading,
-    removeRecentNoteEntry,
+    openUnlistedNote,
     revealNoteEntry,
     scope,
     tree,
@@ -71,7 +89,7 @@ export function useOpenNoteTarget({
     isWorkspaceLoading,
     clearPendingRecentNote,
     queuePendingRecentNote,
-    removeRecentNoteEntry,
+    openUnlistedNote,
     revealNoteEntry,
     scope,
     setWorkspaceScope,
@@ -94,8 +112,8 @@ export function useOpenNoteTarget({
       return;
     }
     if (options.reveal) expandNavigator();
-    void requestSelectNote(inOtherFolder ?? linkedNoteSummary(entry), { focusEditor: readFocusEditorOnOpen(), trackRecent: true, inPlace: options.inPlace });
-  }, [expandNavigator, openRecentNote, listedNotes, requestSelectNote, scope, tree.allNotes]);
+    openNote(inOtherFolder ?? linkedNoteSummary(entry), options.inPlace);
+  }, [expandNavigator, openNote, openRecentNote, listedNotes, scope, tree.allNotes]);
 
   return { openNoteTarget, switchWorkspaceScope };
 }

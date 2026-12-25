@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
+import { HACKMD_NOTE_NOT_FOUND_MESSAGE } from '@/lib/note-errors';
 import type { WorkspaceLists } from '@/core/providers/note-provider';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
 import {
@@ -381,6 +382,42 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(api.app.confirm).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('tab', { name: /^Product Plan(?:, .+)?$/ }));
     expect(await findRenderedNoteTitle('Product Plan')).toBeInTheDocument();
+  });
+
+  it('quick-opens someone else\'s recent note, and stops offering one that HackMD says is gone', async () => {
+    window.localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(['Shared', 'Offline', 'Gone'].map((title) => (
+      { noteId: `note-${title}`, teamPath: null, title, shortId: title, lastOpenedAtMillis: 3000 }
+    ))));
+    const api = createApi({
+      hackmd: {
+        ...createApi().hackmd,
+        getNote: vi.fn(async (noteId: string) => {
+          if (noteId === 'note-Gone') return { source: 'error' as const, error: HACKMD_NOTE_NOT_FOUND_MESSAGE };
+          if (noteId === 'note-Offline') return { source: 'error' as const, error: 'Could not reach HackMD.' };
+          return { source: 'remote' as const, data: { ...document, id: noteId, title: 'Shared', content: '# Shared' } };
+        }),
+      },
+    });
+    const recentTitles = () => (JSON.parse(window.localStorage.getItem(ELECTRON_RECENT_NOTES_STORAGE_KEY)!) as { title: string }[]).map(({ title }) => title);
+    const open = async (title: string) => {
+      fireEvent.keyDown(window, { key: 'p', metaKey: true });
+      const quickOpen = await screen.findByRole('dialog', { name: 'Quick Open' });
+      fireEvent.click(within(quickOpen).getByText(title));
+      await waitFor(() => expect(quickOpen).not.toBeInTheDocument());
+    };
+
+    renderHome(api);
+    await findRenderedNoteTitle(note.title);
+    await open('Shared');
+    expect(await findRenderedNoteTitle('Shared')).toBeInTheDocument();
+    expect(recentTitles()).toContain('Shared');
+
+    await open('Offline');
+    expect(await screen.findByText(/The original note could not be loaded/)).toBeInTheDocument();
+    await open('Gone');
+    expect(await screen.findByText(/The original note is no longer available/)).toBeInTheDocument();
+    await waitFor(() => expect(recentTitles()).not.toContain('Gone'));
+    expect(recentTitles()).toEqual(expect.arrayContaining(['Shared', 'Offline']));
   });
 
   it('waits for the Local Vault identity before showing and restoring a legacy local recent note', async () => {

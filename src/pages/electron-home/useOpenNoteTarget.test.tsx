@@ -136,6 +136,37 @@ describe('useOpenNoteTarget', () => {
     expect(options.revealNoteEntry).toHaveBeenLastCalledWith(options.tree.allNotes[0], { expandNavigator: true });
   });
 
+  it('opens a note to reveal that no workspace lists directly, but not a Local Vault note that is gone', () => {
+    const options = createOptions();
+    const { result } = renderHook(() => useOpenNoteTarget(options));
+    act(() => result.current.openNoteTarget(recent({ noteId: 'someone-else', title: 'Shared plan' }), { reveal: true }));
+    expect(options.requestSelectNote).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'someone-else', title: 'Shared plan', workspace: null }),
+      { focusEditor: true, trackRecent: true },
+    );
+    expect(options.removeRecentNoteEntry).not.toHaveBeenCalled();
+
+    const vault = createOptions({ localVaultId: 'vault-a', scope: { type: 'local', label: 'Local Vault', vaultId: 'vault-a' } });
+    const { result: local } = renderHook(() => useOpenNoteTarget(vault));
+    act(() => local.current.openNoteTarget(recent({ noteId: 'gone.md', provider: 'vault', vaultId: 'vault-a', title: 'Gone' }), { reveal: true }));
+    expect(vault.requestSelectNote).not.toHaveBeenCalled();
+    expect(vault.removeRecentNoteEntry).toHaveBeenCalledWith({ provider: 'vault', workspace: null, id: 'gone.md' });
+    expect(toast.info).toHaveBeenCalledWith('“Gone” is no longer available in this workspace.');
+  });
+
+  it('opens a note that its workspace doesn\'t list once that has loaded', () => {
+    const team = { type: 'team', label: 'Team One', teamPath: 'team-one' } as const;
+    const options = createOptions({ scope: team });
+    const { result, rerender } = renderHook((props: UseOpenNoteTargetOptions) => useOpenNoteTarget(props), { initialProps: options });
+    act(() => result.current.openNoteTarget(recent({ noteId: 'someone-else' }), { reveal: true }));
+    expect(options.setWorkspaceScope).toHaveBeenCalledWith({ type: 'personal', label: 'My Workspace' });
+    rerender({ ...options, scope: { type: 'personal', label: 'My Workspace' }, isWorkspaceLoading: true });
+    expect(options.requestSelectNote).not.toHaveBeenCalled();
+    rerender({ ...options, scope: { type: 'personal', label: 'My Workspace' } });
+    expect(options.requestSelectNote).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'someone-else' }), expect.anything());
+    expect(options.removeRecentNoteEntry).not.toHaveBeenCalled();
+  });
+
   it('queues a team recent note before switching scope', () => {
     const options = createOptions();
     const { result } = renderHook(() => useOpenNoteTarget(options));

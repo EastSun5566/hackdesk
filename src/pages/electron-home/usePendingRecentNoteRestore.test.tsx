@@ -1,6 +1,5 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { toast } from '@/components/ui/toast';
 
 import type { NoteSummary } from '@/lib/electron-api';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
@@ -63,7 +62,7 @@ describe('usePendingRecentNoteRestore', () => {
     const { result } = renderHook(() => usePendingRecentNoteRestore({
       isWorkspaceFetching: false,
       isWorkspaceLoading: false,
-      removeRecentNoteEntry: vi.fn(),
+      openUnlistedNote: vi.fn(),
       revealNoteEntry,
       scope: { type: 'personal', label: 'My Workspace' },
       tree: loadedTree,
@@ -79,13 +78,13 @@ describe('usePendingRecentNoteRestore', () => {
     expect(result.current.getPendingRecentNote()).toBeNull();
   });
 
-  it('removes a missing pending recent note from the current scope', async () => {
-    const removeRecentNoteEntry = vi.fn();
+  it('opens a pending note that its workspace doesn\'t list', async () => {
+    const openUnlistedNote = vi.fn();
 
     const { result } = renderHook(() => usePendingRecentNoteRestore({
       isWorkspaceFetching: false,
       isWorkspaceLoading: false,
-      removeRecentNoteEntry,
+      openUnlistedNote,
       revealNoteEntry: vi.fn(async () => true),
       scope: { type: 'personal', label: 'My Workspace' },
       tree: buildHackmdFolderTree([]),
@@ -96,9 +95,8 @@ describe('usePendingRecentNoteRestore', () => {
     });
 
     await waitFor(() => {
-      expect(removeRecentNoteEntry).toHaveBeenCalledWith({ provider: 'hackmd', workspace: null, id: 'missing' });
+      expect(openUnlistedNote).toHaveBeenCalledExactlyOnceWith(recent({ noteId: 'missing', title: 'Missing note' }));
     });
-    expect(toast.info).toHaveBeenCalledWith('“Missing note” is no longer available in this workspace.');
     expect(result.current.getPendingRecentNote()).toBeNull();
   });
 
@@ -108,7 +106,7 @@ describe('usePendingRecentNoteRestore', () => {
     const { result } = renderHook(() => usePendingRecentNoteRestore({
       isWorkspaceFetching: false,
       isWorkspaceLoading: false,
-      removeRecentNoteEntry: vi.fn(),
+      openUnlistedNote: vi.fn(),
       revealNoteEntry,
       scope: { type: 'personal', label: 'My Workspace' },
       tree: buildHackmdFolderTree([note({ id: 'team-note', title: 'Team note', workspace: 'team-one' })]),
@@ -130,11 +128,11 @@ describe('usePendingRecentNoteRestore', () => {
       provider: 'vault', workspace: null,
     })]);
     const revealNoteEntry = vi.fn(async () => true);
-    const removeRecentNoteEntry = vi.fn();
+    const openUnlistedNote = vi.fn();
     const { result, rerender } = renderHook(({ isWorkspaceLoading, tree }) => usePendingRecentNoteRestore({
       isWorkspaceFetching: false,
       isWorkspaceLoading,
-      removeRecentNoteEntry,
+      openUnlistedNote,
       revealNoteEntry,
       scope: { type: 'local', label: 'Local Vault', vaultId: 'vault-a' },
       tree,
@@ -147,12 +145,12 @@ describe('usePendingRecentNoteRestore', () => {
     });
 
     expect(result.current.getPendingRecentNote()).toEqual(localRecent);
-    expect(removeRecentNoteEntry).not.toHaveBeenCalled();
+    expect(openUnlistedNote).not.toHaveBeenCalled();
 
     rerender({ isWorkspaceLoading: false, tree: loadedTree });
 
     await waitFor(() => expect(revealNoteEntry).toHaveBeenCalledWith(loadedTree.allNotes[0]));
-    expect(removeRecentNoteEntry).not.toHaveBeenCalled();
+    expect(openUnlistedNote).not.toHaveBeenCalled();
     expect(result.current.getPendingRecentNote()).toBeNull();
   });
 
@@ -163,11 +161,11 @@ describe('usePendingRecentNoteRestore', () => {
       provider: 'vault', workspace: null,
     })]);
     const revealNoteEntry = vi.fn(async () => true);
-    const removeRecentNoteEntry = vi.fn();
+    const openUnlistedNote = vi.fn();
     const { result } = renderHook(() => usePendingRecentNoteRestore({
       isWorkspaceFetching: false,
       isWorkspaceLoading: true,
-      removeRecentNoteEntry,
+      openUnlistedNote,
       revealNoteEntry,
       scope: { type: 'local', label: 'Local Vault', vaultId: 'vault-a' },
       tree: loadedTree,
@@ -182,7 +180,7 @@ describe('usePendingRecentNoteRestore', () => {
     });
 
     await waitFor(() => expect(revealNoteEntry).toHaveBeenCalledWith(loadedTree.allNotes[0]));
-    expect(removeRecentNoteEntry).not.toHaveBeenCalled();
+    expect(openUnlistedNote).not.toHaveBeenCalled();
     expect(result.current.getPendingRecentNote()).toBeNull();
   });
 });

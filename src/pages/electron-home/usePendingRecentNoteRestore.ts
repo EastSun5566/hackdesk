@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { toast } from '@/components/ui/toast';
 
-import type { NoteIdentity } from '@/core/documents/document-key';
-import {
-  getRecentNoteIdentity,
-  recentNoteMatches,
-  type ElectronRecentNote,
-} from '@/lib/electron-recent-notes';
+import { recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
 import type { WorkspaceScope } from './types';
@@ -15,7 +9,8 @@ import type { RevealNoteOptions } from './useWorkbenchNavigator';
 export type PendingRecentNoteRestoreOptions = {
   isWorkspaceFetching: boolean;
   isWorkspaceLoading: boolean;
-  removeRecentNoteEntry: (note: NoteIdentity) => void;
+  /** Called for a note that its workspace, now loaded, doesn't list. */
+  openUnlistedNote: (note: ElectronRecentNote) => void;
   revealNoteEntry: (entry: FolderTreeNote, options?: RevealNoteOptions) => Promise<boolean>;
   scope: WorkspaceScope;
   tree: FolderTree;
@@ -44,19 +39,19 @@ export type PendingRecentNoteRestoreController = {
 export function usePendingRecentNoteRestore({
   isWorkspaceFetching,
   isWorkspaceLoading,
-  removeRecentNoteEntry,
+  openUnlistedNote,
   revealNoteEntry,
   scope,
   tree,
 }: PendingRecentNoteRestoreOptions): PendingRecentNoteRestoreController {
   const pendingRecentNoteRef = useRef<ElectronRecentNote | null>(null);
-  const removeRecentNoteEntryRef = useRef(removeRecentNoteEntry);
+  const openUnlistedNoteRef = useRef(openUnlistedNote);
   const revealNoteEntryRef = useRef(revealNoteEntry);
 
   useEffect(() => {
-    removeRecentNoteEntryRef.current = removeRecentNoteEntry;
+    openUnlistedNoteRef.current = openUnlistedNote;
     revealNoteEntryRef.current = revealNoteEntry;
-  }, [removeRecentNoteEntry, revealNoteEntry]);
+  }, [openUnlistedNote, revealNoteEntry]);
 
   const clearPendingRecentNote = useCallback(() => {
     pendingRecentNoteRef.current = null;
@@ -89,8 +84,7 @@ export function usePendingRecentNoteRestore({
     }
 
     pendingRecentNoteRef.current = null;
-    removeRecentNoteEntryRef.current(getRecentNoteIdentity(pendingRecentNote));
-    toast.info(`“${pendingRecentNote.title || 'Untitled'}” is no longer available in this workspace.`);
+    openUnlistedNoteRef.current(pendingRecentNote);
   }, [isWorkspaceFetching, isWorkspaceLoading, scope, tree.allNotes]);
 
   useEffect(() => {
