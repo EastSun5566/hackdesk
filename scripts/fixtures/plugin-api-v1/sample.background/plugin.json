@@ -1,0 +1,22 @@
+{
+  "id": "sample.background",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Sample Background",
+  "description": "Uses all that main.ts can do.",
+  "permissions": ["background", "files", "network", "notes.read", "notes.write", "secrets", "shell"],
+  "activation": ["startup"],
+  "contributes": {
+    "commands": [
+      { "id": "sample.background.report", "title": "Sample Background Report" },
+      { "id": "sample.background.edit", "title": "Sample Background Edit", "args": { "type": "object", "properties": { "uri": { "type": "string" } }, "required": ["uri"] } },
+      { "id": "sample.background.start", "title": "Sample Background Start" }
+    ],
+    "slots": [{ "slot": "menu.tray", "command": "sample.background.report" }],
+    "providers": [{ "scheme": "sample", "title": "Sample Notes" }],
+    "settings": {
+      "suffix": { "type": "string", "title": "Sample suffix", "default": "saved" },
+      "token": { "type": "secret", "title": "Sample token", "description": "Any text." }
+    }
+  }
+}

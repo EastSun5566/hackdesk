@@ -237,7 +237,8 @@ export default definePlugin((hd) => {
   await page.getByRole('textbox', { name: 'Rename note' }).fill('Renamed');
   await page.keyboard.press('Enter');
   await expect(row(page, 'Renamed')).toBeVisible();
-  const saved = async () => JSON.parse(await readBox(home, 'note.json')) as unknown;
+  // The file is empty for a moment while the plugin writes it.
+  const saved = async () => JSON.parse(await readBox(home, 'note.json') || 'null') as unknown;
   await expect.poll(saved).toEqual({ title: 'Renamed', text: 'Plan body', revision: '2' });
   // Save does nothing while the rename is still being saved.
   await expect(tabState(page, 'Plan')).toHaveAttribute('data-sync-state', 'idle');

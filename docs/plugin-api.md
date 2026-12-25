@@ -417,6 +417,8 @@ export default definePlugin((hd) => {
 });
 ```
 
+This is not part of what [stays the same](#what-stays-the-same): it uses HackDesk's own copy of CodeMirror, and changes when HackDesk moves to a new version or another editor.
+
 ## Work without a window
 
 `ui.tsx` runs in every window and ends with it. `main.ts` runs once, apart from the windows, and goes on while HackDesk does. Use it for what has to happen on time or on its own. To start with one:
@@ -781,6 +783,16 @@ hackdesk plugin logs me.daily
 ```
 
 Errors nobody caught are there too, with their place in your files. Don't replace `console`: only what goes through HackDesk's is in the log. HackDesk keeps the last 200 lines of each plugin until it quits, and writes them to no file.
+
+## What stays the same
+
+From HackDesk 2.0.0 on, a plugin keeps working when HackDesk is updated:
+
+- **Nothing in this guide is renamed, removed or changed**, except [the editor](#the-editor). What `hd` gives a plugin only gets more, so ignore what you don't know.
+- **What is added has a version**, such as "Since 1.1" here. A plugin that needs it says `"api": "1.1"` in `plugin.json`, and an older HackDesk then asks for an update.
+- **A change that would break plugins** needs a new version, `"api": "2"`. HackDesk keeps running plugins for the old one for at least two more minor releases.
+
+Names may still change in the betas before 2.0.0. `hd.proposed` is only for built-in plugins and may always change, and so may the elements and classes of HackDesk's own pages.
 
 ## What a plugin can't do yet
 

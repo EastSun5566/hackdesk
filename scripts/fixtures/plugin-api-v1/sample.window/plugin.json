@@ -1,0 +1,47 @@
+{
+  "id": "sample.window",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Sample Window",
+  "description": "Uses all that ui.tsx can do.",
+  "permissions": ["notes.read", "notes.write"],
+  "contributes": {
+    "commands": [
+      { "id": "sample.window.report", "title": "Sample Report", "description": "Stores what HackDesk gives.", "keywords": ["inspect"], "when": "note", "category": "navigation", "icon": "search" },
+      { "id": "sample.window.pick", "title": "Sample Pick" },
+      { "id": "sample.window.search", "title": "Sample Search" },
+      { "id": "sample.window.go", "title": "Sample Go" },
+      {
+        "id": "sample.window.echo",
+        "title": "Sample Echo",
+        "args": {
+          "type": "object",
+          "properties": {
+            "text": { "type": "string", "description": "What to say." },
+            "tone": { "type": "string", "enum": ["calm", "loud"] },
+            "size": { "type": "number" },
+            "times": { "type": "integer" },
+            "twice": { "type": "boolean" }
+          },
+          "required": ["text"]
+        }
+      }
+    ],
+    "keybindings": [{ "command": "sample.window.go", "key": "mod+alt+shift+y" }],
+    "slots": [
+      { "slot": "details", "id": "sample.window.section", "title": "Sample Section" },
+      { "slot": "statusLine", "id": "sample.window.status", "title": "Sample Status", "command": "sample.window.go" }
+    ],
+    "views": [
+      { "id": "sample.window.view", "title": "Sample View", "description": "Shows its length.", "keywords": ["size"], "match": { "language": "markdown" }, "noteType": "any" },
+      { "id": "sample.window.deck", "title": "Sample Deck", "match": { "language": "markdown" }, "noteType": "slide" }
+    ],
+    "fences": [{ "language": "sample", "title": "Sample" }],
+    "settings": {
+      "loud": { "type": "boolean", "title": "Loud", "default": false },
+      "count": { "type": "number", "title": "Sample count", "description": "From 1 to 9.", "default": 3, "min": 1, "max": 9 },
+      "name": { "type": "string", "title": "Sample name", "default": "Ann" },
+      "size": { "type": "select", "title": "Sample size", "default": "s", "options": [{ "value": "s", "title": "Small" }, { "value": "l", "title": "Large" }] }
+    }
+  }
+}

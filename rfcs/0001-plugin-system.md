@@ -591,6 +591,10 @@ The same notes open on hackmd.io, so plugins may change how a note looks in Hack
   needs it says `"api": "1.1"`, so an older HackDesk asks for an update instead of calling a new field a mistake. The
   promise starts with HackDesk 2.0.0: names may still change in the betas before it.
 - A breaking change is `v2`, and HackDesk keeps loading `v1` plugins for at least two minor releases after `v2` ships.
+- The plugins in `scripts/fixtures/plugin-api-v1` use all of `v1` and never change after 2.0.0. CI checks their types and
+  runs them, so a change that breaks the promise turns CI red.
+- The editor's extension point (`@hackdesk/plugin/editor`) is outside the promise: it hands out CodeMirror itself, which
+  HackDesk updates and may replace.
 - Proposed API lives under `hd.proposed`. Only built-in plugins can use it. `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
 
 ## Plan
