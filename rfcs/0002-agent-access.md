@@ -16,7 +16,7 @@ This replaces today's agent API. Nothing keeps the old shape.
 
 ## Why
 
-- Agents can run plugins' commands but none of HackDesk's own 79. They can't open a note, move to a heading or rename.
+- Agents can run plugins' commands but none of HackDesk's own, about 80. They can't open a note, move to a heading or rename.
 - Every change waits in a dialog, one at a time, and sends the whole note twice.
 - A new feature needs a route, a shell command, the same command again in PowerShell, and a paragraph in the skill. The
   two scripts are over 900 lines, much of it reading and writing JSON with `awk`.
@@ -128,8 +128,9 @@ works like this too.
 
 HackDesk shows one question at a time. A command that needs another fails at once and says so, as a queue would teach
 people to click through it. A question ends after an hour, or when the note it is about has changed so that it no longer
-fits. Then nothing has happened, and `answer` says `expired`. HackDesk forgets its questions when it quits. For an id it
-doesn't know, `answer` says that it can't tell what happened, and to look with `state` or `read`.
+fits. HackDesk then closes it at once, so a late click can't do anything, and `answer` says `expired`. HackDesk forgets its
+questions when it quits. For an id it doesn't know, `answer` says that it can't tell what happened, and to ask the user
+before running the command again.
 
 ### Which notes agents can read
 
