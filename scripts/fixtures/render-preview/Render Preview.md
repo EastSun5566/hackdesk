@@ -12,6 +12,10 @@ Icons as HackMD writes them (Font Awesome 4.7): <i class="fa fa-pencil"></i> edi
 
 A line with [one link](https://hackmd.io) and [another link](https://hackmd.io/s/features) and **bold** text.
 
+Reference links: [by label][hackmd], [hackmd][] and [hackmd]. Without a definition, [text][nothing] stays as it is.
+
+[hackmd]: https://hackmd.io "HackMD"
+
 ## Lists
 
 - First bullet item
