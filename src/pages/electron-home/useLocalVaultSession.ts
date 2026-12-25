@@ -108,18 +108,19 @@ export function useLocalVaultSession(
         setChanging(false);
       }
     };
-    /** Shows the folder that is open in `settings`, once it has been read. */
-    const show = async (settings: ElectronSafeSettings): Promise<OpenedLocalVault> => {
+    /** Shows the folder that is open in `settings`, once it has been read. `read` is what it holds when it already was. */
+    const show = async (settings: ElectronSafeSettings, read?: WorkspaceLists): Promise<OpenedLocalVault> => {
       const folder = getActiveLocalVault(settings);
-      const lists = folder ? await readFolder(folder.id) : null;
+      if (folder && read) queryClient.setQueryData(vaultListsQuery(api, folder.id).queryKey, read);
+      const lists = folder ? read ?? await readFolder(folder.id) : null;
       queryClient.setQueryData(settingsQueryKey, settings);
       return { settings, lists };
     };
     /** Asks the user to confirm the folder, then adds and opens it. */
     const addConfirmedFolder = async (path: string) => {
       if (!(await confirmVaultFolder(api, path))) return null;
-      const { settings } = await api.localVault.choosePath({ path });
-      return settings ? show(settings) : null;
+      const { settings, lists } = await api.localVault.choosePath({ path });
+      return settings ? show(settings, lists) : null;
     };
     const activate = async (vaultId: string, leavesWorkspace: boolean) => {
       if (leavesWorkspace) {
@@ -141,8 +142,8 @@ export function useLocalVaultSession(
           );
           return path ? addConfirmedFolder(path) : null;
         }
-        const { settings } = await api.localVault.choose();
-        return settings ? show(settings) : null;
+        const { settings, lists } = await api.localVault.choose();
+        return settings ? show(settings, lists) : null;
       }),
       disconnect: () => transition(async () => {
         const next = await api.localVault.disconnect();

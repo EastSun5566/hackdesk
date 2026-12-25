@@ -1,0 +1,96 @@
+import type { PluginMainApi } from './plugin-main-api';
+import type { ListedNote, WorkspaceLists } from './providers/note-provider';
+
+export { LOCAL_NOTE_CHANGED_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '@/lib/note-errors';
+export { renameOver } from '@/lib/rename-over';
+export type { ListedFolder, ListedNote, WorkspaceLists } from './providers/note-provider';
+
+/**
+ * `@hackdesk/plugin/main/proposed`: API that may still change, so only built-in plugins can use it (RFC 0001,
+ * Versioning). Their `main.ts` runs in HackDesk's own process, where no user plugin can end it.
+ */
+
+/** A folder the user added in Settings. */
+export type SettingsFolder = { id: string; path: string };
+
+/** What a workspace holds after a change. */
+type Changed = { lists: WorkspaceLists };
+type ChangedNote = Changed & { note: ListedNote; text: string };
+
+/**
+ * Notes in several workspaces, each a folder in Settings. The methods are those of a `ResourceProvider`, with the
+ * workspace, and what files need besides. A note's id is enough to find it in any workspace.
+ *
+ * A change gives what the workspace holds then, so HackDesk doesn't have to read it again.
+ */
+export type WorkspaceProvider = {
+  /** Reads a workspace, by its own id or its folder's in Settings, and tells of its changes from then on. */
+  list: (workspace: string) => Promise<WorkspaceLists>;
+  /** The id of a folder's workspace, or null when the folder is gone. */
+  getWorkspace: (folder: string) => Promise<string | null>;
+
+  /** Counts what is in a folder the user may add, up to `limit` files and folders. */
+  measureFolder: (path: string) => Promise<{ notes: number; exceedsLimit: boolean; limit: number }>;
+  /** Reads a folder that is about to be added to Settings. It isn't added when this fails. */
+  openFolder: (path: string) => Promise<WorkspaceLists>;
+  /** Tells no more of a folder that was removed from Settings. Gives the id of its workspace, or null when it is gone. */
+  closeFolder: (path: string) => Promise<string | null>;
+
+  /** The id of the note in a file, or null when there is none. */
+  find: (workspace: string, path: string) => Promise<string | null>;
+  /** Where a note is, or null when it is gone. */
+  locate: (id: string) => Promise<{ workspace: string; path: string } | null>;
+  read: (id: string) => Promise<{ title: string; text: string; revision: string }>;
+  /** Reads many notes, for search. Leaves out those it can't read. */
+  readMany: (workspace: string, notes: readonly ListedNote[]) => Promise<{ id: string; text: string; revision: string }[]>;
+  /** Saves a note, and renames it when there is a `title`. Fails when it is no longer at `revision`, unless it has this very text. */
+  write: (id: string, note: { title?: string; text: string; revision: string }) => Promise<ChangedNote>;
+  create: (workspace: string, note: { title: string; text: string; folder: string | null }) => Promise<ChangedNote>;
+  /** Null takes the note out of every folder. */
+  moveNote: (id: string, folder: string | null) => Promise<ChangedNote>;
+  delete: (id: string) => Promise<Changed>;
+
+  createFolder: (workspace: string, folder: { name: string; parent: string | null }) => Promise<Changed & { id: string }>;
+  updateFolder: (workspace: string, id: string, folder: { name: string }) => Promise<Changed & { id: string }>;
+  moveFolder: (workspace: string, id: string, parent: string | null) => Promise<Changed>;
+  deleteFolder: (workspace: string, id: string) => Promise<Changed>;
+
+  /** Keeps an image for a note, and gives the link to it as the note's text has it. */
+  addImage: (id: string, image: { fileName: string; mimeType: string; bytes: ArrayBuffer }) => Promise<Changed & { link: string }>;
+  /** The image that `link` in a note's text leads to. Fails when the note is no longer at `path`. */
+  readImage: (image: { workspace: string; id: string; path: string; link: string }) => Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string }>;
+
+  /** Shows a note's file in the system's file manager. */
+  revealNote: (id: string) => Promise<void>;
+  /** Shows a folder there, or the workspace itself for null. */
+  revealFolder: (workspace: string, folder: string | null) => Promise<void>;
+};
+
+export type ProposedMainApi = {
+  files: {
+    /** Moves a file or folder to the system's trash. */
+    trash: (path: string) => Promise<void>;
+    /** Shows a file or folder where it is, in the system's file manager. */
+    show: (path: string) => void;
+    /** Opens a folder there. */
+    open: (path: string) => Promise<void>;
+  };
+  folders: {
+    /** The folders in Settings, the open one first. */
+    list: () => Promise<SettingsFolder[]>;
+  };
+  /** Writes to HackDesk's log. */
+  log: (message: string, error?: unknown) => void;
+  resources: {
+    /** Gives HackDesk the notes of a scheme this plugin's `plugin.json` declares. Call `changed` when something else changed them. */
+    registerProvider: (scheme: string, provider: WorkspaceProvider) => { changed: (lists: WorkspaceLists) => void };
+  };
+};
+
+/** What the `main.ts` of a built-in plugin gets. */
+export type BuiltInMainApi = Pick<PluginMainApi, 'onStop'> & { proposed: ProposedMainApi };
+
+/** `definePlugin` of `@hackdesk/plugin/main`, for a built-in plugin. `activate` runs as HackDesk starts. */
+export function definePlugin(activate: (hd: BuiltInMainApi) => void) {
+  return activate;
+}

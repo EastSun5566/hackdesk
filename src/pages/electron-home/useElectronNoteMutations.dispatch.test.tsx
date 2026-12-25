@@ -3,9 +3,9 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { toDocumentSummary, toVaultLists } from '@/core/providers/vault-lists';
+import type { ListedNote } from '@/core/providers/note-provider';
+import { toDocumentSummary } from '@/core/providers/vault-lists';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument } from '@/lib/local-vault';
 
 import type { WorkspaceScope } from './types';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
@@ -56,13 +56,12 @@ function remoteDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
   };
 }
 
-function localDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
+function localNote(overrides: Partial<ListedNote> = {}): ListedNote {
   return {
-    content: '# Source',
     createdAtMillis: 1,
     id: 'local-source',
-    parentPath: 'Projects',
-    relativePath: 'Projects/Source.md',
+    folder: 'local-folder:Projects',
+    path: 'Projects/Source.md',
     revision: 'hash-1',
     title: 'Source',
     updatedAtMillis: 1,
@@ -70,10 +69,10 @@ function localDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
   };
 }
 
-const toLocalNote = (document: LocalDocument) => (
-  toDocumentSummary(document, toVaultLists({ vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] }))
+const toLocalNote = (note: ListedNote) => (
+  toDocumentSummary(note, '# Source', { workspace: 'vault-1', folders: [], notes: [note], skippedFiles: [] })
 );
-const LOCAL_NOTE = toLocalNote(localDocument());
+const LOCAL_NOTE = toLocalNote(localNote());
 const PERSONAL_NOTE = remoteDocument();
 const TEAM_NOTE = remoteDocument({ provider: 'hackmd', workspace: 'team-a', id: 'team-note-1' });
 
@@ -83,7 +82,7 @@ const TEAM_NOTE = remoteDocument({ provider: 'hackmd', workspace: 'team-a', id: 
  */
 function createRecordingApi() {
   const calls: Call[] = [];
-  const createdLocal = toLocalNote(localDocument({ id: 'local-new', title: 'New', relativePath: 'Projects/New.md' }));
+  const createdLocal = toLocalNote(localNote({ id: 'local-new', title: 'New', path: 'Projects/New.md' }));
   const responses: Record<string, (...args: unknown[]) => unknown> = {
     'hackmd.getNote': (id, teamPath) => ({ source: 'remote', data: remoteDocument({ provider: 'hackmd', workspace: teamPath as string | null, id: id as string }) }),
     'hackmd.createNote': () => remoteDocument({ id: 'note-new' }),

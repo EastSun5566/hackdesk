@@ -8,7 +8,8 @@
     "paths": {
       "@/*": ["./src/*"],
       "@hackdesk/plugin": ["./src/core/plugin-api.ts"],
-      "@hackdesk/plugin/proposed": ["./src/core/plugin-api-proposed.ts"]
+      "@hackdesk/plugin/proposed": ["./src/core/plugin-api-proposed.ts"],
+      "@hackdesk/plugin/main/proposed": ["./src/core/plugin-main-api-proposed.ts"]
     },
 
     /* Bundler mode */

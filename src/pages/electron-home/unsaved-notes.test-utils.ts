@@ -4,15 +4,16 @@ import { vi } from 'vitest';
 import { toSavedNoteKey } from '@/core/documents/document-key';
 import { createNoteSaver } from '@/core/documents/save-notes';
 import { createUnsavedNotes, type KeptNote, type UnsavedNotesMessage, type UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
+import type { WorkspaceProvider } from '@/core/plugin-main-api-proposed';
 import { createHackmdProvider, type HackmdNotes } from '@/core/providers/hackmd-provider';
-import { createVaultProvider, type VaultNotes } from '@/core/providers/vault-provider';
+import { createVaultProvider } from '@/core/providers/vault-provider';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 
 /**
  * A main process for one window, next to another window that is only the messages it would send. It saves to
  * `places`, a function because a test can replace them.
  */
-export function createMainProcess(kept: KeptNote[] = [], places: () => { hackmd?: HackDeskElectronAPI['hackmd']; vault?: Partial<VaultNotes> } = () => ({})) {
+export function createMainProcess(kept: KeptNote[] = [], places: () => { hackmd?: HackDeskElectronAPI['hackmd']; vault?: Partial<WorkspaceProvider> } = () => ({})) {
   let hear: (message: UnsavedNotesMessage) => void = () => undefined;
   let windowId = '';
   const heardByOther: UnsavedNotesMessage[] = [];
@@ -30,9 +31,9 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => { hackmd?
       create: (teamPath, input) => (teamPath ? hackmd().createTeamNote(teamPath, input) : hackmd().createNote(input)),
     } as Partial<HackmdNotes> as HackmdNotes)],
     ['vault', createVaultProvider({
-      open: (folder) => vault().open!(folder), find: async () => null, locate: async () => null, read: (noteId) => vault().read!(noteId),
-      write: (input) => vault().write!(input), create: (input) => vault().create!(input),
-    } as Partial<VaultNotes> as VaultNotes)],
+      list: (workspace) => vault().list!(workspace), find: async () => null, locate: async () => null, read: (id) => vault().read!(id),
+      write: (id, note) => vault().write!(id, note), create: (workspace, note) => vault().create!(workspace, note),
+    } as Partial<WorkspaceProvider> as WorkspaceProvider)],
   ]);
   const saver = createNoteSaver({ notes: main, providers });
   const submittedOf = (key: string) => {
