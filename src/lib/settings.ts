@@ -387,9 +387,9 @@ export function normalizeLocalVaultSettings(value: unknown): LocalVaultSettings 
   const seenIds = new Set<string>();
   const seenPaths = new Set<string>();
   const vaults: LocalVaultEntry[] = [];
-  const rawVaults = legacyPath !== null ? [{ id: createLocalVaultId(), path: legacyPath }] : source.vaults;
+  const rawVaults = legacyPath !== null ? [{ path: legacyPath }] : source.vaults;
   if (Array.isArray(rawVaults)) {
-    for (const raw of rawVaults) {
+    for (const [index, raw] of rawVaults.entries()) {
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
         continue;
       }
@@ -397,7 +397,8 @@ export function normalizeLocalVaultSettings(value: unknown): LocalVaultSettings 
       const rawId = (raw as Record<string, unknown>).id;
       const id = typeof rawId === 'string' && rawId.trim().length > 0 && rawId.trim().length <= 200
         ? rawId.trim()
-        : createLocalVaultId();
+        // The same each time the file is read, until it is saved with the id.
+        : `vault-${index + 1}`;
       if (!path || seenIds.has(id)) {
         continue;
       }
