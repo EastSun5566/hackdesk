@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { getFeatures } from '@/core/providers/features';
 import type { ElectronActionContext } from './electron-actions';
-import { getKeyHints } from './key-hints';
+import { getKeyHints, getLinkOpenHint } from './key-hints';
 
 const actionContext: ElectronActionContext = {
   editorMode: 'standard',
@@ -61,5 +61,11 @@ describe('getKeyHints', () => {
     // Without single-key shortcuts, Space types as usual and the leader shortcut opens the menu.
     expect(text(hints('navigator', { characterShortcutsEnabled: false }))).toContain('⌘J Commands');
     expect(text(hints('navigator', { platform: 'win32' }))).toContain('Ctrl+N New note');
+  });
+
+  it('names the link-opening click with Cmd on macOS and Ctrl elsewhere', () => {
+    expect(getLinkOpenHint('darwin')).toEqual({ keys: 'Cmd+Click', label: 'Open link' });
+    expect(getLinkOpenHint('win32')).toEqual({ keys: 'Ctrl+Click', label: 'Open link' });
+    expect(getLinkOpenHint('linux')).toEqual({ keys: 'Ctrl+Click', label: 'Open link' });
   });
 });
