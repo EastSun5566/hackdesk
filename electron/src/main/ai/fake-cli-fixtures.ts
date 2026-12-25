@@ -161,7 +161,7 @@ function handle(message) {
   switch (message.method) {
     case 'initialize': return reply({
       protocolVersion: env.FAKE_PROTOCOL ? Number(env.FAKE_PROTOCOL) : 1,
-      agentInfo: { name: 'fake', version: '2.6.7' },
+      agentInfo: { name: 'fake', version: env.FAKE_VERSION || '2.6.7' },
       agentCapabilities: { sessionCapabilities: { delete: {}, ...(env.FAKE_SYSTEM_PROMPT ? { systemPrompt: JSON.parse(env.FAKE_SYSTEM_PROMPT) } : {}) } },
     });
     case 'session/new':

@@ -100,6 +100,18 @@ describe('ACP agent provider', () => {
     expect(await sent(fake.receivedFile, 'session/prompt')).toBeUndefined();
   });
 
+  it('sends nothing to a version that is too old', async () => {
+    const copilot = createAcpProvider({
+      title: 'Copilot', start: async () => ({ args: ['acp'], minVersion: '1.0.123' }), signInCommand: 'copilot login', appVersion: '1.0.0',
+    });
+    const old = await createFakeCli('opencode', { FAKE_VERSION: '1.0.99' });
+    await expect(copilot.stream(old.launch, turn().input)).rejects.toThrow('needs Copilot 1.0.123 or later');
+    expect(await sent(old.receivedFile, 'session/new')).toBeUndefined();
+    for (const version of ['1.0.123', '1.1.0']) {
+      expect(await copilot.probe((await createFakeCli('opencode', { FAKE_VERSION: version })).launch)).toMatchObject({ phase: 'ready', version });
+    }
+  });
+
   it('cancels a running turn', async () => {
     const fake = await createFakeCli('opencode', { FAKE_MODE: 'hang' });
     const controller = new AbortController();

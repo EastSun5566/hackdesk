@@ -95,7 +95,7 @@ export function createAcpProvider({ title, start, signInCommand, appVersion }: A
     options: { system?: string; signal?: AbortSignal; stallTimeoutMs: number; onText?: (text: string) => void },
     work: (session: Session, request: ReturnType<typeof connect>['agent']) => Promise<T>,
   ): Promise<T> {
-    const { args, env, mode } = await start(launch);
+    const { args, env, mode, minVersion } = await start(launch);
     if (options.signal?.aborted) throw new AiTurnCancelledError();
     const child = spawnCli(launch.executable, cliArgs(launch, args), { cwd: launch.cwd, env: { ...launch.env, ...env } });
     const stderr = createStderrTail();
@@ -150,6 +150,9 @@ export function createAcpProvider({ title, start, signInCommand, appVersion }: A
       });
       if (agent.protocolVersion !== PROTOCOL_VERSION) {
         throw new Error(`${title} uses a version of the Agent Client Protocol that HackDesk does not support.`);
+      }
+      if (minVersion && (agent.agentInfo?.version ?? '').localeCompare(minVersion, 'en', { numeric: true }) < 0) {
+        throw new Error(`HackDesk needs ${title} ${minVersion} or later. Update ${title}, then try again.`);
       }
       const systemPrompt = options.system ? sessionSystemPrompt(agent, options.system) : null;
       const response = await connection.agent.request(methods.agent.session.new, {

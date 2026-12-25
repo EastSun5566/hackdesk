@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { ACP_AGENT_STARTS } from './acp-agents';
+import { ACP_AGENT_STARTS, startGemini } from './acp-agents';
 
 async function launch(env: NodeJS.ProcessEnv = {}) {
   return { executable: 'agent', cwd: await mkdtemp(join(tmpdir(), 'hackdesk-acp-')), env };
@@ -34,7 +34,16 @@ describe('starting agents without tools', () => {
     expect(await readdir(options.cwd)).toEqual(['no-tools.toml']);
   });
 
+  it('does not start Gemini CLI where system policies would replace that one', async () => {
+    const { cwd } = await launch();
+    const system = await mkdtemp(join(tmpdir(), 'hackdesk-policies-'));
+    await writeFile(join(system, 'notes.txt'), '');
+    await expect(startGemini({ cwd }, system)).resolves.toHaveProperty('args');
+    await writeFile(join(system, 'company.toml'), '');
+    await expect(startGemini({ cwd }, system)).rejects.toThrow('could not turn off');
+  });
+
   it('gives Copilot an empty list of tools', async () => {
-    expect(await ACP_AGENT_STARTS.copilot(await launch())).toEqual({ args: ['--acp', '--available-tools='] });
+    expect(await ACP_AGENT_STARTS.copilot(await launch())).toEqual({ args: ['--acp', '--available-tools='], minVersion: '1.0.123' });
   });
 });
