@@ -13,9 +13,9 @@ let vault: string;
 let vaults: LocalVaultEntry[];
 let opened: HackDeskOpenTarget[];
 let refused: string[];
-const readFolderId = vi.fn(async (root: string) => (root === vault ? 'manifest-1' : null));
+const readFolderId = vi.fn(async (id: string) => (id === 'entry-1' || id === 'inner' ? 'manifest-1' : null));
 const notes: Record<string, string> = { 'Plans/Weekly.md': 'note-weekly', 'Plans/Two Words.md': 'note-two-words' };
-const findNote = vi.fn(async (_root: string, relativePath: string) => (notes[relativePath] ? { vaultId: 'manifest-1', noteId: notes[relativePath] } : null));
+const findNote = vi.fn(async (_vault: string, relativePath: string) => (notes[relativePath] ? { vaultId: 'manifest-1', noteId: notes[relativePath] } : null));
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'hackdesk-open-')));
@@ -115,7 +115,7 @@ describe('what a path opens', () => {
   it('opens a note of a configured vault by its id', async () => {
     await open(join(vault, 'Plans', 'Weekly.md'));
     expect(opened).toEqual([{ kind: 'vault', vaultId: 'entry-1', folderId: 'manifest-1', note: { vaultId: 'manifest-1', noteId: 'note-weekly' } }]);
-    expect(findNote).toHaveBeenCalledWith(vault, 'Plans/Weekly.md');
+    expect(findNote).toHaveBeenCalledWith('entry-1', 'Plans/Weekly.md');
   });
 
   it('matches a vault reached through a link, and the innermost of nested vaults', async () => {

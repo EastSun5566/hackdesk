@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/toast';
+import type { NoteIdentity } from '@/core/documents/document-key';
 import type { DocumentSummary, NoteVersionSummary } from '@/lib/electron-api';
 import { isNoteVersionsUnavailableError } from '@/lib/note-errors';
 
@@ -62,14 +63,14 @@ function CurrentVersionPanel({ document, noteDirty }: { document: DocumentSummar
 }
 
 function VersionPanel({
-  noteId,
+  note,
   version,
   noteDirty,
   tab,
   onTabChange,
   onEditDetails,
 }: {
-  noteId: string;
+  note: NoteIdentity;
   version: NoteVersionSummary;
   noteDirty: boolean;
   tab: VersionTab;
@@ -78,8 +79,8 @@ function VersionPanel({
   onEditDetails?: () => void;
 }) {
   const named = version.nameSource === 'user';
-  const diff = useNoteVersionDiff(noteId, version.id, tab === 'changes');
-  const content = useNoteVersionContent(noteId, version.id, tab === 'full' && version.contentAvailable);
+  const diff = useNoteVersionDiff(note, version.id, tab === 'changes');
+  const content = useNoteVersionContent(note, version.id, tab === 'full' && version.contentAvailable);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -154,13 +155,13 @@ function NoteVersionsBody({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tab, setTab] = useState<VersionTab>('changes');
   const [versionForm, setVersionForm] = useState<VersionFormMode | null>(null);
-  const list = useNoteVersionList(document.id, namedOnly);
+  const list = useNoteVersionList(document, namedOnly);
   const versions = useMemo(() => list.data?.pages.flatMap((page) => page.versions) ?? [], [list.data]);
   // Until something is picked, show the newest saved version.
   const effectiveId = selectedId ?? versions[0]?.id ?? CURRENT_VERSION_ID;
   const selectedVersion = versions.find((version) => version.id === effectiveId) ?? null;
   // Restoring needs the version's text even when the Full text tab was never opened.
-  const content = useNoteVersionContent(document.id, selectedVersion?.id ?? null, !!selectedVersion?.contentAvailable);
+  const content = useNoteVersionContent(document, selectedVersion?.id ?? null, !!selectedVersion?.contentAvailable);
 
   const select = (id: string) => {
     setSelectedId(id);
@@ -216,7 +217,7 @@ function NoteVersionsBody({
         <SaveVersionForm
           // A new form for each mode and version, so it starts from that version's details.
           key={versionForm.kind === 'create' ? 'create' : `${versionForm.kind}:${versionForm.version.id}`}
-          noteId={document.id}
+          note={document}
           noteDirty={noteDirty}
           mode={versionForm}
           onSaved={handleVersionSaved}
@@ -250,7 +251,7 @@ function NoteVersionsBody({
             {selectedVersion ? (
               <VersionPanel
                 key={selectedVersion.id}
-                noteId={document.id}
+                note={document}
                 version={selectedVersion}
                 noteDirty={noteDirty}
                 tab={tab}

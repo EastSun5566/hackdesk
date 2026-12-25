@@ -49,7 +49,6 @@ describe('settings entering the renderer', () => {
   });
 
   it('normalizes every call that returns settings, and keeps one wrapper per API', async () => {
-    const snapshot = { vaultId: 'a' };
     window.hackdeskAPI = {
       platform: 'linux',
       settings: {
@@ -59,18 +58,18 @@ describe('settings entering the renderer', () => {
       },
       localVault: {
         choose: vi.fn(async () => ({ canceled: true })),
-        choosePath: vi.fn(async () => ({ canceled: false, settings: OLD_SHAPE, snapshot })),
-        activate: vi.fn(async () => ({ settings: OLD_SHAPE, snapshot })),
-        forget: vi.fn(async () => ({ settings: OLD_SHAPE, snapshot: null })),
-        updateWorkspace: vi.fn(async () => ({ settings: OLD_SHAPE, snapshot: null })),
+        choosePath: vi.fn(async () => ({ canceled: false, settings: OLD_SHAPE })),
+        activate: vi.fn(async () => OLD_SHAPE),
+        forget: vi.fn(async () => OLD_SHAPE),
+        updateWorkspace: vi.fn(async () => OLD_SHAPE),
         disconnect: vi.fn(async () => OLD_SHAPE),
-        revealNote: vi.fn(),
+        browse: vi.fn(),
       },
     } as unknown as HackDeskElectronAPI;
     const api = getHackDeskAPI()!;
     expect(getHackDeskAPI()).toBe(api);
     expect(api.platform).toBe('linux');
-    expect(api.localVault.revealNote).toBe(window.hackdeskAPI.localVault.revealNote);
+    expect(api.localVault.browse).toBe(window.hackdeskAPI.localVault.browse);
 
     expect((await api.settings.get()).localVault).toEqual(COMPLETE_LOCAL_VAULT);
     expect((await api.settings.update({})).localVault).toEqual(COMPLETE_LOCAL_VAULT);
@@ -78,13 +77,12 @@ describe('settings entering the renderer', () => {
     expect(await api.localVault.choose()).toEqual({ canceled: true });
     const chosen = await api.localVault.choosePath({ path: '/a' });
     expect(chosen.settings?.localVault).toEqual(COMPLETE_LOCAL_VAULT);
-    expect(chosen.snapshot).toBe(snapshot);
-    for (const result of [
+    for (const settings of [
       await api.localVault.activate({ vaultId: 'a' }),
       await api.localVault.forget({ vaultId: 'a' }),
       await api.localVault.updateWorkspace({ type: 'activate', workspaceId: null } as never),
     ]) {
-      expect(result.settings.localVault).toEqual(COMPLETE_LOCAL_VAULT);
+      expect(settings.localVault).toEqual(COMPLETE_LOCAL_VAULT);
     }
     expect((await api.localVault.disconnect()).localVault).toEqual(COMPLETE_LOCAL_VAULT);
   });

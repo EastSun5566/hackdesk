@@ -5,7 +5,7 @@ import { parseResourceUri } from '@/core/resource-uri';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { NoteBacklinksInput, NoteLinkTarget } from '@/lib/note-index';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 
 import { getNoteResourceUri } from './agent-editor-snapshot';
 import { providePluginNotes, tellPluginsNotesChanged } from './plugins';
@@ -50,12 +50,12 @@ function listLater(listed: readonly NoteSummary[]) {
 }
 
 /** Gives plugins the notes of the window's workspace and how they link, as `hd.notes` (RFC 0001, API v1). */
-export function usePluginNotes({ api, listed, localSnapshots, workspace, getNoteUri, getTabUri, getTabDocument, readNote, openNoteTarget, selectTab }: {
+export function usePluginNotes({ api, listed, vaultLists, workspace, getNoteUri, getTabUri, getTabDocument, readNote, openNoteTarget, selectTab }: {
   api?: HackDeskElectronAPI;
   /** The notes of the workspace on screen. */
   listed: readonly NoteSummary[];
   /** The Local Vault folders HackDesk has read. */
-  localSnapshots: readonly Pick<LocalVaultSnapshot, 'vaultId' | 'notes'>[];
+  vaultLists: readonly Pick<WorkspaceLists, 'workspace' | 'notes'>[];
   workspace: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'>;
   getNoteUri: (note: NoteIdentity) => string | null;
   getTabUri: (tab: OpenNoteTab) => string | null;
@@ -104,7 +104,7 @@ export function usePluginNotes({ api, listed, localSnapshots, workspace, getNote
     const ref = parseResourceUri(uri);
     if (ref?.scheme === 'hackmd') openNoteTarget(toRecent({ provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId }, title));
     if (ref?.scheme === 'plugin') openNoteTarget(toRecent({ provider: ref.provider, workspace: null, id: ref.noteId }, title));
-    const file = ref?.scheme === 'vault' && localSnapshots.find(({ vaultId }) => vaultId === ref.vaultId)?.notes.find(({ relativePath }) => relativePath === ref.path);
+    const file = ref?.scheme === 'vault' && vaultLists.find((lists) => lists.workspace === ref.vaultId)?.notes.find(({ path }) => path === ref.path);
     if (file) openNoteTarget({ ...toRecent({ provider: 'vault', workspace: null, id: file.id }, title), vaultId: ref.vaultId });
   }
 

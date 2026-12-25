@@ -3,9 +3,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
-import type { RestoreTrashResult, TrashedNoteSummary } from '@/lib/electron-api';
+import type { DocumentSummary, RestoreTrashResult, TrashedNoteSummary } from '@/lib/electron-api';
 
 import { HACKMD_TEAM_TRASH_FORBIDDEN_MESSAGE } from '@/lib/note-errors';
+import { callFakeHackmd, type FakeHackmd } from '@/test/fake-hackmd';
 
 import { TrashedNoteSummaryCard } from './NoteSummaryCard';
 import { TrashNavigatorList } from './TrashView';
@@ -23,16 +24,16 @@ const meeting: TrashedNoteSummary = {
   id: 'note-2', title: '', tags: [], deletedAtMillis: Date.UTC(2026, 9, 12, 12), permanentDeleteAtMillis: Date.UTC(2026, 10, 11, 12),
 };
 
-function installApi(overrides: Partial<NonNullable<typeof window.hackdeskAPI>['hackmd']> = {}) {
+function installApi(overrides: Partial<FakeHackmd> = {}) {
   const hackmd = {
     listTrash: vi.fn(async () => [roadmap, meeting]),
     restoreNotes: vi.fn(async (noteIds: string[]): Promise<RestoreTrashResult> => (
       Object.fromEntries(noteIds.map((noteId) => [noteId, { status: 'success' as const }]))
     )),
-    getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { id: noteId, title: 'Roadmap', workspace: null } })),
+    getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { id: noteId, title: 'Roadmap', workspace: null } as DocumentSummary })),
     ...overrides,
   };
-  window.hackdeskAPI = { hackmd } as unknown as NonNullable<typeof window.hackdeskAPI>;
+  window.hackdeskAPI = { providers: { call: callFakeHackmd(hackmd) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
   return hackmd;
 }
 
@@ -131,7 +132,7 @@ describe('TrashNavigatorList', () => {
     fireEvent.click(within((await findRows())[0]).getByRole('button', { name: 'Restore Roadmap' }));
 
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
-    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1'], null);
+    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1']);
     expect(toast.success).toHaveBeenCalledWith('Restored “Roadmap”.', expect.objectContaining({ action: expect.objectContaining({ label: 'Open' }) }));
 
     const [, options] = vi.mocked(toast.success).mock.calls[0];
@@ -153,7 +154,7 @@ describe('TrashNavigatorList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
 
     await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull());
-    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2'], null);
+    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2']);
     expect(toast.success).toHaveBeenCalledWith('Restored 2 notes.');
   });
 
@@ -172,7 +173,7 @@ describe('TrashNavigatorList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
 
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
-    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2'], null);
+    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2']);
     const remaining = screen.getByRole('listitem');
     expect(remaining).toHaveTextContent('Already removed or restored.');
     expect(toast.info).toHaveBeenCalledWith('Restored 1 of 2 notes.');

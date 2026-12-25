@@ -2,7 +2,8 @@ import { z } from 'zod';
 
 import { AI_PROVIDER_IDS, forEachAiProvider, MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
-import type { NoteProvider, WorkspaceMethod } from '../../../src/core/providers/note-provider';
+import type { NoteVersionRef } from '../../../src/lib/electron-api';
+import type { WorkspaceMethod, WorkspaceMethodArgs } from '../../../src/core/providers/note-provider';
 import { isPluginId, PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
 import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
 import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
@@ -14,14 +15,11 @@ import { isValidQuickCapturePinShortcut, isValidQuickCaptureToggleShortcut } fro
 import { writeLog } from './logging';
 
 const notePermissionSchema = z.enum(['owner', 'signed_in', 'guest']);
-const commentPermissionSchema = z.enum(['disabled', 'forbidden', 'owners', 'signed_in_users', 'everyone']);
-const suggestEditPermissionSchema = z.enum(['disabled', 'forbidden', 'owners', 'signed_in_users']);
 
 const nonEmptyStringSchema = z.string().trim().min(1);
 const nullableStringSchema = z.string().nullable();
 const optionalStringSchema = z.string().optional();
 const optionalStringArraySchema = z.array(z.string()).optional();
-const noteFeaturesSchema = z.record(z.string(), z.unknown()).optional();
 
 const folderColorSchema = z.string().regex(/^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/);
 const folderIconSchema = z.string().regex(/^[0-9A-Fa-f]{4,6}(?:-[0-9A-Fa-f]{4,6})*$/);
@@ -184,8 +182,6 @@ export const noteBacklinksInputSchema = z.strictObject({
   ]),
 });
 
-export const hackmdNoteRefSchema = z.string().trim().min(1).max(2_000);
-
 export const noteSearchInputSchema = z.strictObject({
   query: z.string().max(MAX_NOTE_SEARCH_QUERY_LENGTH),
   scope: z.discriminatedUnion('type', [
@@ -236,22 +232,6 @@ export const askNotesInputSchema = z.strictObject({
   })).max(MAX_ASK_NOTES_HISTORY),
 });
 
-/** A folder's manifest id: which configured folder a folder-addressed call is for. */
-const optionalVaultIdSchema = z.string().trim().min(1).max(200).optional();
-
-export const localVaultFolderTargetInputSchema = z.strictObject({
-  vaultId: optionalVaultIdSchema,
-}).default({});
-
-export const localVaultRevealNoteInputSchema = z.strictObject({
-  noteId: nonEmptyStringSchema,
-});
-
-export const localVaultRevealFolderInputSchema = z.strictObject({
-  relativePath: nonEmptyStringSchema,
-  vaultId: optionalVaultIdSchema,
-});
-
 const absolutePathSchema = z.string().trim().min(1).max(4096);
 
 export const localVaultBrowseInputSchema = z.strictObject({
@@ -281,32 +261,6 @@ export const localVaultWorkspaceInputSchema = z.discriminatedUnion('type', [
 export const localVaultCreateDirectoryInputSchema = z.strictObject({
   parentPath: absolutePathSchema,
   name: z.string().trim().min(1).max(255),
-});
-
-export const createNoteInputSchema = z.strictObject({
-  title: optionalStringSchema,
-  description: optionalStringSchema,
-  tags: optionalStringArraySchema,
-  content: optionalStringSchema,
-  readPermission: notePermissionSchema.optional(),
-  writePermission: notePermissionSchema.optional(),
-  commentPermission: commentPermissionSchema.optional(),
-  suggestEditPermission: suggestEditPermissionSchema.optional(),
-  noteFeatures: noteFeaturesSchema,
-  permalink: optionalStringSchema,
-  parentFolderId: optionalStringSchema,
-  origin: optionalStringSchema,
-});
-
-export const updateNoteInputSchema = z.strictObject({
-  title: optionalStringSchema,
-  content: optionalStringSchema,
-  description: optionalStringSchema,
-  tags: optionalStringArraySchema,
-  readPermission: notePermissionSchema.optional(),
-  writePermission: notePermissionSchema.optional(),
-  permalink: optionalStringSchema,
-  parentFolderId: z.string().nullable().optional(),
 });
 
 export const appFileFilterSchema = z.strictObject({
@@ -490,17 +444,74 @@ export const uploadNoteImageInputSchema = z.strictObject({
   bytes: z.instanceof(ArrayBuffer).refine((bytes) => bytes.byteLength <= 25 * 1024 * 1024, 'Image exceeds 25 MiB'),
 });
 
+const noteVersionsQuerySchema = z.strictObject({
+  namedOnly: z.boolean().optional(),
+  page: z.number().int().min(1).optional(),
+  limit: z.number().int().min(1).max(100).optional(),
+});
+
+const noteCommentsQuerySchema = z.strictObject({
+  page: z.number().int().min(1).optional(),
+});
+
+const noteCommentIdSchema = z.uuid();
+
+/** One restore request carries 1–100 note ids. The renderer splits a larger selection into batches. */
+const restoreNotesInputSchema = z.array(nonEmptyStringSchema).min(1).max(100);
+
+/** `note_content` or `version:{id}`, the two references the HackMD compare endpoint accepts. */
+const noteVersionRefSchema = z.string().regex(/^(?:note_content|version:[^\s/?#&]+)$/) as z.ZodType<NoteVersionRef>;
+
+/** HackMD limits a version name to 80 characters and its description to 500. */
+const createNoteVersionInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(500).optional(),
+  base: noteVersionRefSchema.optional(),
+});
+
+/** Editing always sends both fields; an empty description removes it. */
+const updateNoteVersionInputSchema = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(500),
+});
+
+/** A version id, kept to characters that are safe inside `version:{id}`. */
+const noteVersionIdSchema = z.string().regex(/^[^\s/?#&]+$/);
+
+const noteDetailsSchema = z.strictObject({
+  title: optionalStringSchema,
+  description: optionalStringSchema,
+  tags: optionalStringArraySchema,
+  readPermission: notePermissionSchema.optional(),
+  writePermission: notePermissionSchema.optional(),
+  permalink: optionalStringSchema,
+  parentFolderId: z.string().nullable().optional(),
+});
+
+/** A short ID, `@owner/permalink` or the address of a note. */
+const noteLinkSchema = z.string().trim().min(1).max(2_000);
+
 // Not trimmed: a Local Vault folder's id has its path, and a name can end in a space.
 const idSchema = z.string().min(1);
 const providerNoteSchema = z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: idSchema });
-const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<Parameters<Required<NoteProvider>[Method]>> } = {
+const inWorkspace = z.tuple([nameOrNoneSchema]);
+const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceMethodArgs<Method>> } = {
+  listNotes: inWorkspace,
+  listFolders: inWorkspace,
+  list: z.tuple([nonEmptyStringSchema]),
+  revealNote: z.tuple([providerNoteSchema]),
+  revealFolder: z.tuple([nonEmptyStringSchema, idSchema.nullable()]),
   read: z.tuple([providerNoteSchema]),
   write: z.tuple([providerNoteSchema, z.strictObject({
     title: z.string(),
     content: z.string(),
     base: z.strictObject({ title: optionalStringSchema, content: optionalStringSchema, revision: optionalStringSchema }),
   })]),
-  create: z.tuple([z.strictObject({ workspace: nameOrNoneSchema, folder: idSchema.nullable() }), z.strictObject({ title: z.string(), content: z.string() })]),
+  create: z.tuple([z.strictObject({ workspace: nameOrNoneSchema, folder: idSchema.nullable() }), z.strictObject({
+    title: z.string(),
+    content: z.string(),
+    ...noteDetailsSchema.pick({ description: true, tags: true, readPermission: true, writePermission: true }).shape,
+  })]),
   moveNote: z.tuple([providerNoteSchema, idSchema.nullable()]),
   deleteNote: z.tuple([providerNoteSchema]),
   addImage: z.tuple([providerNoteSchema, uploadNoteImageInputSchema]),
@@ -519,9 +530,22 @@ const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<Parameters
   })]),
   moveFolder: z.tuple([nameOrNoneSchema, idSchema, z.strictObject({ from: idSchema.nullable(), to: idSchema.nullable(), siblings: z.array(idSchema).optional() })]),
   deleteFolder: z.tuple([nameOrNoneSchema, idSchema]),
+  readDocument: z.tuple([providerNoteSchema]),
+  updateDetails: z.tuple([providerNoteSchema, noteDetailsSchema]),
+  resolveLink: z.tuple([noteLinkSchema]),
+  listHistory: z.tuple([z.number().int().positive()]),
+  listTrash: inWorkspace,
+  restoreNotes: z.tuple([nameOrNoneSchema, restoreNotesInputSchema]),
+  listVersions: z.tuple([providerNoteSchema, noteVersionsQuerySchema]),
+  getVersion: z.tuple([providerNoteSchema, nonEmptyStringSchema]),
+  compareVersions: z.tuple([providerNoteSchema, noteVersionRefSchema, noteVersionRefSchema]),
+  createVersion: z.tuple([providerNoteSchema, createNoteVersionInputSchema]),
+  updateVersion: z.tuple([providerNoteSchema, noteVersionIdSchema, updateNoteVersionInputSchema]),
+  listComments: z.tuple([providerNoteSchema, noteCommentsQuerySchema]),
+  setCommentResolved: z.tuple([providerNoteSchema, noteCommentIdSchema, z.boolean()]),
 };
 const forMethod = (method: WorkspaceMethod) => z.strictObject({ scheme: nonEmptyStringSchema, method: z.literal(method), args: providerMethodSchemas[method] });
-export const providerCallSchema = z.union((Object.keys(providerMethodSchemas) as WorkspaceMethod[]).map(forMethod));
+export const providerCallSchema = z.discriminatedUnion('method', (Object.keys(providerMethodSchemas) as WorkspaceMethod[]).map(forMethod) as [ReturnType<typeof forMethod>]);
 
 export const pluginDataUpdateSchema = z.strictObject({
   id: z.string().refine(isPluginId),
@@ -548,46 +572,7 @@ export const presentationDeckSchema = z.strictObject({
   content: z.string(),
 });
 
-export const noteVersionsQuerySchema = z.strictObject({
-  namedOnly: z.boolean().optional(),
-  page: z.number().int().min(1).optional(),
-  limit: z.number().int().min(1).max(100).optional(),
-});
-
-export const noteCommentsQuerySchema = z.strictObject({
-  page: z.number().int().min(1).optional(),
-});
-
-export const noteCommentIdSchema = z.uuid();
-
-/** One restore request carries 1–100 note ids. The renderer splits a larger selection into batches. */
-export const restoreNotesInputSchema = z.array(nonEmptyStringSchema).min(1).max(100);
-
-/** `note_content` or `version:{id}`, the two references the HackMD compare endpoint accepts. */
-export const noteVersionRefSchema = z.string().regex(/^(?:note_content|version:[^\s/?#&]+)$/);
-
-/** HackMD limits a version name to 80 characters and its description to 500. */
-export const createNoteVersionInputSchema = z.strictObject({
-  name: z.string().trim().min(1).max(80),
-  description: z.string().trim().max(500).optional(),
-  base: noteVersionRefSchema.optional(),
-});
-
-/** Editing always sends both fields; an empty description removes it. */
-export const updateNoteVersionInputSchema = z.strictObject({
-  name: z.string().trim().min(1).max(80),
-  description: z.string().trim().max(500),
-});
-
-/** A version id, kept to characters that are safe inside `version:{id}`. */
-export const noteVersionIdSchema = z.string().regex(/^[^\s/?#&]+$/);
-
-export const hackmdRequestOptionsSchema = z.strictObject({ requestId: z.uuid() }).optional();
-
-export const providerListSchema = z.tuple([nonEmptyStringSchema, z.enum(['listNotes', 'listFolders']), nameOrNoneSchema, hackmdRequestOptionsSchema]);
-
-/** `null` lists personal trash; otherwise a team path segment. */
-export const listTrashTeamPathSchema = z.string().min(1).max(200).nullable();
+export const requestOptionsSchema = z.strictObject({ requestId: z.uuid() }).optional();
 
 /** A workspace a new window boots into; a team scope must name its team, and only a local scope may name a vault. */
 export const newWindowInputSchema = z.strictObject({
@@ -635,10 +620,6 @@ export function validateIpcInput<T>(channel: string, schema: z.ZodType<T>, input
 
 export function validateNonEmptyString(channel: string, input: unknown) {
   return validateIpcInput(channel, nonEmptyStringSchema, input);
-}
-
-export function validateOptionalNumber(channel: string, input: unknown) {
-  return validateIpcInput(channel, z.number().finite().positive().optional(), input);
 }
 
 export function validateString(channel: string, input: unknown) {

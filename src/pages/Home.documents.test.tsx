@@ -628,34 +628,24 @@ describe('Home window close, import, export and saving', () => {
 
   it('reconciles a Local Vault draft saved with the keyboard action', async () => {
     window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'local', label: 'Local Vault' }));
-    const localDocument = {
-      content: '# Test note',
+    const localNote = {
       createdAtMillis: 1_700_000_000_000,
+      folder: null,
       id: 'local-note-1',
-      parentPath: null,
-      relativePath: 'Test note.md',
+      path: 'Test note.md',
       revision: 'old-hash',
       title: 'Test note',
       updatedAtMillis: 1_700_000_000_000,
     };
-    const snapshot = {
-      vaultId: 'vault-1',
-      rootPath: '/tmp/vault',
-      notes: [localDocument],
-      folders: [],
-    };
-    const savedDocument = {
-      ...localDocument,
+    const lists = { workspace: 'vault-1', notes: [localNote], folders: [], skippedFiles: [] };
+    const savedNote = {
+      ...localNote,
       title: 'Keyboard note',
-      relativePath: 'Keyboard note.md',
+      path: 'Keyboard note.md',
       revision: 'saved-hash',
       updatedAtMillis: 1_700_000_000_001,
     };
-    const savedSnapshot = {
-      ...snapshot,
-      notes: [savedDocument],
-    };
-    const writeNote = vi.fn(async () => ({ document: savedDocument, snapshot: savedSnapshot }));
+    const writeNote = vi.fn(async () => ({ note: savedNote, text: '# Test note', lists: { ...lists, notes: [savedNote] } }));
     const api = createApi({
       settings: {
         get: vi.fn(async () => createSafeSettings({
@@ -665,10 +655,7 @@ describe('Home window close, import, export and saving', () => {
           localVault: { vaults: [{ id: 'vault-tmp', path: '/tmp/vault' }], activeVaultId: 'vault-tmp', workspaces: [], activeWorkspaceId: null },
         })),
       },
-      localVault: {
-        getSnapshot: vi.fn(async () => snapshot),
-      },
-    }, { read: async () => localDocument, write: writeNote });
+    }, { list: async () => lists, read: async () => ({ title: 'Test note', text: '# Test note', revision: 'old-hash' }), write: writeNote });
 
     renderHome(api);
     await findRenderedNoteTitle();
@@ -676,10 +663,9 @@ describe('Home window close, import, export and saving', () => {
     fireEvent.keyDown(window, { key: 's', metaKey: true });
 
     // An unchanged title is left out, so the file keeps its name.
-    await waitFor(() => expect(writeNote).toHaveBeenCalledWith({
-      noteId: 'local-note-1',
-      content: '# Test note saved',
-      expectedRevision: 'old-hash',
+    await waitFor(() => expect(writeNote).toHaveBeenCalledWith('local-note-1', {
+      text: '# Test note saved',
+      revision: 'old-hash',
     }));
     await waitFor(() => expect(screen.getByLabelText('Sync state: Saved')).toBeInTheDocument());
     expect(screen.queryByText('File changed on disk. Your draft is still open.')).not.toBeInTheDocument();

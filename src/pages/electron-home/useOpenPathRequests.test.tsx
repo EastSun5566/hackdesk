@@ -2,18 +2,18 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 
 import { useOpenPathRequests, type OpenPathRequestsOptions } from './useOpenPathRequests';
 
 vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
-function snapshot(notes: { id: string; relativePath: string }[]): LocalVaultSnapshot {
+function listing(notes: { id: string; path: string }[]): WorkspaceLists {
   return {
-    vaultId: 'folder-new',
-    rootPath: '/notes',
+    workspace: 'folder-new',
     folders: [],
-    notes: notes.map(note => ({ ...note, title: note.id, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: '' })),
+    notes: notes.map(note => ({ ...note, title: note.id, folder: null, createdAtMillis: null, updatedAtMillis: null, revision: '' })),
+    skippedFiles: [],
   };
 }
 
@@ -89,7 +89,7 @@ describe('useOpenPathRequests', () => {
   });
 
   it('adds a new folder only through the confirmation, then opens the asked-for note', async () => {
-    const added = snapshot([{ id: 'n-loose', relativePath: 'Loose.md' }]);
+    const added = listing([{ id: 'n-loose', path: 'Loose.md' }]);
     const { options, hook, rerender } = setup({ addLocalVaultFolder: vi.fn(async () => added) });
     act(() => hook.result.current({ kind: 'new-folder', path: '/notes', notePath: 'Loose.md' }));
     await waitFor(() => expect(options.addLocalVaultFolder).toHaveBeenCalledWith('/notes'));

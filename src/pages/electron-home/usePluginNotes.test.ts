@@ -48,7 +48,7 @@ function setup() {
   const hook = renderHook(({ notes }: { notes: NoteSummary[] }) => usePluginNotes({
     api,
     listed: notes,
-    localSnapshots: [{ vaultId: 'vault-1', notes: [{ id: 'v3', relativePath: 'Not listed.md' }] }] as never,
+    vaultLists: [{ workspace: 'vault-1', notes: [{ id: 'v3', path: 'Not listed.md' }] }] as never,
     workspace: {
       tabs,
       activePaneId: 'right',

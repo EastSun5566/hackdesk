@@ -1,23 +1,29 @@
-import type { CreateFolderInput, DocumentSummary, FolderOrder, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput } from '@/lib/electron-api';
+import type { CreateFolderInput, CreateNoteInput, DocumentSummary, FolderOrder, FolderSummary, NoteSummary, RepositoryValue, RestoreTrashResult, UpdateFolderInput, UpdateNoteInput } from '@/lib/electron-api';
 import { HACKMD_NOTE_UNCHECKED_MESSAGE } from '@/lib/note-errors';
 
 import { toNoteIdentity, type NoteIdentity } from '../documents/document-key';
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
 import { orderFolders, placeFolder } from './folder-order';
-import type { BaseNote, FolderMove, NoteProvider, WrittenNote } from './note-provider';
+import type { BaseNote, FolderMove, LinkedNote, NoteProvider, WorkspaceChange, WrittenNote } from './note-provider';
+
+/** What HackMD is asked for in the same way by the UI. */
+type AskedAsIs = Required<Pick<NoteProvider,
+  'listHistory' | 'listTrash' | 'listVersions' | 'getVersion' | 'compareVersions' | 'createVersion' | 'updateVersion' | 'listComments' | 'setCommentResolved' | 'addImage'>>;
 
 /** What HackMD is asked for. */
-export type HackmdNotes = {
+export type HackmdNotes = AskedAsIs & {
   listNotes: (teamPath: string | null, signal?: AbortSignal) => Promise<RepositoryValue<NoteSummary[]>>;
   /** By name. */
   listFolders: (teamPath: string | null, signal?: AbortSignal) => Promise<RepositoryValue<FolderSummary[]>>;
-  read: (note: NoteIdentity) => Promise<RepositoryValue<DocumentSummary>>;
+  read: (note: NoteIdentity, signal?: AbortSignal) => Promise<RepositoryValue<DocumentSummary>>;
   /** Null when the note is still the one `etag` names. */
   readIfChanged: (note: NoteIdentity, etag: string) => Promise<DocumentSummary | null>;
-  write: (note: NoteIdentity, input: { title: string; content: string }) => Promise<DocumentSummary>;
-  create: (teamPath: string | null, input: { title: string; content: string; parentFolderId?: string }) => Promise<DocumentSummary>;
-  move: (note: NoteIdentity, parentFolderId: string | null) => Promise<DocumentSummary>;
+  update: (note: NoteIdentity, input: UpdateNoteInput) => Promise<DocumentSummary>;
+  create: (teamPath: string | null, input: CreateNoteInput) => Promise<DocumentSummary>;
   remove: (note: NoteIdentity) => Promise<void>;
+  /** From the trash of any workspace. */
+  restore: (ids: string[]) => Promise<RestoreTrashResult>;
+  resolveLink: (link: string, signal?: AbortSignal) => Promise<LinkedNote>;
   createFolder: (teamPath: string | null, input: CreateFolderInput) => Promise<{ id: string }>;
   updateFolder: (teamPath: string | null, folderId: string, input: UpdateFolderInput) => Promise<{ id: string }>;
   removeFolder: (teamPath: string | null, folderId: string) => Promise<void>;
@@ -39,8 +45,27 @@ function toWritten(document: DocumentSummary, content: string): WrittenNote {
   };
 }
 
-/** HackMD's notes. A workspace is a team's path, or null for My Workspace. A revision is a note's ETag. */
-export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
+/**
+ * HackMD's notes. A workspace is a team's path, or null for My Workspace. A revision is a note's ETag. `tell` hears
+ * of each change once it is made. It hears of no failed one: without a connection, reading again would only empty the lists.
+ */
+export function createHackmdProvider(hackmd: HackmdNotes, tell: (change: WorkspaceChange) => void = () => undefined): NoteProvider {
+  async function telling<T>(request: Promise<T>, change: WorkspaceChange) {
+    const result = await request;
+    tell(change);
+    return result;
+  }
+
+  async function update(note: NoteIdentity, input: UpdateNoteInput) {
+    const document = await hackmd.update(note, input);
+    tell({ workspace: note.workspace, note: document });
+    return document;
+  }
+
+  const updateFolder = (workspace: string | null, folder: string, input: UpdateFolderInput) => (
+    telling(hackmd.updateFolder(workspace, folder, input), { workspace, lists: ['folders'] })
+  );
+
   /** HackMD has no write with a condition, so this comes just before it. */
   async function findChanged(note: NoteIdentity, content: string, base: BaseNote) {
     let latest: DocumentSummary | null;
@@ -58,12 +83,12 @@ export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
   }
 
   async function moveFolder(workspace: string | null, folder: string, move: FolderMove) {
-    if (move.from !== move.to) await hackmd.updateFolder(workspace, folder, { parentFolderId: move.to });
+    if (move.from !== move.to) await updateFolder(workspace, folder, { parentFolderId: move.to });
     if (!move.siblings) return;
     // HackMD takes the order of every folder at once, so it is read just before.
     const order = await hackmd.readFolderOrder(workspace);
     if (order.source !== 'remote') throw new Error(order.source === 'error' ? order.error : 'HackMD did not give the order of the folders.');
-    await hackmd.writeFolderOrder(workspace, placeFolder(order.data, folder, move));
+    await telling(hackmd.writeFolderOrder(workspace, placeFolder(order.data, folder, move)), { workspace, lists: ['folders'] });
   }
   /** Each workspace's last move. The next one waits for it, or it would write over its order. */
   const lastMoves = new Map<string | null, Promise<unknown>>();
@@ -90,20 +115,44 @@ export function createHackmdProvider(hackmd: HackmdNotes): NoteProvider {
     },
     async write(note, { title, content, base }) {
       const changed = await findChanged(note, content, base);
-      return changed ? { changed } : toWritten(await hackmd.write(note, { title, content }), content);
+      return changed ? { changed } : toWritten(await hackmd.update(note, { title, content }), content);
     },
-    async create({ workspace, folder }, { title, content }) {
-      return toWritten(await hackmd.create(workspace, { title, content, ...(folder ? { parentFolderId: folder } : {}) }), content);
+    async create({ workspace, folder }, input) {
+      const written = toWritten(await hackmd.create(workspace, { ...input, ...(folder ? { parentFolderId: folder } : {}) }), input.content);
+      tell({ workspace, note: written.saved.document });
+      return written;
     },
-    moveNote: async (note, folder) => ({ kind: 'hackmd', document: await hackmd.move(note, folder) }),
-    deleteNote: (note) => hackmd.remove(note),
-    createFolder: (workspace, { parent, ...details }) => hackmd.createFolder(workspace, { ...details, ...(parent ? { parentFolderId: parent } : {}) }),
-    updateFolder: (workspace, folder, details) => hackmd.updateFolder(workspace, folder, details),
+    moveNote: async (note, folder) => ({ kind: 'hackmd', document: await update(note, { parentFolderId: folder }) }),
+    deleteNote: (note) => telling(hackmd.remove(note), { workspace: note.workspace, lists: ['notes', 'trash'], noteIds: [note.id] }),
+    createFolder: (workspace, { parent, ...details }) => (
+      telling(hackmd.createFolder(workspace, { ...details, ...(parent ? { parentFolderId: parent } : {}) }), { workspace, lists: ['folders'] })
+    ),
+    updateFolder,
     moveFolder(workspace, folder, move) {
       const moved = (lastMoves.get(workspace) ?? Promise.resolve()).then(() => moveFolder(workspace, folder, move));
       lastMoves.set(workspace, moved.catch(() => undefined));
       return moved;
     },
-    deleteFolder: (workspace, folder) => hackmd.removeFolder(workspace, folder),
+    // Its notes move out of it.
+    deleteFolder: (workspace, folder) => telling(hackmd.removeFolder(workspace, folder), { workspace, lists: ['notes', 'folders'] }),
+    readDocument: (note, signal) => hackmd.read(note, signal),
+    updateDetails: update,
+    resolveLink: (link, signal) => hackmd.resolveLink(link, signal),
+    async restoreNotes(workspace, ids) {
+      const result = await hackmd.restore(ids);
+      const noteIds = Object.keys(result).filter((id) => result[id].status === 'success');
+      if (noteIds.length > 0) tell({ workspace, lists: ['notes', 'trash'], noteIds });
+      return result;
+    },
+    addImage: hackmd.addImage,
+    listHistory: hackmd.listHistory,
+    listTrash: hackmd.listTrash,
+    listVersions: hackmd.listVersions,
+    getVersion: hackmd.getVersion,
+    compareVersions: hackmd.compareVersions,
+    createVersion: hackmd.createVersion,
+    updateVersion: hackmd.updateVersion,
+    listComments: hackmd.listComments,
+    setCommentResolved: hackmd.setCommentResolved,
   };
 }

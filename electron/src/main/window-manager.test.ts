@@ -1581,7 +1581,7 @@ describe('WindowManager multi-window', () => {
     }
   });
 
-  it('broadcasts theme and vault events to every main window', () => {
+  it('broadcasts to every main window', () => {
     const manager = new WindowManager();
     const first = getMockWindow(manager.createMainWindow());
     const second = getMockWindow(manager.createMainWindow());
@@ -1589,9 +1589,9 @@ describe('WindowManager multi-window', () => {
     manager.setThemeSurface('#fff');
     expect(first.setBackgroundColor).toHaveBeenCalledWith('#fff');
     expect(second.setBackgroundColor).toHaveBeenCalledWith('#fff');
-    manager.sendToAllMainWindows(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: null });
-    expect(first.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: null });
-    expect(second.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: null });
+    manager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'vault', { workspace: 'A' });
+    expect(first.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.providersDidChange, 'vault', { workspace: 'A' });
+    expect(second.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.providersDidChange, 'vault', { workspace: 'A' });
   });
 
   describe('translucency', () => {

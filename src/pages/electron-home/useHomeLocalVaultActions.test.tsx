@@ -3,11 +3,9 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalVaultSessionApi } from './useLocalVaultSession';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
-import { defaultSettings, getActiveLocalVaultPath } from '@/lib/settings';
+import { defaultSettings } from '@/lib/settings';
 
-import { getLocalVaultSnapshotQueryKey } from './useElectronLocalVault';
+import type { LocalVaultFolders, OpenedLocalVault } from './useLocalVaultSession';
 import type { WorkspaceScope } from './types';
 import { useHomeLocalVaultActions } from './useHomeLocalVaultActions';
 
@@ -45,87 +43,39 @@ function safeSettings(overrides: Partial<ElectronSafeSettings> = {}): ElectronSa
   };
 }
 
-function snapshot(overrides: Partial<LocalVaultSnapshot> = {}): LocalVaultSnapshot {
-  return {
-    vaultId: 'vault-1',
-    rootPath: '/Users/michael/Notes',
-    folders: [],
-    notes: [],
-    ...overrides,
-  };
-}
+const noVault = () => safeSettings({ localVault: { vaults: [], activeVaultId: null, workspaces: [], activeWorkspaceId: null }, hasLocalVault: false });
+const opened = (): OpenedLocalVault => ({ settings: safeSettings(), lists: { workspace: 'vault-1', folders: [], notes: [], skippedFiles: [] } });
 
-function createApi(overrides: {
-  choose?: HackDeskElectronAPI['localVault']['choose'];
-  disconnect?: HackDeskElectronAPI['localVault']['disconnect'];
-} = {}): LocalVaultSessionApi {
-  return {
-    getRuntimeEnvironment: () => 'electron',
-    platform: 'darwin',
-    settings: {
-      get: vi.fn(),
-      update: vi.fn(async () => safeSettings()),
-      importHackmdCliToken: vi.fn(),
-    },
-    hackmd: {} as HackDeskElectronAPI['hackmd'],
-    localVault: {
-      choose: overrides.choose ?? vi.fn(async () => ({ canceled: true })),
-      disconnect: overrides.disconnect ?? vi.fn(async () => safeSettings({ localVault: { vaults: [], activeVaultId: null, workspaces: [], activeWorkspaceId: null }, hasLocalVault: false })),
-      activate: vi.fn(async () => ({ settings: safeSettings(), snapshot: snapshot() })),
-      forget: vi.fn(async () => ({ settings: safeSettings({ localVault: { vaults: [], activeVaultId: null, workspaces: [], activeWorkspaceId: null }, hasLocalVault: false }), snapshot: null })),
-      switchVault: vi.fn(async () => ({ settings: safeSettings(), snapshot: snapshot() })),
-      updateWorkspace: vi.fn(async () => ({ settings: safeSettings(), snapshot: snapshot() })),
-      forgetVault: vi.fn(async () => ({ settings: safeSettings({ localVault: { vaults: [], activeVaultId: null, workspaces: [], activeWorkspaceId: null }, hasLocalVault: false }), snapshot: null })),
-      getSnapshot: vi.fn(),
-      readNote: vi.fn(),
-      createNote: vi.fn(),
-      writeNote: vi.fn(),
-      renameNote: vi.fn(),
-      revealNote: vi.fn(async () => undefined),
-      importAttachment: vi.fn(),
-      revealFolder: vi.fn(async () => undefined),
-      revealRoot: vi.fn(async () => undefined),
-      browse: vi.fn(async () => ({ path: '/tmp', parent: '/', home: '/tmp', entries: [] })),
-      choosePath: vi.fn(async () => ({ canceled: true })),
-      createDirectory: vi.fn(async () => ({ path: '/tmp/new' })),
-      onDidChange: vi.fn(),
-    },
-    shell: {} as HackDeskElectronAPI['shell'],
-    app: {
-      confirm: vi.fn(async () => ({ confirmed: false })),
-      exportDebugLogs: vi.fn(),
-      recordFatalRendererError: vi.fn(),
-      writeClipboardText: vi.fn(),
-      saveTextFile: vi.fn(),
-      openTextFile: vi.fn(),
-      onCommand: vi.fn(),
-      onCloseRequest: vi.fn(),
-      confirmClose: vi.fn(),
-      cancelClose: vi.fn(),
-      checkForUpdates: vi.fn(),
-      setThemeSurface: vi.fn(),
-      newWindow: vi.fn(),
-    },
-  } as unknown as LocalVaultSessionApi;
-}
+const createFolders = (overrides: Partial<LocalVaultFolders> = {}): LocalVaultFolders => ({
+  choose: vi.fn(async () => null),
+  add: vi.fn(async () => null),
+  switchTo: vi.fn(async () => opened()),
+  openAlone: vi.fn(async () => opened()),
+  focus: vi.fn(async () => undefined),
+  forget: vi.fn(async () => ({ settings: noVault(), lists: null })),
+  disconnect: vi.fn(async () => noVault()),
+  updateWorkspace: vi.fn(async () => opened()),
+  reorderWorkspace: vi.fn(async () => undefined),
+  ...overrides,
+});
 
-function renderLocalVaultActions(api: LocalVaultSessionApi, queryClient = new QueryClient(), scopeType?: WorkspaceScope['type']) {
+function renderLocalVaultActions(folders = createFolders(), { queryClient = new QueryClient(), scopeType, localVaultId = 'vault-1' }: {
+  queryClient?: QueryClient; scopeType?: WorkspaceScope['type']; localVaultId?: string | null;
+} = {}) {
   const setWorkspaceScope = vi.fn();
   const refetchLocalVault = vi.fn(async () => undefined);
+  const call = vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined);
   const result = renderHook(() => useHomeLocalVaultActions({
-    api,
+    api: { providers: { call } } as unknown as HackDeskElectronAPI,
+    folders,
+    localVaultId,
     queryClient,
     refetchLocalVault,
     scopeType,
     setWorkspaceScope,
   }));
 
-  return {
-    ...result,
-    queryClient,
-    refetchLocalVault,
-    setWorkspaceScope,
-  };
+  return { ...result, call, folders, refetchLocalVault, setWorkspaceScope };
 }
 
 describe('useHomeLocalVaultActions', () => {
@@ -134,71 +84,38 @@ describe('useHomeLocalVaultActions', () => {
     confirmDialogMock.mockResolvedValue({ confirmed: false });
   });
 
-  it('chooses a local vault, updates cache, and switches to local scope', async () => {
-    const nextSettings = safeSettings();
-    const nextSnapshot = snapshot();
-    const api = createApi({
-      choose: vi.fn(async () => ({
-        canceled: false,
-        settings: nextSettings,
-        snapshot: nextSnapshot,
-      })),
-    });
-    const { queryClient, result, setWorkspaceScope } = renderLocalVaultActions(api);
+  it('shows the folder that was chosen, and stays where it is when none was', async () => {
+    const chosen = renderLocalVaultActions(createFolders({ choose: vi.fn(async () => opened()) }));
+    await act(async () => { expect(await chosen.result.current.chooseLocalVault()).toBe(true); });
+    expect(chosen.setWorkspaceScope).toHaveBeenCalledExactlyOnceWith({ type: 'local', label: 'Notes', vaultId: 'vault-1' });
 
-    await act(async () => {
-      await result.current.chooseLocalVault();
-    });
-
-    expect(api.localVault.choose).toHaveBeenCalledOnce();
-    expect(queryClient.getQueryData(['electron', 'settings'])).toBe(nextSettings);
-    expect(queryClient.getQueryData(getLocalVaultSnapshotQueryKey(getActiveLocalVaultPath(nextSettings)))).toBe(nextSnapshot);
-    expect(setWorkspaceScope).toHaveBeenCalledWith({ type: 'local', label: 'Notes', vaultId: nextSnapshot.vaultId });
+    const declined = renderLocalVaultActions();
+    await act(async () => { expect(await declined.result.current.chooseLocalVault()).toBe(false); });
+    expect(declined.setWorkspaceScope).not.toHaveBeenCalled();
   });
 
-  it('does not switch scope when local vault choosing is canceled', async () => {
-    const api = createApi({
-      choose: vi.fn(async () => ({ canceled: true })),
-    });
-    const { queryClient, result, setWorkspaceScope } = renderLocalVaultActions(api);
-
-    await act(async () => {
-      await result.current.chooseLocalVault();
-    });
-
-    expect(setWorkspaceScope).not.toHaveBeenCalled();
-    expect(queryClient.getQueryData(['electron', 'settings'])).toBeUndefined();
-    expect(queryClient.getQueryData(getLocalVaultSnapshotQueryKey())).toBeUndefined();
-  });
-
-  it('opens and reveals local vault paths through the Electron API', async () => {
-    const api = createApi();
-    const { result } = renderLocalVaultActions(api);
-
-    await act(async () => {
-      await result.current.openLocalVault();
-    });
+  it("shows the window's own folder, its folders and its notes in Finder", async () => {
+    const { call, result } = renderLocalVaultActions();
+    await act(async () => { await result.current.openLocalVault(); });
     result.current.revealLocalNote({ provider: 'vault', workspace: null, id: 'note-1' });
     result.current.revealLocalFolder('local-folder:Projects/Archive');
     result.current.revealLocalNote({ provider: 'hackmd', workspace: null, id: 'remote-note' });
-    result.current.revealLocalFolder('remote-folder');
+    expect(call.mock.calls).toEqual([
+      ['vault', 'revealFolder', 'vault-1', null],
+      ['vault', 'revealNote', { provider: 'vault', workspace: null, id: 'note-1' }],
+      ['vault', 'revealFolder', 'vault-1', 'local-folder:Projects/Archive'],
+    ]);
+  });
 
-    expect(api.localVault.revealRoot).toHaveBeenCalledOnce();
-    expect(api.localVault.revealNote).toHaveBeenCalledWith({ noteId: 'note-1' });
-    expect(api.localVault.revealFolder).toHaveBeenCalledWith({ relativePath: 'Projects/Archive' });
-    expect(api.localVault.revealNote).toHaveBeenCalledTimes(1);
-    expect(api.localVault.revealFolder).toHaveBeenCalledTimes(1);
+  it('shows no folder in Finder before it is read', async () => {
+    const { call, result } = renderLocalVaultActions(createFolders(), { localVaultId: null });
+    await expect(result.current.openLocalVault()).rejects.toThrow('still loading');
+    expect(call).not.toHaveBeenCalled();
   });
 
   it('forgets the local vault only after confirmation', async () => {
     confirmDialogMock.mockResolvedValue({ confirmed: true });
-    const nextSettings = safeSettings({ localVault: { vaults: [], activeVaultId: null, workspaces: [], activeWorkspaceId: null }, hasLocalVault: false });
-    const api = createApi({
-      disconnect: vi.fn(async () => nextSettings),
-    });
-    const queryClient = new QueryClient();
-    queryClient.setQueryData(getLocalVaultSnapshotQueryKey(), snapshot());
-    const { result } = renderLocalVaultActions(api, queryClient);
+    const { folders, result } = renderLocalVaultActions();
 
     await act(async () => {
       await result.current.forgetLocalVault();
@@ -209,34 +126,30 @@ describe('useHomeLocalVaultActions', () => {
       confirmLabel: 'Forget Vault',
       destructive: true,
     }));
-    expect(api.localVault.disconnect).toHaveBeenCalledOnce();
-    expect(queryClient.getQueryData(['electron', 'settings'])).toBe(nextSettings);
-    expect(queryClient.getQueryData(getLocalVaultSnapshotQueryKey())).toBeNull();
+    expect(folders.disconnect).toHaveBeenCalledOnce();
     expect(toastSuccessMock).toHaveBeenCalledWith('Local vault forgotten.', {
       description: 'Markdown files were not deleted.',
     });
   });
 
   it('creates a working set and opens it', async () => {
-    const api = createApi();
     const queryClient = new QueryClient();
     queryClient.setQueryData(['electron', 'settings'], safeSettings());
-    const { result, setWorkspaceScope } = renderLocalVaultActions(api, queryClient);
+    const { folders, result, setWorkspaceScope } = renderLocalVaultActions(createFolders(), { queryClient });
 
     await act(async () => {
       await result.current.createLocalWorkspace('Work', ['vault-notes']);
     });
 
-    expect(api.localVault.updateWorkspace).toHaveBeenCalledOnce();
-    expect(api.localVault.updateWorkspace).toHaveBeenCalledWith({ type: 'create', name: 'Work', vaultIds: ['vault-notes'] });
+    expect(folders.updateWorkspace).toHaveBeenCalledOnce();
+    expect(folders.updateWorkspace).toHaveBeenCalledWith({ type: 'create', name: 'Work', vaultIds: ['vault-notes'] });
     expect(setWorkspaceScope).toHaveBeenCalled();
   });
 
-  it('renames, re-scopes and deletes working sets through the session api', async () => {
-    const api = createApi();
+  it('renames, re-scopes and deletes working sets through the session', async () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['electron', 'settings'], safeSettings());
-    const { result } = renderLocalVaultActions(api, queryClient);
+    const { folders, result } = renderLocalVaultActions(createFolders(), { queryClient });
 
     await act(async () => {
       await result.current.renameLocalWorkspace('workspace-work', 'Studio');
@@ -245,46 +158,43 @@ describe('useHomeLocalVaultActions', () => {
       await result.current.activateLocalWorkspace(null);
     });
 
-    expect(api.localVault.updateWorkspace).toHaveBeenCalledWith({ type: 'rename', id: 'workspace-work', name: 'Studio' });
-    expect(api.localVault.updateWorkspace).toHaveBeenCalledWith({ type: 'setVaults', id: 'workspace-work', vaultIds: ['vault-notes'] });
-    expect(api.localVault.updateWorkspace).toHaveBeenCalledWith({ type: 'delete', id: 'workspace-work' });
-    expect(api.localVault.updateWorkspace).toHaveBeenCalledWith({ type: 'activate', id: null });
+    expect(folders.updateWorkspace).toHaveBeenCalledWith({ type: 'rename', id: 'workspace-work', name: 'Studio' });
+    expect(folders.updateWorkspace).toHaveBeenCalledWith({ type: 'setVaults', id: 'workspace-work', vaultIds: ['vault-notes'] });
+    expect(folders.updateWorkspace).toHaveBeenCalledWith({ type: 'delete', id: 'workspace-work' });
+    expect(folders.updateWorkspace).toHaveBeenCalledWith({ type: 'activate', id: null });
   });
 
   it('leaves another workspace alone when a set is renamed from it', async () => {
-    const api = createApi();
     const queryClient = new QueryClient();
     queryClient.setQueryData(['electron', 'settings'], safeSettings());
-    const { result, setWorkspaceScope } = renderLocalVaultActions(api, queryClient, 'team');
+    const { folders, result, setWorkspaceScope } = renderLocalVaultActions(createFolders(), { queryClient, scopeType: 'team' });
 
     await act(async () => {
       await result.current.renameLocalWorkspace('workspace-work', 'Studio');
       await result.current.deleteLocalWorkspace('workspace-work');
     });
 
-    expect(api.localVault.updateWorkspace).toHaveBeenCalledTimes(2);
+    expect(folders.updateWorkspace).toHaveBeenCalledTimes(2);
     expect(setWorkspaceScope).not.toHaveBeenCalled();
   });
 
   it('switches to another vault and updates the scope', async () => {
-    const api = createApi();
     const queryClient = new QueryClient();
-    const { result, setWorkspaceScope } = renderLocalVaultActions(api, queryClient);
+    const { folders, result, setWorkspaceScope } = renderLocalVaultActions(createFolders(), { queryClient });
 
     await act(async () => {
       await result.current.switchLocalVault('vault-notes');
     });
 
-    expect(api.localVault.switchVault).toHaveBeenCalledWith('vault-notes');
+    expect(folders.switchTo).toHaveBeenCalledWith('vault-notes');
     expect(setWorkspaceScope).toHaveBeenCalledWith({ type: 'local', label: 'Notes', vaultId: 'vault-1' });
   });
 
   it('forgets a single vault by id after confirmation', async () => {
     confirmDialogMock.mockResolvedValue({ confirmed: true });
-    const api = createApi();
     const queryClient = new QueryClient();
     queryClient.setQueryData(['electron', 'settings'], safeSettings());
-    const { result, setWorkspaceScope } = renderLocalVaultActions(api, queryClient);
+    const { folders, result, setWorkspaceScope } = renderLocalVaultActions(createFolders(), { queryClient });
 
     await act(async () => {
       await result.current.forgetLocalVault('vault-notes');
@@ -293,7 +203,7 @@ describe('useHomeLocalVaultActions', () => {
     expect(confirmDialogMock).toHaveBeenCalledWith(expect.objectContaining({
       title: 'Forget Local Vault',
     }));
-    expect(api.localVault.forgetVault).toHaveBeenCalledWith('vault-notes');
+    expect(folders.forget).toHaveBeenCalledWith('vault-notes');
     // Forgetting the active vault re-scopes onto the fallback (here: none left).
     expect(setWorkspaceScope).toHaveBeenCalledWith({ type: 'local', label: 'Local Vault', vaultId: undefined });
     expect(toastSuccessMock).toHaveBeenCalledWith('Local vault forgotten.', {
@@ -302,20 +212,18 @@ describe('useHomeLocalVaultActions', () => {
   });
 
   it('does not forget the local vault when confirmation is canceled', async () => {
-    const api = createApi();
-    const { result } = renderLocalVaultActions(api);
+    const { folders, result } = renderLocalVaultActions();
 
     await act(async () => {
       await result.current.forgetLocalVault();
     });
 
-    expect(api.settings.update).not.toHaveBeenCalled();
+    expect(folders.disconnect).not.toHaveBeenCalled();
     expect(toastSuccessMock).not.toHaveBeenCalled();
   });
 
   it('refreshes the local vault through the provided refetch callback', async () => {
-    const api = createApi();
-    const { refetchLocalVault, result } = renderLocalVaultActions(api);
+    const { refetchLocalVault, result } = renderLocalVaultActions();
 
     await act(async () => {
       await result.current.refreshLocalVault();
@@ -325,9 +233,8 @@ describe('useHomeLocalVaultActions', () => {
   });
 
   it('reports reveal failures through toast without throwing', async () => {
-    const api = createApi();
-    vi.mocked(api.localVault.revealNote).mockRejectedValueOnce(new Error('Missing file'));
-    const { result } = renderLocalVaultActions(api);
+    const { call, result } = renderLocalVaultActions();
+    call.mockRejectedValueOnce(new Error('Missing file'));
 
     result.current.revealLocalNote({ provider: 'vault', workspace: null, id: 'note-1' });
 

@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PluginDataChange } from '../../../../src/lib/user-plugins';
-import { renameOver } from '../rename-over';
+import { renameOver } from '../../../../src/lib/rename-over';
 import { createPluginData } from './plugin-data';
 
-vi.mock('../rename-over', { spy: true });
+vi.mock('../../../../src/lib/rename-over', { spy: true });
 
 const ID = 'acme.timer';
 let folder: string;

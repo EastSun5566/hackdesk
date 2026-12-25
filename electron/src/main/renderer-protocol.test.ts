@@ -14,13 +14,12 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: mocks.handle },
   net: { fetch: mocks.fetch },
 }));
-vi.mock('./local-vault-service', () => ({ readLocalVaultImage: mocks.readImage }));
 import { getPluginFileUrl, parsePluginFileUrl } from './plugins/plugin-url';
 import { registerRendererProtocol } from './renderer-protocol';
 import { isTrustedRendererUrl } from './renderer-url';
 
 const plugins = mkdtempSync(join(tmpdir(), 'hackdesk-protocol-'));
-registerRendererProtocol({ getPluginFile: ({ id, build, file }) => join(plugins, `${id} ${build} ${file}`) });
+registerRendererProtocol({ getPluginFile: ({ id, build, file }) => join(plugins, `${id} ${build} ${file}`), readImage: mocks.readImage });
 const handler = mocks.handle.mock.calls[0][1] as (request: Request) => Promise<Response>;
 const url = resolvePreviewImageSource('image.svg', { vaultId: 'vault', noteId: 'note', relativePath: 'Note.md' })!;
 

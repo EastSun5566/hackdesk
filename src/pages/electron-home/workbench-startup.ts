@@ -123,7 +123,7 @@ function resolveWorkspace(world: StartupWorld): StartupCommand[] {
     commands.push({ type: 'open_scope', scope: { type: 'local', label: settings.activeVaultLabel, vaultId: settings.activeVaultId ?? undefined } });
   }
   // A new window opened onto another folder or a named set opens it. Only a window URL names a
-  // stored id; the saved last scope holds a snapshot id, which never equals a stored one.
+  // stored id; the saved last scope holds the folder's own id, which never equals a stored one.
   if (world.initialScope.type === 'local' && world.openedOntoScope && !world.vault.changing) {
     const { vaultId, workspaceId } = world.initialScope;
     if (vaultId && settings.vaultIds.includes(vaultId) && vaultId !== settings.activeVaultId) {

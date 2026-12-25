@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  getChanges,
   useHomeTestLifecycle,
   note,
   document,
@@ -530,7 +531,7 @@ describe('Home inspector, folders, tags and filters', () => {
 
     await waitFor(() => expect(queryNoteRow('History Removed')).not.toBeInTheDocument());
     expect(getNoteRow('History Kept')).toBeInTheDocument();
-    expect(api.providers.call).not.toHaveBeenCalled();
+    expect(getChanges(api)).toEqual([]);
   });
 
   it('sorts the tree\'s notes by title without leaving the tree', async () => {

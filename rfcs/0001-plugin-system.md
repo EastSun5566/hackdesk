@@ -421,8 +421,11 @@ The core:
 
 - processes and windows, IPC and its validation, the URL policy, the renderer protocol and CSP
 - the plugin loader, the plugin host, reload and safe mode
-- documents, commands and key bindings, settings, storage and secrets, including the HackMD tokens
+- documents, commands and key bindings, settings, storage and secrets
+- signing in to HackMD: its accounts, teams and tokens
 - the window shell: panes, tabs, slots and theme tokens
+- the UI for what a provider can have: Note Details, versions, comments, sharing and the trash. A note shows what its
+  provider has, so every provider gets the same UI.
 - the updater and the agent bridge
 - the tray icon, with Show HackDesk and Quit. With every window closed it is the way back on Windows and Linux, so it must
   not go away with a plugin. Plugins add commands to its menu.
@@ -435,7 +438,7 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.markdown` | Fence renderers: math, Mermaid, CSV preview. |
 | `hackdesk.slides` | The slides view, with a button on `type: slide` notes. |
 | `hackdesk.outline` | The outline view: a note's headings, to jump to a section or move it. A button on every note. |
-| `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, comments, versions, sharing and HackMD's trash. |
+| `hackdesk.hackmd` | `hackmd://` provider, with its folders, comments, versions, sharing, history and trash. |
 | `hackdesk.vault` | `vault://` provider, its folders, attachments, trash. |
 | `hackdesk.search` | The note index and quick open. |
 | `hackdesk.backlinks` | The Backlinks section in Note Details. |
@@ -450,7 +453,7 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 
 | Proposed API | Where | What |
 | --- | --- | --- |
-| `hd.proposed.hackmd` | main | `accounts()` lists the signed-in accounts, without their tokens. `signIn()` opens the core's own sign-in dialog, and `signOut(accountId)` deletes the token. `request(accountId, { method, path, body })` sends a request to the HackMD API: the core adds the token, accepts only a path on the HackMD API, and returns the status, body and the headers the plugin needs, such as `ETag`. |
+| `hd.proposed.hackmd` | main | `request({ method, path, body })` sends a request to the HackMD API as the signed-in account: the core adds the token, accepts only a path on the HackMD API, and returns the status, body and the headers the plugin needs, such as `ETag`. `cache` keeps each account's notes and lists for when HackMD can't be reached. |
 
 `hackdesk.hackmd` gets this API in every build, releases included. No other plugin gets it, not even in a development
 build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:
@@ -463,6 +466,15 @@ operations on notes, folders and teams, not `request`.
 | `hd.proposed.editors` | ui | `register(editorId, Component)` for an editor in `plugin.json`. An editor is a view that HackDesk also drives, for find, comments and image uploads, and that has more to ask of it: the mode, the theme, the note's document as changes. It gets that as one object, `host`. |
 | `hd.proposed.commands` | ui | `list()` returns everything the window can do now: HackDesk's commands and the plugins', each with its title, keys and, when it can't run, why. |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
+
+`hackdesk.vault` needs these. Which folders there are is a setting, so that stays in the core:
+
+| Proposed API | Where | What |
+| --- | --- | --- |
+| `hd.proposed.resources` | main | `registerProvider(scheme, provider)` for a provider with several workspaces. Every change it makes returns what the workspace holds then, so the core reads nothing twice, and it returns `changed(lists)` to tell of changes other programs made. It also gives many notes at once for search, a note's images, and shows a note in the file manager. |
+| `hd.proposed.folders` | main | `list()` returns the folders in Settings, the open one first. |
+| `hd.proposed.files` | main | `trash(path)`, `show(path)` and `open(path)`: the system's trash and file manager. |
+| `hd.proposed.log` | main | Writes to HackDesk's log. |
 
 ## Loading and reloading
 

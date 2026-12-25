@@ -264,7 +264,7 @@ jobs:
       - name: Install Xvfb
         if: runner.os == 'Linux'
         run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb)
-      - run: pnpm exec vitest run electron/src/main/local-vault-service.test.ts electron/src/main/settings.test.ts electron/src/main/renderer-url.test.ts scripts/electron-build.test.ts scripts/electron-dev.test.ts scripts/electron-bundle.test.ts scripts/third-party-notices.test.ts scripts/check-packaged-contents.test.ts electron/src/main/command-line/hackdesk-script.test.ts electron/src/main/command-line/command-install.test.ts
+      - run: pnpm exec vitest run plugins/hackdesk.vault electron/src/main/folder-picker.test.ts electron/src/main/settings.test.ts electron/src/main/renderer-url.test.ts scripts/electron-build.test.ts scripts/electron-dev.test.ts scripts/electron-bundle.test.ts scripts/third-party-notices.test.ts scripts/check-packaged-contents.test.ts electron/src/main/command-line/hackdesk-script.test.ts electron/src/main/command-line/command-install.test.ts
       - run: pnpm run package:check
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false

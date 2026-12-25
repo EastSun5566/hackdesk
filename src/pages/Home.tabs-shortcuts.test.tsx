@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 import type { DocumentSummary, HackDeskCommandPaletteCommand } from '@/lib/electron-api';
 import {
+  getChanges,
   useHomeTestLifecycle,
   note,
   document,
@@ -714,11 +715,9 @@ describe('Home command palette, tabs and shortcuts', () => {
 
   it('closes duplicated matching tabs after deleting a note', async () => {
     let commandHandler: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
-    let notes = [note];
     const api = createApi({
       providers: {
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
-        call: vi.fn(async () => { notes = []; }) as never,
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: getChanges(api).length > 0 ? [] : [note] })),
       },
       app: {
         exportDebugLogs: vi.fn(async () => '/tmp/hackdesk-debug'),
@@ -740,7 +739,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     });
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'deleteNote', { provider: 'hackmd', workspace: null, id: 'note-1' }));
+    await waitFor(() => expect(getChanges(api)).toEqual([['hackmd', 'deleteNote', { provider: 'hackmd', workspace: null, id: 'note-1' }]]));
     await waitFor(() => expect(screen.queryByRole('tab', { name: /^Test note(?:, .+)?$/ })).not.toBeInTheDocument());
   });
 });

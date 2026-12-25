@@ -5,16 +5,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
-import type { DocumentSummary, ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { ListedNote } from '@/core/providers/note-provider';
+import { toDocumentSummary } from '@/core/providers/vault-lists';
+import type { DocumentSummary, ElectronSafeSettings, HackDeskElectronAPI, RestoreTrashResult } from '@/lib/electron-api';
 
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
+import { getVaultListsQueryKey } from './local-vault-query';
 import type { NoteDocumentDraft } from './note-workspace';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { getWorkspaceQueryKey } from './repository';
+import { RESTORE_FAILURE_MESSAGES } from './useTrash';
 import { defaultSettings } from '@/lib/settings';
+import { callFakeHackmd } from '@/test/fake-hackmd';
 
 vi.mock('@/components/ui/toast', () => ({
   toast: {
@@ -50,13 +54,12 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
   };
 }
 
-function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
+function createLocalNote(overrides: Partial<ListedNote> = {}): ListedNote {
   return {
-    content: '# Local draft',
     createdAtMillis: 1,
     id: 'local-note-1',
-    parentPath: null,
-    relativePath: 'Local draft.md',
+    folder: null,
+    path: 'Local draft.md',
     revision: 'hash-1',
     title: 'Local draft',
     updatedAtMillis: 1,
@@ -64,14 +67,7 @@ function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocum
   };
 }
 
-function createSnapshot(document = createLocalDocument()): LocalVaultSnapshot {
-  return {
-    vaultId: 'vault-1',
-    rootPath: '/tmp/vault',
-    folders: [],
-    notes: [document],
-  };
-}
+const createLists = (note = createLocalNote()) => ({ workspace: 'vault-1', folders: [], notes: [note], skippedFiles: [] });
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -227,10 +223,9 @@ describe('useElectronNoteMutations saving text', () => {
 describe('useElectronNoteMutations delete undo', () => {
   beforeEach(() => vi.mocked(toast.success).mockClear());
 
-  function setup(scope: WorkspaceScope, note: DocumentSummary) {
+  function setup(scope: WorkspaceScope, note: DocumentSummary, restored: RestoreTrashResult[string] = { status: 'success' }) {
     const api = {
-      providers: { call: vi.fn(async () => undefined) },
-      hackmd: { restoreNote: vi.fn(async () => undefined) },
+      providers: { call: vi.fn(async (_scheme: string, method: string) => (method === 'restoreNotes' ? { 'note-1': restored } : undefined)) },
     } as unknown as HackDeskElectronAPI;
     const { Wrapper } = createWrapper();
     const { result } = renderHook(useElectronNoteMutations, { initialProps: createOptions({ api, scope }), wrapper: Wrapper });
@@ -248,7 +243,15 @@ describe('useElectronNoteMutations delete undo', () => {
     act(() => options.action!.onClick());
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Restored “Plan”.'));
-    expect(api.hackmd.restoreNote).toHaveBeenCalledWith('note-1');
+    expect(api.providers.call).toHaveBeenLastCalledWith('hackmd', 'restoreNotes', null, ['note-1']);
+  });
+
+  it('says why a note could not come back', async () => {
+    setup({ type: 'personal', label: 'My Workspace' }, createDocument({ title: 'Plan' }), { status: 'failure', reason: 'NOT_FOUND' });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    act(() => vi.mocked(toast.success).mock.calls[0][1]!.action!.onClick());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(RESTORE_FAILURE_MESSAGES.NOT_FOUND));
+    expect(toast.success).toHaveBeenCalledOnce();
   });
 
   it('offers no undo for team notes', async () => {
@@ -283,8 +286,8 @@ describe('useElectronNoteMutations folders', () => {
   });
 
   it('moves a file without taking what is on disk as the text its tab is based on', async () => {
-    const document = createLocalDocument();
-    const saved = { kind: 'vault', document, snapshot: createSnapshot(document) };
+    const document = toDocumentSummary(createLocalNote(), '# Local draft', createLists());
+    const saved = { kind: 'vault', document };
     const api = { providers: { call: vi.fn(async () => saved) } } as unknown as HackDeskElectronAPI;
     const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });
     const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
@@ -330,10 +333,10 @@ describe('useElectronNoteMutations settings updates', () => {
     const api = { settings: { update: vi.fn(async () => savedSettings) } } as unknown as HackDeskElectronAPI;
     const { queryClient, Wrapper } = createWrapper();
     const remoteKey = ['electron', 'hackmd', 'notes'];
-    const localKey = ['electron', 'local-vault', 'snapshot', 'vault-1'];
+    const localKey = getVaultListsQueryKey('vault-1');
     const note = createDocument();
     queryClient.setQueryData(remoteKey, [note]);
-    queryClient.setQueryData(localKey, createSnapshot());
+    queryClient.setQueryData(localKey, createLists());
     const { result } = renderHook(() => useElectronNoteMutations(createOptions({
       api, scope: { type: 'personal', label: 'My Workspace' },
     })), { wrapper: Wrapper });
@@ -342,7 +345,7 @@ describe('useElectronNoteMutations settings updates', () => {
 
     if (token) expect(queryClient.getQueryState(remoteKey)?.isInvalidated).toBe(true);
     else expect(queryClient.getQueryData(remoteKey)).toBeUndefined();
-    expect(queryClient.getQueryData(localKey)).toEqual(createSnapshot());
+    expect(queryClient.getQueryData(localKey)).toEqual(createLists());
     expect(queryClient.getQueryState(localKey)?.isInvalidated).toBe(false);
   });
 
@@ -415,7 +418,8 @@ describe('mutation workspace ownership', () => {
   it('lets B create while A is pending, restores A status on return and isolates errors/reset', async () => {
     const a = Promise.withResolvers<DocumentSummary>();
     const b = Promise.withResolvers<DocumentSummary>();
-    const api = { hackmd: { createNote: vi.fn(() => a.promise), createTeamNote: vi.fn(() => b.promise) } } as unknown as HackDeskElectronAPI;
+    const createTeamNote = vi.fn(() => b.promise);
+    const api = { providers: { call: callFakeHackmd({ createNote: () => a.promise, createTeamNote }) } } as HackDeskElectronAPI;
     const origin = createOptions({ api, scope: { type: 'personal', label: 'A' } });
     const destination = createOptions({ api, scope: { type: 'team', label: 'B', teamPath: 'b' } });
     const { Wrapper } = createWrapper();
@@ -426,7 +430,7 @@ describe('mutation workspace ownership', () => {
     expect(result.current.createNoteMutation.isIdle).toBe(true);
     expect(result.current.createNoteMutation.variables).toBeUndefined();
     act(() => { result.current.createNoteMutation.mutate('B'); });
-    await waitFor(() => expect(api.hackmd.createTeamNote).toHaveBeenCalledWith('b', expect.objectContaining({ title: 'B' })));
+    await waitFor(() => expect(createTeamNote).toHaveBeenCalledWith('b', expect.objectContaining({ title: 'B' })));
     rerender(origin);
     expect(result.current.createNoteMutation.isPending).toBe(true);
     expect(result.current.createNoteMutation.variables).toBe('A');
@@ -456,11 +460,10 @@ describe('mutation workspace ownership', () => {
     const created = Promise.withResolvers<DocumentSummary>();
     const saved = Promise.withResolvers<DocumentSummary>();
     const folderCreated = Promise.withResolvers<typeof folder>();
-    const api = { hackmd: {
-      createNote: vi.fn(() => created.promise), createTeamNote: vi.fn(() => created.promise),
-      getNote: vi.fn(async () => ({ source: 'remote' as const, data: note })),
-      updateNote: vi.fn(() => saved.promise), updateTeamNote: vi.fn(() => saved.promise),
-    }, providers: { call: vi.fn(() => folderCreated.promise) } } as unknown as HackDeskElectronAPI;
+    const answers: Record<string, Promise<unknown>> = {
+      create: created.promise.then((document) => ({ saved: { kind: 'hackmd', document } })), updateDetails: saved.promise, createFolder: folderCreated.promise,
+    };
+    const api = { providers: { call: vi.fn((_scheme: string, method: string) => answers[method]) } } as unknown as HackDeskElectronAPI;
     const origin = createOptions({ api, scope, selectedParentFolderId: 'parent-a' });
     const destination = createOptions({ api, scope: { type: 'team', label: 'Team B', teamPath: 'team-b' } });
     const { queryClient, Wrapper } = createWrapper();
@@ -470,7 +473,7 @@ describe('mutation workspace ownership', () => {
       result.current.updateNoteMutation.mutate({ note, input: { title: 'Saved' } });
       result.current.createFolderMutation.mutate({ name: 'A' });
     });
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledOnce());
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledTimes(3));
     rerender(destination);
     expect(result.current.createNoteMutation.isPending).toBe(false);
     expect(result.current.updateNoteMutation.isPending).toBe(false);

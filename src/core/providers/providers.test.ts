@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, FolderOrder, FolderSummary, RepositoryValue } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultDocumentMutationResult, LocalVaultSnapshot } from '@/lib/local-vault';
 
+import type { WorkspaceProvider } from '../plugin-main-api-proposed';
 import { createHackmdProvider, type HackmdNotes } from './hackmd-provider';
-import { callProvider } from './note-provider';
-import { createVaultProvider, type VaultNotes } from './vault-provider';
+import { callProvider, type WorkspaceLists } from './note-provider';
+import { createVaultProvider, type OnVaultLists } from './vault-provider';
 
 /** How they save and read is tested with the notes: `documents/save-notes.test.ts` and `open-notes.test.ts`. */
 
@@ -73,11 +73,18 @@ describe('the lists of a HackMD workspace', () => {
 });
 
 describe('the lists of a Local Vault folder', () => {
-  const entry = (relativePath: string) => ({ id: `local-folder:${relativePath}`, name: relativePath.split('/').at(-1), relativePath, parentPath: relativePath.split('/').slice(0, -1).join('/') || null });
-  const scan = vi.fn<VaultNotes['scan']>(async (vaultId) => ({
-    vaultId, folders: ['b', 'B2', 'a', 'b/z', 'b/c'].map(entry), notes: [{ ...entry('b/Plan.md'), id: 'plan', title: 'Plan', tags: [] }],
-  }) as unknown as LocalVaultSnapshot);
-  const vault = createVaultProvider({ scan } as Partial<VaultNotes> as VaultNotes);
+  const times = { createdAtMillis: 1, updatedAtMillis: 1 };
+  const folder = (path: string) => {
+    const [name, parent] = path.split('/').reverse();
+    return { id: `local-folder:${path}`, name, parent: parent ? `local-folder:${parent}` : null, ...times };
+  };
+  const list = vi.fn<WorkspaceProvider['list']>(async (workspace) => ({
+    workspace,
+    folders: ['b', 'B2', 'a', 'b/z', 'b/c'].map(folder),
+    notes: [{ id: 'plan', title: 'Plan', path: 'b/Plan.md', folder: 'local-folder:b', revision: 'hash', ...times }],
+    skippedFiles: [],
+  }));
+  const vault = createVaultProvider({ list } as Partial<WorkspaceProvider> as WorkspaceProvider);
 
   it('gives its notes, and its folders by name', async () => {
     const { data: folders } = await vault.listFolders('vault-1');
@@ -86,7 +93,7 @@ describe('the lists of a Local Vault folder', () => {
     ]);
     const { data: notes } = await vault.listNotes('vault-1');
     expect(notes).toMatchObject([{ id: 'plan', title: 'Plan', provider: 'vault', workspace: null, folderPaths: [{ id: 'local-folder:b' }] }]);
-    expect(scan.mock.calls).toEqual([['vault-1'], ['vault-1']]);
+    expect(list.mock.calls).toEqual([['vault-1'], ['vault-1']]);
   });
 
   it('never takes the folder another window shows', async () => {
@@ -175,17 +182,18 @@ describe('moving a folder on HackMD', () => {
 });
 
 describe('the Local Vault provider', () => {
+  const LISTS: WorkspaceLists = { workspace: 'v', notes: [], folders: [], skippedFiles: [] };
   const vault = {
-    find: vi.fn<VaultNotes['find']>(async ({ vaultId, relativePath }) => (vaultId === 'v' && relativePath === 'Plans/A b.md' ? 'n1' : null)),
-    locate: vi.fn<VaultNotes['locate']>(async (id) => (id === 'n1' ? { vaultId: 'v', relativePath: 'Plans/A b.md' } : null)),
-    read: vi.fn<VaultNotes['read']>(),
-    write: vi.fn<VaultNotes['write']>(),
-    create: vi.fn<VaultNotes['create']>(async () => ({}) as LocalVaultDocumentMutationResult),
-    addImage: vi.fn<VaultNotes['addImage']>(async () => ({ link: 'attachments/a.png' })),
-    moveFolder: vi.fn<VaultNotes['moveFolder']>(),
-    removeFolder: vi.fn<VaultNotes['removeFolder']>(),
+    find: vi.fn<WorkspaceProvider['find']>(async (workspace, path) => (workspace === 'v' && path === 'Plans/A b.md' ? 'n1' : null)),
+    locate: vi.fn<WorkspaceProvider['locate']>(async (id) => (id === 'n1' ? { workspace: 'v', path: 'Plans/A b.md' } : null)),
+    read: vi.fn<WorkspaceProvider['read']>(),
+    create: vi.fn<WorkspaceProvider['create']>(),
+    addImage: vi.fn<WorkspaceProvider['addImage']>(async () => ({ link: 'attachments/a.png', lists: LISTS })),
+    moveFolder: vi.fn<WorkspaceProvider['moveFolder']>(),
+    deleteFolder: vi.fn<WorkspaceProvider['deleteFolder']>(async () => ({ lists: LISTS })),
   };
-  const provider = createVaultProvider(vault as Partial<VaultNotes> as VaultNotes);
+  const onLists = vi.fn<OnVaultLists>();
+  const provider = createVaultProvider(vault as Partial<WorkspaceProvider> as WorkspaceProvider, onLists);
 
   it('names the note in a file', async () => {
     expect(await provider.find('vault://v/Plans/A%20b.md')).toEqual({ provider: 'vault', workspace: null, id: 'n1' });
@@ -196,23 +204,30 @@ describe('the Local Vault provider', () => {
   });
 
   it('gives the text of a note, and which version of the file it is', async () => {
-    vault.read.mockResolvedValueOnce({ id: 'n1', title: 'A b', content: 'Text', revision: 'hash', relativePath: 'Plans/A b.md' } as LocalDocument);
+    vault.read.mockResolvedValueOnce({ title: 'A b', text: 'Text', revision: 'hash' });
     expect(await provider.read({ provider: 'vault', workspace: null, id: 'n1' })).toEqual({ title: 'A b', content: 'Text', revision: 'hash' });
   });
 
   it('keeps an image next to the note', async () => {
     const image = { fileName: 'a.png', mimeType: 'image/png', bytes: new ArrayBuffer(1) };
     expect(await provider.addImage!({ provider: 'vault', workspace: null, id: 'n1' }, image)).toEqual({ link: 'attachments/a.png' });
-    expect(vault.addImage).toHaveBeenCalledExactlyOnceWith({ noteId: 'n1', ...image });
+    expect(vault.addImage).toHaveBeenCalledExactlyOnceWith('n1', image);
     // Not every provider does.
     const providers = new Map([['hackmd', createHackmdProvider({} as HackmdNotes)]]);
-    await expect(callProvider(providers, { scheme: 'hackmd', method: 'addImage', args: [] })).rejects.toThrow('hackmd://');
+    await expect(callProvider(providers, { scheme: 'hackmd', method: 'addImage', args: [] })).rejects.toThrow('These notes can’t keep images.');
+    await expect(callProvider(providers, { scheme: 'hackmd', method: 'list', args: [] })).rejects.toThrow('hackmd://');
   });
 
   it('changes nothing without the folder it is for', async () => {
     await expect(provider.deleteFolder(null, 'local-folder:Plans')).rejects.toThrow('needs its folder');
-    await expect(provider.deleteFolder('v', 'folder-1')).rejects.toThrow('not in the Local Vault');
-    expect(vault.removeFolder).not.toHaveBeenCalled();
+    expect(vault.deleteFolder).not.toHaveBeenCalled();
+  });
+
+  it('passes on what a folder holds after a change', async () => {
+    onLists.mockClear();
+    await provider.deleteFolder('v', 'local-folder:Plans');
+    expect(vault.deleteFolder).toHaveBeenCalledExactlyOnceWith('v', 'local-folder:Plans');
+    expect(onLists).toHaveBeenCalledExactlyOnceWith(LISTS, 'change');
   });
 
   it('has no order to change', async () => {

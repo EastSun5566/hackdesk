@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Check, Loader2, RefreshCw, RotateCcw } from 'lucide-react';
 
+import type { NoteIdentity } from '@/core/documents/document-key';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -103,17 +104,17 @@ function CommentThreadCard({
 
 /** HackMD comments on the note. Renders flat Open Threads header + inline Show resolved toggle. */
 export function CommentsSection({
-  noteId,
+  note,
   onRevealComment,
   id,
 }: {
-  noteId: string;
+  note: NoteIdentity;
   onRevealComment: (comment: NoteComment) => void;
   id?: string;
 }) {
   const [showResolved, setShowResolved] = useState(false);
-  const comments = useNoteComments(noteId, true);
-  const setResolved = useSetCommentResolved(noteId);
+  const comments = useNoteComments(note, true);
+  const setResolved = useSetCommentResolved(note);
   const threads = useMemo(
     () => groupCommentThreads(comments.data?.pages.flatMap((page) => page.comments) ?? []),
     [comments.data],
