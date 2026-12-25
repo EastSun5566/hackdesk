@@ -901,6 +901,7 @@ export const defaultSettings: AppSettings = {
 const RENAMED_COMMANDS: Record<string, string> = {
   'export-note-markdown': 'hackdesk.export.markdown',
   'open-command-palette': 'hackdesk.palette.show',
+  'open-quick-open': 'hackdesk.search.quick-open',
 };
 
 const storedShortcutSettingsSchema = z.record(z.string(), z.unknown())

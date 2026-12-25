@@ -26,7 +26,7 @@ async function main() {
     if (ref) {
       sourceRoot = join(work, 'source');
       await mkdir(sourceRoot);
-      const archive = execFileSync('git', ['archive', ref, 'src'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
+      const archive = execFileSync('git', ['archive', ref, 'src', 'plugins'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
       execFileSync('tar', ['-x', '-C', sourceRoot], { input: archive });
     }
     await build({
@@ -34,7 +34,10 @@ async function main() {
       outfile: join(work, 'palette.js'), bundle: true, format: 'esm', platform: 'browser', jsx: 'automatic',
       nodePaths: [join(repoRoot, 'node_modules')], logLevel: 'silent',
       // flushSync, portals and createRoot must use the same profiling renderer.
-      alias: { '@': join(sourceRoot, 'src'), 'react-dom/client': 'react-dom/profiling', 'react-dom': 'react-dom/profiling' },
+      alias: {
+        '@': join(sourceRoot, 'src'), '@plugins': join(sourceRoot, 'plugins'), '@hackdesk/plugin': join(sourceRoot, 'src/core/plugin-api.ts'),
+        'react-dom/client': 'react-dom/profiling', 'react-dom': 'react-dom/profiling',
+      },
       define: { 'process.env.NODE_ENV': '"production"' },
     });
     await writeFile(join(work, 'index.html'), '<!doctype html><div id="root"></div><script type="module" src="palette.js"></script>');
@@ -60,7 +63,7 @@ async function main() {
       }
       assert.equal(errors.length, 0, errors.join('\n'));
       const sourceHash = createHash('sha256');
-      for (const file of ['src/pages/electron-home/WorkbenchPicker.tsx', 'src/pages/electron-home/PickerDialog.tsx', 'src/lib/electron-quick-open.ts', 'src/lib/fuzzy-search.ts']) {
+      for (const file of ['plugins/hackdesk.search/items.tsx', 'src/pages/electron-home/PickerDialog.tsx', 'src/lib/fuzzy-search.ts']) {
         sourceHash.update(await readFile(join(sourceRoot, file)));
       }
       const output = {

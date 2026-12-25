@@ -17,7 +17,7 @@ describe('overlay store', () => {
 
     // Typing in a picker changes the overlay state on every key.
     for (const search of ['n', 'no', 'not']) {
-      act(() => store.controls.set('picker', { mode: 'quick-open', search }));
+      act(() => store.controls.set('picker', { mode: 'move-note', search }));
     }
     expect(renders).toBe(1);
 

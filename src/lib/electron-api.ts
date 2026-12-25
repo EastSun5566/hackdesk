@@ -393,7 +393,6 @@ export type PluginCommandId = `${string}.${string}`;
 
 export type ElectronActionId =
   | PluginCommandId
-  | 'open-quick-open'
   | 'open-settings'
   | 'toggle-theme'
   | 'set-editor-mode-standard'

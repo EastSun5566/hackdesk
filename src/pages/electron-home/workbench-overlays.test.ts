@@ -27,7 +27,7 @@ describe('workbench overlays', () => {
     const state = run([
       { type: 'set', key: 'history', value: true },
       { type: 'open_settings', tab: 'editor' },
-      { type: 'set', key: 'picker', value: { mode: 'quick-open', search: '' } },
+      { type: 'set', key: 'picker', value: { mode: 'move-note', search: '' } },
       { type: 'set', key: 'shortcutHelp', value: { region: 'editor', target: null } },
     ]);
     expect(closeAll(state).closed).toEqual(['shortcutHelp', 'picker', 'settings', 'history']);

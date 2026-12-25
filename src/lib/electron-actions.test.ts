@@ -175,10 +175,11 @@ describe('electron action registry', () => {
       defaultKeybinding: 'mod+k,mod+shift+p',
       rendererShortcut: true,
     });
-    expect(getElectronAction('open-quick-open')).toMatchObject({
+    expect(getElectronAction('hackdesk.search.quick-open')).toMatchObject({
       label: 'Quick Open',
-      shortcut: '⌘P',
-      menuAccelerator: 'CmdOrCtrl+P',
+      category: 'navigation',
+      defaultKeybinding: 'mod+p',
+      rendererShortcut: true,
     });
     expect(getElectronAction('new-tab')).toMatchObject({
       label: 'New Tab',
@@ -297,7 +298,7 @@ describe('electron action registry', () => {
     expect(getResolvedActionShortcut('hackdesk.palette.show', undefined, 'darwin')).toBe('⌘K, ⇧⌘P');
     expect(getResolvedActionShortcut('hackdesk.palette.show', { 'hackdesk.palette.show': 'mod+j' }, 'darwin')).toBe('⌘J');
     expect(getResolvedActionShortcut('hackdesk.palette.show', { 'hackdesk.palette.show': 'none' }, 'darwin')).toBeUndefined();
-    expect(getResolvedActionShortcut('open-quick-open', undefined, 'win32')).toBe('Ctrl+P');
+    expect(getResolvedActionShortcut('hackdesk.search.quick-open', undefined, 'win32')).toBe('Ctrl+P');
     expect(getResolvedActionShortcut('import-markdown-note', undefined, 'darwin')).toBe('⌘O');
     expect(getResolvedActionShortcut('focus-workspace', undefined, 'darwin')).toBe('⇧⌘O');
     expect(getResolvedActionShortcut('focus-workspace', undefined, 'win32')).toBe('Ctrl+Shift+O');

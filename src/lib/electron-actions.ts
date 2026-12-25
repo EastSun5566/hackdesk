@@ -829,17 +829,6 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     getDisabledReason: (context) => context.editorMode === 'kakoune' ? 'Kakoune editor mode is already active.' : null,
   },
   {
-    id: 'open-quick-open',
-    label: 'Quick Open',
-    description: 'Search notes and folders.',
-    keywords: ['notes', 'folders', 'files', 'search', 'open'],
-    category: 'navigation',
-    scope: 'global',
-    defaultKeybinding: 'mod+p',
-    shortcut: '⌘P',
-    menuAccelerator: 'CmdOrCtrl+P',
-  },
-  {
     id: 'toggle-navigator',
     label: 'Toggle Sidebar',
     description: 'Hide or show the sidebar with your workspaces, folders and notes.',

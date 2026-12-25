@@ -299,11 +299,11 @@ This is the whole list. Anything not here is not public.
 | `hd.events` | both | `on(name, handler)` for core events: `window.focus`, `tab.open`, `tab.close`, `app.quit`. |
 
 `hd.ui.pick({ title, items })` searches a list of items itself. With `items: (query) => …` the plugin decides what to
-show for each query; the command palette works that way. It resolves to the item, or null when the user closes the list.
+show for each query; the command palette and Quick Open work that way. It resolves to the item, or null when the user closes the list.
 With `back: { label, run }`, Escape runs something instead, such as showing the list this one was opened from.
 
-The module also exports `splitFrontMatter(text)` and `fuzzySearch(items, query, texts)`, so plugins read front matter and
-rank matches the way HackDesk does.
+The module also exports `splitFrontMatter(text)`, `fuzzySearch(items, query, texts)` and, for many queries on one list,
+`createFuzzySearch(items, texts)`, so plugins read front matter and rank matches the way HackDesk does.
 
 `ui.tsx` imports React and the core's small set of UI components (`@hackdesk/plugin/ui`) from the app. A plugin never
 bundles its own React, so it renders with the app's theme and doesn't break hooks.
@@ -442,7 +442,7 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.outline` | The outline view: a note's headings, to jump to a section or move it. A button on every note. |
 | `hackdesk.hackmd` | `hackmd://` provider, with its folders, comments, versions, sharing, history and trash. |
 | `hackdesk.vault` | `vault://` provider, its folders, attachments, trash. |
-| `hackdesk.search` | The note index and quick open. |
+| `hackdesk.search` | Quick Open. The note index stays in the core, which gives it to every plugin as `hd.notes`. |
 | `hackdesk.backlinks` | The Backlinks section in Note Details. |
 | `hackdesk.palette` | The command palette and the leader menu. |
 | `hackdesk.ai`, `hackdesk.dictation` | AI actions and dictation. |

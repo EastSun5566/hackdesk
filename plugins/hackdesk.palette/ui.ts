@@ -13,7 +13,7 @@ export default definePlugin((hd) => {
     if (!picked) return;
 
     // Escape in Quick Open leads back here.
-    const args = picked.command === 'open-quick-open' ? { openedFrom: 'commands' } : picked.args;
+    const args = picked.command === 'hackdesk.search.quick-open' ? { openedFrom: 'commands' } : picked.args;
     await hd.commands.run(picked.command, args);
   });
 });

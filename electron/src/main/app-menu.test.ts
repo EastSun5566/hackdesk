@@ -67,7 +67,7 @@ describe('createApplicationMenu', () => {
     createApplicationMenu(defaultOptions({
       shortcuts: {
         'new-note': 'mod+j',
-        'open-quick-open': 'none',
+        'hackdesk.search.quick-open': 'none',
       },
     }));
 

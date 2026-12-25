@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import { toast } from '@/components/ui/toast';
 
-import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { NoteIdentity } from '@/core/documents/document-key';
 import { getProviderName } from '@/core/providers/features';
 import { getRecentNoteIdentity, recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
@@ -12,48 +11,38 @@ import type { WorkspaceScope } from './types';
 import type { RevealNoteOptions } from './useWorkbenchNavigator';
 import { recentNoteTargetsScope } from './usePendingRecentNoteRestore';
 
-export type WorkbenchQuickOpenOptions = {
+export type OpenRecentNoteOptions = {
   /** The open vault's snapshot id, which recent local notes carry. */
   localVaultId?: string | null;
-  /** The open vault's stored id, which workspace results name. */
-  expandNavigator: () => void;
   focusNavigator: () => void;
   isWorkspaceFetching: boolean;
   isWorkspaceLoading: boolean;
   clearPendingRecentNote: () => void;
   queuePendingRecentNote: (note: ElectronRecentNote) => void;
   removeRecentNoteEntry: (note: NoteIdentity) => void;
-  revealFolderIds: (folderIds: string[]) => void;
   revealNoteEntry: (entry: FolderTreeNote, options?: RevealNoteOptions) => Promise<boolean>;
   scope: WorkspaceScope;
-  setSelectedFolderId: (folderId: string | null) => void;
   setWorkspaceScope: (scope: WorkspaceScope) => void;
   teams: TeamSummary[];
   tree: FolderTree;
 };
 
-export function useWorkbenchQuickOpen({
+/** Opens a note of any workspace, going to its workspace first when that isn't the one on screen. */
+export function useOpenRecentNote({
   localVaultId,
-  expandNavigator,
   focusNavigator,
   isWorkspaceFetching,
   isWorkspaceLoading,
   clearPendingRecentNote,
   queuePendingRecentNote,
   removeRecentNoteEntry,
-  revealFolderIds,
   revealNoteEntry,
   scope,
-  setSelectedFolderId,
   setWorkspaceScope,
   teams,
   tree,
-}: WorkbenchQuickOpenOptions) {
-  const handleQuickOpenNote = useCallback((entry: FolderTreeNote) => {
-    void revealNoteEntry(entry);
-  }, [revealNoteEntry]);
-
-  const handleQuickOpenRecentNote = useCallback((entry: ElectronRecentNote, options?: RevealNoteOptions) => {
+}: OpenRecentNoteOptions) {
+  return useCallback((entry: ElectronRecentNote, options?: RevealNoteOptions) => {
     if (entry.provider === 'vault' && (!localVaultId || entry.vaultId !== localVaultId)) return;
     const loadedEntry = tree.allNotes.find((candidate) => (
       recentNoteMatches(candidate.note, entry)
@@ -119,17 +108,4 @@ export function useWorkbenchQuickOpen({
     teams,
     tree.allNotes,
   ]);
-
-  const handleQuickOpenFolder = useCallback((folder: QuickOpenFolderResult) => {
-    expandNavigator();
-    revealFolderIds([...folder.ancestorIds, folder.id]);
-    setSelectedFolderId(folder.id);
-    focusNavigator();
-  }, [expandNavigator, focusNavigator, revealFolderIds, setSelectedFolderId]);
-
-  return {
-    handleQuickOpenFolder,
-    handleQuickOpenNote,
-    handleQuickOpenRecentNote,
-  };
 }

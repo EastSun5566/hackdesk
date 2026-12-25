@@ -102,7 +102,7 @@ function BlankTabPage({
         >
           <Search aria-hidden="true" className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 truncate">Search notes</span>
-          <ActionMenuShortcut actionId="open-quick-open" />
+          <ActionMenuShortcut actionId="hackdesk.search.quick-open" />
         </button>
         {canCreateNote ? (
           <button

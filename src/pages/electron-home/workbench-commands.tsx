@@ -131,7 +131,6 @@ const ACTION_ICONS: Record<Exclude<ElectronActionId, PluginCommandId>, ReactNode
   'set-editor-mode-helix': <Keyboard className="h-4 w-4" />,
   'set-editor-mode-emacs': <Keyboard className="h-4 w-4" />,
   'set-editor-mode-kakoune': <Keyboard className="h-4 w-4" />,
-  'open-quick-open': <Search className="h-4 w-4" />,
   'toggle-navigator': <PanelLeft className="h-4 w-4" />,
   'toggle-hack-mode': <Focus className="h-4 w-4" />,
   'toggle-inspector': <PanelRightClose className="h-4 w-4" />,

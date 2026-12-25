@@ -109,7 +109,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'design' } });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Design Spec/ }));
 
-    expect(screen.queryByRole('dialog', { name: 'Quick Open' })).not.toBeInTheDocument();
+    await waitFor(() => expect(palette).not.toBeInTheDocument());
     expect(await findRenderedNoteTitle('Design Spec')).toBeInTheDocument();
   });
 

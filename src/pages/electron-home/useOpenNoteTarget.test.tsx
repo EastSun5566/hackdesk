@@ -4,11 +4,10 @@ import { toast } from '@/components/ui/toast';
 
 import { setPluginProviders } from '@/core/providers/features';
 import type { NoteSummary, TeamSummary } from '@/lib/electron-api';
-import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 
-import { useHomeQuickOpen, type HomeQuickOpenOptions } from './useHomeQuickOpen';
+import { useOpenNoteTarget, type UseOpenNoteTargetOptions } from './useOpenNoteTarget';
 
 vi.mock('@/components/ui/toast', () => ({
   toast: {
@@ -68,28 +67,21 @@ function recent(overrides: Partial<ElectronRecentNote> = {}): ElectronRecentNote
   };
 }
 
-function createOptions(overrides: Partial<HomeQuickOpenOptions> = {}): HomeQuickOpenOptions {
+function createOptions(overrides: Partial<UseOpenNoteTargetOptions> = {}): UseOpenNoteTargetOptions {
   const tree = buildHackmdFolderTree([
     note({ id: 'note-1', title: 'Loaded note' }),
   ]);
 
   return {
     listedNotes: [],
-    displayScope: { type: 'personal', label: 'My Workspace' },
     expandNavigator: vi.fn(),
     focusNavigator: vi.fn(),
     isWorkspaceFetching: false,
     isWorkspaceLoading: false,
     requestSelectNote: vi.fn(async () => true),
-    recentNotes: [recent()],
     removeRecentNoteEntry: vi.fn(),
-    revealFolderIds: vi.fn(),
     revealNoteEntry: vi.fn(async () => true),
     scope: { type: 'personal', label: 'My Workspace' },
-    selectedFolderId: null,
-    selectedNoteId: null,
-    overlayControls: { set: vi.fn(), close: vi.fn(), openSettings: vi.fn() },
-    setSelectedFolderId: vi.fn(),
     setWorkspaceScope: vi.fn(),
     teams: [team()],
     tree,
@@ -97,55 +89,11 @@ function createOptions(overrides: Partial<HomeQuickOpenOptions> = {}): HomeQuick
   };
 }
 
-describe('useHomeQuickOpen', () => {
-  it('opens Quick Open with an empty search', () => {
-    const options = createOptions();
-    const { result } = renderHook(() => useHomeQuickOpen(options));
-
-    act(() => {
-      result.current.openQuickOpen();
-    });
-
-    expect(options.overlayControls.set).toHaveBeenCalledWith('picker', { mode: 'quick-open', search: '' });
-  });
-
-  it('reveals a loaded recent note through Quick Open props', () => {
-    const options = createOptions();
-    const { result } = renderHook(() => useHomeQuickOpen(options));
-
-    act(() => {
-      result.current.quickOpenProps.onSelectRecentNote(recent());
-    });
-
-    expect(options.revealNoteEntry).toHaveBeenCalledWith(options.tree.allNotes[0], undefined);
-    expect(options.removeRecentNoteEntry).not.toHaveBeenCalled();
-  });
-
-  it('reveals folders through Quick Open props', () => {
-    const options = createOptions();
-    const folder: QuickOpenFolderResult = {
-      ancestorIds: ['parent'],
-      id: 'folder-a',
-      label: 'Parent / Folder A',
-      name: 'Folder A',
-      noteCount: 2,
-    };
-    const { result } = renderHook(() => useHomeQuickOpen(options));
-
-    act(() => {
-      result.current.quickOpenProps.onSelectFolder(folder);
-    });
-
-    expect(options.expandNavigator).toHaveBeenCalledOnce();
-    expect(options.revealFolderIds).toHaveBeenCalledWith(['parent', 'folder-a']);
-    expect(options.setSelectedFolderId).toHaveBeenCalledWith('folder-a');
-    expect(options.focusNavigator).toHaveBeenCalledOnce();
-  });
-
+describe('useOpenNoteTarget', () => {
   it('opens a listed Local Vault note of another folder than the open one', () => {
     const other = note({ id: 'b.md', title: 'B', provider: 'vault', workspace: null });
     const options = createOptions({ localVaultId: 'vault-a', listedNotes: [other] });
-    const { result } = renderHook(() => useHomeQuickOpen(options));
+    const { result } = renderHook(() => useOpenNoteTarget(options));
 
     act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', provider: 'vault', workspace: null, vaultId: 'vault-b' })); });
     expect(options.requestSelectNote).toHaveBeenCalledExactlyOnceWith(other, expect.objectContaining({ trackRecent: true }));
@@ -164,13 +112,13 @@ describe('useHomeQuickOpen', () => {
     setPluginProviders([{ scheme: 'box', title: 'Box', features: null }]);
     const entry = recent({ noteId: 'a', provider: 'box' });
     const options = createOptions();
-    const { result } = renderHook(() => useHomeQuickOpen(options));
+    const { result } = renderHook(() => useOpenNoteTarget(options));
     act(() => result.current.openNoteTarget(entry));
     expect(options.setWorkspaceScope).toHaveBeenCalledWith(box);
     expect(options.requestSelectNote).not.toHaveBeenCalled();
 
     const inBox = createOptions({ scope: box });
-    const { result: opened } = renderHook(() => useHomeQuickOpen(inBox));
+    const { result: opened } = renderHook(() => useOpenNoteTarget(inBox));
     act(() => opened.current.openNoteTarget(entry));
     expect(inBox.requestSelectNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', provider: 'box' }), expect.anything());
     expect(inBox.setWorkspaceScope).not.toHaveBeenCalled();
@@ -179,7 +127,7 @@ describe('useHomeQuickOpen', () => {
 
   it('goes to the workspace of a note to reveal it, and shows the sidebar', () => {
     const options = createOptions();
-    const { result } = renderHook(() => useHomeQuickOpen(options));
+    const { result } = renderHook(() => useOpenNoteTarget(options));
     act(() => result.current.openNoteTarget(recent({ noteId: 'team-note', workspace: 'team-one' }), { reveal: true }));
     expect(options.setWorkspaceScope).toHaveBeenCalledWith({ label: 'Team One', teamPath: 'team-one', type: 'team' });
     expect(options.requestSelectNote).not.toHaveBeenCalled();
@@ -190,15 +138,15 @@ describe('useHomeQuickOpen', () => {
 
   it('queues a team recent note before switching scope', () => {
     const options = createOptions();
-    const { result } = renderHook(() => useHomeQuickOpen(options));
+    const { result } = renderHook(() => useOpenNoteTarget(options));
 
     act(() => {
-      result.current.quickOpenProps.onSelectRecentNote(recent({
+      result.current.openNoteTarget(recent({
         noteId: 'team-note',
         provider: 'hackmd',
         workspace: 'team-one',
         title: 'Team note',
-      }));
+      }), { reveal: true });
     });
 
     expect(options.setWorkspaceScope).toHaveBeenCalledWith({
@@ -212,7 +160,7 @@ describe('useHomeQuickOpen', () => {
 
   it('opens a linked HackMD note that no loaded list has directly, and a loaded one from its workspace', () => {
     const options = createOptions();
-    const { result } = renderHook(() => useHomeQuickOpen(options));
+    const { result } = renderHook(() => useOpenNoteTarget(options));
 
     act(() => result.current.openNoteTarget(recent({ noteId: 'someone-else', shortId: 'abc', title: 'Shared plan' })));
     expect(options.requestSelectNote).toHaveBeenCalledWith(
@@ -227,7 +175,10 @@ describe('useHomeQuickOpen', () => {
       expect.objectContaining({ note: expect.objectContaining({ id: 'note-1' }) }),
       { expandNavigator: false },
     );
-    act(() => result.current.quickOpenProps.onSelectRecentNote(recent()));
-    expect(options.revealNoteEntry).toHaveBeenLastCalledWith(expect.objectContaining({ note: expect.objectContaining({ id: 'note-1' }) }), undefined);
+    act(() => result.current.openNoteTarget(recent(), { reveal: true }));
+    expect(options.revealNoteEntry).toHaveBeenLastCalledWith(
+      expect.objectContaining({ note: expect.objectContaining({ id: 'note-1' }) }),
+      { expandNavigator: true },
+    );
   });
 });

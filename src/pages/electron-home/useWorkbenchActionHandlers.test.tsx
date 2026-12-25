@@ -116,7 +116,6 @@ function createOptions(overrides: Partial<WorkbenchActionHandlersOptions> = {}):
     noteDirty: true,
     openKeyboardShortcuts: vi.fn(),
     focusNextRegion: vi.fn(() => true),
-    openQuickOpen: vi.fn(),
     refreshWorkspace: vi.fn(),
     renameFolder: vi.fn(),
     requestCloseOtherTabs: vi.fn(async () => undefined),

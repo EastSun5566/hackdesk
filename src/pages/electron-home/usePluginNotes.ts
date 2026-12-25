@@ -11,6 +11,7 @@ import type { WorkspaceLists } from '@/core/providers/note-provider';
 import { getNoteResourceUri } from './agent-editor-snapshot';
 import { providePluginNotes, tellPluginsNotesChanged } from './plugins';
 import { getLocalImageContext } from './local-vault-adapter';
+import { getNoteKind } from './note-kind';
 import type { NoteIdentity, NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 import type { OpenNoteTarget } from './useNoteLinkOpener';
 import { noteWorkspaceLabel } from './workspace-root-labels';
@@ -33,7 +34,7 @@ const toRecent = ({ provider, workspace, id }: NoteIdentity, title: string): Ele
 );
 
 /** Names the notes on the first use, as most windows have no plugin that asks. */
-function listLater(listed: readonly NoteSummary[], tree: FolderTree) {
+function listLater(listed: readonly NoteSummary[], tree: FolderTree, workspaceName: string) {
   let made: { byUri: Map<string, NoteSummary>; notes: WorkspaceNote[] } | null = null;
   return () => {
     if (made) return made;
@@ -49,8 +50,10 @@ function listLater(listed: readonly NoteSummary[], tree: FolderTree) {
       notes: [...byUri].map(([uri, note]) => ({
         uri,
         title: note.title,
-        workspace: nameWorkspace(note),
+        workspace: workspaceName,
         folder: folders.get(note) ?? null,
+        // Opening a note may show that it is a deck.
+        get type() { return getNoteKind(note); },
         tags: note.tags,
         updatedAt: note.updatedAtMillis,
         keywords: [note.description, note.shortId, note.workspace, note.userPath].filter((text) => !!text) as string[],
@@ -61,13 +64,15 @@ function listLater(listed: readonly NoteSummary[], tree: FolderTree) {
 }
 
 /** Gives plugins the notes of the window's workspace and how they link, as `hd.notes` (RFC 0001, API v1). */
-export function usePluginNotes({ api, listed, tree, recentNotes, searchScope, vaultLists, workspace, getNoteUri, getTabUri, getTabDocument, readNote, openNoteTarget, selectTab }: {
+export function usePluginNotes({ api, listed, tree, recentNotes, workspaceName, searchScope, vaultLists, workspace, getNoteUri, getTabUri, getTabDocument, readNote, openNoteTarget, selectTab }: {
   api?: HackDeskElectronAPI;
   /** The notes of the workspace on screen. */
   listed: readonly NoteSummary[];
   /** Its folders. In a workspace of several Local Vault folders, those of the open one. */
   tree: FolderTree;
   recentNotes: readonly ElectronRecentNote[];
+  /** What that workspace is called. */
+  workspaceName: string;
   /** What a search for text covers; null when nothing in the workspace can be searched. */
   searchScope: NoteSearchScope | null;
   /** The Local Vault folders HackDesk has read. */
@@ -80,7 +85,7 @@ export function usePluginNotes({ api, listed, tree, recentNotes, searchScope, va
   openNoteTarget: OpenNoteTarget;
   selectTab: (paneId: string, tabId: string) => void;
 }) {
-  const list = useMemo(() => listLater(listed, tree), [listed, tree]);
+  const list = useMemo(() => listLater(listed, tree, workspaceName), [listed, tree, workspaceName]);
   const recent = useMemo(() => {
     // A Local Vault note that is gone has no URI.
     const byUri = new Map(recentNotes.flatMap((entry) => {

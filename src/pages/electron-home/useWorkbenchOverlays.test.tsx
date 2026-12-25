@@ -14,7 +14,7 @@ describe('useWorkbenchOverlays', () => {
 
     act(() => {
       result.current.controls.openSettings();
-      result.current.controls.set('picker', { mode: 'quick-open', search: 'note' });
+      result.current.controls.set('picker', { mode: 'move-note', search: 'note' });
     });
 
     act(() => {

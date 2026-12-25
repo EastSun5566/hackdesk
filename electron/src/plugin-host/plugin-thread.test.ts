@@ -68,17 +68,17 @@ describe('the thread of a plugin\'s main.ts', () => {
     const { receive, take } = await start((given) => { hd = given; hd.commands.handle(`${ID}.start`, () => 'own'); });
     take();
     expect(await hd.commands.run(`${ID}.start`)).toBe('own');
-    const opened = hd.commands.run('open-quick-open', { query: 'a' });
+    const opened = hd.commands.run('hackdesk.search.quick-open', { query: 'a' });
     const failed = hd.commands.run('nothing');
     expect(take()).toEqual([
-      { type: 'run-command', request: 1, commandId: 'open-quick-open', args: { query: 'a' } },
+      { type: 'run-command', request: 1, commandId: 'hackdesk.search.quick-open', args: { query: 'a' } },
       { type: 'run-command', request: 2, commandId: 'nothing', args: undefined },
     ]);
     await receive({ type: 'answer', request: 2, error: 'No HackDesk window is open.' });
     await receive({ type: 'answer', request: 1, value: 7 });
     expect(await opened).toBe(7);
     await expect(failed).rejects.toThrow('No HackDesk window is open.');
-    await expect(hd.commands.run('open-quick-open', () => undefined)).rejects.toThrow('clone');
+    await expect(hd.commands.run('hackdesk.search.quick-open', () => undefined)).rejects.toThrow('clone');
   });
 
   it('reads its settings and what it stored at once, and hears of changes', async () => {

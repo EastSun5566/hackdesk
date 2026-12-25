@@ -10,60 +10,41 @@ import type { InPlaceTarget, OpenNoteTargetOptions } from './useNoteLinkOpener';
 import type { RevealNoteOptions } from './useWorkbenchNavigator';
 import type { WorkspaceScope } from './types';
 import { recentNoteTargetsScope, usePendingRecentNoteRestore } from './usePendingRecentNoteRestore';
-import { useWorkbenchQuickOpen } from './useWorkbenchQuickOpen';
-import type { OverlayControls } from './workbench-overlays';
+import { useOpenRecentNote } from './useOpenRecentNote';
 
-export type HomeQuickOpenOptions = {
+export type UseOpenNoteTargetOptions = {
   localVaultId?: string | null;
   /** Every note in the sidebar, also those of other Local Vault folders than the open one. */
   listedNotes: readonly NoteSummary[];
-  displayScope: WorkspaceScope;
   expandNavigator: () => void;
   focusNavigator: () => void;
   isWorkspaceFetching: boolean;
   isWorkspaceLoading: boolean;
-  recentNotes: ElectronRecentNote[];
   removeRecentNoteEntry: (note: NoteIdentity) => void;
   requestSelectNote: (note: NoteSummary, options?: { focusEditor?: boolean; trackRecent?: boolean; inPlace?: InPlaceTarget }) => Promise<boolean>;
-  revealFolderIds: (folderIds: string[]) => void;
   revealNoteEntry: (entry: FolderTreeNote, options?: RevealNoteOptions) => Promise<boolean>;
   scope: WorkspaceScope;
-  selectedFolderId: string | null;
-  selectedNoteId: string | null;
-  overlayControls: OverlayControls;
-  setSelectedFolderId: (folderId: string | null) => void;
   setWorkspaceScope: (scope: WorkspaceScope) => void;
   teams: TeamSummary[];
   tree: FolderTree;
 };
 
-/** Quick Open, and opening notes and workspaces from elsewhere: links, books, recent notes. */
-export function useHomeQuickOpen({
+/** Opens notes and workspaces: from links, books, plugins such as Quick Open, and the switcher. */
+export function useOpenNoteTarget({
   localVaultId,
   listedNotes,
-  displayScope,
   expandNavigator,
   focusNavigator,
   isWorkspaceFetching,
   isWorkspaceLoading,
-  recentNotes,
   removeRecentNoteEntry,
   requestSelectNote,
-  revealFolderIds,
   revealNoteEntry,
   scope,
-  selectedFolderId,
-  selectedNoteId,
-  overlayControls,
-  setSelectedFolderId,
   setWorkspaceScope,
   teams,
   tree,
-}: HomeQuickOpenOptions) {
-  const openQuickOpen = useCallback((openedFrom?: 'commands') => {
-    overlayControls.set('picker', { mode: 'quick-open', search: '', openedFrom });
-  }, [overlayControls]);
-
+}: UseOpenNoteTargetOptions) {
   const {
     clearPendingRecentNote,
     queuePendingRecentNote,
@@ -83,23 +64,16 @@ export function useHomeQuickOpen({
     setWorkspaceScope(nextScope);
   }, [clearPendingRecentNote, setWorkspaceScope]);
 
-  const {
-    handleQuickOpenFolder,
-    handleQuickOpenNote,
-    handleQuickOpenRecentNote,
-  } = useWorkbenchQuickOpen({
+  const openRecentNote = useOpenRecentNote({
     localVaultId,
-    expandNavigator,
     focusNavigator,
     isWorkspaceFetching,
     isWorkspaceLoading,
     clearPendingRecentNote,
     queuePendingRecentNote,
     removeRecentNoteEntry,
-    revealFolderIds,
     revealNoteEntry,
     scope,
-    setSelectedFolderId,
     setWorkspaceScope,
     teams,
     tree,
@@ -116,28 +90,14 @@ export function useHomeQuickOpen({
     const inOtherFolder = inTree ? undefined : listedNotes.find(note => recentNoteMatches(note, entry));
     const isElsewhere = entry.provider === 'vault' ? !inOtherFolder : entry.provider !== 'hackmd' && !recentNoteTargetsScope(entry, scope);
     if (inTree || isElsewhere || (options.reveal && !inOtherFolder)) {
-      handleQuickOpenRecentNote(entry, { expandNavigator: options.reveal ?? false, inPlace: options.inPlace });
+      openRecentNote(entry, { expandNavigator: options.reveal ?? false, inPlace: options.inPlace });
       return;
     }
     if (options.reveal) expandNavigator();
     void requestSelectNote(inOtherFolder ?? linkedNoteSummary(entry), { focusEditor: readFocusEditorOnOpen(), trackRecent: true, inPlace: options.inPlace });
-  }, [expandNavigator, handleQuickOpenRecentNote, listedNotes, requestSelectNote, scope, tree.allNotes]);
+  }, [expandNavigator, openRecentNote, listedNotes, requestSelectNote, scope, tree.allNotes]);
 
-  return {
-    quickOpenProps: {
-      folderTree: tree,
-      onSelectFolder: handleQuickOpenFolder,
-      onSelectNote: handleQuickOpenNote,
-      onSelectRecentNote: handleQuickOpenRecentNote,
-      recentNotes,
-      scope: displayScope,
-      selectedFolderId,
-      selectedNoteId,
-    },
-    openQuickOpen,
-    openNoteTarget,
-    switchWorkspaceScope,
-  };
+  return { openNoteTarget, switchWorkspaceScope };
 }
 
 /** Enough of a note to open its tab; the full note arrives when it is read. */

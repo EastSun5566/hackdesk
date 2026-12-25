@@ -79,7 +79,6 @@ function createHandlers(overrides: Partial<WorkbenchActionHandlers> = {}): Workb
     navigateForward: vi.fn(),
     openKeyboardShortcuts: vi.fn(),
     focusNextRegion: vi.fn(() => true),
-    openQuickOpen: vi.fn(),
     openNewWindow: vi.fn(),
     openSelectedWebEditor: vi.fn(),
     showNoteVersions: vi.fn(),
@@ -187,17 +186,6 @@ describe('useWorkbenchActions', () => {
     result.current.runAction('find-in-note');
 
     expect(handlers.findInNote).toHaveBeenCalledOnce();
-  });
-
-  it('routes Quick Open separately from the command palette plugin', () => {
-    const handlers = createHandlers();
-    const { result } = renderHook(() => useWorkbenchActions(createOptions({ handlers })));
-
-    result.current.runAction('hackdesk.palette.show');
-    result.current.runAction('open-quick-open');
-
-    expect(handlers.runPluginCommand).toHaveBeenCalledExactlyOnceWith('hackdesk.palette.show');
-    expect(handlers.openQuickOpen).toHaveBeenCalledOnce();
   });
 
   it('routes a plugin\'s view to showing it, and its commands to the plugin', () => {

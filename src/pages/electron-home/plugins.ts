@@ -126,6 +126,21 @@ for (const failure of plugins.failures()) {
   console.error(`Built-in plugin ${failure.plugin} failed to load: ${failure.error}`);
 }
 
+let sourcesVersion = 0;
+const listenToSources = (listener: () => void) => {
+  const stops = [documents, folders, notes].map(({ onDidChange }) => onDidChange(() => {
+    sourcesVersion += 1;
+    listener();
+  }));
+  return () => stops.forEach((stop) => stop());
+};
+const listenToNothing = () => () => {};
+
+/** While `active`, draws the component again when the notes, folders or open note plugins see change. */
+export function usePluginSources(active: boolean) {
+  useSyncExternalStore(active ? listenToSources : listenToNothing, () => sourcesVersion);
+}
+
 /** Runs a plugin's command and shows the error when it fails. */
 export function runPluginCommand(commandId: string, args?: unknown) {
   plugins.runCommand(commandId, args).catch((error: unknown) => {

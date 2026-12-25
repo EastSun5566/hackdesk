@@ -543,14 +543,14 @@ describe('Electron settings', () => {
     const safeSettings = await updateStoredSettings({
       shortcuts: {
         'hackdesk.palette.show': 'mod+j',
-        'open-quick-open': 'none',
+        'hackdesk.search.quick-open': 'none',
       },
     });
     const content = await readFile(getSettingsPath(), 'utf8');
 
     expect(safeSettings.shortcuts).toEqual({
       'hackdesk.palette.show': 'mod+j',
-      'open-quick-open': 'none',
+      'hackdesk.search.quick-open': 'none',
     });
     expect(content).toContain('"hackdesk.palette.show": "mod+j"');
     expect(content).not.toContain('hackmdApiToken": "secret-token');
@@ -569,6 +569,9 @@ describe('Electron settings', () => {
 
     await writeFile(path, JSON.stringify({ shortcuts: { 'open-command-palette': 'none' } }));
     expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.palette.show': 'none' });
+
+    await writeFile(path, JSON.stringify({ shortcuts: { 'open-quick-open': 'mod+alt+o' } }));
+    expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.search.quick-open': 'mod+alt+o' });
   });
 
   it('persists and returns the pinned workspace order', async () => {

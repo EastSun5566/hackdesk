@@ -48,7 +48,7 @@ describe('the Plugins page', () => {
   it('says how to get a plugin when there is none, and what comes with HackDesk', async () => {
     await open();
     expect(screen.getByText('No plugins yet')).toBeInTheDocument();
-    expect(screen.getByText('Backlinks, Command Palette, Editor, Export, Local Vault, Markdown, Outline, Slides')).toBeInTheDocument();
+    expect(screen.getByText('Backlinks, Command Palette, Editor, Export, Local Vault, Markdown, Outline, Quick Open, Slides')).toBeInTheDocument();
     await click(button('Open Folder'));
     expect(openFolder).toHaveBeenCalledOnce();
     openFolder.mockRejectedValueOnce(new Error('No file manager.'));

@@ -1,0 +1,21 @@
+{
+  "id": "hackdesk.search",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Quick Open",
+  "description": "Finds a note or a folder and opens it.",
+  "activation": ["startup"],
+  "contributes": {
+    "commands": [
+      {
+        "id": "hackdesk.search.quick-open",
+        "title": "Quick Open",
+        "description": "Search notes and folders.",
+        "keywords": ["notes", "folders", "files", "search", "open"],
+        "category": "navigation",
+        "icon": "search"
+      }
+    ],
+    "keybindings": [{ "command": "hackdesk.search.quick-open", "key": "mod+p" }]
+  }
+}

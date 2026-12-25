@@ -98,7 +98,7 @@ export const ELECTRON_MENU_SCHEMA: ElectronMenuSchemaSection[] = [
     label: 'View',
     items: [
       { type: 'action', actionId: 'hackdesk.palette.show' },
-      { type: 'action', actionId: 'open-quick-open' },
+      { type: 'action', actionId: 'hackdesk.search.quick-open' },
       { type: 'action', actionId: 'toggle-theme' },
       { type: 'action', actionId: 'search-notes' },
       { type: 'action', actionId: 'refresh' },

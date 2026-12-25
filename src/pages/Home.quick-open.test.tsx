@@ -137,6 +137,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'Projects' } });
     fireEvent.click(await within(palette).findByRole('option', { name: /^Projects/ }));
+    await waitFor(() => expect(palette).not.toBeInTheDocument());
 
     await selectCurrentFolderScope();
     // The scope narrows a search; on its own it leaves the tree.
@@ -165,6 +166,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     fireEvent.change(within(palette).getByPlaceholderText('Search notes and folders…'), { target: { value: 'Root' } });
     const folders = await within(palette).findByRole('group', { name: 'Folders' });
     fireEvent.click(within(folders).getByRole('option', { name: /^Root/ }));
+    await waitFor(() => expect(palette).not.toBeInTheDocument());
 
     await selectCurrentFolderScope();
     // The scope narrows a search; on its own it leaves the tree.
@@ -182,13 +184,17 @@ describe('Home quick open, recent notes and workspace switching', () => {
       { ...note, id: 'deck', title: 'Alpha Deck', shortId: 'deck', tags: [], folderPaths: [folder], workspace: 'design', publishType: 'slide' as const, updatedAtMillis: 2000 },
       { ...note, id: 'loose', title: 'Alpha Loose', shortId: 'loose', tags: [], folderPaths: [], workspace: 'design', updatedAtMillis: 1000 },
     ];
-    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'team', label: 'Design Team', teamPath: 'design' }));
+    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'team', label: 'Old Name', teamPath: 'design' }));
     renderHome(createApi({
       providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder, archive] })),
       },
-      hackmd: { ...createApi().hackmd, listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [{ ...team, path: 'design', name: 'Design Team' }] })) },
+      hackmd: {
+        ...createApi().hackmd,
+        listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [{ ...team, path: 'design', name: 'Design Team' }] })),
+        getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { ...document, id: noteId, title: 'Alpha Loose', content: '# Alpha Loose', workspace: 'design' } })),
+      },
     }));
     fireEvent.click(await findNoteRow('Alpha Loose', { timeout: 5_000 }));
     await findRenderedNoteTitle('Alpha Loose');

@@ -49,7 +49,7 @@ describe('getKeyHints', () => {
   });
 
   it('shows custom keys, and leaves out actions with no key or no use here', () => {
-    expect(text(hints('editor', { shortcuts: { 'open-quick-open': 'mod+shift+o' } }))).toContain('⇧⌘O Open note');
+    expect(text(hints('editor', { shortcuts: { 'hackdesk.search.quick-open': 'mod+shift+o' } }))).toContain('⇧⌘O Open note');
     expect(text(hints('editor', { shortcuts: { 'find-in-note': 'none' } }))).not.toContain('⌘F Find');
     // Splitting needs a free pane, and closing needs a tab.
     expect(text(hints('tabs', { actionContext: { ...actionContext, paneCount: 6 } }))).not.toContain('⌘\\ Split right');
