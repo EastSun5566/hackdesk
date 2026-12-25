@@ -19,7 +19,11 @@ export type OpenNoteTarget = (target: ElectronRecentNote, options?: OpenNoteTarg
  */
 export type InPlaceTarget = boolean | { tabId: string };
 
-export type OpenNoteTargetOptions = { inPlace?: InPlaceTarget };
+export type OpenNoteTargetOptions = {
+  inPlace?: InPlaceTarget;
+  /** Also shows it in the sidebar, which then goes to the note's workspace. */
+  reveal?: boolean;
+};
 
 /** What a link in `document` is resolved against; null for a draft, and for a plugin's note, which no other note is found from. */
 export function getNoteLinkSource(document: DocumentSummary | undefined): NoteLinkSource | null {

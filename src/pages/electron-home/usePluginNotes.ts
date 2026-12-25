@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo } from 'react';
 
-import type { PluginDocument, PluginNote } from '@/core/plugin-api';
+import type { PluginApi, PluginDocument, PluginNote, WorkspaceNote } from '@/core/plugin-api';
 import { parseResourceUri } from '@/core/resource-uri';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
-import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
-import type { NoteBacklinksInput, NoteLinkTarget } from '@/lib/note-index';
+import { getRecentNoteIdentity, type ElectronRecentNote } from '@/lib/electron-recent-notes';
+import type { FolderTree } from '@/lib/hackmd-folders';
+import { MAX_NOTE_SEARCH_QUERY_LENGTH, NOTE_MATCH_END, NOTE_MATCH_START, type NoteBacklinksInput, type NoteLinkTarget, type NoteSearchScope } from '@/lib/note-index';
 import type { WorkspaceLists } from '@/core/providers/note-provider';
 
 import { getNoteResourceUri } from './agent-editor-snapshot';
@@ -32,8 +33,8 @@ const toRecent = ({ provider, workspace, id }: NoteIdentity, title: string): Ele
 );
 
 /** Names the notes on the first use, as most windows have no plugin that asks. */
-function listLater(listed: readonly NoteSummary[]) {
-  let made: { byUri: Map<string, NoteSummary>; notes: PluginNote[] } | null = null;
+function listLater(listed: readonly NoteSummary[], tree: FolderTree) {
+  let made: { byUri: Map<string, NoteSummary>; notes: WorkspaceNote[] } | null = null;
   return () => {
     if (made) return made;
     const byUri = new Map<string, NoteSummary>();
@@ -41,19 +42,34 @@ function listLater(listed: readonly NoteSummary[]) {
       const uri = getDocumentUri(note);
       if (uri) byUri.set(uri, note);
     }
+    // What the sidebar puts under Root has no path.
+    const folders = new Map(tree.allNotes.map(({ note, folderPath }) => [note, folderPath.at(-1)?.id ?? tree.unfiled.id]));
     made = {
       byUri,
-      notes: [...byUri].map(([uri, note]) => ({ uri, title: note.title, workspace: nameWorkspace(note) })),
+      notes: [...byUri].map(([uri, note]) => ({
+        uri,
+        title: note.title,
+        workspace: nameWorkspace(note),
+        folder: folders.get(note) ?? null,
+        tags: note.tags,
+        updatedAt: note.updatedAtMillis,
+        keywords: [note.description, note.shortId, note.workspace, note.userPath].filter((text) => !!text) as string[],
+      })),
     };
     return made;
   };
 }
 
 /** Gives plugins the notes of the window's workspace and how they link, as `hd.notes` (RFC 0001, API v1). */
-export function usePluginNotes({ api, listed, vaultLists, workspace, getNoteUri, getTabUri, getTabDocument, readNote, openNoteTarget, selectTab }: {
+export function usePluginNotes({ api, listed, tree, recentNotes, searchScope, vaultLists, workspace, getNoteUri, getTabUri, getTabDocument, readNote, openNoteTarget, selectTab }: {
   api?: HackDeskElectronAPI;
   /** The notes of the workspace on screen. */
   listed: readonly NoteSummary[];
+  /** Its folders. In a workspace of several Local Vault folders, those of the open one. */
+  tree: FolderTree;
+  recentNotes: readonly ElectronRecentNote[];
+  /** What a search for text covers; null when nothing in the workspace can be searched. */
+  searchScope: NoteSearchScope | null;
   /** The Local Vault folders HackDesk has read. */
   vaultLists: readonly Pick<WorkspaceLists, 'workspace' | 'notes'>[];
   workspace: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'>;
@@ -64,7 +80,15 @@ export function usePluginNotes({ api, listed, vaultLists, workspace, getNoteUri,
   openNoteTarget: OpenNoteTarget;
   selectTab: (paneId: string, tabId: string) => void;
 }) {
-  const list = useMemo(() => listLater(listed), [listed]);
+  const list = useMemo(() => listLater(listed, tree), [listed, tree]);
+  const recent = useMemo(() => {
+    // A Local Vault note that is gone has no URI.
+    const byUri = new Map(recentNotes.flatMap((entry) => {
+      const uri = getNoteUri(getRecentNoteIdentity(entry));
+      return uri ? [[uri, entry] as const] : [];
+    }));
+    return { byUri, notes: [...byUri].map(([uri, entry]): PluginNote => ({ uri, title: entry.title, workspace: nameWorkspace(entry) })) };
+  }, [getNoteUri, recentNotes]);
 
   /** Local Vault notes that are gone, or in a folder that isn't open, have no URI and can't be shown. */
   function toPluginNote(target: NoteLinkTarget): PluginNote[] {
@@ -85,10 +109,29 @@ export function usePluginNotes({ api, listed, vaultLists, workspace, getNoteUri,
     return notes.flatMap(toPluginNote);
   }
 
-  async function show(uri: string) {
+  async function search(query: string) {
+    const words = query.trim().slice(0, MAX_NOTE_SEARCH_QUERY_LENGTH);
+    if (!api?.noteIndex || !searchScope || !words) return [];
+    const { byUri, notes } = list();
+    const { matches } = await api.noteIndex.search({ query: words, scope: searchScope });
+    const byId = new Map(notes.map((note) => [byUri.get(note.uri)?.id, note]));
+    // The index may still have a note that is gone, and has files the sidebar hides.
+    return matches.flatMap(({ noteId, snippet }) => {
+      const note = byId.get(noteId);
+      return note ? [{ ...note, snippet: snippet.replaceAll(NOTE_MATCH_START, '').replaceAll(NOTE_MATCH_END, '') }] : [];
+    });
+  }
+
+  const show: PluginApi['notes']['show'] = async (uri, { reveal } = {}) => {
     const note = list().byUri.get(uri);
     if (note) {
-      openNoteTarget({ ...toRecent(note, note.title), shortId: note.shortId, vaultId: getLocalImageContext(note)?.vaultId });
+      openNoteTarget({ ...toRecent(note, note.title), shortId: note.shortId, vaultId: getLocalImageContext(note)?.vaultId }, { reveal });
+      return;
+    }
+    // Its workspace says whether it is still there.
+    const opened = reveal && recent.byUri.get(uri);
+    if (opened) {
+      openNoteTarget(opened, { reveal });
       return;
     }
     // Such as a new note, or one whose file is gone.
@@ -102,13 +145,13 @@ export function usePluginNotes({ api, listed, vaultLists, workspace, getNoteUri,
     // Reading it says whether there is one, and what it is called.
     const { title } = await readNote(uri);
     const ref = parseResourceUri(uri);
-    if (ref?.scheme === 'hackmd') openNoteTarget(toRecent({ provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId }, title));
-    if (ref?.scheme === 'plugin') openNoteTarget(toRecent({ provider: ref.provider, workspace: null, id: ref.noteId }, title));
+    if (ref?.scheme === 'hackmd') openNoteTarget(toRecent({ provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId }, title), { reveal });
+    if (ref?.scheme === 'plugin') openNoteTarget(toRecent({ provider: ref.provider, workspace: null, id: ref.noteId }, title), { reveal });
     const file = ref?.scheme === 'vault' && vaultLists.find((lists) => lists.workspace === ref.vaultId)?.notes.find(({ path }) => path === ref.path);
-    if (file) openNoteTarget({ ...toRecent({ provider: 'vault', workspace: null, id: file.id }, title), vaultId: ref.vaultId });
-  }
+    if (file) openNoteTarget({ ...toRecent({ provider: 'vault', workspace: null, id: file.id }, title), vaultId: ref.vaultId }, { reveal });
+  };
 
   // Every render, so a plugin always reads what the window shows now.
-  useLayoutEffect(() => providePluginNotes({ list: () => list().notes, backlinks, show }));
-  useEffect(() => tellPluginsNotesChanged(), [list]);
+  useLayoutEffect(() => providePluginNotes({ list: () => list().notes, recent: () => recent.notes, backlinks, search, show }));
+  useEffect(() => tellPluginsNotesChanged(), [list, recent]);
 }

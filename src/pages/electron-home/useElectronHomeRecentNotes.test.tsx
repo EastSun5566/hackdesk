@@ -60,6 +60,9 @@ describe('useElectronHomeRecentNotes', () => {
     act(() => result.current.trackRecentNote(note({ id: 'boxed', title: 'Boxed', provider: 'box' })));
     const shown = () => result.current.recentNotes.map((recent) => recent.noteId);
     expect(shown()).toEqual(['boxed']);
+    const { recentNotes } = result.current;
+    rerender({ providers: box });
+    expect(result.current.recentNotes).toBe(recentNotes);
     rerender({ providers: [] });
     expect(shown()).toEqual([]);
     rerender({ providers: box });

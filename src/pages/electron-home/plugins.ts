@@ -2,7 +2,7 @@ import { lazy, useSyncExternalStore } from 'react';
 
 import { toast } from '@/components/ui/toast';
 import type { EditorHost } from '@/core/editor-host';
-import type { PluginApi, PluginNote, SlotComponent, ViewComponent } from '@/core/plugin-api';
+import type { PluginApi, SlotComponent, ViewComponent } from '@/core/plugin-api';
 import type { ProposedApi } from '@/core/plugin-api-proposed';
 import { createPlugins, type PluginFence, type PluginSlot, type PluginViewEntry } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
@@ -41,6 +41,7 @@ function fromWorkspace<T>() {
 }
 
 const documents = fromWorkspace<Omit<PluginApi['documents'], 'onDidChange'>>();
+const folders = fromWorkspace<Omit<PluginApi['folders'], 'onDidChange'>>();
 const notes = fromWorkspace<Omit<PluginApi['notes'], 'onDidChange'>>();
 const workbench = fromWorkspace<{
   pick: PluginApi['ui']['pick'];
@@ -50,11 +51,14 @@ const workbench = fromWorkspace<{
 }>();
 export const providePluginDocuments = documents.provide;
 export const tellPluginsDocumentChanged = documents.tell;
+export const providePluginFolders = folders.provide;
+export const tellPluginsFoldersChanged = folders.tell;
 export const providePluginNotes = notes.provide;
 export const tellPluginsNotesChanged = notes.tell;
 export const providePluginWorkbench = workbench.provide;
 
-const NO_NOTES: readonly PluginNote[] = [];
+/** The same each time, as a component that shows a list needs. */
+const NONE: readonly never[] = [];
 
 /** Shows a message in this window, or with the system's notifications when no window of HackDesk is in front. */
 async function notify(message: string, description?: string) {
@@ -70,10 +74,18 @@ export const plugins = createPlugins({
     open: async (uri) => documents.need().open(uri),
     onDidChange: documents.onDidChange,
   },
+  folders: {
+    list: () => folders.get()?.list() ?? NONE,
+    active: () => folders.get()?.active() ?? null,
+    show: async (folderId) => folders.need().show(folderId),
+    onDidChange: folders.onDidChange,
+  },
   notes: {
-    list: () => notes.get()?.list() ?? NO_NOTES,
+    list: () => notes.get()?.list() ?? NONE,
+    recent: () => notes.get()?.recent() ?? NONE,
     backlinks: async (uri) => notes.need().backlinks(uri),
-    show: async (uri) => notes.need().show(uri),
+    search: async (query) => notes.need().search(query),
+    show: async (uri, options) => notes.need().show(uri, options),
     onDidChange: notes.onDidChange,
   },
   ui: {

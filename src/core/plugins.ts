@@ -295,6 +295,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     return {
       ...services,
       documents: { ...services.documents, onDidChange: listenTo(services.documents.onDidChange) },
+      folders: { ...services.folders, onDidChange: listenTo(services.folders.onDidChange) },
       notes: { ...services.notes, onDidChange: listenTo(services.notes.onDidChange) },
       get proposed() {
         if (!run.source.builtIn) throw new Error('hd.proposed may still change, so only built-in plugins can use it.');

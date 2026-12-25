@@ -368,6 +368,37 @@ describe('hd.ui.pick', () => {
     expect(await second).toBeNull();
   });
 
+  it('goes back with Escape to the list it was opened from, or else closes', async () => {
+    const { store } = renderWorkbench();
+    let picked!: Promise<PickItem | null>;
+    const show = (run: () => void) => act(() => { picked = pickFromList(store, { title: 'Fruit', items: fruit, back: { label: 'Baskets', run } }); });
+    const escape = () => fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Escape' });
+
+    show(() => void pickFromList(store, { title: 'Baskets', items: [] }));
+    expect(screen.getByRole('dialog', { name: 'Fruit' })).toHaveAccessibleDescription('Press Esc for baskets.');
+    expect(screen.getByText('Baskets')).toBeInTheDocument();
+    escape();
+    expect(await picked).toBeNull();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve); }); });
+    expect(screen.getByRole('dialog', { name: 'Baskets' })).toBeInTheDocument();
+
+    show(() => undefined);
+    escape();
+    expect(await picked).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    show(() => { throw new Error('No baskets.'); });
+    picked.catch(() => undefined);
+    escape();
+    await expect(picked).rejects.toThrow('No baskets.');
+  });
+
+  it('marks what matches in the detail only when asked', () => {
+    pickOne({ title: 'Fruit', items: (query) => fruit.slice(0, 1).flatMap((item) => [item, { ...item, id: 'marked', highlightDetail: Boolean(query) }]) });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'red' } });
+    expect(screen.getAllByRole('option').map((option) => option.querySelector('mark')?.textContent)).toEqual([undefined, 'Red']);
+  });
+
   it('fails and closes when the plugin cannot list its items', async () => {
     const { store } = renderWorkbench();
     let picked!: Promise<PickItem | null>;

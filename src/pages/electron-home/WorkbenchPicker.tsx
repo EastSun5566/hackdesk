@@ -1,6 +1,7 @@
 import { Folder, History } from 'lucide-react';
 import { useMemo } from 'react';
 
+import type { PickItem } from '@/core/plugin-api';
 import {
   createQuickOpenFolderSearch,
   createQuickOpenNoteSearch,
@@ -11,12 +12,12 @@ import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { FolderTree as HackmdFolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
 import { NoteIcon } from './note-kind';
-import { PickerDialog, type PickerItem } from './PickerDialog';
+import { PickerDialog } from './PickerDialog';
 import { usePluginContributions } from './plugins';
 import type { PickerState, WorkspaceScope } from './types';
 import { noteWorkspaceLabel } from './workspace-root-labels';
 
-type ItemWithAction = PickerItem & { onPick: () => void };
+type ItemWithAction = PickItem & { onPick: () => void };
 
 const PICKER_TEXT = {
   'quick-open': { title: 'Quick Open', label: 'Search notes and folders', empty: 'No notes or folders found.' },
@@ -92,11 +93,11 @@ export function WorkbenchPicker({
   };
 
   if (state?.mode === 'plugin') {
-    const { id, title, label, empty, items, pick } = state.request;
+    const { id, title, label, empty, items, pick, back } = state.request;
     return (
       <PickerDialog
         {...shared} open pickerKey={`plugin:${id}`}
-        title={title} label={label} empty={empty} items={items(search)} onPick={pick}
+        title={title} label={label} empty={empty} items={items(search)} onPick={pick} back={back}
       />
     );
   }
@@ -152,7 +153,7 @@ export function WorkbenchPicker({
         item.onPick();
         onStateChange(null);
       }}
-      onBack={state?.mode === 'quick-open' && state.openedFrom === 'commands' ? onShowCommands : undefined}
+      back={state?.mode === 'quick-open' && state.openedFrom === 'commands' ? { label: 'Commands', run: onShowCommands } : undefined}
     />
   );
 }

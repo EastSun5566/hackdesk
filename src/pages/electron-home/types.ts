@@ -1,4 +1,4 @@
-import type { PickItem } from '@/core/plugin-api';
+import type { PickItem, PickOptions } from '@/core/plugin-api';
 import type { AppIconId } from '@/lib/app-icons';
 import type { NoteSummary } from '@/lib/electron-api';
 import type {
@@ -34,7 +34,9 @@ export type PickRequest = {
   empty: string;
   items: (query: string) => PickItem[];
   pick: (item: PickItem) => void;
-  /** Whether an item was picked; the list closes, or another takes its place, right after. */
+  /** What Escape does, when that isn't only closing the list. */
+  back?: PickOptions<PickItem>['back'];
+  /** Whether an item was picked, or Escape goes back; the list closes, or another takes its place, right after. */
   picked: boolean;
 };
 

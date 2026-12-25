@@ -318,6 +318,72 @@ test('lets a plugin follow the notes, show one, and reach the user while HackDes
   await expect(page.getByText('Later is now')).toHaveCount(0);
 });
 
+test('lets a plugin search notes, go through folders and recent notes, and show them in the sidebar', async ({ hackdesk }) => {
+  const app = await hackdesk({ vault: { 'A.md': '# A\n', 'Plans/Trip.md': '# Trip\n\nBuy milk first.\n' } });
+  const { page, home } = app;
+  const command = (name: string, title: string) => ({ id: `me.finder.${name}`, title });
+  await writePlugin(home, {
+    'plugin.json': JSON.stringify({
+      id: 'me.finder', version: '0.1.0', api: '1', title: 'Finder', permissions: ['notes.read'],
+      contributes: { commands: [command('milk', 'Find Milk'), command('recent', 'Opened Last'), command('folders', 'Go to Folder')] },
+    }),
+    'ui.tsx': `import { definePlugin } from '@hackdesk/plugin';
+      export default definePlugin((hd) => {
+        hd.commands.handle('me.finder.milk', async () => {
+          // HackDesk reads the text of the notes once it has started.
+          let found = await hd.notes.search('milk');
+          while (!found.length) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            found = await hd.notes.search('milk');
+          }
+          const folder = hd.folders.list().find(({ id }) => id === found[0].folder);
+          hd.ui.notify(found[0].title + ' in ' + folder?.title, { description: found[0].snippet });
+          await hd.notes.show(found[0].uri, { reveal: true });
+        });
+        hd.commands.handle('me.finder.recent', async () => {
+          const picked = await hd.ui.pick({ title: 'Opened Last', items: hd.notes.recent().map(({ uri, title }) => ({ id: uri, title })) });
+          if (picked) await hd.notes.show(picked.id);
+        });
+        hd.commands.handle('me.finder.folders', async () => {
+          const picked = await hd.ui.pick({
+            title: 'Folders',
+            items: hd.folders.list().map(({ id, title }) => ({ id, title, current: id === hd.folders.active() ? 'Selected' : undefined })),
+            back: { label: 'Notes', run: () => void hd.commands.run('me.finder.recent') },
+          });
+          if (picked) await hd.folders.show(picked.id);
+        });
+      });`,
+  }, 'me.finder');
+  const settings = await openPluginsPage(app);
+  await settings.getByRole('switch', { name: 'Finder' }).click();
+  await page.getByRole('button', { name: 'Turn On' }).click();
+  await expect(settings.getByRole('switch', { name: 'Finder' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+
+  const noteA = page.getByRole('treeitem', { name: 'A', exact: true });
+  await noteA.click();
+  await runCommand(page, 'Toggle Sidebar');
+  await expect(noteA).not.toBeInViewport();
+  await runCommand(page, 'Find Milk');
+  await expect(page.getByText('Trip in Plans')).toBeVisible();
+  await expect(page.locator('.cm-content')).toContainText('Buy milk first.');
+  await expect(page.getByRole('treeitem', { name: 'Trip', exact: true })).toBeInViewport();
+
+  await runCommand(page, 'Go to Folder');
+  const folders = page.getByRole('dialog', { name: 'Folders' });
+  await expect(folders.getByRole('option')).toHaveText(['Root', /^Plans.*Selected$/]);
+  await page.keyboard.press('Escape');
+  const recent = page.getByRole('dialog', { name: 'Opened Last' });
+  await expect(recent.getByRole('option')).toHaveText(['Trip', 'A']);
+  await recent.getByRole('option', { name: 'A' }).click();
+  await expect(page.locator('.cm-content')).not.toContainText('Buy milk first.');
+
+  await runCommand(page, 'Go to Folder');
+  await folders.getByRole('option', { name: 'Plans' }).click();
+  await expect(page.getByRole('treeitem', { name: /^Plans/ })).toBeFocused();
+});
+
 test('runs a plugin\'s main.ts apart from the windows, and goes on when it fails', async ({ hackdesk }) => {
   const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
   const command = (name: string, title: string) => ({ id: `me.timer.${name}`, title });

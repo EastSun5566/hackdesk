@@ -18,14 +18,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import type { PickItem } from '@/core/plugin-api';
+import type { PickItem, PickOptions } from '@/core/plugin-api';
 
 import { HighlightedText } from './HighlightedText';
-
-export type PickerItem = PickItem & {
-  /** Marks the part of `detail` that matches the query, too. */
-  highlightDetail?: boolean;
-};
 
 const KEY_HINT_CLASS = 'rounded-sm border border-border-default px-1 leading-4 text-text-subtle';
 
@@ -42,7 +37,7 @@ function KeyHint({ keys, label }: { keys: string; label: string }) {
  * One result row: icon, title, details and an accessory (a shortcut or a check) in columns on a single
  * line, so every kind of result has the same height and the list never jumps as results change.
  */
-function PickerRow({ item, query, onSelect }: { item: PickerItem; query: string; onSelect: () => void }) {
+function PickerRow({ item, query, onSelect }: { item: PickItem; query: string; onSelect: () => void }) {
   const { id, title, detail, icon, shortcut, current, disabled, highlight, highlightDetail } = item;
   return (
     <CommandItem variant="row" value={id} disabled={disabled} onSelect={onSelect}>
@@ -67,7 +62,7 @@ function PickerRow({ item, query, onSelect }: { item: PickerItem; query: string;
 }
 
 /** Items that follow each other in the same group, under its heading. */
-function groupItems<Item extends PickerItem>(items: Item[]) {
+function groupItems<Item extends PickItem>(items: Item[]) {
   const groups: { heading?: string; items: Item[] }[] = [];
   for (const item of items) {
     const last = groups.at(-1);
@@ -87,13 +82,13 @@ type PickerContentProps = {
   /** Shown when nothing matches. */
   empty: string;
   search: string;
-  items: PickerItem[];
+  items: PickItem[];
   /** Selected at first instead of the top item. */
   initialItemId?: string;
   onSearchChange: (search: string) => void;
-  onPick: (item: PickerItem) => void;
-  /** When given, Escape goes back to the commands instead of closing. */
-  onBack?: () => void;
+  onPick: (item: PickItem) => void;
+  /** What Escape does instead of closing. */
+  back?: PickOptions<PickItem>['back'];
 };
 
 /** What the dialog shows. While it closes, that is what it last showed. */
@@ -107,7 +102,7 @@ const PickerContent = memo(function PickerContent({
   initialItemId,
   onSearchChange,
   onPick,
-  onBack,
+  back,
 }: PickerContentProps) {
   const query = search.trim();
 
@@ -115,7 +110,7 @@ const PickerContent = memo(function PickerContent({
     <DialogContent placement="top" layout="flush" motion="quick" className="max-w-xl overflow-hidden" showCloseButton={false}>
       <DialogHeader className="sr-only">
         <DialogTitle>{title}</DialogTitle>
-        {onBack ? <DialogDescription>Press Esc for commands.</DialogDescription> : null}
+        {back ? <DialogDescription>Press Esc for {back.label.toLowerCase()}.</DialogDescription> : null}
       </DialogHeader>
       <Command variant="palette" loop key={pickerKey} label={label} shouldFilter={false} defaultValue={initialItemId}>
         <CommandInput
@@ -143,7 +138,7 @@ const PickerContent = memo(function PickerContent({
         <div aria-hidden="true" className="flex h-8 shrink-0 items-center gap-4 border-t border-border-subtle px-4 text-2xs text-text-subtle">
           <KeyHint keys="↑↓" label="Navigate" />
           <KeyHint keys="↵" label="Select" />
-          <span className="ml-auto"><KeyHint keys="esc" label={onBack ? 'Commands' : 'Close'} /></span>
+          <span className="ml-auto"><KeyHint keys="esc" label={back?.label ?? 'Close'} /></span>
         </div>
       </Command>
     </DialogContent>
@@ -151,14 +146,14 @@ const PickerContent = memo(function PickerContent({
 }, (_, next) => !next.open);
 
 /** A searchable list to pick from. The caller finds the items; this shows them and says which was picked. */
-export function PickerDialog<Item extends PickerItem>({ onClose, onClosed, onPick, ...content }: Omit<PickerContentProps, 'items' | 'onPick'> & {
+export function PickerDialog<Item extends PickItem>({ onClose, onClosed, onPick, ...content }: Omit<PickerContentProps, 'items' | 'onPick'> & {
   items: Item[];
   onPick: (item: Item) => void;
   onClose: () => void;
   /** Runs once the dialog is gone and what is behind it can take the focus. */
   onClosed: () => void;
 }) {
-  const { open, onBack } = content;
+  const { open, back } = content;
 
   return (
     <Dialog
@@ -168,9 +163,9 @@ export function PickerDialog<Item extends PickerItem>({ onClose, onClosed, onPic
       }}
       onOpenChange={(isOpen, details) => {
         if (isOpen) return;
-        if (details.reason === 'escape-key' && onBack) {
+        if (details.reason === 'escape-key' && back) {
           details.cancel();
-          onBack();
+          back.run();
           return;
         }
         onClose();
