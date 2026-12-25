@@ -22,10 +22,11 @@ import { preferSecretService, allowSystemKeyringInE2E } from './linux-password-s
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
+import { findNativeHelper } from './native-helper';
 import { getHackDeskRootPath } from './paths';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
+import { readTerminalPath } from '../../../src/lib/terminal-path';
 import type { NoteOpener } from '../../../src/core/documents/open-notes';
-import { readTerminalPath } from './ai/executable-locator';
 import { createHackmd } from './hackmd/hackmd';
 import { startBuiltInPlugins } from './plugins/built-in-plugins';
 import { createPluginHost } from './plugins/plugin-host';
@@ -128,6 +129,13 @@ app.on('browser-window-created', (_event, window) => {
 
 const hackmd = createHackmd({ readToken: readHackmdApiToken });
 const builtInPlugins = startBuiltInPlugins({
+  app: {
+    version: app.getVersion(),
+    isPackaged: app.isPackaged,
+    dataFolder: getHackDeskRootPath(),
+    findHelper: name => findNativeHelper(app, name),
+  },
+  readAiSettings: async () => (await readStoredSettings()).ai,
   hackmd: hackmd.api,
   listFolders: async () => {
     const settings = await readStoredSettings();

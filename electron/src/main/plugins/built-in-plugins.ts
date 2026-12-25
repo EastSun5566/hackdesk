@@ -1,13 +1,20 @@
 import { BUILT_IN_MANIFESTS } from '../../../../src/core/built-in-manifests';
 import type { NoteProvider, WorkspaceChange, WorkspaceLists } from '../../../../src/core/providers/note-provider';
-import type { BuiltInMainApi, CommandRun, ProposedMainApi, WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
+import type { AiSettings, BuiltInMainApi, CommandRun, ProposedMainApi, WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
+import startAi from '../../../../plugins/hackdesk.ai/main';
 import startHackmd from '../../../../plugins/hackdesk.hackmd/main';
 import startVault from '../../../../plugins/hackdesk.vault/main';
 
 /** The built-in plugins with a `main.ts`. */
-const PLUGINS = [{ id: 'hackdesk.hackmd', activate: startHackmd }, { id: 'hackdesk.vault', activate: startVault }];
+const PLUGINS = [
+  { id: 'hackdesk.ai', activate: startAi },
+  { id: 'hackdesk.hackmd', activate: startHackmd },
+  { id: 'hackdesk.vault', activate: startVault },
+];
 
 type BuiltInPluginsOptions = {
+  app: ProposedMainApi['app'];
+  readAiSettings: () => Promise<AiSettings>;
   hackmd: ProposedMainApi['hackmd'];
   listFolders: ProposedMainApi['folders']['list'];
   files: ProposedMainApi['files'];
@@ -15,11 +22,12 @@ type BuiltInPluginsOptions = {
 };
 
 /** Runs the `main.ts` of built-in plugins here, in HackDesk's own process. */
-export function startBuiltInPlugins({ hackmd, listFolders, files, log }: BuiltInPluginsOptions) {
+export function startBuiltInPlugins({ app, readAiSettings, hackmd, listFolders, files, log }: BuiltInPluginsOptions) {
   const providers = new Map<string, WorkspaceProvider>();
   const notes = new Map<string, NoteProvider>();
   const listeners = new Set<(scheme: string, lists: WorkspaceLists) => void>();
   const notesListeners = new Set<(scheme: string, change: WorkspaceChange) => void>();
+  const aiSettingsListeners = new Set<(settings: AiSettings) => void>();
   const handlers = new Map<string, Parameters<ProposedMainApi['commands']['handle']>[1]>();
   const stopCallbacks: Parameters<BuiltInMainApi['onStop']>[0][] = [];
 
@@ -28,6 +36,9 @@ export function startBuiltInPlugins({ hackmd, listFolders, files, log }: BuiltIn
     const requireDeclared = (scheme: string) => {
       if (declaredProviders.some((declared) => declared.scheme === scheme)) return;
       throw new Error(`${scheme} is not a provider in ${id}'s plugin.json.`);
+    };
+    const requirePlugin = (owner: string, name: string) => {
+      if (id !== owner) throw new Error(`${id} can't use hd.proposed.${name}.`);
     };
     activate({
       onStop: (callback) => { stopCallbacks.push(callback); },
@@ -38,8 +49,13 @@ export function startBuiltInPlugins({ hackmd, listFolders, files, log }: BuiltIn
             handlers.set(commandId, handler);
           },
         },
+        app,
+        get aiSettings() {
+          requirePlugin('hackdesk.ai', 'aiSettings');
+          return { get: readAiSettings, onDidChange: (listener: (settings: AiSettings) => void) => { aiSettingsListeners.add(listener); } };
+        },
         get hackmd() {
-          if (id !== 'hackdesk.hackmd') throw new Error(`${id} can't use hd.proposed.hackmd.`);
+          requirePlugin('hackdesk.hackmd', 'hackmd');
           return hackmd;
         },
         files,
@@ -73,14 +89,10 @@ export function startBuiltInPlugins({ hackmd, listFolders, files, log }: BuiltIn
     /** Runs a command. Null when none of these plugins handles it. */
     runCommand: async (commandId: string, args: unknown, run: CommandRun = { signal: new AbortController().signal, progress: () => {} }) => {
       const handler = handlers.get(commandId);
-      if (!handler) return null;
-      try {
-        return { handled: true, value: await handler(args, run) };
-      } catch (error) {
-        if (!run.signal.aborted) log(`${commandId} failed`, error);
-        throw error;
-      }
+      return handler ? { handled: true, value: await handler(args, run) } : null;
     },
+    /** Tells what the AI settings are now. */
+    receiveAiSettings: (settings: AiSettings) => { for (const listener of aiSettingsListeners) listener(settings); },
     stop: () => { for (const callback of stopCallbacks) void callback(); },
   };
 }

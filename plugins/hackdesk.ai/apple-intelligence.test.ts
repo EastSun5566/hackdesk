@@ -57,10 +57,7 @@ describe('Apple Intelligence', () => {
 
   it('ignores the stand-in in a packaged app', () => {
     vi.stubEnv('HACKDESK_FOUNDATION_MODELS_HELPER', '/tmp/stand-in');
-    expect(locateAppleIntelligence({ isPackaged: false, getAppPath: () => '/app' })).toEqual({ path: '/tmp/stand-in' });
-    // Vitest has no `resourcesPath`; where the helper could exist it is looked for there.
-    Object.assign(process, { resourcesPath: '/nonexistent' });
-    expect(locateAppleIntelligence({ isPackaged: true, getAppPath: () => '/app' }).path).toBeNull();
-    Reflect.deleteProperty(process, 'resourcesPath');
+    expect(locateAppleIntelligence({ isPackaged: false, findHelper: () => null })).toEqual({ path: '/tmp/stand-in' });
+    expect(locateAppleIntelligence({ isPackaged: true, findHelper: () => null }).path).toBeNull();
   });
 });

@@ -4,6 +4,8 @@ import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, canAskNotes, ge
 import { getHackDeskAPI } from '@/lib/electron-api';
 import type { NotePassage, NoteSearchScope } from '@/lib/note-index';
 
+import { buildNotesPrompt, NOTES_INSTRUCTIONS } from '../../../plugins/hackdesk.ai/prompts';
+import { askAi } from './ai-plugin';
 import { useAiProviders } from './useAiProviders';
 
 export type AskNotesTurn = {
@@ -32,7 +34,7 @@ export function useAskNotes(scope: NoteSearchScope | null) {
   useLayoutEffect(() => {
     turnsRef.current = turns;
   }, [turns]);
-  const activeRef = useRef<string | null>(null);
+  const activeRef = useRef<{ requestId: string; controller: AbortController } | null>(null);
 
   const update = useCallback((requestId: string, patch: Partial<AskNotesTurn> | ((turn: AskNotesTurn) => Partial<AskNotesTurn>)) => {
     setTurns(current => current.map(turn => (turn.requestId === requestId
@@ -41,12 +43,12 @@ export function useAskNotes(scope: NoteSearchScope | null) {
   }, []);
 
   const stop = useCallback(() => {
-    const requestId = activeRef.current;
+    const active = activeRef.current;
     activeRef.current = null;
-    if (!requestId) return;
-    void api?.ai?.cancelTurn(requestId).catch(() => undefined);
-    update(requestId, turn => (turn.phase === 'searching' || turn.phase === 'answering' ? { phase: 'stopped' } : {}));
-  }, [api, update]);
+    if (!active) return;
+    active.controller.abort();
+    update(active.requestId, turn => (turn.phase === 'searching' || turn.phase === 'answering' ? { phase: 'stopped' } : {}));
+  }, [update]);
 
   const reset = useCallback(() => {
     stop();
@@ -58,12 +60,12 @@ export function useAskNotes(scope: NoteSearchScope | null) {
 
   const ask = useCallback(async (question: string) => {
     const findPassages = api?.noteIndex?.findPassages;
-    const askNotes = api?.ai?.askNotes;
-    if (!question.trim() || !scope || !findPassages || !askNotes || !providerId) return;
+    if (!question.trim() || !scope || !findPassages || !providerId) return;
     stop();
     const requestId = crypto.randomUUID();
-    activeRef.current = requestId;
-    const isCurrent = () => activeRef.current === requestId;
+    const controller = new AbortController();
+    activeRef.current = { requestId, controller };
+    const isCurrent = () => activeRef.current?.requestId === requestId;
     const history = turnsRef.current.filter(turn => turn.phase === 'done').slice(-MAX_ASK_NOTES_HISTORY)
       .map(turn => ({ question: turn.question, answer: turn.answer.slice(0, MAX_ASK_NOTES_SOURCE_CHARACTERS) }));
     setTurns(current => [...current, { requestId, question: question.trim(), phase: 'searching', sources: [], answer: '', searched: 0 }]);
@@ -77,14 +79,19 @@ export function useAskNotes(scope: NoteSearchScope | null) {
         return;
       }
       update(requestId, { phase: 'answering', sources: passages, searched: indexedCount });
-      const answer = await askNotes({
-        requestId,
-        providerId,
-        question: question.trim(),
-        sources: passages.map(passage => ({ title: passage.note.title, text: passage.text })),
-        history,
-      }, (text) => {
-        if (isCurrent()) update(requestId, turn => ({ answer: turn.answer + text }));
+      const answer = await askAi({
+        provider: providerId,
+        instructions: NOTES_INSTRUCTIONS,
+        prompt: buildNotesPrompt({
+          question,
+          sources: passages.map(passage => ({ title: passage.note.title, text: passage.text })),
+          history,
+        }),
+      }, {
+        signal: controller.signal,
+        onProgress: (text) => {
+          if (isCurrent()) update(requestId, turn => ({ answer: turn.answer + text }));
+        },
       });
       if (!isCurrent()) return;
       activeRef.current = null;
@@ -113,7 +120,7 @@ export function useAskNotes(scope: NoteSearchScope | null) {
     busy: turns.some(turn => turn.phase === 'searching' || turn.phase === 'answering'),
     /** The only providers turned on cannot take a question's passages. */
     needsAnotherProvider: onlyUnusable,
-    available: Boolean(scope && providers.length && api?.noteIndex?.findPassages && api.ai?.askNotes),
+    available: Boolean(scope && providers.length && api?.noteIndex?.findPassages),
   };
 }
 

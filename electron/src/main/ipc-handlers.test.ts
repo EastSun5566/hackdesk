@@ -29,15 +29,6 @@ const settingsMock = vi.hoisted(() => ({
   getSafeSettings: vi.fn(),
   readStoredSettings: vi.fn(),
 }));
-const aiServiceMock = vi.hoisted(() => ({
-  listProviders: vi.fn(async () => []),
-  refresh: vi.fn(),
-  runTurn: vi.fn(),
-  askNotes: vi.fn(async (_input: unknown, _signal: AbortSignal, _onDelta: (text: string) => void) => 'answer'),
-  prewarm: vi.fn(async () => undefined),
-  applySettings: vi.fn(),
-  dispose: vi.fn(),
-}));
 const hackmdMock = vi.hoisted(() => ({
   clearCache: vi.fn(),
   setDurableFallback: vi.fn(),
@@ -107,7 +98,6 @@ vi.mock('electron', () => ({
 }));
 
 vi.mock('./settings', () => settingsMock);
-vi.mock('./ai/ai-service', () => ({ createAiService: vi.fn(() => aiServiceMock) }));
 const engineDictationMock = vi.hoisted(() => ({ start: vi.fn(), receiveAudio: vi.fn(), stop: vi.fn(), dispose: vi.fn() }));
 vi.mock('./dictation/engine-dictation-service', () => ({
   // As on Windows and Linux, wherever this test runs.
@@ -204,6 +194,7 @@ import { registerIpcHandlers } from './ipc-handlers';
 import { createHackmdProvider, type HackmdNotes } from '../../../plugins/hackdesk.hackmd/provider';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import type { BuiltInPlugins } from './plugins/built-in-plugins';
+import { defaultSettings } from '../../../src/lib/settings';
 import type { PluginHost } from './plugins/plugin-host';
 import type { UserPluginsService } from './plugins/user-plugins';
 
@@ -266,12 +257,13 @@ const vault = {
   revealFolder: vi.fn<WorkspaceProvider['revealFolder']>(async () => undefined),
 };
 const onDidChange = vi.fn<BuiltInPlugins['onDidChange']>();
+const receiveAiSettings = vi.fn<BuiltInPlugins['receiveAiSettings']>();
 const onDidChangeNotes = vi.fn<BuiltInPlugins['onDidChangeNotes']>();
 const notes = new Map([['hackmd', createHackmdProvider(hackmdMock.notes, (change) => onDidChangeNotes.mock.lastCall![0]('hackmd', change))]]);
 
 const register = (options: Partial<Parameters<typeof registerIpcHandlers>[1]> = {}) => registerIpcHandlers(windowManager, {
   hackmd: hackmdMock,
-  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null },
+  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null, receiveAiSettings },
   ...options,
 });
 
@@ -288,33 +280,6 @@ describe('registerIpcHandlers', () => {
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.settingsGet);
     expect(() => handler?.({})).toThrow('Blocked untrusted IPC sender');
     expect(settingsMock.getSafeSettings).not.toHaveBeenCalled();
-  });
-
-  it('streams AI turn deltas to the requesting window and cancels only its own turn', async () => {
-    const registration = register();
-    const run = ipcHandlers.get(ELECTRON_CHANNELS.aiRunTurn)!;
-    const cancel = ipcHandlers.get(ELECTRON_CHANNELS.aiCancelTurn)!;
-    const send = vi.fn();
-    const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send });
-    const other = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() });
-    const requestId = '6c4a1a39-5d9b-4c4f-9a43-5f1c2b0d9e11';
-    const input = { requestId, providerId: 'claude', action: 'summarize', text: 'Note' };
-    expect(() => run({ sender }, { ...input, providerId: 'unknown' })).toThrow(/Invalid/);
-    expect(() => run({ sender }, { ...input, command: '/bin/sh' })).toThrow(/Invalid/);
-    let signal!: AbortSignal;
-    aiServiceMock.runTurn.mockImplementationOnce((_input, input: AbortSignal, onDelta: (text: string) => void) => {
-      signal = input;
-      onDelta('Sum');
-      return new Promise((_resolve, reject) => input.addEventListener('abort', () => reject(input.reason), { once: true }));
-    });
-    const pending = expect(run({ sender }, input)).rejects.toMatchObject({ name: 'AbortError' });
-    expect(send).toHaveBeenCalledWith(ELECTRON_CHANNELS.aiTurnDelta, { requestId, text: 'Sum' });
-    cancel({ sender: other }, requestId);
-    expect(signal.aborted).toBe(false);
-    cancel({ sender }, requestId);
-    await pending;
-    registration.dispose();
-    expect(aiServiceMock.dispose).toHaveBeenCalledOnce();
   });
 
   it('gives a window what the command it ran reports, and lets only that window cancel it', async () => {
@@ -356,32 +321,12 @@ describe('registerIpcHandlers', () => {
     await quit;
   });
 
-  it('validates questions about notes and streams their answers to the asking window', async () => {
+  it('validates questions about notes', async () => {
     register();
     const scope = { type: 'local', vaultId: 'vault-1' };
     await ipcHandlers.get(ELECTRON_CHANNELS.noteIndexFindPassages)?.({}, { question: ' 結論是什麼？ ', scope });
     expect(noteIndexMock.findPassages).toHaveBeenCalledWith({ question: '結論是什麼？', scope });
     expect(() => ipcHandlers.get(ELECTRON_CHANNELS.noteIndexFindPassages)?.({}, { question: '  ', scope })).toThrow(/Invalid/);
-
-    const ask = ipcHandlers.get(ELECTRON_CHANNELS.aiAskNotes)!;
-    const send = vi.fn();
-    const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false, send });
-    const input = {
-      requestId: '6c4a1a39-5d9b-4c4f-9a43-5f1c2b0d9e11',
-      providerId: 'claude',
-      question: 'What did we decide?',
-      sources: [{ title: 'Weekly', text: 'We ship offline reading.' }],
-      history: [],
-    };
-    aiServiceMock.askNotes.mockImplementationOnce(async (_input, _signal, onDelta: (text: string) => void) => {
-      onDelta('Offline [1]');
-      return 'Offline [1]';
-    });
-    await expect(ask({ sender }, input)).resolves.toBe('Offline [1]');
-    expect(send).toHaveBeenCalledWith(ELECTRON_CHANNELS.aiTurnDelta, { requestId: input.requestId, text: 'Offline [1]' });
-    expect(() => ask({ sender }, { ...input, sources: [] })).toThrow(/Invalid/);
-    expect(() => ask({ sender }, { ...input, sources: Array.from({ length: 9 }, () => input.sources[0]) })).toThrow(/Invalid/);
-    expect(() => ask({ sender }, { ...input, history: [{ question: 'a', answer: 'x'.repeat(2_001) }] })).toThrow(/Invalid/);
   });
 
   it('opens the microphone to a window only while it dictates, and takes audio only from there', async () => {
@@ -528,6 +473,14 @@ describe('registerIpcHandlers', () => {
     // Off still runs through the bridge, which clears a credentials file left by an earlier crash.
     expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(false);
     expect(agentBridgeMock.setEnabled).not.toHaveBeenCalledWith(true);
+  });
+
+  it('tells the AI plugin what the AI settings are after each save', async () => {
+    register();
+    const ai = { ...defaultSettings.ai, translateLanguage: 'Japanese' };
+    settingsMock.updateStoredSettings.mockResolvedValueOnce({ ai } as never);
+    await ipcHandlers.get(ELECTRON_CHANNELS.settingsUpdate)!({}, { ai });
+    expect(receiveAiSettings).toHaveBeenCalledExactlyOnceWith(ai);
   });
 
   it('keeps cached HackMD notes across settings saves unless the token changes', async () => {

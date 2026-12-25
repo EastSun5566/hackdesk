@@ -1,8 +1,8 @@
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import type { AcpAgentId } from '../../../../src/lib/ai';
-import { parseJsonObject } from './cli-process';
+import type { AcpAgentId } from './ai';
+import { parseJsonObject } from '@hackdesk/plugin/main/proposed';
 import type { ProviderLaunch } from './provider-types';
 
 export type AcpStart = {

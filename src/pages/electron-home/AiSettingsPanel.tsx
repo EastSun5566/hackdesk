@@ -27,6 +27,7 @@ import { getHackDeskAPI } from '@/lib/electron-api';
 import { defaultAiSettings, type AiCustomCommand, type AiSettings } from '@/lib/settings';
 
 import { AiCommandDialog } from './AiCommandDialog';
+import { checkAiProvider } from './ai-plugin';
 import { createAiCustomCommand, updateAiCustomCommands } from './ai-commands';
 import { AgentAccessSection } from './AgentAccessSection';
 import { SettingsPage, SettingsSection } from './SettingsPrimitives';
@@ -252,19 +253,18 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
   const lastResetSignal = useRef(0);
 
   const refresh = useCallback(async (id: AiProviderId) => {
-    if (!api?.ai) return;
     setStatuses(current => ({ ...current, [id]: { ...(current[id] ?? { id, enabled: false, message: null, version: null, command: null, plan: null, models: [], usage: null, apiKeyInEnvironment: false }), phase: 'checking' } }));
     try {
-      const status = await api.ai.refreshProvider(id);
+      const status = await checkAiProvider(id);
       setStatuses(current => ({ ...current, [id]: status }));
     } catch (refreshError) {
       setError(getAiErrorMessage(refreshError));
     }
-  }, [api]);
+  }, []);
 
   // Checked only once the tab is opened: an enabled provider's check starts its CLI.
   useEffect(() => {
-    if (!active || checkedRef.current || !api?.ai) return;
+    if (!active || checkedRef.current || !api) return;
     checkedRef.current = true;
     void api.settings.get().then(settings => setAiSettings(settings.ai ?? null));
     for (const id of AI_PROVIDER_IDS) void refresh(id);
@@ -354,7 +354,7 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
     })();
   }, [resetSignal]);
 
-  if (!api?.ai) {
+  if (!api) {
     return <p className="text-sm text-text-subtle">AI providers are available in the HackDesk desktop app.</p>;
   }
 

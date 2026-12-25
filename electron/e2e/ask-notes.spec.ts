@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { createFakeCli } from '../src/main/ai/fake-cli-fixtures';
+import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 

@@ -1,4 +1,4 @@
-import type { AiProviderStatus } from '../../../../src/lib/ai';
+import type { AiProviderStatus } from './ai';
 
 export type ProviderLaunch = {
   executable: string;

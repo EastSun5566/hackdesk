@@ -16,7 +16,6 @@ import type {
   LocalVaultVaultIdInput,
   LocalWorkspaceMutation,
 } from './local-vault';
-import type { AiProviderId, AiProviderStatus, AiTurnInput, AskNotesInput } from './ai';
 import type { DictationEvent, DictationInstallInput, DictationStartInput, DictationStatus } from './dictation';
 import type {
   NoteBacklinksInput,
@@ -600,16 +599,6 @@ export type HackDeskElectronAPI = {
     listTeams: (options?: RequestOptions) => Promise<RepositoryValue<TeamSummary[]>>;
   };
   /** Optional for renderer hot reloads against an older preload. */
-  ai?: {
-    listProviders: () => Promise<AiProviderStatus[]>;
-    refreshProvider: (providerId: AiProviderId) => Promise<AiProviderStatus>;
-    /** Resolves with the whole answer; `onDelta` receives it as it streams. */
-    runTurn: (input: AiTurnInput, onDelta: (text: string) => void) => Promise<string>;
-    /** Answers a question from the given note passages; streams like `runTurn`. */
-    askNotes?: (input: AskNotesInput, onDelta: (text: string) => void) => Promise<string>;
-    cancelTurn: (requestId: string) => Promise<void>;
-    prewarm?: (providerId: AiProviderId) => Promise<void>;
-  };
   /** Optional for renderer hot reloads against an older preload. */
   dictation?: {
     status: () => Promise<DictationStatus>;
