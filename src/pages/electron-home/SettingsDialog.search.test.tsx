@@ -254,7 +254,10 @@ describe('SettingsDialog: search, tabs, resets', () => {
 
     window.localStorage.setItem(CODE_THEME_STORAGE_KEY, 'github');
     fireEvent.click(screen.getByRole('tab', { name: /Advanced/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Reset All Settings' }));
+    // Roles are slow to find in the whole dialog.
+    const page = within(document.querySelector<HTMLElement>('[data-settings-tab="advanced"]')!);
+    const resetAll = page.getByRole('button', { name: 'Reset All Settings' });
+    fireEvent.click(resetAll);
 
     const dialog = screen.getByRole('alertdialog', { name: 'Reset All Settings?' });
     expect(dialog).toBeVisible();
@@ -262,14 +265,14 @@ describe('SettingsDialog: search, tabs, resets', () => {
     expect(screen.getByText(/Your notes and vault files stay unchanged/i)).toBeVisible();
     expect(onSave).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => {
-      expect(screen.queryByRole('alertdialog', { name: 'Reset All Settings?' })).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Reset All Settings' })).toHaveFocus();
+      expect(dialog).not.toBeInTheDocument();
+      expect(resetAll).toHaveFocus();
     });
     expect(onSave).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset All Settings' }));
+    fireEvent.click(resetAll);
     const confirmDialog = screen.getByRole('alertdialog', { name: 'Reset All Settings?' });
     const confirmButton = within(confirmDialog).getByRole('button', { name: 'Reset All Settings' });
     fireEvent.click(confirmButton);
