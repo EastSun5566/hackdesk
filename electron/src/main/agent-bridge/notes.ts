@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 
 import { formatWorkspaceId, parseWorkspaceId, type AgentBridgeWorkspaceId } from '../../../../src/lib/agent-bridge';
-import type { LocalDocument } from '../../../../src/lib/local-vault';
+import type { WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
 import { NOTE_MATCH_END, NOTE_MATCH_START, type NoteSearchResponse, type NoteSearchScope } from '../../../../src/lib/note-index';
 import type { AppSettings } from '../../../../src/lib/settings';
 import type { StoredNote } from '../note-index/note-store';
@@ -40,25 +40,24 @@ function readableSnippet(snippet: string) {
   return snippet.split(NOTE_MATCH_START).join('**').split(NOTE_MATCH_END).join('**');
 }
 
-export function createAgentBridgeNotes({ noteIndex, readSettings, readVaultIdentity, readLocalNote }: {
+export function createAgentBridgeNotes({ noteIndex, readSettings, vault }: {
   noteIndex: {
     search(input: { query: string; scope: NoteSearchScope; limit?: number }): NoteSearchResponse;
     getNote(scope: NoteSearchScope, noteId: string): StoredNote | null;
     indexedWorkspaces(): { local: { vaultId: string; noteCount: number }[]; hackmd: { teamPath: string | null; noteCount: number }[] };
   };
   readSettings: () => Promise<Pick<AppSettings, 'localVault'>>;
-  readVaultIdentity: (path: string) => Promise<{ rootPath: string; vaultId: string } | null>;
-  readLocalNote: (noteId: string) => Promise<LocalDocument>;
+  vault: Pick<WorkspaceProvider, 'getWorkspace' | 'read'>;
 }): AgentBridgeNotes {
   /** The folders in Settings that still exist, by the vault id their notes are indexed under. */
   async function configuredVaults() {
     const settings = await readSettings();
     const vaults = new Map<string, { name: string; active: boolean }>();
-    for (const vault of settings.localVault.vaults) {
-      const identity = await readVaultIdentity(vault.path);
-      if (!identity) continue;
-      const active = vault.id === settings.localVault.activeVaultId || vaults.get(identity.vaultId)?.active === true;
-      vaults.set(identity.vaultId, { name: basename(identity.rootPath), active });
+    for (const { id, path } of settings.localVault.vaults) {
+      const vaultId = await vault.getWorkspace(id);
+      if (vaultId === null) continue;
+      const active = id === settings.localVault.activeVaultId || vaults.get(vaultId)?.active === true;
+      vaults.set(vaultId, { name: basename(path), active });
     }
     return vaults;
   }
@@ -73,11 +72,11 @@ export function createAgentBridgeNotes({ noteIndex, readSettings, readVaultIdent
   return {
     async listWorkspaces() {
       const indexed = noteIndex.indexedWorkspaces();
-      const local = [...(await configuredVaults())].map(([vaultId, vault]): AgentBridgeWorkspace => ({
+      const local = [...(await configuredVaults())].map(([vaultId, { name, active }]): AgentBridgeWorkspace => ({
         id: formatWorkspaceId({ type: 'local', vaultId }),
         kind: 'local',
-        name: vault.name,
-        active: vault.active,
+        name,
+        active,
         noteCount: indexed.local.find(entry => entry.vaultId === vaultId)?.noteCount ?? 0,
       }));
       const hackmd = indexed.hackmd.map(({ teamPath, noteCount }): AgentBridgeWorkspace => ({
@@ -110,8 +109,8 @@ export function createAgentBridgeNotes({ noteIndex, readSettings, readVaultIdent
         return { id: noteId, workspace, title: stored.title, content: stored.content, cached: true };
       }
       // A vault note is read from its file, so the agent sees what is on disk now.
-      const document = await readLocalNote(noteId);
-      return { id: noteId, workspace, title: document.title, content: document.content, cached: false };
+      const { title, text } = await vault.read(noteId);
+      return { id: noteId, workspace, title, content: text, cached: false };
     },
   };
 }

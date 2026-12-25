@@ -11,9 +11,10 @@ import type {
 } from '@/lib/electron-api';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { defaultSettings } from '@/lib/settings';
+import type { FakeHackmd } from '@/test/fake-hackmd';
 import { connectUnsavedNotes } from './electron-home/unsaved-notes-connection';
-import { callProvider, type WorkspaceMethod } from '@/core/providers/note-provider';
-import type { VaultNotes } from '@/core/providers/vault-provider';
+import { callProvider, type WorkspaceMethod, type WorkspaceMethodResult } from '@/core/providers/note-provider';
+import type { WorkspaceProvider } from '@/core/plugin-main-api-proposed';
 import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import { Home } from './Home';
 
@@ -288,10 +289,21 @@ export async function selectCurrentFolderScope() {
   fireEvent.click(screen.getByRole('menuitem', { name: 'Current Folder' }));
 }
 
+type ListRequest<Method extends 'listNotes' | 'listFolders'> = (scheme: string, workspace: string | null) => Promise<WorkspaceMethodResult<Method>>;
+
+/** Also what `providers.call` asks HackMD for, and the lists it gives, for a test to answer and to look at. */
+export type TestApi = Omit<HackDeskElectronAPI, 'hackmd' | 'providers'> & {
+  hackmd: HackDeskElectronAPI['hackmd'] & FakeHackmd;
+  providers: HackDeskElectronAPI['providers'] & { listNotes: ListRequest<'listNotes'>; listFolders: ListRequest<'listFolders'> };
+};
+
+/** What `providers.call` was asked for other than to read. */
+export const getChanges = (api: TestApi) => vi.mocked(api.providers.call).mock.calls.filter(([, method]) => !/^(?:list|read)/.test(method));
+
 export type HackDeskElectronAPIOverrides = Partial<Omit<HackDeskElectronAPI, 'settings' | 'hackmd' | 'providers' | 'shell' | 'app' | 'localVault'>> & {
   settings?: Partial<HackDeskElectronAPI['settings']>;
-  hackmd?: Partial<HackDeskElectronAPI['hackmd']>;
-  providers?: Partial<HackDeskElectronAPI['providers']>;
+  hackmd?: Partial<TestApi['hackmd']>;
+  providers?: Partial<TestApi['providers']>;
   shell?: Partial<HackDeskElectronAPI['shell']>;
   app?: Partial<HackDeskElectronAPI['app']>;
   localVault?: Partial<HackDeskElectronAPI['localVault']>;
@@ -318,8 +330,8 @@ export function createSafeSettings(overrides: Partial<ElectronSafeSettings> = {}
 }
 
 /** `vault` answers for the Local Vault's notes. */
-export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: Partial<VaultNotes>): HackDeskElectronAPI {
-  const base: HackDeskElectronAPI = {
+export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: Partial<WorkspaceProvider>): TestApi {
+  const base: TestApi = {
     getRuntimeEnvironment: () => 'electron',
     platform: 'darwin',
     settings: {
@@ -355,7 +367,7 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
       listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
       listHistory: vi.fn(),
       getNoteIfChanged: vi.fn(async () => null),
-      restoreNote: vi.fn(async () => undefined),
+      resolveNote: vi.fn(async () => { throw new Error('No such note.'); }),
       listTrash: vi.fn(async () => []),
       restoreNotes: vi.fn(async () => ({})),
       listNoteComments: vi.fn(async () => ({ comments: [], page: 1, hasNext: false })),
@@ -381,10 +393,15 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
     providers: {
       listNotes: vi.fn(async (_scheme: string, workspace: string | null) => ({ source: 'remote' as const, data: workspace ? [] : [note] })),
       listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-      call: vi.fn(async (scheme: string, method: WorkspaceMethod, ...args: unknown[]) => (
-        scheme === 'vault' ? callProvider(main.providers, { scheme, method, args })
-          : method === 'createFolder' || method === 'updateFolder' ? { id: folder.id } : method === 'moveNote' ? { kind: 'hackmd', document } : undefined
-      )) as unknown as HackDeskElectronAPI['providers']['call'],
+      call: vi.fn(async (scheme: string, method: WorkspaceMethod, ...args: unknown[]) => {
+        if (method === 'listNotes' || method === 'listFolders') return api.providers[method](scheme, args[0] as string | null);
+        if (scheme === 'hackmd') {
+          if (method === 'createFolder' || method === 'updateFolder') return { id: folder.id };
+          if (method === 'moveNote') return { kind: 'hackmd', document };
+          if (method === 'moveFolder' || method === 'deleteFolder' || method === 'deleteNote') return undefined;
+        }
+        return main.providers.has(scheme) ? callProvider(main.providers, { scheme, method, args }) : undefined;
+      }) as unknown as HackDeskElectronAPI['providers']['call'],
     },
     localVault: {
       choose: vi.fn(async () => ({ canceled: true })),
@@ -425,7 +442,7 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
   };
 
   const main = createMainProcess([], () => ({ hackmd: api.hackmd, vault }));
-  const api: HackDeskElectronAPI = {
+  const api: TestApi = {
     ...main.api,
     ...base,
     ...overrides,

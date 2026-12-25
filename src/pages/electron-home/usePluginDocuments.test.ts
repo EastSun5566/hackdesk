@@ -1,6 +1,7 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { NoteIdentity } from '@/core/documents/document-key';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
 import type { WorkspaceLists } from '@/core/providers/note-provider';
 
@@ -26,12 +27,12 @@ const local: OpenNoteTab = { ...active, tabId: 'local', noteId: 'l1', provider: 
 function setup({ activeTab = active, dirty = [], loaded = ['active', 'background', 'local'] }: {
   activeTab?: OpenNoteTab | null; dirty?: string[]; loaded?: string[];
 } = {}) {
-  const getNote = vi.fn(async (id: string, teamPath: string | null) => (id === 'gone'
-    ? { source: 'error' as const, error: 'Note not found.' }
-    : { source: 'remote' as const, data: { title: `Read ${id}`, content: `from HackMD, ${teamPath}` } }));
-  const call = vi.fn(async (_scheme: string, _method: string, { id }: { id: string }) => ({ title: `Read ${id}`, content: 'from disk' }));
+  const call = vi.fn(async (scheme: string, _method: string, { id, workspace }: NoteIdentity) => {
+    if (scheme === 'vault') return { title: `Read ${id}`, content: 'from disk' };
+    return id === 'gone' ? { source: 'error', error: 'Note not found.' } : { source: 'remote', data: { title: `Read ${id}`, content: `from HackMD, ${workspace}` } };
+  });
   const hook = renderHook(({ listed }) => usePluginDocuments({
-    api: { hackmd: { getNote }, providers: { call } } as unknown as HackDeskElectronAPI,
+    api: { providers: { call } } as unknown as HackDeskElectronAPI,
     activeTab,
     tabs: Object.fromEntries([active, background, draft, blank, local].map((tab) => [tab.tabId, tab])),
     findLocalNote: (noteId) => (listed && noteId === 'l1' ? { vaultId: 'v2', relativePath: 'Plans/A b.md' } : null),
@@ -46,7 +47,7 @@ function setup({ activeTab = active, dirty = [], loaded = ['active', 'background
       isTabDirty: (tab) => dirty.includes(tab.tabId),
     },
   }), { initialProps: { listed: true } });
-  return { ...hook, getNote, call, documents: provided.documents! };
+  return { ...hook, call, documents: provided.documents! };
 }
 
 describe('plugin documents', () => {
@@ -64,11 +65,11 @@ describe('plugin documents', () => {
   });
 
   it('opens a note with its unsaved text, from any tab', async () => {
-    const { documents, getNote } = setup({ dirty: ['background'] });
+    const { documents, call } = setup({ dirty: ['background'] });
     await expect(documents.open('hackmd://team/team/note/n2')).resolves.toMatchObject({ text: 'shown in background' });
     await expect(documents.open('hackmd://note/n1')).resolves.toMatchObject({ text: 'shown in active' });
     await expect(documents.open('draft://d1')).resolves.toMatchObject({ text: 'shown in draft' });
-    expect(getNote).not.toHaveBeenCalled();
+    expect(call).not.toHaveBeenCalled();
   });
 
   it('reads a note no tab has unsaved text for, as its tab can be out of date', async () => {

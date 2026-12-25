@@ -4,19 +4,18 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { getDraftKey, type SavedOpenNoteTab } from './note-workspace';
-import { findVaultNote, toDocumentSummary, toVaultLists } from '@/core/providers/vault-lists';
+import type { ListedNote } from '@/core/providers/note-provider';
+import { findVaultNote, toDocumentSummary } from '@/core/providers/vault-lists';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument } from '@/lib/local-vault';
 
 import { useLocalDocumentRecovery } from './useLocalDocumentRecovery';
 
-function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
+function createLocalNote(overrides: Partial<ListedNote> = {}): ListedNote {
   return {
-    content: 'Disk body',
     createdAtMillis: 1,
     id: 'local-note-1',
-    parentPath: 'Projects',
-    relativePath: 'Projects/Note.md',
+    folder: 'local-folder:Projects',
+    path: 'Projects/Note.md',
     revision: 'new',
     title: 'Note',
     updatedAtMillis: 2,
@@ -24,20 +23,13 @@ function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocum
   };
 }
 
-function createLists(document = createLocalDocument()) {
-  return toVaultLists({
-    vaultId: 'vault-1',
-    rootPath: '/tmp/vault',
-    folders: [{
-      createdAtMillis: 1,
-      id: 'local-folder:Projects',
-      name: 'Projects',
-      parentPath: null,
-      relativePath: 'Projects',
-      updatedAtMillis: 1,
-    }],
-    notes: [document],
-  });
+function createLists(note = createLocalNote()) {
+  return {
+    workspace: 'vault-1',
+    folders: [{ id: 'local-folder:Projects', name: 'Projects', parent: null, createdAtMillis: 1, updatedAtMillis: 1 }],
+    notes: [note],
+    skippedFiles: [],
+  };
 }
 
 function createTab(overrides: Partial<SavedOpenNoteTab> = {}): SavedOpenNoteTab {
@@ -72,23 +64,23 @@ function createWrapper() {
 }
 
 function createApi(lists = createLists()) {
-  const copy = createLocalDocument({
+  const copy = createLocalNote({
     id: 'copy-note',
-    relativePath: 'Projects/Note copy.md',
+    path: 'Projects/Note copy.md',
     title: 'Note copy',
   });
   return {
     providers: {
       call: vi.fn(async (_scheme: string, method: string) => (
-        method === 'list' ? lists : { saved: { kind: 'vault', document: toDocumentSummary(copy, lists) } }
+        method === 'list' ? lists : { saved: { kind: 'vault', document: toDocumentSummary(copy, 'Disk body', lists) } }
       )),
     },
   } as unknown as HackDeskElectronAPI;
 }
 
 function createOptions(overrides: Partial<Parameters<typeof useLocalDocumentRecovery>[0]> = {}) {
-  const document = createLocalDocument();
-  const lists = createLists(document);
+  const note = createLocalNote();
+  const lists = createLists(note);
   const tab = createTab();
   const api = createApi(lists);
 
@@ -96,13 +88,13 @@ function createOptions(overrides: Partial<Parameters<typeof useLocalDocumentReco
     api,
     clearDraft: vi.fn(),
     documentQueries: {
-      refetchByIdentity: vi.fn(async () => toDocumentSummary(document, lists)),
+      refetchByIdentity: vi.fn(async () => toDocumentSummary(note, 'Disk body', lists)),
     },
     drafts: {},
     enabled: true,
     getTabsMatching: vi.fn(() => [tab]),
     listsForNote: () => lists,
-    notes: [findVaultNote(lists, document.id)!],
+    notes: [findVaultNote(lists, note.id)!],
     openNote: vi.fn(),
     clearSaveFailure: vi.fn(),
     syncNoteSummary: vi.fn(),
@@ -157,7 +149,7 @@ describe('useLocalDocumentRecovery', () => {
     const { Wrapper } = createWrapper();
     const options = createOptions();
     const { result } = renderHook(() => useLocalDocumentRecovery(options), { wrapper: Wrapper });
-    const document = toDocumentSummary(createLocalDocument(), createLists());
+    const document = toDocumentSummary(createLocalNote(), 'Disk body', createLists());
 
     await act(async () => {
       result.current.reloadFromDisk(document);
@@ -173,7 +165,7 @@ describe('useLocalDocumentRecovery', () => {
     const { Wrapper } = createWrapper();
     const options = createOptions();
     const { result } = renderHook(() => useLocalDocumentRecovery(options), { wrapper: Wrapper });
-    const document = toDocumentSummary(createLocalDocument(), createLists());
+    const document = toDocumentSummary(createLocalNote(), 'Disk body', createLists());
 
     await act(async () => {
       result.current.saveAsCopy(document, {

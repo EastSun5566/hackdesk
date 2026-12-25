@@ -1,9 +1,11 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { NoteIdentity } from '@/core/documents/document-key';
 import type { FolderPathSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import { findTemplatesFolder, listTemplates } from '@/lib/note-templates';
+import { callFakeHackmd, type FakeHackmd } from '@/test/fake-hackmd';
 
 import { TemplatePickerDialog } from './TemplatePickerDialog';
 import { useNoteTemplates } from './useNoteTemplates';
@@ -45,8 +47,9 @@ describe('templates', () => {
 
   it('start a draft with the template text, from HackMD or the vault', async () => {
     const getNote = vi.fn(async () => ({ source: 'cached' as const, data: { content: '# Weekly sync\n\n## Agenda' } }));
-    const call = vi.fn(async () => ({ title: 'Vault', content: '# Vault template' }));
-    const api = { hackmd: { getNote }, providers: { call } } as unknown as HackDeskElectronAPI;
+    const askHackmd = callFakeHackmd({ getNote: getNote as unknown as FakeHackmd['getNote'] });
+    const call = vi.fn(async (scheme: string, method: 'readDocument', note: NoteIdentity) => (scheme === 'hackmd' ? askHackmd(scheme, method, note) : { title: 'Vault', content: '# Vault template' }));
+    const api = { providers: { call } } as unknown as HackDeskElectronAPI;
     const openDraftNote = vi.fn();
     const { result } = renderHook(() => useNoteTemplates({ api, folderTree: tree, openDraftNote, saveAsTemplate: vi.fn() }));
 
@@ -63,7 +66,7 @@ describe('templates', () => {
   });
 
   it('report a template that cannot be read, and keep the picker open', async () => {
-    const api = { hackmd: { getNote: vi.fn(async () => ({ source: 'error' as const, error: 'Offline' })) } } as unknown as HackDeskElectronAPI;
+    const api = { providers: { call: callFakeHackmd({ getNote: async () => ({ source: 'error', error: 'Offline' }) }) } } as unknown as HackDeskElectronAPI;
     const openDraftNote = vi.fn();
     const { result } = renderHook(() => useNoteTemplates({ api, folderTree: tree, openDraftNote, saveAsTemplate: vi.fn() }));
     act(() => result.current.setPickerOpen(true));

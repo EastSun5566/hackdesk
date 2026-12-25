@@ -9,11 +9,11 @@ node scripts/benchmark-local-vault.ts --output=.local/benchmarks/local-vault/aft
 ```
 
 `--ref=HEAD` measures committed source; omitting `--ref` measures the working tree.
-Use a different commit with `--ref` when needed. Run comparisons sequentially with
+Use a different commit with `--ref` when needed, as far back as the one that made
+the Local Vault a plugin; for an older one, check it out and use its own script. Run comparisons sequentially with
 identical dependencies. `--bytes=65536` selects larger synthetic notes.
 
-The harness bundles the production service with an Electron stub, creates its own
-temporary vaults, and removes them afterwards. It does not read personal settings
+The harness bundles `plugins/hackdesk.vault/files.ts`, creates its own temporary vaults, and removes them afterwards. It does not read personal settings
 or notes. Each of the 100-, 1,000-, and 10,000-note cases uses a fresh Node process,
 one warmup and five measured scan/save runs. Note count, content and ID are checked.
 

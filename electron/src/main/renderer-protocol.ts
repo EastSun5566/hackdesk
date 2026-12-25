@@ -3,8 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 
 import { getDevServerRendererUrl, RENDERER_PROTOCOL, resolveRendererFile } from './renderer-url';
+import type { WorkspaceProvider } from '../../../src/core/plugin-main-api-proposed';
 import { LOCAL_IMAGE_HOST, parseLocalImageRequest } from '../../../src/lib/local-image';
-import { readLocalVaultImage } from './local-vault-service';
 import { parsePluginFileUrl } from './plugins/plugin-url';
 
 protocol.registerSchemesAsPrivileged([
@@ -22,7 +22,9 @@ protocol.registerSchemesAsPrivileged([
 
 let protocolRegistered = false;
 
-async function serveLocalImage(request: Request) {
+type ReadImage = WorkspaceProvider['readImage'];
+
+async function serveLocalImage(request: Request, readImage: ReadImage) {
   const headers = {
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
@@ -31,7 +33,8 @@ async function serveLocalImage(request: Request) {
   try {
     const destination = request.headers.get('sec-fetch-dest');
     if (request.method !== 'GET' || (destination && destination !== 'image')) throw new Error('Images only.');
-    const { bytes, mimeType } = await readLocalVaultImage(parseLocalImageRequest(request.url));
+    const { vaultId, noteId, relativePath, src } = parseLocalImageRequest(request.url);
+    const { bytes, mimeType } = await readImage({ workspace: vaultId, id: noteId, path: relativePath, link: src });
     return new Response(bytes, { headers: { ...headers, 'content-type': mimeType } });
   } catch {
     // Do not expose filesystem paths or settings through an image error response.
@@ -57,7 +60,7 @@ async function servePluginFile(path: string) {
 
 type PluginFile = NonNullable<ReturnType<typeof parsePluginFileUrl>>;
 
-export function registerRendererProtocol({ getPluginFile }: { getPluginFile: (file: PluginFile) => string }) {
+export function registerRendererProtocol({ getPluginFile, readImage }: { getPluginFile: (file: PluginFile) => string; readImage: ReadImage }) {
   if (protocolRegistered) {
     return;
   }
@@ -65,7 +68,7 @@ export function registerRendererProtocol({ getPluginFile }: { getPluginFile: (fi
   protocolRegistered = true;
   protocol.handle(RENDERER_PROTOCOL, (request) => {
     try {
-      if (new URL(request.url).hostname === LOCAL_IMAGE_HOST) return serveLocalImage(request);
+      if (new URL(request.url).hostname === LOCAL_IMAGE_HOST) return serveLocalImage(request, readImage);
       const pluginFile = parsePluginFileUrl(request.url);
       if (pluginFile) return servePluginFile(getPluginFile(pluginFile));
       const filePath = resolveRendererFile(request.url);

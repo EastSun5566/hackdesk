@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HackDeskCommandPaletteCommand } from '@/lib/electron-api';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
 import {
+  getChanges,
   useHomeTestLifecycle,
   note,
   document,
@@ -47,7 +48,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: null, id: 'note-1' }, 'folder-1'));
+    await waitFor(() => expect(getChanges(api)).toEqual([['hackmd', 'moveNote', { provider: 'hackmd', workspace: null, id: 'note-1' }, 'folder-1']]));
   });
 
   it('moves a personal note to root from the note context menu', async () => {
@@ -74,7 +75,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: null, id: 'note-1' }, null));
+    await waitFor(() => expect(getChanges(api)).toEqual([['hackmd', 'moveNote', { provider: 'hackmd', workspace: null, id: 'note-1' }, null]]));
   });
 
   it('copies a HackMD link from the note context menu', async () => {
@@ -238,7 +239,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: 'team-workspace', id: 'note-1' }, 'folder-1'));
+    await waitFor(() => expect(getChanges(api)).toEqual([['hackmd', 'moveNote', { provider: 'hackmd', workspace: 'team-workspace', id: 'note-1' }, 'folder-1']]));
   });
 
   it('moves a team note to root from the note context menu', async () => {
@@ -291,7 +292,7 @@ describe('Home note context menu actions', () => {
     fireEvent.click(await screen.findByText('Move to…'));
     fireEvent.click(await screen.findByRole('option', { name: /Root/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveNote', { provider: 'hackmd', workspace: 'team-workspace', id: 'note-1' }, null));
+    await waitFor(() => expect(getChanges(api)).toEqual([['hackmd', 'moveNote', { provider: 'hackmd', workspace: 'team-workspace', id: 'note-1' }, null]]));
   });
 
   it('duplicates a team note through the team create endpoint from the note context menu', async () => {

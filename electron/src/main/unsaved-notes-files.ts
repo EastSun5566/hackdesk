@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import type { KeptNote } from '../../../src/core/documents/unsaved-notes';
 import { unsavedNoteDetailsSchema, unsavedNoteIdSchema } from './ipc-validation';
-import { renameOver } from './rename-over';
+import { renameOver } from '../../../src/lib/rename-over';
 
 /** What is typed is on disk this long after it was typed, at the latest. */
 const WRITE_AFTER_MS = 500;

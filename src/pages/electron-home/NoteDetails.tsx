@@ -58,7 +58,7 @@ function NoteDetailsPanel({
 }: NoteDetailsProps) {
   const uri = getDocumentUri(document);
   const hasComments = Boolean(actions.onRevealComment);
-  const commentsQuery = useNoteComments(document.id, hasComments);
+  const commentsQuery = useNoteComments(document, hasComments);
   const openCommentCount = useMemo(
     () => (commentsQuery.data
       ? groupCommentThreads(commentsQuery.data.pages.flatMap((page) => page.comments)).open.length
@@ -173,7 +173,7 @@ function NoteDetailsPanel({
         {actions.onRevealComment ? (
           <CommentsSection
             id={`${idPrefix}${COMMENTS}`}
-            noteId={document.id}
+            note={document}
             onRevealComment={actions.onRevealComment}
           />
         ) : null}

@@ -3,9 +3,10 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { toDocumentSummary, toVaultLists } from '@/core/providers/vault-lists';
+import type { NoteIdentity } from '@/core/documents/document-key';
+import type { ListedNote } from '@/core/providers/note-provider';
+import { toDocumentSummary } from '@/core/providers/vault-lists';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument } from '@/lib/local-vault';
 
 import type { WorkspaceScope } from './types';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
@@ -56,13 +57,12 @@ function remoteDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
   };
 }
 
-function localDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
+function localNote(overrides: Partial<ListedNote> = {}): ListedNote {
   return {
-    content: '# Source',
     createdAtMillis: 1,
     id: 'local-source',
-    parentPath: 'Projects',
-    relativePath: 'Projects/Source.md',
+    folder: 'local-folder:Projects',
+    path: 'Projects/Source.md',
     revision: 'hash-1',
     title: 'Source',
     updatedAtMillis: 1,
@@ -70,10 +70,10 @@ function localDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
   };
 }
 
-const toLocalNote = (document: LocalDocument) => (
-  toDocumentSummary(document, toVaultLists({ vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] }))
+const toLocalNote = (note: ListedNote) => (
+  toDocumentSummary(note, '# Source', { workspace: 'vault-1', folders: [], notes: [note], skippedFiles: [] })
 );
-const LOCAL_NOTE = toLocalNote(localDocument());
+const LOCAL_NOTE = toLocalNote(localNote());
 const PERSONAL_NOTE = remoteDocument();
 const TEAM_NOTE = remoteDocument({ provider: 'hackmd', workspace: 'team-a', id: 'team-note-1' });
 
@@ -83,28 +83,24 @@ const TEAM_NOTE = remoteDocument({ provider: 'hackmd', workspace: 'team-a', id: 
  */
 function createRecordingApi() {
   const calls: Call[] = [];
-  const createdLocal = toLocalNote(localDocument({ id: 'local-new', title: 'New', relativePath: 'Projects/New.md' }));
+  const createdLocal = toLocalNote(localNote({ id: 'local-new', title: 'New', path: 'Projects/New.md' }));
   const responses: Record<string, (...args: unknown[]) => unknown> = {
-    'hackmd.getNote': (id, teamPath) => ({ source: 'remote', data: remoteDocument({ provider: 'hackmd', workspace: teamPath as string | null, id: id as string }) }),
-    'hackmd.createNote': () => remoteDocument({ id: 'note-new' }),
-    'hackmd.createTeamNote': () => remoteDocument({ provider: 'hackmd', workspace: 'team-a', id: 'note-new' }),
-    'hackmd.updateNote': (id) => remoteDocument({ id: id as string }),
-    'hackmd.updateTeamNote': (teamPath, id) => remoteDocument({ provider: 'hackmd', workspace: teamPath as string, id: id as string }),
-    'providers.call': (scheme, method) => {
+    'providers.call': (scheme, method, where) => {
       const saved = scheme === 'vault' ? { kind: 'vault', document: createdLocal } : { kind: 'hackmd', document: remoteDocument() };
       switch (method) {
         case 'moveNote': return saved;
         case 'create': case 'write': return { saved };
+        case 'readDocument': return { source: 'remote', data: remoteDocument(where as NoteIdentity) };
+        case 'updateDetails': return remoteDocument(where as NoteIdentity);
         case 'read': return { title: 'Source', content: '# On disk', revision: 'hash-2' };
         case 'addImage': return { link: 'attachments/image.png' };
         default: return { id: scheme === 'vault' ? 'local-folder:Templates' : 'folder-new' };
       }
     },
-    'hackmd.uploadNoteImage': () => ({ link: 'https://hackmd.io/_uploads/image.png' }),
   };
   const namespace = (name: string) => new Proxy({}, {
     get: (_target, method) => {
-      // cancelRequest is optional on the bridge; leaving it out keeps uploads on the plain path.
+      // cancelRequest is optional on the bridge; without it nothing gets a request ID.
       if (typeof method !== 'string' || method === 'then' || method === 'cancelRequest') return undefined;
       return async (...args: unknown[]) => {
         calls.push([`${name}.${method}`, ...args]);
@@ -114,7 +110,6 @@ function createRecordingApi() {
   });
   const api = {
     localVault: namespace('localVault'),
-    hackmd: namespace('hackmd'),
     providers: namespace('providers'),
     settings: namespace('settings'),
   } as unknown as HackDeskElectronAPI;
@@ -172,10 +167,10 @@ describe('workspace operations by workspace kind', () => {
       calls: [['providers.call', 'vault', 'create', { workspace: 'vault-1', folder: 'local-folder:Projects' }, { title: 'Plan', content }]],
     });
     expect(await record('personal', create, 'Plan', { selectedParentFolderId: PARENT.remote })).toEqual({
-      calls: [['hackmd.createNote', { title: 'Plan', content, parentFolderId: 'folder-1' }]],
+      calls: [['providers.call', 'hackmd', 'create', { workspace: null, folder: 'folder-1' }, { title: 'Plan', content }]],
     });
     expect(await record('team', create, 'Plan')).toEqual({
-      calls: [['hackmd.createTeamNote', 'team-a', { title: 'Plan', content }]],
+      calls: [['providers.call', 'hackmd', 'create', { workspace: 'team-a', folder: null }, { title: 'Plan', content }]],
     });
   });
 
@@ -194,13 +189,18 @@ describe('workspace operations by workspace kind', () => {
       tags: ['plan'],
       readPermission: 'signed_in',
       writePermission: 'owner',
-      parentFolderId: 'folder-9',
     };
     expect(await record('personal', duplicate, PERSONAL_NOTE)).toEqual({
-      calls: [['hackmd.getNote', 'note-1', null], ['hackmd.createNote', copy]],
+      calls: [
+        ['providers.call', 'hackmd', 'readDocument', { provider: 'hackmd', workspace: null, id: 'note-1' }],
+        ['providers.call', 'hackmd', 'create', { workspace: null, folder: 'folder-9' }, copy],
+      ],
     });
     expect(await record('team', duplicate, TEAM_NOTE)).toEqual({
-      calls: [['hackmd.getNote', 'team-note-1', 'team-a'], ['hackmd.createTeamNote', 'team-a', copy]],
+      calls: [
+        ['providers.call', 'hackmd', 'readDocument', { provider: 'hackmd', workspace: 'team-a', id: 'team-note-1' }],
+        ['providers.call', 'hackmd', 'create', { workspace: 'team-a', folder: 'folder-9' }, copy],
+      ],
     });
   });
 
@@ -220,17 +220,17 @@ describe('workspace operations by workspace kind', () => {
     expect(await record('personal', save, missing)).toEqual({
       calls: [
         ['providers.call', 'hackmd', 'createFolder', null, { name: 'Templates', parent: null }],
-        ['hackmd.createNote', { ...note, parentFolderId: 'folder-new' }],
+        ['providers.call', 'hackmd', 'create', { workspace: null, folder: 'folder-new' }, note],
       ],
     });
     expect(await record('team', save, missing)).toEqual({
       calls: [
         ['providers.call', 'hackmd', 'createFolder', 'team-a', { name: 'Templates', parent: null }],
-        ['hackmd.createTeamNote', 'team-a', { ...note, parentFolderId: 'folder-new' }],
+        ['providers.call', 'hackmd', 'create', { workspace: 'team-a', folder: 'folder-new' }, note],
       ],
     });
     expect(await record('personal', save, { ...missing, templatesFolderId: 'folder-t' })).toEqual({
-      calls: [['hackmd.createNote', { ...note, parentFolderId: 'folder-t' }]],
+      calls: [['providers.call', 'hackmd', 'create', { workspace: null, folder: 'folder-t' }, note]],
     });
   });
 
@@ -242,10 +242,10 @@ describe('workspace operations by workspace kind', () => {
       calls: [['providers.call', 'vault', 'create', { workspace: 'vault-1', folder: 'local-folder:Projects' }, input]],
     });
     expect(await record('personal', importNote, { ...input, parentFolderId: PARENT.remote })).toEqual({
-      calls: [['hackmd.createNote', { ...input, parentFolderId: 'folder-1' }]],
+      calls: [['providers.call', 'hackmd', 'create', { workspace: null, folder: 'folder-1' }, input]],
     });
     expect(await record('team', importNote, input)).toEqual({
-      calls: [['hackmd.createTeamNote', 'team-a', input]],
+      calls: [['providers.call', 'hackmd', 'create', { workspace: 'team-a', folder: null }, input]],
     });
   });
 
@@ -337,11 +337,11 @@ describe('workspace operations by workspace kind', () => {
     expect((await record('personal', update, { note: LOCAL_NOTE, input })).calls.map((call) => call.slice(1, 3)))
       .toEqual([['vault', 'read'], ['vault', 'write']]);
     expect(await record('personal', update, { note: PERSONAL_NOTE, input: { tags: ['a'] } })).toEqual({
-      calls: [['hackmd.updateNote', 'note-1', { tags: ['a'] }]],
+      calls: [['providers.call', 'hackmd', 'updateDetails', { provider: 'hackmd', workspace: null, id: 'note-1' }, { tags: ['a'] }]],
     });
     // An empty title becomes Untitled.
     expect(await record('personal', update, { note: TEAM_NOTE, input: { title: '  ' } })).toEqual({
-      calls: [['hackmd.updateTeamNote', 'team-a', 'team-note-1', { title: 'Untitled' }]],
+      calls: [['providers.call', 'hackmd', 'updateDetails', { provider: 'hackmd', workspace: 'team-a', id: 'team-note-1' }, { title: 'Untitled' }]],
     });
   });
 
@@ -355,10 +355,10 @@ describe('workspace operations by workspace kind', () => {
       calls: [['providers.call', 'vault', 'addImage', { provider: 'vault', workspace: null, id: 'local-source' }, input]],
     });
     expect(await record('team', upload, { note: TEAM_NOTE, input })).toEqual({
-      calls: [['hackmd.uploadNoteImage', 'team-note-1', input]],
+      calls: [['providers.call', 'hackmd', 'addImage', { provider: 'hackmd', workspace: 'team-a', id: 'team-note-1' }, input]],
     });
     expect(await record('personal', upload, { note: PERSONAL_NOTE, input })).toEqual({
-      calls: [['hackmd.uploadNoteImage', 'note-1', input]],
+      calls: [['providers.call', 'hackmd', 'addImage', { provider: 'hackmd', workspace: null, id: 'note-1' }, input]],
     });
   });
 

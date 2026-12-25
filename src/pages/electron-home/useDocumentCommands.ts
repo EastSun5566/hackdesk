@@ -3,7 +3,6 @@ import { writeClipboardText } from '@/lib/clipboard';
 import { toast } from '@/components/ui/toast';
 
 import type {
-  CreateNoteInput,
   DocumentSummary,
   HackDeskElectronAPI,
   NoteSummary,
@@ -20,6 +19,7 @@ import {
 import { noteIdentityMatches, type NoteIdentity } from './note-workspace';
 import { readNote } from './read-note';
 import type { OverlayControls } from './workbench-overlays';
+import type { NewNoteInput } from './workspace-operations';
 
 /** Puts a note's Markdown on the clipboard and says so. */
 export function copyNoteContentText(api: HackDeskElectronAPI | undefined, content: string) {
@@ -39,7 +39,7 @@ export type DocumentCommandOptions = {
   api?: HackDeskElectronAPI;
   documentContent: string;
   duplicateNote: (note: NoteSummary) => void;
-  importMarkdownNote: (input: CreateNoteInput) => void;
+  importMarkdownNote: (input: NewNoteInput) => void;
   selectedDocument?: DocumentSummary;
   selectedNote: NoteIdentity | null;
   selectedParentFolderId?: string;

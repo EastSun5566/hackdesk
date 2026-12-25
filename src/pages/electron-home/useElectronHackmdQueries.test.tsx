@@ -12,14 +12,26 @@ const note = { provider: 'hackmd', workspace: null, id: 'note-1' };
 
 const BOX = [{ scheme: 'box', title: 'Box', features: null }];
 
-function renderQueries(providers: Partial<HackDeskElectronAPI['providers']> = {}, initialScope: WorkspaceScope = { type: 'personal', label: 'My Workspace' }, selectedNote = note) {
-  const getNote = vi.fn(async () => ({ source: 'remote', data: { id: 'note-1', title: 'Alpha', content: '# Alpha' } }));
-  const cancelRequest = vi.fn(async () => undefined);
-  // Every other HackMD read resolves to nothing.
-  const hackmd = new Proxy({ getNote, cancelRequest, onDidChange: () => () => undefined } as Record<string, unknown>, {
-    get: (target, key) => target[key as string] ??= vi.fn(async () => undefined),
-  });
-  const api = { hackmd, providers: { listNotes: async () => ({ source: 'remote', data: [] }), listFolders: async () => ({ source: 'remote', data: [] }), ...providers } } as unknown as HackDeskElectronAPI;
+type ListRequest = (scheme: string, workspace: string | null) => Promise<unknown>;
+type Answers = Partial<Record<'listNotes' | 'listFolders' | 'read', ListRequest>>;
+
+function renderQueries(answers: Answers = {}, initialScope: WorkspaceScope = { type: 'personal', label: 'My Workspace' }, selectedNote = note) {
+  const cancelRequest = vi.fn(async (_requestId: string) => undefined);
+  const methods: Record<string, ListRequest> = {
+    readDocument: async () => ({ source: 'remote', data: { id: 'note-1', title: 'Alpha', content: '# Alpha' } }),
+    listNotes: async () => ({ source: 'remote', data: [] }),
+    listFolders: async () => ({ source: 'remote', data: [] }),
+    ...answers,
+  };
+  const call = (scheme: string, method: string, workspace: string | null) => methods[method](scheme, workspace);
+  /** The request of each list, by its workspace. */
+  const requests = new Map<string, string>();
+  const callWithId = (requestId: string, scheme: string, method: string, workspace: string | null) => {
+    requests.set(`${method} ${workspace}`, requestId);
+    return call(scheme, method, workspace);
+  };
+  const hackmd = { getCurrentUser: async () => undefined, listTeams: async () => [] };
+  const api = { hackmd, providers: { call, callWithId, cancelRequest } } as unknown as HackDeskElectronAPI;
   const settingsQuery = { data: { hasHackmdApiToken: true }, isFetching: false, isLoading: false, refetch: vi.fn() };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -31,7 +43,7 @@ function renderQueries(providers: Partial<HackDeskElectronAPI['providers']> = {}
     scope,
     selectedNote,
   }), { wrapper, initialProps: { scope: initialScope } as { scope: WorkspaceScope; plugins?: typeof BOX } });
-  return { ...hook, cancelRequest, show: (scope: WorkspaceScope, plugins?: typeof BOX) => hook.rerender({ scope, plugins }) };
+  return { ...hook, cancelRequest, requests, show: (scope: WorkspaceScope, plugins?: typeof BOX) => hook.rerender({ scope, plugins }) };
 }
 
 describe('useElectronHackmdQueries', () => {
@@ -49,18 +61,17 @@ describe('useElectronHackmdQueries', () => {
 
   it('reads each list of the workspace on screen once, and stops when it leaves', async () => {
     const folder = { id: 'work', name: 'Work' } as FolderSummary;
-    const listNotes = vi.fn<HackDeskElectronAPI['providers']['listNotes']>(() => new Promise(() => undefined));
-    const listFolders = vi.fn<HackDeskElectronAPI['providers']['listFolders']>(async () => ({ source: 'remote', data: [folder] }));
-    const { result, cancelRequest, show } = renderQueries({ listNotes, listFolders });
+    const listNotes = vi.fn<ListRequest>(() => new Promise(() => undefined));
+    const listFolders = vi.fn<ListRequest>(async () => ({ source: 'remote', data: [folder] }));
+    const { result, cancelRequest, requests, show } = renderQueries({ listNotes, listFolders });
     // The folders don't wait for the notes.
     await waitFor(() => expect(result.current.currentFolders).toEqual([folder]));
-    const options = { requestId: expect.any(String) as string };
-    expect([listNotes.mock.calls, listFolders.mock.calls]).toEqual([[['hackmd', null, options]], [['hackmd', null, options]]]);
+    expect([listNotes.mock.calls, listFolders.mock.calls]).toEqual([[['hackmd', null]], [['hackmd', null]]]);
     expect(cancelRequest).not.toHaveBeenCalled();
 
     show({ type: 'team', label: 'Team A', teamPath: 'team-a' });
-    await waitFor(() => expect(cancelRequest).toHaveBeenCalledExactlyOnceWith(listNotes.mock.calls[0][2]!.requestId));
-    expect([listNotes.mock.calls.slice(1), listFolders.mock.calls.slice(1)]).toEqual([[['hackmd', 'team-a', options]], [['hackmd', 'team-a', options]]]);
+    await waitFor(() => expect(cancelRequest).toHaveBeenCalledExactlyOnceWith(requests.get('listNotes null')));
+    expect([listNotes.mock.calls.slice(1), listFolders.mock.calls.slice(1)]).toEqual([[['hackmd', 'team-a']], [['hackmd', 'team-a']]]);
   });
 
   it('shows the notes of a plugin that is on, and keeps the open one once it is off', async () => {
@@ -68,19 +79,19 @@ describe('useElectronHackmdQueries', () => {
     const boxed = { provider: 'box', workspace: null, id: 'a' };
     const folder = { id: 'Work', name: 'Work' } as FolderSummary;
     const listNotes = vi.fn(async () => ({ source: 'remote' as const, data: [{ ...boxed, title: 'A', folderPaths: [folder], updatedAtMillis: 5 }] as Partial<NoteSummary>[] as NoteSummary[] }));
-    const call = vi.fn(async () => ({ title: 'A', content: 'Text' }));
-    const { result, show } = renderQueries({ listNotes, call: call as never }, scope, boxed);
+    const read = vi.fn(async () => ({ title: 'A', content: 'Text' }));
+    const { result, show } = renderQueries({ listNotes, read }, scope, boxed);
     // Which plugins are on isn't known yet.
-    expect([listNotes.mock.calls, call.mock.calls]).toEqual([[], []]);
+    expect([listNotes.mock.calls, read.mock.calls]).toEqual([[], []]);
     show(scope, BOX);
     await waitFor(() => expect(result.current.currentNotes).toHaveLength(1));
-    expect(listNotes.mock.calls[0]).toEqual(['box', null, { requestId: expect.any(String) as string }]);
+    expect(listNotes.mock.calls[0]).toEqual(['box', null]);
     // Its folder and date are only in the list.
     const shown: Partial<DocumentSummary> = { content: 'Text', folderPaths: [folder], updatedAtMillis: 5 };
     await waitFor(() => expect(result.current.document).toMatchObject(shown));
     show(scope, []);
     expect(result.current.document).toMatchObject(shown);
-    expect(call).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
   });
 
   it('asks HackMD for nothing while a local folder is on screen', async () => {

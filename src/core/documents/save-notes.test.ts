@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary } from '@/lib/electron-api';
-import type { LocalVaultDocumentMutationResult } from '@/lib/local-vault';
 
+import type { WorkspaceProvider } from '../plugin-main-api-proposed';
 import { createHackmdProvider, type HackmdNotes } from '../providers/hackmd-provider';
 import type { NoteProvider } from '../providers/note-provider';
 import { createPluginProvider } from '../providers/plugin-provider';
-import { createVaultProvider, type VaultNotes } from '../providers/vault-provider';
+import { createVaultProvider } from '../providers/vault-provider';
 import { createNoteSaver, type SaveEvents, type SaveRequest } from './save-notes';
 import { createUnsavedNotes, type SavedText, type UnsavedNoteDetails } from './unsaved-notes';
 
@@ -18,9 +18,11 @@ const BASE = { title: 'Note', baseTitle: 'Note', baseContent: 'Base' };
 const revision = 'hash';
 
 const inHackmd = (content: string, more: Partial<DocumentSummary> = {}) => ({ id: '1', provider: 'hackmd', workspace: null, title: 'Note', content, ...more }) as DocumentSummary;
-const inVault = (content: string, more: object = {}) => ({
-  document: { id: 'local-1', title: 'Note', content, relativePath: 'Note.md', revision: 'next', ...more }, snapshot: { vaultId: 'v', notes: [], folders: [] },
-}) as unknown as LocalVaultDocumentMutationResult;
+const inVault = (text: string, more: { id?: string; title?: string } = {}) => ({
+  note: { id: 'local-1', title: 'Note', path: 'Note.md', folder: null, createdAtMillis: 1, updatedAtMillis: 1, revision: 'next', ...more },
+  text,
+  lists: { workspace: 'v', notes: [], folders: [], skippedFiles: [] },
+});
 
 /** The notes with unsaved text, and the places they are saved to. HackMD has one note, with `latest`. */
 function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetails }[], latest = 'Base', events?: SaveEvents) {
@@ -30,16 +32,16 @@ function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetail
     hackmd: {
       read: vi.fn<HackmdNotes['read']>(async () => ({ source: 'remote', data: inHackmd(latest) })),
       readIfChanged: vi.fn<HackmdNotes['readIfChanged']>(async () => null),
-      write: vi.fn<HackmdNotes['write']>(async (_note, { title, content }) => {
+      update: vi.fn<HackmdNotes['update']>(async (_note, { title, content = '' }) => {
         latest = content;
         return inHackmd(content, { title });
       }),
-      create: vi.fn<HackmdNotes['create']>(async (teamPath, { title, content }) => inHackmd(content, { id: 'made', workspace: teamPath, title })),
+      create: vi.fn<HackmdNotes['create']>(async (teamPath, { title, content = '' }) => inHackmd(content, { id: 'made', workspace: teamPath, title })),
     },
     vault: {
-      locate: vi.fn<VaultNotes['locate']>(async (noteId) => (noteId === 'local-1' ? { vaultId: 'v', relativePath: 'Plans/A b.md' } : null)),
-      write: vi.fn<VaultNotes['write']>(async ({ content }) => inVault(content)),
-      create: vi.fn<VaultNotes['create']>(async ({ title, content }) => inVault(content, { id: 'made', title })),
+      locate: vi.fn<WorkspaceProvider['locate']>(async (id) => (id === 'local-1' ? { workspace: 'v', path: 'Plans/A b.md' } : null)),
+      write: vi.fn<WorkspaceProvider['write']>(async (_id, { text }) => inVault(text)),
+      create: vi.fn<WorkspaceProvider['create']>(async (_workspace, { title, text }) => inVault(text, { id: 'made', title })),
     },
   };
   const saved = vi.fn((_id: string | null, _saved: SavedText) => undefined);
@@ -47,7 +49,7 @@ function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetail
     notes: { find: notes.find, look: notes.look, saved: (id, text) => { notes.saved(id, text); saved(id, text); } },
     providers: new Map([
       ['hackmd', createHackmdProvider(places.hackmd as Partial<HackmdNotes> as HackmdNotes)],
-      ['vault', createVaultProvider(places.vault as Partial<VaultNotes> as VaultNotes)],
+      ['vault', createVaultProvider(places.vault as Partial<WorkspaceProvider> as WorkspaceProvider)],
     ]),
     events,
   });
@@ -58,7 +60,7 @@ function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetail
       const length = notes.read(id)!.text.length;
       notes.receive('one', { type: 'edit', id, replicaId: 'r', version: version++, changes: [length, [0, text]], origin: 'editor' });
     },
-    written: () => places.hackmd.write.mock.calls.map(([, { content }]) => content),
+    written: () => places.hackmd.update.mock.calls.map(([, { content }]) => content),
   };
 }
 
@@ -66,7 +68,7 @@ describe('saving a note', () => {
   it('writes its text and tells what was written', async () => {
     const { places, notes, saved, saver } = setup([{ key: KEY, text: 'Edited' }]);
     const result = await saver.save(HACKMD);
-    expect(places.hackmd.write).toHaveBeenCalledExactlyOnceWith({ provider: 'hackmd', workspace: null, id: '1' }, { title: 'Note', content: 'Edited' });
+    expect(places.hackmd.update).toHaveBeenCalledExactlyOnceWith({ provider: 'hackmd', workspace: null, id: '1' }, { title: 'Note', content: 'Edited' });
     expect(result).toEqual({ status: 'saved', saved: {
       key: KEY, nextKey: KEY, title: 'Note', text: 'Edited',
       details: { title: 'Note', baseTitle: 'Note', baseContent: 'Edited' },
@@ -79,7 +81,7 @@ describe('saving a note', () => {
   it('saves one note at a time, each time with the text it has by then', async () => {
     const { places, append, written, saver, notes } = setup([{ key: KEY, text: 'One' }]);
     const first = Promise.withResolvers<void>();
-    places.hackmd.write.mockImplementationOnce(async (_note, { content }) => { await first.promise; return inHackmd(content); });
+    places.hackmd.update.mockImplementationOnce(async (_note, { content = '' }) => { await first.promise; return inHackmd(content); });
     places.hackmd.read.mockResolvedValueOnce({ source: 'remote', data: inHackmd('Base') }).mockResolvedValue({ source: 'remote', data: inHackmd('One') });
     const saves = [saver.save(HACKMD)];
     await vi.waitFor(() => expect(written()).toEqual(['One']));
@@ -103,7 +105,7 @@ describe('saving a note', () => {
 
   it('goes on after a save that failed', async () => {
     const { places, written, saver } = setup([{ key: KEY, text: 'Edited' }]);
-    places.hackmd.write.mockRejectedValueOnce(new Error('Offline'));
+    places.hackmd.update.mockRejectedValueOnce(new Error('Offline'));
     const [first, second] = await Promise.allSettled([saver.save(HACKMD), saver.save(HACKMD)]);
     expect([first.status, second.status]).toEqual(['rejected', 'fulfilled']);
     expect(written()).toEqual(['Edited', 'Edited']);
@@ -113,9 +115,9 @@ describe('saving a note', () => {
     const other = noteKey('note:["hackmd",null,"2"]');
     const { places, saver } = setup([{ key: KEY, text: 'One' }, { key: other, text: 'Two' }]);
     const never = new Promise<never>(() => undefined);
-    places.hackmd.write.mockImplementationOnce(() => never);
+    places.hackmd.update.mockImplementationOnce(() => never);
     void saver.save(HACKMD);
-    await vi.waitFor(() => expect(places.hackmd.write).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(places.hackmd.update).toHaveBeenCalledOnce());
     await expect(saver.save({ key: other, target: { note: { provider: 'hackmd', workspace: null, id: '2' } } })).resolves.toMatchObject({ status: 'saved' });
   });
 
@@ -129,7 +131,7 @@ describe('saving a note', () => {
   it('waits for the saves that run', async () => {
     const { saver, places } = setup([{ key: KEY, text: 'Edited' }]);
     expect(saver.finish()).toBeNull();
-    places.hackmd.write.mockRejectedValueOnce(new Error('Offline'));
+    places.hackmd.update.mockRejectedValueOnce(new Error('Offline'));
     saver.save(HACKMD).catch(() => undefined);
     await expect(saver.finish()).resolves.toBeDefined();
     expect(saver.finish()).toBeNull();
@@ -207,7 +209,7 @@ describe('saving a new note', () => {
   ])('is made once in %s, also when it is saved again before a window knows', async (_name, target, nextNote) => {
     const { saver, append, places } = setup([{ key: DRAFT, text: 'One', details: { title: 'Plan' } }]);
     places.hackmd.read.mockResolvedValue({ source: 'remote', data: inHackmd('One') });
-    const [create, write] = 'folder' in target && target.provider === 'vault' ? [places.vault.create, places.vault.write] : [places.hackmd.create, places.hackmd.write];
+    const [create, write] = 'folder' in target && target.provider === 'vault' ? [places.vault.create, places.vault.write] : [places.hackmd.create, places.hackmd.update];
     const made = Promise.withResolvers<void>();
     places.hackmd.create.mockImplementationOnce(async () => { await made.promise; return inHackmd('One', { id: 'made', title: 'Plan' }); });
     places.vault.create.mockImplementationOnce(async () => { await made.promise; return inVault('One', { id: 'made', title: 'Plan' }); });
@@ -220,7 +222,7 @@ describe('saving a new note', () => {
     expect(await second).toMatchObject({ saved: { key: noteKey(nextNote), text: 'One two' } });
     expect(await saver.save({ key: DRAFT, target })).toEqual({ status: 'saved', saved: null });
     expect(create).toHaveBeenCalledOnce();
-    if ('folder' in target && target.provider === 'vault') expect(create).toHaveBeenCalledWith({ title: 'Plan', content: 'One', vaultId: 'vault-1', parentPath: 'Plans' });
+    if ('folder' in target && target.provider === 'vault') expect(create).toHaveBeenCalledWith('vault-1', { title: 'Plan', text: 'One', folder: 'local-folder:Plans' });
     expect(write).toHaveBeenCalledOnce();
     expect(JSON.stringify(write.mock.calls[0])).toContain('One two');
   });
@@ -235,14 +237,14 @@ describe('saving a file', () => {
   ])('writes %s', async (_name, title, renamed) => {
     const { places, saver } = setup([{ key: KEY, text: 'Edited', details: { ...BASE, title, baseRevision: revision } }]);
     const result = await saver.save(VAULT);
-    expect(places.vault.write).toHaveBeenCalledWith({ noteId: 'local-1', ...renamed, content: 'Edited', expectedRevision: revision });
+    expect(places.vault.write).toHaveBeenCalledWith('local-1', { ...renamed, text: 'Edited', revision });
     expect(result).toMatchObject({ saved: { details: { baseRevision: 'next' }, note: { kind: 'vault', document: { localVaultId: 'v' } } } });
   });
 
   it('keeps its line endings when only its name changes', async () => {
     const { places, saver } = setup([{ key: KEY, text: 'One\nTwo', details: { title: 'Renamed', baseTitle: 'Note', baseContent: 'One\r\nTwo', baseRevision: revision } }]);
     await saver.save(VAULT);
-    expect(places.vault.write).toHaveBeenCalledWith(expect.objectContaining({ content: 'One\r\nTwo' }));
+    expect(places.vault.write).toHaveBeenCalledWith('local-1', expect.objectContaining({ text: 'One\r\nTwo' }));
   });
 
   it('writes nothing without the revision the text started from', async () => {
@@ -254,7 +256,7 @@ describe('saving a file', () => {
   it('goes by the revision of the text when the request has an older one', async () => {
     const { places, saver } = setup([{ key: KEY, text: 'Edited', details: { ...BASE, baseRevision: revision } }]);
     await saver.save({ ...VAULT, target: { ...VAULT.target, revision: 'older' } });
-    expect(places.vault.write).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: revision }));
+    expect(places.vault.write).toHaveBeenCalledWith('local-1', expect.objectContaining({ revision }));
   });
 
   it('never puts the shared text over what a window on its own saved', async () => {
@@ -299,7 +301,7 @@ describe('what plugins do with a save', () => {
     const before: (string | null)[] = [];
     events.willSave.mockImplementation(async (getUri) => { before.push(await getUri()); });
     const save = (key: string, target: SaveRequest['target']) => saver.save({ key, target }).catch(() => undefined);
-    places.hackmd.write.mockRejectedValueOnce(new Error('Offline'));
+    places.hackmd.update.mockRejectedValueOnce(new Error('Offline'));
     await save(KEY, { note: { provider: 'hackmd', workspace: 'core', id: '1' } });
     places.vault.write.mockRejectedValueOnce(new Error('Gone'));
     await save(KEY, { note: { provider: 'vault', workspace: null, id: 'gone' } });
@@ -334,7 +336,7 @@ describe('what plugins do with a save', () => {
       note.edit([{ from: 0, insert: 'late' }], 'acme.date');
     });
     expect(await saver.save(HACKMD)).toEqual({ status: 'saved', saved: null });
-    expect(places.hackmd.write).not.toHaveBeenCalled();
+    expect(places.hackmd.update).not.toHaveBeenCalled();
     expect(events.didSave).not.toHaveBeenCalled();
   });
 
@@ -350,7 +352,7 @@ describe('what plugins do with a save', () => {
   it('tells them nothing of a save that fails', async () => {
     const events = createEvents();
     const { places, saver } = setup([{ key: KEY, text: 'one' }], 'Base', events);
-    places.hackmd.write.mockRejectedValue(new Error('Offline'));
+    places.hackmd.update.mockRejectedValue(new Error('Offline'));
     await expect(saver.save(HACKMD)).rejects.toThrow('Offline');
     expect(events.didSave).not.toHaveBeenCalled();
   });
@@ -368,7 +370,7 @@ describe('what plugins do with a save', () => {
 it('saves a note once at a time, also from two workspaces', async () => {
   const { places, saver } = setup([]);
   const answers: (() => void)[] = [];
-  places.hackmd.write.mockImplementation((_note, { title, content }) => new Promise((resolve) => { answers.push(() => resolve(inHackmd(content, { title }))); }));
+  places.hackmd.update.mockImplementation((_note, { title, content = '' }) => new Promise((resolve) => { answers.push(() => resolve(inHackmd(content, { title }))); }));
   const first = saver.save({ ...HACKMD, own: { text: 'one', details: BASE } });
   const second = saver.save({ ...HACKMD, key: JSON.stringify(['plugins', 'note:["hackmd",null,"1"]']), own: { text: 'two', details: BASE } });
   await vi.waitFor(() => expect(answers).toHaveLength(1));
