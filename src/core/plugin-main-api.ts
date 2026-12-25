@@ -43,7 +43,7 @@ export type ProvidedNote = {
 
 export type ProvidedFolder = {
   id: string;
-  name: string;
+  title: string;
   /** The id of the folder it is in. */
   parent?: string | null;
 };
@@ -54,7 +54,7 @@ export type ProvidedFolder = {
  *
  * To say that something is wrong, throw: HackDesk shows the message. A call that takes 30 seconds fails.
  */
-export type ResourceProvider = {
+export type Provider = {
   /** All the notes, and the folders in the order to show them in. */
   list: () => MaybePromise<{ notes: ProvidedNote[]; folders?: ProvidedFolder[] }>;
   /** A note, or null when there is none. */
@@ -74,9 +74,9 @@ export type ResourceProvider = {
   delete?: (id: string) => MaybePromise<void>;
   /** Null takes the note out of every folder. */
   moveNote?: (id: string, folder: string | null) => MaybePromise<void>;
-  createFolder?: (folder: { name: string; parent: string | null }) => MaybePromise<{ id: string }>;
-  /** Returns the folder's id if that changes with its name. */
-  updateFolder?: (id: string, folder: { name: string }) => MaybePromise<{ id: string } | void>;
+  createFolder?: (folder: { title: string; parent: string | null }) => MaybePromise<{ id: string }>;
+  /** Returns the folder's id if that changes with its title. */
+  updateFolder?: (id: string, folder: { title: string }) => MaybePromise<{ id: string } | void>;
   moveFolder?: (id: string, parent: string | null) => MaybePromise<void>;
   deleteFolder?: (id: string) => MaybePromise<void>;
 };
@@ -112,12 +112,12 @@ export type PluginMainApi = {
   };
   /** Calls `callback` when the plugin is turned off or reloaded. It has 2 seconds, then all that is left of the plugin ends. */
   onStop: (callback: () => void | Promise<void>) => void;
-  resources: {
+  providers: {
     /**
      * Gives HackDesk the notes of a scheme this plugin's `plugin.json` declares. Call it before `activate` ends:
      * HackDesk starts the plugin when it needs one of the notes.
      */
-    registerProvider: (scheme: string, provider: ResourceProvider) => void;
+    register: (scheme: string, provider: Provider) => void;
   };
   settings: PluginApi['settings'];
   storage: PluginApi['storage'];

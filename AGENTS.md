@@ -115,7 +115,7 @@ Everything is in the plugin `plugins/hackdesk.editor/`, which imports only `@hac
 - `hfm-blocks.ts` (images), `rich-preview-widgets.ts` (fences that plugins render, math, emoji, icons),
   `hackmd-tables.ts`, `task-list-widgets.ts` (bullets, ordered markers, checkboxes): widgets.
   Block widgets must come from a StateField, not a ViewPlugin.
-- `plugins/hackdesk.markdown` draws math, Mermaid and `csvpreview` (`hd.markdown.fences`), with its own CSS.
+- `plugins/hackdesk.markdown` draws math, Mermaid and `csvpreview` (`hd.fences`), with its own CSS.
 - `hackmd-preview-theme-sections.ts`: all editor CSS (as `EditorView.theme` objects);
   `hackmd-syntax.ts`: the highlight style. Colours come from theme tokens in `src/lib/themes.ts`
   (`--text-*`, `--background-*`, `--code-*`); never hard-code a colour that must work in both modes.

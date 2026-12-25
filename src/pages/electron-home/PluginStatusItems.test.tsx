@@ -43,8 +43,8 @@ describe('what plugins show in the status line', () => {
   it('is there until the plugin goes, as a button when it has a command', async () => {
     render(show());
     await act(async () => add((hd) => {
-      hd.slots.render(`${ID}.time`, () => '24:31');
-      hd.slots.render(`${ID}.done`, () => '3 done');
+      hd.slots.register(`${ID}.time`, () => '24:31');
+      hd.slots.register(`${ID}.done`, () => '3 done');
     }));
     const time = await screen.findByRole('button', { name: '24:31' });
     expect(time).toHaveAccessibleDescription('Time left');
@@ -62,8 +62,8 @@ describe('what plugins show in the status line', () => {
   it('stays while the user types, and goes on when the line changes around it', async () => {
     let mounted = 0;
     add((hd) => {
-      hd.slots.render(`${ID}.time`, () => { const [count] = useState(() => { mounted += 1; return mounted; }); return `Mounted ${count}`; });
-      hd.slots.render(`${ID}.done`, () => null);
+      hd.slots.register(`${ID}.time`, () => { const [count] = useState(() => { mounted += 1; return mounted; }); return `Mounted ${count}`; });
+      hd.slots.register(`${ID}.done`, () => null);
     });
     const { rerender } = render(show());
     const item = await screen.findByRole('button', { name: 'Mounted 1' });
@@ -84,8 +84,8 @@ describe('what plugins show in the status line', () => {
   it('says when an item fails, and keeps the others', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     add((hd) => {
-      hd.slots.render(`${ID}.time`, () => { throw new Error('No clock'); });
-      hd.slots.render(`${ID}.done`, () => '3 done');
+      hd.slots.register(`${ID}.time`, () => { throw new Error('No clock'); });
+      hd.slots.register(`${ID}.done`, () => '3 done');
     });
     render(show());
     expect(await screen.findByRole('alert')).toHaveTextContent('Time left stopped working.');

@@ -136,7 +136,7 @@ A plugin's provider answers with little, and HackDesk checks it and fills in the
 
 ```ts
 // plugin.json: "contributes": { "providers": [{ "scheme": "gist", "title": "GitHub Gist" }] }
-hd.resources.registerProvider("gist", {
+hd.providers.register("gist", {
   list: async () => ({ notes: [{ id: "abc", title: "Todo" }] }),
   read: async (id) => ({ title, text, revision }),
   write: async (id, { title, text, revision }) => ({ revision: next }), // null when the note has changed since
@@ -264,7 +264,7 @@ export default definePlugin((hd) => {
 import { definePlugin, useActiveDocument } from "@hackdesk/plugin/ui";
 
 export default definePlugin((hd) => {
-  hd.slots.render("acme.word-count.status", () => {
+  hd.slots.register("acme.word-count.status", () => {
     const doc = useActiveDocument();
     return doc ? <span>{countWords(doc.text, true)} words</span> : null;
   });
@@ -280,16 +280,19 @@ named `<plugin id>.<name>`. `hackdesk.` is reserved for built-in plugins.
 
 This is the whole list. Anything not here is not public.
 
+What `plugin.json` declares under `contributes.<kind>`, the code gives with `hd.<kind>.register(id, …)`: `views`, `slots`,
+`fences` and `providers`. Commands have `handle` instead, as another plugin can run them.
+
 | API | Where | What |
 | --- | --- | --- |
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
 | `hd.documents` | both | `open(uri)`: a note's `uri`, `title` and `text`. In `ui.tsx`, `active()` and `onDidChange` for it. In `main.ts`, `onWillSave` (may return edits) and `onDidSave`, and `edit()` on an opened note. |
 | `hd.notes` | both | `list()`, the notes of the workspace on screen; `recent()`; `search(query)` in their text; `backlinks(uri)`; `show(uri, { reveal })` in a tab, and in the sidebar; `onDidChange` for the lists. |
 | `hd.folders` | ui | `list()`, the folders of the workspace on screen; `active()`, the one selected in the sidebar; `show(id)` there; `onDidChange` for both. |
-| `hd.resources` | main | `registerProvider(scheme, provider)` for a provider in `plugin.json`. `list`, `read` and `write` are required, as the editor has no read-only mode yet. `create`, `delete`, `moveNote` and those for folders are optional, and the UI offers only what the provider has. Text only: files such as PDFs come later. |
+| `hd.providers` | main | `register(scheme, provider)` for a provider in `plugin.json`. `list`, `read` and `write` are required, as the editor has no read-only mode yet. `create`, `delete`, `moveNote` and those for folders are optional, and the UI offers only what the provider has. Text only: files such as PDFs come later. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document, which can also `reveal(position)` in the note's editor, its saved `state` and `setState`. |
-| `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
-| `hd.markdown` | ui | `fences.register(language, render)` for fences in `plugin.json`: a code fence shown as a widget in every view that renders Markdown. |
+| `hd.slots` | ui | `register(slotEntryId, Component)` for slot entries in `plugin.json`. |
+| `hd.fences` | ui | `register(language, render)` for fences in `plugin.json`: a code fence shown as a widget in every view that renders Markdown. |
 | `hd.ui` | both | `notify` (a system notification while HackDesk isn't in front), `confirm`, `pick` (a list to choose from), `input`. |
 | `hd.settings` | both | `get(key)`, `onDidChange`, for the plugin's own settings. |
 | `hd.storage` | both | JSON values that belong to the plugin and survive restarts and reloads. |
@@ -473,7 +476,7 @@ operations on notes, folders and teams, not `request`.
 
 | Proposed API | Where | What |
 | --- | --- | --- |
-| `hd.proposed.resources` | main | `registerProvider(scheme, provider)` for a provider with several workspaces. Every change it makes returns what the workspace holds then, so the core reads nothing twice, and it returns `changed(lists)` to tell of changes other programs made. It also gives many notes at once for search, a note's images, and shows a note in the file manager. |
+| `hd.proposed.providers` | main | `register(scheme, provider)` for a provider with several workspaces. Every change it makes returns what the workspace holds then, so the core reads nothing twice, and it returns `changed(lists)` to tell of changes other programs made. It also gives many notes at once for search, a note's images, and shows a note in the file manager. |
 | `hd.proposed.folders` | main | `list()` returns the folders in Settings, the open one first. |
 | `hd.proposed.files` | main | `trash(path)`, `show(path)` and `open(path)`: the system's trash and file manager. |
 | `hd.proposed.log` | main | Writes to HackDesk's log. |
@@ -607,7 +610,7 @@ describe its current behaviour and fail when the behaviour is removed.
    1. The core opens and saves notes through one provider interface, then lists and changes workspaces through it. The
       window asks what a workspace can do.
    2. A note is named by its provider, workspace and id, with a migration for the tabs and unsaved text on the user's machine.
-   3. `hd.resources`, tried with a third provider, GitHub gists, before the built-in ones move.
+   3. `hd.providers`, tried with a third provider, GitHub gists, before the built-in ones move.
    4. `hackdesk.vault`, then `hackdesk.hackmd`, move to `plugins/`.
 6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
    outside plugins.

@@ -18,7 +18,7 @@ type Changed = { lists: WorkspaceLists };
 type ChangedNote = Changed & { note: ListedNote; text: string };
 
 /**
- * Notes in several workspaces, each a folder in Settings. The methods are those of a `ResourceProvider`, with the
+ * Notes in several workspaces, each a folder in Settings. The methods are those of a `Provider`, with the
  * workspace, and what files need besides. A note's id is enough to find it in any workspace.
  *
  * A change gives what the workspace holds then, so HackDesk doesn't have to read it again.
@@ -81,9 +81,9 @@ export type ProposedMainApi = {
   };
   /** Writes to HackDesk's log. */
   log: (message: string, error?: unknown) => void;
-  resources: {
+  providers: {
     /** Gives HackDesk the notes of a scheme this plugin's `plugin.json` declares. Call `changed` when something else changed them. */
-    registerProvider: (scheme: string, provider: WorkspaceProvider) => { changed: (lists: WorkspaceLists) => void };
+    register: (scheme: string, provider: WorkspaceProvider) => { changed: (lists: WorkspaceLists) => void };
   };
 };
 

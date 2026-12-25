@@ -103,7 +103,7 @@ const fenceSchema = z.strictObject({
   title: z.string().trim().min(1).max(80),
 });
 
-/** A place with notes of its own. The plugin's `main.ts` reads and writes them (`hd.resources.registerProvider`). */
+/** A place with notes of its own. The plugin's `main.ts` reads and writes them (`hd.providers.register`). */
 const providerSchema = z.strictObject({
   /** What the addresses of its notes start with, as in `gist://note/<id>`. */
   scheme: z.string(),

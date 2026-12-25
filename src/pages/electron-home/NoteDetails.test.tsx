@@ -238,7 +238,7 @@ describe('a plugin that comes and goes while Note Details is open', () => {
     folder: 'acme.a',
     manifest: { id: 'acme.a', version: '1.0.0', api: '1', title: 'A', contributes: { slots: [{ slot: 'details', id: 'acme.a.tasks', title: 'Tasks' }] } },
     builtIn: false,
-    load: async () => ({ default: (hd: PluginApi) => hd.slots.render('acme.a.tasks', Section) }),
+    load: async () => ({ default: (hd: PluginApi) => hd.slots.register('acme.a.tasks', Section) }),
   }]));
 
   it('has its section, a new one after a reload, and leaves the others as they are', async () => {

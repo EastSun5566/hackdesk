@@ -30,7 +30,7 @@ import { watchVault, type VaultWatcher } from './watch';
 
 /** The Local Vault: Markdown files in the folders the user added in Settings. */
 export default definePlugin((hd) => {
-  const { files, folders: { list: folders }, log, resources } = hd.proposed;
+  const { files, folders: { list: folders }, log, providers } = hd.proposed;
   /** One for each folder that was read, by its path. A window can show several, so each is followed, not only the open one. */
   const watchers = new Map<string, VaultWatcher>();
   /** Where each folder that was read is, by the id in its manifest. */
@@ -71,7 +71,7 @@ export default definePlugin((hd) => {
     return { id, lists };
   }
 
-  const vault = resources.registerProvider('vault', {
+  const vault = providers.register('vault', {
     list: async (workspace) => follow(await scanVaultById(folders, workspace)),
     async getWorkspace(id) {
       const folder = (await folders()).find((candidate) => candidate.id === id);

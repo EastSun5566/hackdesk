@@ -22,7 +22,7 @@ const read = async (id: string) => {
 };
 
 export default definePlugin((hd) => {
-  hd.resources.registerProvider('box', {
+  hd.providers.register('box', {
     async list() {
       const entries = await readdir(root, { withFileTypes: true, recursive: true });
       const paths = entries.map((entry) => ({ entry, path: join(entry.parentPath, entry.name).slice(root.length + 1).replaceAll('\\\\', '/') }));
@@ -31,7 +31,7 @@ export default definePlugin((hd) => {
           const id = path.replace(/\\.md$/, '');
           return { id, title: getTitle(id), folder: id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : null };
         }),
-        folders: paths.filter(({ entry }) => entry.isDirectory()).map(({ path }) => ({ id: path, name: getTitle(path), parent: null })),
+        folders: paths.filter(({ entry }) => entry.isDirectory()).map(({ path }) => ({ id: path, title: getTitle(path), parent: null })),
       };
     },
     read,
@@ -53,9 +53,9 @@ const CHANGES = `
       return { id, revision: getRevision(text) };
     },
     delete: (id) => rm(getFile(id)),
-    async createFolder({ name }) {
-      await mkdir(join(root, name));
-      return { id: name };
+    async createFolder({ title }) {
+      await mkdir(join(root, title));
+      return { id: title };
     },`;
 
 async function writeBox(home: string, files: Record<string, string>) {
@@ -215,7 +215,7 @@ const file = ${JSON.stringify(join(home, 'box', 'note.json'))};
 const read = async () => JSON.parse(await readFile(file, 'utf8'));
 
 export default definePlugin((hd) => {
-  hd.resources.registerProvider('box', {
+  hd.providers.register('box', {
     list: async () => ({ notes: [{ id: 'note', title: (await read()).title }] }),
     read,
     async write(id, { title, text, revision }) {

@@ -25,8 +25,8 @@ export function startBuiltInPlugins({ listFolders, files, log }: BuiltInPluginsO
         files,
         folders: { list: listFolders },
         log: (message, error) => log(`${manifest.id}: ${message}`, error),
-        resources: {
-          registerProvider: (scheme, provider) => {
+        providers: {
+          register: (scheme, provider) => {
             if (!manifest.contributes.providers.some((declared) => declared.scheme === scheme)) {
               throw new Error(`${scheme} is not a provider in ${manifest.id}'s plugin.json.`);
             }

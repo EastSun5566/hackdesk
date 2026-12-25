@@ -6,7 +6,7 @@ type Links = PluginNote[] | 'finding' | 'failed';
 
 /** Notes that link to or embed the note, from the local index only. */
 export default definePlugin((hd) => {
-  hd.slots.render('hackdesk.backlinks.section', ({ uri, setCount }) => {
+  hd.slots.register('hackdesk.backlinks.section', ({ uri, setCount }) => {
     const [links, setLinks] = useState<Links>('finding');
 
     useEffect(() => {

@@ -1,7 +1,7 @@
 import type { OpenedText } from '../../../src/core/documents/open-notes';
 import type { PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import type { PluginManifest } from '../../../src/core/plugin-manifest';
-import type { ResourceProviderMethod } from '../../../src/core/providers/plugin-provider';
+import type { ProviderMethod } from '../../../src/core/providers/plugin-provider';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginLogEntry } from '../../../src/lib/user-plugins';
 
 /**
@@ -25,7 +25,7 @@ export type NoteEvent = 'will-save' | 'did-save';
 
 export type ToPluginThread =
   | { type: 'command'; request: number; commandId: string; args: unknown }
-  | { type: 'provider'; request: number; scheme: string; method: ResourceProviderMethod; args: unknown[] }
+  | { type: 'provider'; request: number; scheme: string; method: ProviderMethod; args: unknown[] }
   /** The answer to `will-save` has what to change in the note. */
   | { type: 'note-event'; request: number; event: NoteEvent; note: PluginDocument }
   | { type: 'answer'; request: number; value?: unknown; error?: string }
@@ -40,7 +40,7 @@ export type FromPluginThread =
   /** `handled` is false when the plugin has no handler for the command. */
   | { type: 'done'; request: number; handled: boolean; value?: unknown; error?: string }
   /** The plugin registered a provider, and what it can do. */
-  | { type: 'provides'; scheme: string; methods: ResourceProviderMethod[] }
+  | { type: 'provides'; scheme: string; methods: ProviderMethod[] }
   /** The events the plugin wants now. */
   | { type: 'listen'; events: NoteEvent[] }
   | { type: 'log'; level: PluginLogEntry['level']; text: string }

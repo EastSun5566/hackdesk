@@ -93,7 +93,7 @@ describe('a plugin that comes and goes while a note is open', () => {
     render(<NoteEditor value={'end\n\n```chart\n1\n```'} onChange={vi.fn()} />);
     expect(views()[0].dom).toHaveTextContent('1');
     const addChart = (text: string) => add({ fences: [{ language: 'chart', title: 'Chart' }] }, (hd) => {
-      hd.markdown.fences.register('chart', (_fence, element) => { element.textContent = text; });
+      hd.fences.register('chart', (_fence, element) => { element.textContent = text; });
     });
     addChart('a chart');
     await vi.waitFor(() => expect(views()[0].dom).toHaveTextContent('a chart'));

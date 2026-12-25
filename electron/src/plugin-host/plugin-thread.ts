@@ -20,7 +20,7 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
 }) {
   const handlers = new Map<string, CommandHandler>();
   const noteListeners: { event: NoteEvent; listener: (note: PluginDocument) => unknown }[] = [];
-  const providers = new Map<string, mainApi.ResourceProvider>();
+  const providers = new Map<string, mainApi.Provider>();
   const stopCallbacks: (() => void | Promise<void>)[] = [];
   /** What waits for an answer of the main process. */
   const asked = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -93,8 +93,8 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       onDidSave: listenTo('did-save'),
     },
     onStop: (callback) => { stopCallbacks.push(callback); },
-    resources: {
-      registerProvider: (scheme, provider) => {
+    providers: {
+      register: (scheme, provider) => {
         if (!manifest.contributes.providers.some((declared) => declared.scheme === scheme)) {
           throw new Error(`${scheme} is not a provider in ${id}'s plugin.json.`);
         }

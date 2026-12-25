@@ -33,7 +33,7 @@ beforeEach(async () => {
       files,
       folders: { list: async () => settings },
       log: vi.fn(),
-      resources: { registerProvider: (_scheme, provider) => { vault = provider; return { changed }; } },
+      providers: { register: (_scheme, provider) => { vault = provider; return { changed }; } },
     },
   } satisfies BuiltInMainApi);
 });
