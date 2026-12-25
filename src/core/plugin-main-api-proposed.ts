@@ -1,9 +1,47 @@
-import type { PluginMainApi } from './plugin-main-api';
-import type { ListedNote, WorkspaceLists } from './providers/note-provider';
+import type { RepositoryValue } from '@/lib/electron-api';
 
-export { LOCAL_NOTE_CHANGED_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '@/lib/note-errors';
+import type { PluginMainApi } from './plugin-main-api';
+import type { ListedNote, NoteProvider, WorkspaceChange, WorkspaceLists } from './providers/note-provider';
+
+export {
+  HACKMD_NOTE_COMMENTS_UNAVAILABLE_MESSAGE,
+  HACKMD_NOTE_NOT_FOUND_MESSAGE,
+  HACKMD_NOTE_UNCHECKED_MESSAGE,
+  HACKMD_NOTE_VERSION_NOT_NAMED_MESSAGE,
+  HACKMD_NOTE_VERSIONS_UNAVAILABLE_MESSAGE,
+  HACKMD_TEAM_TRASH_FORBIDDEN_MESSAGE,
+  LOCAL_NOTE_CHANGED_MESSAGE,
+  LOCAL_NOTE_NOT_FOUND_MESSAGE,
+} from '@/lib/note-errors';
+export { asBoolean, asNullableString, asString, getJsonArray, parseTimestamp, toMillis } from '@/lib/json-values';
 export { renameOver } from '@/lib/rename-over';
-export type { ListedFolder, ListedNote, WorkspaceLists } from './providers/note-provider';
+export type {
+  CreateFolderInput,
+  CreateNoteInput,
+  DocumentSummary,
+  FolderOrder,
+  FolderPathSummary,
+  FolderSummary,
+  NoteComment,
+  NoteCommentActor,
+  NoteCommentAnchor,
+  NotePermissionRole,
+  NotePublishType,
+  NoteSummary,
+  NoteVersionSummary,
+  RepositoryValue,
+  RestoreTrashFailureReason,
+  RestoreTrashResult,
+  SimpleUserProfile,
+  TrashedNoteSummary,
+  UpdateFolderInput,
+  UpdateNoteInput,
+  UploadNoteImageResult,
+} from '@/lib/electron-api';
+export type { NoteIdentity } from './documents/document-key';
+export { orderFolders, placeFolder } from './providers/folder-order';
+export type { BaseNote, FolderMove, LinkedNote, ListedFolder, ListedNote, NoteProvider, WorkspaceChange, WorkspaceLists, WrittenNote } from './providers/note-provider';
+export { formatResourceUri, parseResourceUri } from './resource-uri';
 
 /**
  * `@hackdesk/plugin/main/proposed`: API that may still change, so only built-in plugins can use it (RFC 0001,
@@ -66,7 +104,39 @@ export type WorkspaceProvider = {
   revealFolder: (workspace: string, folder: string | null) => Promise<void>;
 };
 
+export type HackmdRequestInit = {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  /** Sent as JSON, unless it is a form. */
+  body?: object;
+  /** Answers 304, without data, when this is still the note's ETag. */
+  ifNoneMatch?: string;
+  signal?: AbortSignal;
+};
+
+export type HackmdResponse<T> = { status: number; etag: string | null; data: T | undefined };
+
+/** What a request fails with. `status` and `body` are HackMD's answer, if it gave one. */
+export type HackmdRequestError = Error & { status?: number; body?: unknown; timeout?: boolean };
+
+/**
+ * Sends a request to HackMD as the signed-in account. `path` is one on the HackMD API, with its query. The token is
+ * added by HackDesk and nowhere else, so what asks never sees it.
+ */
+export type HackmdRequest = <T>(path: string, init?: HackmdRequestInit) => Promise<HackmdResponse<T>>;
+
+/** What HackMD answered last, for when it can't be reached. It is on the disk too, by these keys, and empty for another account. */
+export type HackmdCache = {
+  /** Gives what `promise` gives and keeps it, or when that fails, why, with the last one under this key. */
+  load: <T>(key: string, promise: Promise<T>) => Promise<RepositoryValue<T>>;
+  /** Keeps something read or written outside `load`, such as a saved note, unless a newer version of the note was. */
+  remember: (key: string, data: unknown) => void;
+  /** Forgets what a change makes stale, and what is being read meanwhile. */
+  invalidate: (matches: (key: string) => boolean) => void;
+};
+
 export type ProposedMainApi = {
+  /** For `hackdesk.hackmd` alone. Other plugins get an error. */
+  hackmd: { request: HackmdRequest; cache: HackmdCache };
   files: {
     /** Moves a file or folder to the system's trash. */
     trash: (path: string) => Promise<void>;
@@ -84,6 +154,8 @@ export type ProposedMainApi = {
   resources: {
     /** Gives HackDesk the notes of a scheme this plugin's `plugin.json` declares. Call `changed` when something else changed them. */
     registerProvider: (scheme: string, provider: WorkspaceProvider) => { changed: (lists: WorkspaceLists) => void };
+    /** The same for notes in the workspaces of an account, with all a provider can have. Call `changed` after each change it makes. */
+    registerNotes: (scheme: string, provider: NoteProvider) => { changed: (change: WorkspaceChange) => void };
   };
 };
 

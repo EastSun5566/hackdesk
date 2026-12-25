@@ -1,4 +1,4 @@
-import { createHackmdProvider, type HackmdNotes } from '@/core/providers/hackmd-provider';
+import { createHackmdProvider, type HackmdNotes } from '../../plugins/hackdesk.hackmd/provider';
 import { callProvider } from '@/core/providers/note-provider';
 import type {
   CreateNoteInput,

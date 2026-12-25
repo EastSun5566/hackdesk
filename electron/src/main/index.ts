@@ -14,7 +14,6 @@ import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { authorizeHackmdImages } from './hackmd-images';
-import { createHackmd } from './hackmd/hackmd';
 import { registerIpcHandlers } from './ipc-handlers';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { refreshDesktopEntry } from './linux-desktop-entry';
@@ -27,6 +26,7 @@ import { getHackDeskRootPath } from './paths';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import type { NoteOpener } from '../../../src/core/documents/open-notes';
 import { readTerminalPath } from './ai/executable-locator';
+import { createHackmd } from './hackmd/hackmd';
 import { startBuiltInPlugins } from './plugins/built-in-plugins';
 import { createPluginHost } from './plugins/plugin-host';
 import { locatePluginTools } from './plugins/plugin-tools';
@@ -123,7 +123,9 @@ app.on('browser-window-created', (_event, window) => {
   });
 });
 
+const hackmd = createHackmd({ readToken: readHackmdApiToken });
 const builtInPlugins = startBuiltInPlugins({
+  hackmd: hackmd.api,
   listFolders: async () => {
     const settings = await readStoredSettings();
     const open = getActiveLocalVault(settings);
@@ -301,7 +303,6 @@ function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
 
 app.whenReady().then(async () => {
   registerRendererProtocol({ getPluginFile: plugins.getBuildFile, readImage: vault.readImage });
-  const hackmd = createHackmd({ readToken: readHackmdApiToken });
   authorizeHackmdImages(session.defaultSession, hackmd.getImageToken);
   const ipcHandlers = registerIpcHandlers(windowManager, {
     hackmd,
