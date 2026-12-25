@@ -35,6 +35,7 @@ async function launchFixture(editorMode: EditorMode = 'helix', navigationFixture
   }
   const settings = {
     ...defaultSettings,
+    hackmdApiToken: 'fake-hackmd-token',
     appearance: { ...defaultSettings.appearance, theme },
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     editor: { mode: editorMode },
@@ -42,11 +43,22 @@ async function launchFixture(editorMode: EditorMode = 'helix', navigationFixture
     workspaceNavigation: { pinnedTeamIds: teamNames.map((_, index) => `fixture-team-${index}`) },
   };
   await writeFile(join(testHome, '.hackdesk', 'settings.json'), JSON.stringify(settings));
+  await writeFile(join(testHome, 'fake-hackmd.json'), JSON.stringify({
+    token: settings.hackmdApiToken,
+    user: { id: 'fixture-user', name: 'Fixture User', userPath: 'fixture', email: 'fixture@example.com', photo: null, upgraded: false },
+    nextId: 1,
+    notes: [{
+      id: 'remote-ui', title: 'Remote UI fixture', content: '# Remote UI fixture\n\nTest note for layout checks.', tags: ['playground'],
+      description: 'Fixture description', revision: 1,
+    }],
+    trash: [],
+    teams: teamNames.map((name, index) => ({ id: `fixture-team-${index}`, name, path: `fixture-team-${index}`, visibility: 'private' })),
+  }));
   const env = { ...definedEnvironment(process.env) };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const app = await electron.launch({
-    args: [repoRoot, `--user-data-dir=${join(testHome, 'user-data')}`, `--hackdesk-home=${testHome}`],
+    args: [join(repoRoot, 'electron/e2e/fixtures/fake-hackmd.cjs'), `--user-data-dir=${join(testHome, 'user-data')}`, `--hackdesk-home=${testHome}`],
     cwd: repoRoot,
     env,
     // Local review recordings use the installed Playwright FFmpeg runtime.
@@ -58,45 +70,6 @@ async function launchFixture(editorMode: EditorMode = 'helix', navigationFixture
   try {
     const page = await app.firstWindow();
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    // Use real local-vault IPC and fixed remote fixtures, without credentials or
-    // network access. No test-only hooks are added to the production renderer.
-    await app.evaluate(({ ipcMain }, { channels, storedSettings, names }) => {
-      let safeSettings = {
-        ...storedSettings,
-        hasHackmdApiToken: true,
-        hasAppearanceSettings: true,
-        hasLocalVault: true,
-        shouldShowHackmdOnboarding: false,
-        hackmdCliConfig: { hasAccessToken: false, hasCustomEndpoint: false },
-      };
-      const replace = (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
-        ipcMain.removeHandler(channel);
-        ipcMain.handle(channel, handler);
-      };
-      replace(channels.settingsGet, () => safeSettings);
-      replace(channels.settingsUpdate, (_event, update) => {
-        safeSettings = { ...safeSettings, ...update };
-        return safeSettings;
-      });
-      replace(channels.hackmdGetCurrentUser, () => ({ source: 'remote', data: {
-        id: 'fixture-user', name: 'Fixture User', username: 'fixture', email: 'fixture@example.com', photo: null, teams: [], upgraded: false,
-      } }));
-      replace(channels.hackmdListTeams, () => ({ source: 'remote', data: names.map((name, index) => ({
-        id: `fixture-team-${index}`, name, path: `fixture-team-${index}`, ownerId: null,
-        visibility: 'private', logo: null, description: null, createdAtMillis: null, upgraded: false,
-      })) }));
-      const remoteNote = {
-        id: 'remote-ui', shortId: 'remote-ui', title: 'Remote UI fixture', content: '# Remote UI fixture\n\nTest note for layout checks.',
-        tags: ['playground'], description: 'Fixture description', permalink: null, publishLink: 'https://hackmd.io/remote-ui',
-        folderPaths: [], provider: 'hackmd', workspace: null, readPermission: 'owner', writePermission: 'owner',
-        createdAtMillis: null, updatedAtMillis: null, lastChangeUser: null, publishedAtMillis: null, publishType: 'edit',
-        tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, userPath: null,
-      };
-      replace(channels.providersList, (_event, _scheme: string, method: string, workspace: string | null) => ({ source: 'remote', data: method === 'listNotes' && workspace === null ? [remoteNote] : [] }));
-      replace(channels.hackmdGetNote, () => ({ source: 'remote', data: remoteNote }));
-      replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
-    }, { channels: ELECTRON_CHANNELS, storedSettings: settings, names: teamNames });
-    await page.reload();
     await expect(page.getByTestId('sidebar-footer').getByRole('button', { name: /^Account: Fixture User/ })).toBeVisible();
     await expect(page.getByRole('treeitem', { name: 'UI fixture', exact: true })).toBeVisible();
     return { app, page, vault };

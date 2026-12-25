@@ -1,11 +1,11 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { defaultSettings } from '../../src/lib/settings';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
 import { definedEnvironment } from './fixtures/environment';
+import { expect, test } from './fixtures/hackdesk';
 import { killApp } from './fixtures/process';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
@@ -29,95 +29,49 @@ async function pasteImage(page: Page, name: string) {
   }, { name, bytes: [...LOCAL_IMAGE_PNG] });
 }
 
-// Release a held upload only after the renderer's request reached the handler.
-async function releaseUpload(app: ElectronApplication, fileName: string) {
-  await expect.poll(() => app.evaluate((_electron, name) => (
-    (globalThis as { pendingUploads?: Set<string> }).pendingUploads?.has(name) ?? false
-  ), fileName)).toBe(true);
-  await app.evaluate(({ ipcMain }, name) => { ipcMain.emit(`fixture:release-upload:${name}`); }, fileName);
-}
+test('a remote image upload finishes in its original tab after switching, and is dropped after closing', async ({ hackdesk }) => {
+  const { page, hackmdRequests, setHackmdFaults } = await hackdesk({
+    settings: { hackmdApiToken: 'fake-hackmd-token' },
+    fakeHackmd: true,
+    hackmdNotes: [{ id: 'note-a', title: 'Alpha', content: 'Alpha body' }, { id: 'note-b', title: 'Beta', content: 'Beta body' }],
+  });
+  await setHackmdFaults({ holdUploads: ['first.png', 'second.png'] });
+  const uploads = async () => (await hackmdRequests()).filter(({ path }) => path === '/v1/notes/note-a/images').length;
+  const editor = page.locator('.cm-content');
+  await page.getByRole('treeitem', { name: /Alpha/ }).first().click();
+  await expect(editor).toContainText('Alpha body');
+  await editor.click();
+  await page.keyboard.press('End');
+  await pasteImage(page, 'first.png');
+  await expect(editor).toContainText('Uploading image');
 
-async function replaceRemoteIpc(app: ElectronApplication) {
-  // Replace remote IPC only. Uploads wait for a release message from the test.
-  await app.evaluate(({ ipcMain }, { channels, settings }) => {
-    const replace = (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
-      ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, handler);
-    };
-    const note = (id: string, title: string) => ({
-      id, shortId: id, title, content: `${title} body`, provider: 'hackmd', workspace: null, tags: [], description: '', permalink: null,
-      publishLink: `https://hackmd.io/${id}`, folderPaths: [], readPermission: 'owner', writePermission: 'owner',
-      createdAtMillis: null, updatedAtMillis: 1, lastChangeUser: null, publishedAtMillis: null, publishType: 'edit',
-      tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, userPath: null,
-    });
-    const notes = [note('note-a', 'Alpha'), note('note-b', 'Beta')];
-    replace(channels.settingsGet, () => ({
-      ...settings, hasHackmdApiToken: true, hasAppearanceSettings: true, shouldShowHackmdOnboarding: false,
-      hasLocalVault: false, hackmdCliConfig: { hasAccessToken: false, hasCustomEndpoint: false },
-    }));
-    replace(channels.hackmdGetCurrentUser, () => ({ source: 'remote', data: {
-      id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
-    } }));
-    replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-    replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? notes : [] }));
-    replace(channels.hackmdGetNote, (_event, id) => ({ source: 'remote', data: notes.find((candidate) => candidate.id === id) }));
-    replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
-    const pending = new Set<string>();
-    (globalThis as { pendingUploads?: Set<string> }).pendingUploads = pending;
-    replace(channels.hackmdUploadNoteImage, (_event, _noteId, input: { fileName: string }) => new Promise((done) => {
-      pending.add(input.fileName);
-      ipcMain.once(`fixture:release-upload:${input.fileName}`, () => {
-        pending.delete(input.fileName);
-        done({ link: `https://assets.example/${input.fileName}` });
-      });
-    }));
-  }, { channels: ELECTRON_CHANNELS, settings: defaultSettings });
-}
+  await page.getByRole('treeitem', { name: /Beta/ }).first().click();
+  await expect(editor).toContainText('Beta body');
+  await expect.poll(uploads).toBe(1);
+  await setHackmdFaults({ holdUploads: ['second.png'] });
+  await expect(editor).not.toContainText('first.png');
 
-test('a remote image upload finishes in its original tab after switching, and is dropped after closing', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'hackdesk-upload-origin-'));
-  await mkdir(join(home, '.hackdesk'));
-  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify(defaultSettings));
-  const { app, page } = await launch(home);
-  try {
-    await replaceRemoteIpc(app);
-    await page.reload();
-    const editor = page.locator('.cm-content');
-    await page.getByRole('treeitem', { name: /Alpha/ }).first().click();
-    await expect(editor).toContainText('Alpha body');
-    await editor.click();
-    await page.keyboard.press('End');
-    await pasteImage(page, 'first.png');
-    await expect(editor).toContainText('Uploading image');
+  await page.getByRole('tab', { name: /^Alpha(?:, .+)?$/ }).click();
+  // An image's source shows only while the cursor is in it; the line end touches it.
+  await editor.click();
+  await page.keyboard.press('End');
+  await expect(editor).toContainText('Alpha body![first.png](https://assets.example/first.png)');
+  await expect(editor).not.toContainText('Uploading image');
 
-    await page.getByRole('treeitem', { name: /Beta/ }).first().click();
-    await expect(editor).toContainText('Beta body');
-    await releaseUpload(app, 'first.png');
-    await expect(editor).not.toContainText('first.png');
-
-    await page.getByRole('tab', { name: /^Alpha(?:, .+)?$/ }).click();
-    // An image's source shows only while the cursor is in it; the line end touches it.
-    await editor.click();
-    await page.keyboard.press('End');
-    await expect(editor).toContainText('Alpha body![first.png](https://assets.example/first.png)');
-    await expect(editor).not.toContainText('Uploading image');
-
-    // An upload whose tab was closed is not applied anywhere.
-    await pasteImage(page, 'second.png');
-    await expect(editor).toContainText('Uploading image');
-    // Closing a dirty tab asks for confirmation in the in-app dialog.
-    await page.getByRole('button', { name: 'Close Alpha', exact: true }).click();
-    const closeDialog = page.getByRole('alertdialog');
-    await expect(closeDialog.getByRole('button', { name: 'Close Tab' })).toBeVisible();
-    await closeDialog.getByRole('button', { name: 'Close Tab' }).click();
-    await expect(page.getByRole('tab', { name: /^Alpha(?:, .+)?$/ })).toHaveCount(0);
-    await page.getByRole('tab', { name: /^Beta(?:, .+)?$/ }).click();
-    await releaseUpload(app, 'second.png');
-    await expect(page.getByText('after its tab was closed')).toBeVisible();
-    await expect(editor).not.toContainText('second.png');
-  } finally {
-    await killApp(app);
-  }
+  // An upload whose tab was closed is not applied anywhere.
+  await pasteImage(page, 'second.png');
+  await expect(editor).toContainText('Uploading image');
+  // Closing a dirty tab asks for confirmation in the in-app dialog.
+  await page.getByRole('button', { name: 'Close Alpha', exact: true }).click();
+  const closeDialog = page.getByRole('alertdialog');
+  await expect(closeDialog.getByRole('button', { name: 'Close Tab' })).toBeVisible();
+  await closeDialog.getByRole('button', { name: 'Close Tab' }).click();
+  await expect(page.getByRole('tab', { name: /^Alpha(?:, .+)?$/ })).toHaveCount(0);
+  await page.getByRole('tab', { name: /^Beta(?:, .+)?$/ }).click();
+  await expect.poll(uploads).toBe(2);
+  await setHackmdFaults({});
+  await expect(page.getByText('after its tab was closed')).toBeVisible();
+  await expect(editor).not.toContainText('second.png');
 });
 
 test('a Local Vault image paste writes the attachment and inserts its link', async () => {

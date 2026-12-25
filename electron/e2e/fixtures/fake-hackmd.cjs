@@ -59,6 +59,10 @@ function readFaults() {
 state.folders ??= [];
 /** The order of the folders in each workspace, a team's path or `personal`, and in each folder. */
 state.folderOrders ??= {};
+/** The saved versions of each note, by its id, the newest first. */
+state.versions ??= {};
+/** The comments of each note, by its id. */
+state.comments ??= {};
 const persist = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
 persist();
 
@@ -75,7 +79,7 @@ function toDto(note) {
     id: note.id,
     shortId: note.id,
     title: note.title,
-    description: '',
+    description: note.description ?? '',
     tags: note.tags,
     content: note.content,
     createdAt: 1_700_000_000_000,
@@ -158,6 +162,78 @@ async function handleFolders({ method, path, teamPath, body }) {
   return error(404, `The fake HackMD does not implement ${method} ${path}`);
 }
 
+/** What changed between two texts, without the lines before and after it that are the same. */
+function diff(before, after) {
+  const [from, to] = [before.split('\n'), after.split('\n')];
+  let start = 0;
+  while (start < from.length && from[start] === to[start]) start += 1;
+  let end = 0;
+  while (end < Math.min(from.length, to.length) - start && from.at(-1 - end) === to.at(-1 - end)) end += 1;
+  const [removed, added] = [from.slice(start, from.length - end), to.slice(start, to.length - end)];
+  if (removed.length + added.length === 0) return '';
+  return `@@ -${start + 1},${removed.length} +${start + 1},${added.length} @@\n${[...removed.map(line => `-${line}`), ...added.map(line => `+${line}`)].join('\n')}\n`;
+}
+
+const withoutContent = ({ content: _content, ...version }) => ({ content_available: true, ...version });
+
+function handleVersions({ method, url, note, versionId, body }) {
+  const versions = state.versions[note.id] ??= [];
+  const find = ref => versions.find(version => `version:${version.id}` === ref);
+  const version = find(`version:${versionId}`);
+  if (method === 'GET' && !versionId) {
+    const listed = versions.filter(({ name_source }) => url.searchParams.get('named_only') !== 'true' || name_source === 'user');
+    return json({ data: listed.map(withoutContent), meta: { page: 1, total_pages: 1, total: listed.length } });
+  }
+  if (method === 'GET' && versionId === 'compare') {
+    const textOf = ref => (ref === 'note_content' ? note.content : find(ref).content);
+    return json({ unified_diff: diff(textOf(url.searchParams.get('base')), textOf(url.searchParams.get('target'))) });
+  }
+  if (method === 'GET' && version) return json({ ...withoutContent(version), content: version.content });
+  const details = { name: body?.name, name_source: 'user', description: body?.description || null };
+  const named = find(body?.base);
+  if (method === 'PATCH' && named) {
+    Object.assign(named, details);
+    persist();
+    return json(withoutContent(named));
+  }
+  if (method === 'POST' && named) {
+    Object.assign(named, details);
+    persist();
+    return json(withoutContent(named), { status: 201 });
+  }
+  if (method === 'POST' && body.base === 'note_content') {
+    const [latest] = versions;
+    if (latest?.content === note.content) return json({ error_code: 'no_content_change', latest_version_id: latest.id }, { status: 409 });
+    versions.unshift({
+      id: `version-${state.nextId++}`, ...details, created_at: Date.UTC(2026, 9, 15, 7),
+      created_by: { user_id: state.user.id, display_name: state.user.name, photo: null }, content: note.content,
+    });
+    persist();
+    return json(withoutContent(versions[0]), { status: 201 });
+  }
+  return error(404, 'Version not found');
+}
+
+function handleComments({ method, note, commentId }) {
+  const comments = state.comments[note.id] ?? [];
+  if (method === 'GET') return json({ comments, pagination: { page: 1, hasNext: false } });
+  const comment = comments.find(({ id }) => id === commentId);
+  if (!comment) return error(404, 'Comment not found');
+  comment.threadState = method === 'PUT' ? { status: 'hidden', reason: 'resolved' } : { status: 'open', reason: null };
+  persist();
+  return new Response(null, { status: 204 });
+}
+
+/** Takes a note out of the trash, and gives whether it was there. */
+function restore(id) {
+  const trashed = state.trash.find(item => item.id === id);
+  if (!trashed || readFaults().failRestore?.includes(id)) return false;
+  state.trash = state.trash.filter(item => item !== trashed);
+  state.notes.push(trashed);
+  persist();
+  return true;
+}
+
 async function handle(input, init) {
   const url = new URL(typeof input === 'string' ? input : input.url);
   const method = (init.method ?? 'GET').toUpperCase();
@@ -184,8 +260,11 @@ async function handle(input, init) {
 
   if (method === 'GET' && path === '/me') return json({ ...state.user, teams: state.teams ?? [] });
   if (method === 'GET' && path === '/teams') return json(state.teams ?? []);
-  if (method === 'GET' && path === '/history') return json([]);
-  if (method === 'GET' && path === '/trash') return json(state.trash.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));
+  if (method === 'GET' && path === '/history') return json((state.history ?? []).map(id => toDto(state.notes.find(item => item.id === id))));
+  if (method === 'GET' && path === '/trash') {
+    return json(state.trash.filter(item => (item.teamPath ?? null) === teamPath)
+      .map(item => ({ ...toDto(item), deletedAt: item.deletedAt ?? null, permanentDeletedAt: item.permanentDeletedAt ?? null })));
+  }
   if (path.startsWith('/folders')) return handleFolders({ method, path, teamPath, body });
   if (method === 'GET' && path === '/notes') return json(state.notes.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));
 
@@ -194,6 +273,7 @@ async function handle(input, init) {
       id: `note-${state.nextId++}`,
       title: body?.title || titleFrom(body?.content, 'Untitled'),
       content: body?.content ?? '',
+      description: body?.description ?? '',
       tags: body?.tags ?? [],
       revision: 1,
       teamPath,
@@ -205,6 +285,17 @@ async function handle(input, init) {
   }
 
   if (noteMatch && !note) return error(404, 'Note not found');
+
+  const [, partOf, part, partId] = /^\/notes\/([^/]+)\/(versions|comments|images)(?:\/([^/]+))?(?:\/resolution)?$/.exec(path) ?? [];
+  if (part) {
+    const owner = state.notes.find(item => item.id === partOf);
+    if (!owner) return error(404, 'Note not found');
+    if (part === 'versions') return handleVersions({ method, url, note: owner, versionId: partId, body });
+    if (part === 'comments') return handleComments({ method, note: owner, commentId: partId });
+    const { name } = init.body.get('image');
+    while (readFaults().holdUploads?.includes(name)) await new Promise(resolve => { setTimeout(resolve, 20); });
+    return json({ data: { link: `https://assets.example/${name}` } });
+  }
 
   if (method === 'GET' && note) {
     const etag = etagOf(note);
@@ -220,6 +311,7 @@ async function handle(input, init) {
     if (faults.failPatch?.includes(note.id)) return error(500, 'Simulated HackMD failure');
     if (typeof body?.content === 'string') note.content = body.content;
     if (typeof body?.title === 'string') note.title = body.title;
+    if (typeof body?.description === 'string') note.description = body.description;
     if (Array.isArray(body?.tags)) note.tags = body.tags;
     if (body && 'parentFolderId' in body) note.folderId = body.parentFolderId;
     note.revision += 1;
@@ -237,12 +329,11 @@ async function handle(input, init) {
 
   const restoreMatch = /^\/trash\/([^/]+)\/restore$/.exec(path);
   if (method === 'PUT' && restoreMatch) {
-    const trashed = state.trash.find(item => item.id === decodeURIComponent(restoreMatch[1]));
-    if (!trashed) return error(404, 'Note not found in trash');
-    state.trash = state.trash.filter(item => item !== trashed);
-    state.notes.push(trashed);
-    persist();
-    return new Response(null, { status: 204 });
+    return restore(decodeURIComponent(restoreMatch[1])) ? new Response(null, { status: 204 }) : error(404, 'Note not found in trash');
+  }
+  if (method === 'PUT' && path === '/trash/batch-restore') {
+    const outcomes = body.noteIds.map(id => [id, restore(id) ? { status: 'success' } : { status: 'failure', reason: 'NOT_FOUND' }]);
+    return json(Object.fromEntries(outcomes), { status: outcomes.every(([, { status }]) => status === 'success') ? 200 : 207 });
   }
 
   return error(404, `The fake HackMD does not implement ${method} ${path}`);
