@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { PluginApi, PluginUser } from './plugin-api';
-import type { BuiltInPluginApi } from './plugin-api-proposed';
+import type { BuiltInPluginApi, CommandRunOptions } from './plugin-api-proposed';
 import { createPlugins, type PluginSource } from './plugins';
 import { pluginServices as services } from './plugins.test-utils';
 
@@ -188,6 +188,55 @@ describe('loading plugins', () => {
     await expect(runCommand('acme.a.run')).resolves.toBe('second');
     takeBack[1]();
     await expect(runCommand('acme.a.run')).rejects.toThrow('acme.a did not handle acme.a.run.');
+  });
+
+  describe('a command that takes a while', () => {
+    /** Runs `hackdesk.ui.run`, whose code gets `run`, beside a plugin with a `main.ts`. */
+    function follow(runInBackground: PluginSource['runInBackground']) {
+      let hd!: BuiltInPluginApi;
+      const plugins = load([
+        source(manifest('hackdesk.slow', ['ask']), undefined, { builtIn: true, runInBackground }),
+        source(manifest('hackdesk.ui', ['here']), (given) => {
+          hd = given;
+          hd.commands.handle('hackdesk.ui.here', (args) => args);
+        }, { builtIn: true }),
+      ]);
+      return plugins.start('hackdesk.ui').then(() => hd.proposed.commands.run);
+    }
+
+    it('reports before it is done', async () => {
+      const run = await follow(async (_commandId, args, options) => {
+        options?.onProgress?.('Hel');
+        options?.onProgress?.('lo');
+        return args;
+      });
+      const onProgress = vi.fn();
+      await expect(run('hackdesk.slow.ask', 'done', { onProgress })).resolves.toBe('done');
+      expect(onProgress.mock.calls).toEqual([['Hel'], ['lo']]);
+      await expect(run('hackdesk.slow.ask', 'alone')).resolves.toBe('alone');
+      await expect(run('hackdesk.ui.here', 'any command', { onProgress })).resolves.toBe('any command');
+    });
+
+    it('fails as soon as it is cancelled, and reports nothing more', async () => {
+      let options!: CommandRunOptions;
+      const runInBackground = vi.fn((_commandId: string, _args: unknown, given?: CommandRunOptions) => {
+        options = given!;
+        return new Promise(() => undefined);
+      });
+      const run = await follow(runInBackground);
+      const controller = new AbortController();
+      const onProgress = vi.fn();
+      const running = run('hackdesk.slow.ask', undefined, { signal: controller.signal, onProgress });
+      await vi.waitFor(() => expect(runInBackground).toHaveBeenCalledOnce());
+      expect(options.signal).toBe(controller.signal);
+      controller.abort(new Error('Changed my mind'));
+      await expect(running).rejects.toThrow('Changed my mind');
+      options.onProgress!('late');
+      expect(onProgress).not.toHaveBeenCalled();
+
+      await expect(run('hackdesk.slow.ask', undefined, { signal: controller.signal })).rejects.toThrow('Changed my mind');
+      expect(runInBackground).toHaveBeenCalledOnce();
+    });
   });
 
   it('keeps what may still change to built-in plugins', async () => {

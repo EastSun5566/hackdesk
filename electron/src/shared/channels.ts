@@ -55,6 +55,8 @@ export const ELECTRON_CHANNELS = {
   pluginsAnswer: 'plugins:answer',
   pluginsLog: 'plugins:log',
   pluginsRunInBackground: 'plugins:run-in-background',
+  pluginsCancelRun: 'plugins:cancel-run',
+  pluginsRunProgress: 'plugins:run-progress',
   pluginsReadData: 'plugins:read-data',
   pluginsSetData: 'plugins:set-data',
   pluginsDataChanged: 'plugins:data-changed',

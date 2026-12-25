@@ -473,6 +473,13 @@ operations on notes, folders and teams, not `request`.
 | `hd.proposed.commands` | ui | `list()` returns everything the window can do now: HackDesk's commands and the plugins', each with its title, keys and, when it can't run, why. |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
 
+`hackdesk.ai` needs these, as an answer comes word by word and the user may not wait for its end:
+
+| Proposed API | Where | What |
+| --- | --- | --- |
+| `hd.proposed.commands` | ui | `run(id, args, { signal, onProgress })` follows a command: `onProgress` gets what it reports before it is done, and `signal` cancels it. |
+| `hd.proposed.commands` | main | `handle(id, (args, { signal, progress }) => …)` for such a command. Its `signal` also says when the window that ran it has closed. |
+
 `hackdesk.vault` needs these. Which folders there are is a setting, so that stays in the core:
 
 | Proposed API | Where | What |

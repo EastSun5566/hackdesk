@@ -688,8 +688,9 @@ export type HackDeskElectronAPI = {
     onDidAsk?: (callback: (question: PluginQuestion | null) => void) => () => void;
     answer?: (key: string, allowed: boolean) => Promise<void>;
     log?: (entry: PluginLogEntry) => Promise<void>;
-    /** Runs a command of a plugin in its `main.ts`. */
-    runInBackground?: (commandId: string, args: unknown) => Promise<unknown>;
+    /** Runs a command of a plugin in its `main.ts`. `cancelRun` with the same `requestId` ends it. */
+    runInBackground?: (commandId: string, args: unknown, follow?: { requestId: string; onProgress?: (value: unknown) => void }) => Promise<unknown>;
+    cancelRun?: (requestId: string) => Promise<void>;
     /** What is kept for each plugin: its settings and what it stored. */
     readData?: () => Promise<Record<string, PluginData>>;
     setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
