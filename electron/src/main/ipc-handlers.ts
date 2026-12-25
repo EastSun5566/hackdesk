@@ -14,8 +14,7 @@ import type {
   RequestOptions,
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
-import { createHackmdProvider } from '../../../src/core/providers/hackmd-provider';
-import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceChange, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
+import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import type { DictationEvent } from '../../../src/lib/dictation';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -121,8 +120,8 @@ export function registerIpcHandlers(
     | 'submitQuickCapture' | 'getQuickCaptureState' | 'setQuickCapturePinned' | 'showPresentationWindow' | 'isMainWindowFocused' | 'showAndFocusMainWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
   >,
   options: {
-    hackmd: Omit<Hackmd, 'getImageToken'>;
-    builtInPlugins: Pick<BuiltInPlugins, 'vault' | 'onDidChange'>;
+    hackmd: Omit<Hackmd, 'api' | 'getImageToken'>;
+    builtInPlugins: Omit<BuiltInPlugins, 'stop'>;
     onSettingsUpdated?: (settings: Awaited<ReturnType<typeof updateStoredSettings>>) => void;
     plugins?: UserPluginsService;
     pluginTools?: PluginTools;
@@ -606,9 +605,9 @@ export function registerIpcHandlers(
     return { confirmed: result.response === 0 };
   });
 
-  const tellOfHackmdChange = (change: WorkspaceChange) => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'hackmd', change);
+  options.builtInPlugins.onDidChangeNotes((scheme, change) => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, scheme, change));
   const builtInProviders: NoteProviders = new Map([
-    ['hackmd', createHackmdProvider(hackmd.notes, tellOfHackmdChange)],
+    ...options.builtInPlugins.notes,
     ['vault', createVaultProvider(vault, onVaultLists)],
   ]);
   const providers: NoteProviders = { get: (scheme) => builtInProviders.get(scheme) ?? pluginHost?.getProvider(scheme) };

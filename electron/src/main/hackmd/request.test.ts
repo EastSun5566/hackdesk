@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { createHackmd } from './hackmd';
-import { createFetchMock, jsonResponse, noteRef, textResponse } from './hackmd.test-utils';
+import { createFetchMock, jsonResponse, noteRef, startHackmd, textResponse } from './hackmd.test-utils';
 import { createHackmdRequest, getHackmdErrorMessage, type HackmdRequestSettings } from './request';
 
 describe('bounded HackMD requests', () => {
   afterEach(() => vi.useRealTimers());
   const image = { fileName: 'image.png', mimeType: 'image/png', bytes: new ArrayBuffer(4) };
   const user = () => jsonResponse({ id: 'user', name: 'Fixture', teams: [] });
-  const hackmdFor = (fetcher: typeof fetch, options: Partial<HackmdRequestSettings> = {}) => createHackmd({
+  const hackmdFor = (fetcher: typeof fetch, options: Partial<HackmdRequestSettings> = {}) => startHackmd({
     fetcher, readToken: async () => 'fixture-token', ...options,
   });
 

@@ -1,7 +1,7 @@
+import { parseTimestamp, toMillis } from '@hackdesk/plugin/main/proposed';
 import { describe, expect, it } from 'vitest';
 
 import { mapFolder, mapNote, normalizeHackmdResponse } from './mapping';
-import { parseTimestamp, toMillis } from './values';
 
 describe('HackMD answers', () => {
   it('maps swagger NoteType fields to NoteSummary', () => {

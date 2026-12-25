@@ -1,6 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 
-import { asNullableString } from './values';
+import type { HackmdRequest, HackmdRequestInit, HackmdResponse } from '../../../../src/core/plugin-main-api-proposed';
+import { asNullableString } from '../../../../src/lib/json-values';
 
 const HACKMD_API_BASE_URL = 'https://api.hackmd.io/v1';
 const HACKMD_TIMEOUT_MS = 20_000;
@@ -17,26 +18,6 @@ export type HackmdRequestSettings = {
   readBudgetMs?: number;
   uploadTimeoutMs?: number;
 };
-
-export type HackmdRequestInit = {
-  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-  /** Sent as JSON, unless it is a form. */
-  body?: object;
-  /** Answers 304, without data, when this is still the note's ETag. */
-  ifNoneMatch?: string;
-  signal?: AbortSignal;
-};
-
-export type HackmdResponse<T> = { status: number; etag: string | null; data: T | undefined };
-
-/** What a request fails with. `status` and `body` are HackMD's answer, if it gave one. */
-export type HackmdRequestError = Error & { status?: number; body?: unknown; timeout?: boolean };
-
-/**
- * Sends a request to HackMD as the signed-in account. `path` is one on the HackMD API, with its query. The token is
- * added here and nowhere else, so what asks never sees it.
- */
-export type HackmdRequest = <T>(path: string, init?: HackmdRequestInit) => Promise<HackmdResponse<T>>;
 
 type Attempt = { url: string; init: HackmdRequestInit };
 

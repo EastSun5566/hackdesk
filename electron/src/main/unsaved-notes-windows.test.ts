@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { WebContents } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createHackmdProvider, type HackmdNotes } from '../../../src/core/providers/hackmd-provider';
+import { createHackmdProvider, type HackmdNotes } from '../../../plugins/hackdesk.hackmd/provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesWindows } from './unsaved-notes-windows';
 
