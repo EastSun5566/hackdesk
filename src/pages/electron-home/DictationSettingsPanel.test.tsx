@@ -23,13 +23,14 @@ function installApi(status: DictationStatus, initial: DictationSettings = defaul
     onEvent({ type: 'progress', fraction: 0.5 });
     return true;
   });
+  const removeModel = vi.fn(async () => undefined);
   window.hackdeskAPI = {
     getRuntimeEnvironment: () => 'electron',
     settings: { get: vi.fn(async () => ({ dictation })), update },
     app: { confirm: vi.fn(async () => ({ confirmed })) },
-    dictation: { status: vi.fn(async () => status), install, start: vi.fn(), stop: vi.fn(), cancel: vi.fn(async () => undefined) },
+    dictation: { status: vi.fn(async () => status), install, start: vi.fn(), stop: vi.fn(), cancel: vi.fn(async () => undefined), removeModel },
   } as unknown as typeof window.hackdeskAPI;
-  return { update, install };
+  return { update, install, removeModel };
 }
 
 const ready: DictationStatus = { available: true, message: null, locales: ['en-US', 'zh-TW'], installed: ['en-US'], suggested: 'en-US' };
@@ -59,5 +60,21 @@ describe('DictationSettingsPanel', () => {
     render(<DictationSettingsPanel active />);
     fireEvent.click(await screen.findByRole('button', { name: 'Download' }));
     await waitFor(() => expect(install).toHaveBeenCalledWith(expect.objectContaining({ locale: 'zh-TW' }), expect.any(Function)));
+  });
+
+  it('downloads and deletes the one model for every language where HackDesk brings its own', async () => {
+    const status = { ...ready, installed: [], model: { bytes: 850_423_456, installed: false } };
+    const { install } = installApi(status, { enabled: true, locale: 'zh-TW' });
+    const { unmount } = render(<DictationSettingsPanel active />);
+    expect(await screen.findByText('The speech model needs a one-time download (850 MB)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await waitFor(() => expect(install).toHaveBeenCalled());
+    unmount();
+
+    const { removeModel } = installApi({ ...status, installed: ready.locales, model: { ...status.model, installed: true } }, { enabled: true, locale: 'zh-TW' });
+    render(<DictationSettingsPanel active />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(removeModel).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
   });
 });

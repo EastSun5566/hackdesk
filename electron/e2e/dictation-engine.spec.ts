@@ -1,0 +1,95 @@
+import { _electron as electron, expect, test } from '@playwright/test';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { defaultSettings } from '../../src/lib/settings';
+import { definedEnvironment } from './fixtures/environment';
+
+const repoRoot = resolve(import.meta.dirname, '../..');
+const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
+
+test.skip(process.platform === 'darwin', 'On macOS the system recognizes speech; see dictation.spec.ts.');
+
+/**
+ * Opens HackDesk on a one-note vault with dictation on. Chromium's fake microphone beeps once a second, and
+ * the real recording code passes that to a stand-in for the engine.
+ */
+async function launch({ model = 'stand-in.gguf' as string | null } = {}) {
+  const home = await mkdtemp(join(tmpdir(), 'hackdesk-dictation-engine-'));
+  const vault = join(home, 'vault');
+  await mkdir(join(home, '.hackdesk'), { recursive: true });
+  await mkdir(vault);
+  await writeFile(join(vault, 'Draft.md'), '# Draft\n\nNotes:\n');
+  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
+    ...defaultSettings,
+    localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
+    onboarding: { hackmdTokenSetupDeferred: true },
+    dictation: { enabled: true, locale: 'en' },
+  }));
+  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
+  env.HACKDESK_DICTATION_ENGINE = join(import.meta.dirname, 'fixtures/dictation-engine.cjs');
+  if (model) env.HACKDESK_DICTATION_MODEL = model;
+  const app = await electron.launch({
+    args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`, '--use-fake-device-for-media-stream'],
+    cwd: repoRoot, env,
+  });
+  const page = await app.firstWindow();
+  await page.locator('.cm-line', { hasText: 'Notes:' }).click();
+  await page.keyboard.press('End');
+  return { app, page };
+}
+
+test('records the microphone, shows each segment, then inserts them in one undoable edit', async () => {
+  const { app, page } = await launch();
+  try {
+    // Outside a recording, the page can't use the microphone.
+    const ask = (constraints: MediaStreamConstraints) => page.evaluate(
+      given => navigator.mediaDevices.getUserMedia(given).then(() => 'granted', (error: Error) => error.name), constraints,
+    );
+    expect(await ask({ audio: true })).toBe('NotAllowedError');
+
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
+    await expect(page.locator('.cm-dictation-pill')).toContainText('Esc to cancel');
+    expect(await ask({ video: true })).toBe('NotAllowedError');
+
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.locator('.cm-dictation-pill')).toHaveCount(0);
+    await expect(page.locator('.cm-line', { hasText: 'Notes:' })).toHaveText('Notes: Hello world. Second line.');
+    expect(await ask({ audio: true })).toBe('NotAllowedError');
+
+    await page.keyboard.press(`${mod}+z`);
+    await expect(page.locator('.cm-line', { hasText: 'Notes:' })).toHaveText('Notes:');
+  } finally {
+    await app.close();
+  }
+});
+
+test('Escape cancels, and dictation starts again', async () => {
+  const { app, page } = await launch();
+  try {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      await page.keyboard.press(`${mod}+Shift+d`);
+      await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.cm-dictation-pill')).toHaveCount(0);
+      await expect(page.locator('.cm-line', { hasText: 'Notes:' })).toHaveText('Notes:');
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+test('says that the speech model has to be downloaded first', async () => {
+  const { app, page } = await launch({ model: null });
+  try {
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.getByLabel('Notifications', { exact: true })).toContainText('Download the speech model');
+    await expect(page.locator('.cm-dictation-pill')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});

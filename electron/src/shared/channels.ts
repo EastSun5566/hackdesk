@@ -26,6 +26,8 @@ export const ELECTRON_CHANNELS = {
   dictationStart: 'dictation:start',
   dictationStop: 'dictation:stop',
   dictationCancel: 'dictation:cancel',
+  dictationAudio: 'dictation:audio',
+  dictationRemoveModel: 'dictation:remove-model',
   dictationEvent: 'dictation:event',
   agentBridgeGetInfo: 'agent-bridge:get-info',
   agentBridgeInstallSkill: 'agent-bridge:install-skill',

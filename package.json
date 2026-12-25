@@ -159,6 +159,10 @@
       ],
       "extraResources": [
         {
+          "from": "build/native/dictation-engine",
+          "to": "native/dictation-engine"
+        },
+        {
           "from": "build/bin/hackdesk.cmd",
           "to": "bin/hackdesk.cmd"
         },
@@ -179,6 +183,10 @@
         "deb"
       ],
       "extraResources": [
+        {
+          "from": "build/native/dictation-engine",
+          "to": "native/dictation-engine"
+        },
         {
           "from": "build/bin/hackdesk",
           "to": "bin/hackdesk"
@@ -255,6 +263,7 @@
     "katex": "0.18.10",
     "lucide-react": "^1.17.0",
     "markdown-it": "^15.0.3",
+    "opencc-js": "1.4.2",
     "papaparse": "^5.7.2",
     "pele": "^1.13.0",
     "react": "^18.3.1",
@@ -264,6 +273,7 @@
     "reveal.js": "^6.0.2",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
+    "transcribe-cpp": "0.6.0",
     "typescript": "^7.0.2",
     "yaml": "^2.9.0",
     "zod": "4.6.6"

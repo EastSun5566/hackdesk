@@ -64,11 +64,14 @@ Opening a Local Vault keeps its files on your computer.
   the vault's own files. These copies and the search index stay on your computer. HackMD copies are removed when
   you disconnect HackMD, change the token, or sign in as another account, and you
   can turn them off or clear them in **Settings → General → Offline and search**.
-- **Dictation:** Off by default and available on macOS 26 or later. HackDesk
-  records the microphone only while you dictate, and macOS recognizes the speech
-  on this Mac. HackDesk keeps the audio in memory only; it does not save or send
-  it. Downloading a dictation language fetches its speech model from Apple through
-  macOS; see the [Apple privacy policy](https://www.apple.com/legal/privacy/).
+- **Dictation:** Off by default and available on macOS 26 or later, Windows, and
+  Linux. HackDesk records the microphone only while you dictate, and the speech is
+  recognized on your computer: by macOS, or on Windows and Linux by a model that
+  runs inside HackDesk. HackDesk keeps the audio in memory only; it does not save or
+  send it. On macOS, downloading a dictation language fetches its speech model from
+  Apple; see the [Apple privacy policy](https://www.apple.com/legal/privacy/). On
+  Windows and Linux, choosing **Download** fetches the model from Hugging Face; see
+  the [Hugging Face privacy policy](https://huggingface.co/privacy).
   Cleaning up dictated text with AI sends it like any other AI action.
 - **Remote images and links:** Rendering a note's HTTPS image or a workspace avatar
   or team logo can contact its host without a separate click. That host receives the
