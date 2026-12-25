@@ -32,7 +32,9 @@ Opening a Local Vault keeps its files on your computer.
   authentication. With a token configured, HackDesk can automatically fetch account
   and team information, including while a local vault is selected. Remote workspace
   browsing fetches notes and folders; saving remote notes and uploading images sends
-  the selected content to HackMD. Its [privacy policy](https://hackmd.io/s/privacy)
+  the selected content to HackMD. Showing an image uploaded to HackMD, in any note,
+  asks HackMD for a short-lived image token and sends it with the image request to
+  `hackmd.io`. Its [privacy policy](https://hackmd.io/s/privacy)
   applies. You can disconnect the account by forgetting the configured token.
 - **AI writing:** Providers are off by default. Enabling Codex or Claude lets
   HackDesk run that installed CLI with its existing sign-in. AI actions send

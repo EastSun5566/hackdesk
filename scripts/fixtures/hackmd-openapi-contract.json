@@ -616,6 +616,108 @@
         }
       }
     },
+    "/image-token": {
+      "post": {
+        "security": [
+          {
+            "token": []
+          }
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueImageTokenBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Image access token issued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageTokenResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiRequestErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiRateLimitErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiServerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me": {
       "get": {
         "security": [
@@ -5376,6 +5478,46 @@
           "$ref": "#/components/schemas/Note"
         },
         "type": "array"
+      },
+      "ImageTokenClient": {
+        "type": "string",
+        "enum": [
+          "mobile",
+          "desktop"
+        ]
+      },
+      "ImageTokenResponse": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "JWT to send as the `token` query param on `/_uploads/` image URLs."
+          },
+          "expiresAt": {
+            "type": "number",
+            "format": "double",
+            "description": "When the token stops working, in epoch milliseconds."
+          }
+        },
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "type": "object",
+        "additionalProperties": false
+      },
+      "IssueImageTokenBody": {
+        "properties": {
+          "noteId": {
+            "type": "string",
+            "description": "Limit the token to images attached to this note. Without it, the token\nloads any upload image the user can currently view."
+          },
+          "client": {
+            "$ref": "#/components/schemas/ImageTokenClient",
+            "description": "The kind of client requesting the token. Sets the JWT audience."
+          }
+        },
+        "type": "object",
+        "additionalProperties": false
       },
       "NoContentChangeError": {
         "properties": {

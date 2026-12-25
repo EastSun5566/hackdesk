@@ -185,6 +185,7 @@ async function handle(input, init) {
   if (method === 'GET' && path === '/me') return json({ ...state.user, teams: state.teams ?? [] });
   if (method === 'GET' && path === '/teams') return json(state.teams ?? []);
   if (method === 'GET' && path === '/history') return json([]);
+  if (method === 'POST' && path === '/image-token') return json({ token: 'fake-image-token', expiresAt: Date.now() + 3_600_000 });
   if (method === 'GET' && path === '/trash') return json(state.trash.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));
   if (path.startsWith('/folders')) return handleFolders({ method, path, teamPath, body });
   if (method === 'GET' && path === '/notes') return json(state.notes.filter(item => (item.teamPath ?? null) === teamPath).map(toDto));

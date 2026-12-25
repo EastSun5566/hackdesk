@@ -86,6 +86,8 @@ Known notes open in tabs; other links open in your browser. Resolving an unknown
 
 For local images, use a path relative to the note, such as `![Diagram](./images/diagram.png)`. Paths must stay inside the vault. New drafts need to be saved before relative images can resolve.
 
+Images uploaded to private HackMD notes show when the connected account can view them.
+
 ### Insert Markdown syntax
 
 Start typing syntax to see suggestions. Use arrow keys and Enter to choose, or Escape to dismiss.

@@ -49,6 +49,10 @@ const HACKMD_API_BASE_URL = 'https://api.hackmd.io/v1';
 const HACKMD_TIMEOUT_MS = 20_000;
 const HACKMD_READ_BUDGET_MS = 30_000;
 const HACKMD_UPLOAD_TIMEOUT_MS = 60_000;
+/** An image token this close to its end is replaced, so it doesn't stop working during a request. */
+const IMAGE_TOKEN_MARGIN_MS = 60_000;
+/** The least time between requests for an image token, even when HackMD refuses one or rejects it. */
+const IMAGE_TOKEN_INTERVAL_MS = 30_000;
 
 type FolderPathDto = {
   id?: unknown;
@@ -143,6 +147,16 @@ type NoteVersionPageDto = {
 
 type NoteImageUploadResponseDto = {
   data?: unknown;
+};
+
+type ImageTokenDto = {
+  token?: unknown;
+  expiresAt?: unknown;
+};
+
+type ImageToken = {
+  token: string;
+  expiresAt: number;
 };
 
 type CacheKey =
@@ -844,6 +858,15 @@ function mapImageUploadResponse(response: NoteImageUploadResponseDto): UploadNot
   return { link };
 }
 
+function mapImageToken(response: ImageTokenDto | undefined): ImageToken {
+  const token = asString(response?.token);
+  if (!token || typeof response?.expiresAt !== 'number') {
+    throw new Error('HackMD did not return an image token.');
+  }
+
+  return { token, expiresAt: response.expiresAt };
+}
+
 export function createHackmdService(options: HackmdServiceOptions = {}) {
   const cache = createFallbackCache();
   const withCache = <T>(cacheKey: CacheKey, promise: Promise<T>) => cache.load(cacheKey, promise);
@@ -858,6 +881,9 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
     readBudgetMs: options.readBudgetMs ?? HACKMD_READ_BUDGET_MS,
     uploadTimeoutMs: options.uploadTimeoutMs ?? HACKMD_UPLOAD_TIMEOUT_MS,
   };
+
+  /** The latest image token asked for, which all images share. */
+  let imageToken: { askedAt: number; result: Promise<ImageToken> } | null = null;
 
   function noteCacheKey(noteId: string, teamPath?: string | null): CacheKey {
     const normalizedTeamPath = teamPath?.trim();
@@ -955,6 +981,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
   return {
     clearCache() {
       cache.clear();
+      imageToken = null;
     },
     /** Keeps fallback values on disk too; null keeps them in memory only. */
     setDurableFallback(durable: HackmdDurableFallback | null) {
@@ -1350,6 +1377,30 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
 
       return mapImageUploadResponse(response);
     },
+
+    /**
+     * A short-lived token that loads any uploaded image the user can view. Pass the token HackMD
+     * rejected to get a new one; right after a request the answer is the same token, or failure, again.
+     */
+    async getImageToken(rejected?: string): Promise<string> {
+      const latest = imageToken;
+      if (latest && Date.now() - latest.askedAt >= IMAGE_TOKEN_INTERVAL_MS) {
+        const known = await latest.result.catch(() => null);
+        const usable = known && known.token !== rejected && known.expiresAt - Date.now() > IMAGE_TOKEN_MARGIN_MS;
+        // Another image may have asked for a new one meanwhile.
+        if (!usable && imageToken === latest) imageToken = null;
+      }
+
+      imageToken ??= {
+        askedAt: Date.now(),
+        result: requestHackmd<ImageTokenDto | undefined>(
+          '/image-token',
+          { method: 'POST', body: JSON.stringify({ client: 'desktop' }) },
+          serviceOptions,
+        ).then(mapImageToken),
+      };
+      return (await imageToken.result).token;
+    },
   };
 }
 
@@ -1390,6 +1441,7 @@ export const deleteTeamFolder = defaultHackmdService.deleteTeamFolder;
 export const updateFolderOrder = defaultHackmdService.updateFolderOrder;
 export const updateTeamFolderOrder = defaultHackmdService.updateTeamFolderOrder;
 export const uploadNoteImage = defaultHackmdService.uploadNoteImage;
+export const getImageToken = defaultHackmdService.getImageToken;
 export const listNoteVersions = defaultHackmdService.listNoteVersions;
 export const getNoteVersion = defaultHackmdService.getNoteVersion;
 export const compareNoteVersions = defaultHackmdService.compareNoteVersions;
