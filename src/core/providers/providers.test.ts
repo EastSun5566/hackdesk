@@ -206,7 +206,8 @@ describe('the Local Vault provider', () => {
     expect(vault.addImage).toHaveBeenCalledExactlyOnceWith({ noteId: 'n1', ...image });
     // Not every provider does.
     const providers = new Map([['hackmd', createHackmdProvider({} as HackmdNotes)]]);
-    await expect(callProvider(providers, { scheme: 'hackmd', method: 'addImage', args: [] })).rejects.toThrow('hackmd://');
+    await expect(callProvider(providers, { scheme: 'hackmd', method: 'addImage', args: [] })).rejects.toThrow('These notes can’t keep images.');
+    await expect(callProvider(providers, { scheme: 'hackmd', method: 'list', args: [] })).rejects.toThrow('hackmd://');
   });
 
   it('changes nothing without the folder it is for', async () => {

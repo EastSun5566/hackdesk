@@ -125,6 +125,6 @@ export function requireProvider(providers: NoteProviders, scheme: string) {
 
 export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall): Promise<unknown> {
   const run = requireProvider(providers, scheme)[method] as ((...args: unknown[]) => Promise<unknown>) | undefined;
-  if (!run) throw new Error(`The notes at ${scheme}:// don't have ${method}.`);
+  if (!run) throw new Error(method === 'addImage' ? 'These notes can’t keep images.' : `The notes at ${scheme}:// don't have ${method}.`);
   return run(...args);
 }
