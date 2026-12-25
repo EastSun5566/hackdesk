@@ -88,9 +88,8 @@ import { createAiService } from './ai/ai-service';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
 import { createNoteIndexService } from './note-index/note-index-service';
 import { getHackDeskRootPath } from './paths';
+import { browseLocalDirectories, createLocalDirectory, resolveLocalDirectory } from './folder-picker';
 import {
-  browseLocalDirectories,
-  createLocalDirectory,
   createLocalFolder,
   createLocalNote,
   scanLocalVaultFolder,
@@ -100,7 +99,6 @@ import {
   importLocalVaultAttachment,
   readLocalNote,
   readLocalVaultNotesForIndex,
-  resolveLocalDirectory,
   revealLocalVaultFolder,
   revealLocalVaultNote,
   revealLocalVaultRoot,

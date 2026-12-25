@@ -95,11 +95,13 @@ const localVaultFolderMutationResult = vi.hoisted(() => ({
   },
   snapshot: localVaultSnapshot,
 }));
-const localVaultServiceMock = vi.hoisted(() => ({
-  readLocalVaultNotesForIndex: vi.fn(async () => []),
+const folderPickerMock = vi.hoisted(() => ({
   browseLocalDirectories: vi.fn(async () => ({ path: '/tmp', parent: '/', home: '/tmp', entries: [] })),
   createLocalDirectory: vi.fn(async () => ({ path: '/tmp/new' })),
   resolveLocalDirectory: vi.fn(async (path: string) => path),
+}));
+const localVaultServiceMock = vi.hoisted(() => ({
+  readLocalVaultNotesForIndex: vi.fn(async () => []),
   createLocalFolder: vi.fn(),
   createLocalNote: vi.fn(async () => localVaultMutationResult),
   readLocalVaultIdentity: vi.fn(async (): Promise<{ rootPath: string; vaultId: string } | null> => null),
@@ -143,6 +145,7 @@ vi.mock('electron', () => ({
 
 vi.mock('./settings', () => settingsMock);
 vi.mock('./ai/ai-service', () => ({ createAiService: vi.fn(() => aiServiceMock) }));
+vi.mock('./folder-picker', () => folderPickerMock);
 vi.mock('./local-vault-service', () => localVaultServiceMock);
 const noteIndexMock = vi.hoisted(() => ({
   hackmdFallback: null,
@@ -777,21 +780,21 @@ describe('registerIpcHandlers', () => {
   });
 
   it('chooses a vault from an in-app picker path after resolving it, with no native dialog', async () => {
-    localVaultServiceMock.resolveLocalDirectory.mockResolvedValueOnce('/tmp/picked');
+    folderPickerMock.resolveLocalDirectory.mockResolvedValueOnce('/tmp/picked');
     registerIpcHandlers(windowManager);
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultChoosePath);
 
     expect(await handler?.({}, { path: '/tmp/picked' })).toMatchObject({ canceled: false });
     // The page confirms the folder in its own dialog first.
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
-    expect(localVaultServiceMock.resolveLocalDirectory).toHaveBeenCalledWith('/tmp/picked');
+    expect(folderPickerMock.resolveLocalDirectory).toHaveBeenCalledWith('/tmp/picked');
     expect(localVaultServiceMock.scanLocalVault).toHaveBeenCalledWith('/tmp/picked');
     expect(settingsMock.updateStoredSettings).toHaveBeenCalledWith({ localVaultPath: '/tmp/picked' });
     expect(localVaultServiceMock.watchLocalVault).toHaveBeenCalled();
   });
 
   it('measures a picked folder for the confirmation without scanning, writing or watching it', async () => {
-    localVaultServiceMock.resolveLocalDirectory.mockResolvedValueOnce('/home/test');
+    folderPickerMock.resolveLocalDirectory.mockResolvedValueOnce('/home/test');
     localVaultServiceMock.measureLocalVaultFolder.mockResolvedValueOnce({ notes: 900, entries: 20_000, exceedsLimit: true });
     registerIpcHandlers(windowManager);
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultMeasure);
@@ -803,7 +806,7 @@ describe('registerIpcHandlers', () => {
   });
 
   it('rejects a picker path that is not a folder', async () => {
-    localVaultServiceMock.resolveLocalDirectory.mockRejectedValueOnce(new Error('That path is not a folder.'));
+    folderPickerMock.resolveLocalDirectory.mockRejectedValueOnce(new Error('That path is not a folder.'));
     registerIpcHandlers(windowManager);
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultChoosePath);
 
@@ -815,13 +818,13 @@ describe('registerIpcHandlers', () => {
     registerIpcHandlers(windowManager);
 
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultBrowse)?.({}, { path: '/tmp' });
-    expect(localVaultServiceMock.browseLocalDirectories).toHaveBeenCalledWith('/tmp');
+    expect(folderPickerMock.browseLocalDirectories).toHaveBeenCalledWith('/tmp');
 
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultBrowse)?.({}, undefined);
-    expect(localVaultServiceMock.browseLocalDirectories).toHaveBeenCalledWith(undefined);
+    expect(folderPickerMock.browseLocalDirectories).toHaveBeenCalledWith(undefined);
 
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultCreateDirectory)?.({}, { parentPath: '/tmp', name: 'New' });
-    expect(localVaultServiceMock.createLocalDirectory).toHaveBeenCalledWith('/tmp', 'New');
+    expect(folderPickerMock.createLocalDirectory).toHaveBeenCalledWith('/tmp', 'New');
 
     expect(() => ipcHandlers.get(ELECTRON_CHANNELS.localVaultCreateDirectory)?.({}, { parentPath: '/tmp', name: '' })).toThrow();
   });
