@@ -31,7 +31,6 @@ HackDesk, which rewrites an installed skill when it is out of date. Four things 
 - **An AppImage's command is a copy**, not a link. After this change it says to choose **Update Command**. Later changes
   won't need that, as the command no longer knows what HackDesk can do.
 - **The plugin API is a separate promise.** `hd.*` and `plugin.json` keep RFC 0001's versioning.
-
 - **An agent that calls the API itself**, without the command, gets an answer for each old address that says what to run
   now, instead of "not found".
 
@@ -126,6 +125,11 @@ An agent's shell may give up before the user answers. So a command that asks wai
 question is still open, with its id, and exits with a status of its own. The question stays in HackDesk, and
 `hackdesk answer <id>` waits for it in the same way. The guide says never to run the first command again. `--review`
 works like this too.
+
+HackDesk shows one question at a time. A command that needs another fails at once and says so, as a queue would teach
+people to click through it. A question ends after an hour, or when the note it is about has changed so that it no longer
+fits. Then nothing has happened, and `answer` says `expired`. HackDesk forgets its questions when it quits. For an id it
+doesn't know, `answer` says that it can't tell what happened, and to look with `state` or `read`.
 
 ### Which notes agents can read
 
