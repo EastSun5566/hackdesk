@@ -14,7 +14,7 @@ import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
 import { authorizeHackmdImages } from './hackmd-images';
-import { getImageToken } from './hackmd-service';
+import { createHackmd } from './hackmd/hackmd';
 import { registerIpcHandlers } from './ipc-handlers';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { refreshDesktopEntry } from './linux-desktop-entry';
@@ -34,7 +34,7 @@ import { createTrayCommandRunner, listTrayCommands, type TrayCommand } from './p
 import { createUserPlugins } from './plugins/user-plugins';
 import { createQuitWait } from './quit-wait';
 import { registerRendererProtocol } from './renderer-protocol';
-import { readStoredSettings, updateStoredSettings } from './settings';
+import { readHackmdApiToken, readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
 import { isTrayAvailable } from './tray-availability';
 import { shouldStartInBackground, waitForTray } from './startup-mode';
@@ -301,8 +301,10 @@ function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
 
 app.whenReady().then(async () => {
   registerRendererProtocol({ getPluginFile: plugins.getBuildFile, readImage: vault.readImage });
-  authorizeHackmdImages(session.defaultSession, getImageToken);
+  const hackmd = createHackmd({ readToken: readHackmdApiToken });
+  authorizeHackmdImages(session.defaultSession, hackmd.getImageToken);
   const ipcHandlers = registerIpcHandlers(windowManager, {
+    hackmd,
     builtInPlugins,
     plugins,
     pluginTools,

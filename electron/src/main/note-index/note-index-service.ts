@@ -70,7 +70,7 @@ export function createNoteIndexService({ path, readNotes, keepHackmdNotes = true
     return next;
   };
 
-  /** The disk layer for the HackMD service's fallback cache. */
+  /** The disk layer for the fallback cache of `hackmd/cache.ts`. */
   const hackmdFallback: HackmdDurableFallback = {
     read: key => (keepHackmd ? open().hackmd?.read(key) : undefined),
     write: (key, value) => { if (keepHackmd) open().hackmd?.write(key, value); },

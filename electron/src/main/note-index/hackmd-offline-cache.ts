@@ -1,7 +1,7 @@
 import type { DocumentSummary, NoteSummary, UserSummary } from '../../../../src/lib/electron-api';
 import type { NoteStore, StoredHackmdNote } from './note-store';
 
-/** The disk layer under the HackMD service's in-memory fallback; keys are the service's cache keys. */
+/** The disk layer under the in-memory fallback of `hackmd/cache.ts`, with the same keys. */
 export type HackmdDurableFallback = {
   read(key: string): unknown;
   write(key: string, value: unknown): void;
