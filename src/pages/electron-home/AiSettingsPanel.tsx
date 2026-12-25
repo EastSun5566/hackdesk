@@ -14,10 +14,12 @@ import {
   AI_PROVIDER_TITLES,
   AI_SIGN_IN_COMMANDS,
   MAX_AI_CUSTOM_COMMANDS,
+  type AcpAgentId,
   type AiProviderId,
   type AiProviderStatus,
   type AiUsageWindow,
   getAiErrorMessage,
+  isAcpAgent,
   notifyAiSettingsChanged,
   onAiSettingsChanged,
 } from '@/lib/ai';
@@ -30,7 +32,21 @@ import { AgentAccessSection } from './AgentAccessSection';
 import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 
 const DEFAULT_MODEL_VALUE = '__default__';
-const PROVIDER_VENDORS: Record<AiProviderId, string> = { codex: 'OpenAI', claude: 'Anthropic' };
+const PROVIDER_VENDORS: Record<Exclude<AiProviderId, AcpAgentId>, string> = { codex: 'OpenAI', claude: 'Anthropic' };
+
+function describeAiProviderAccess(id: AiProviderId) {
+  const title = AI_PROVIDER_TITLES[id];
+  if (isAcpAgent(id)) {
+    return `Text you send with AI actions goes to ${title} and the model provider it is set up with, and counts toward your usage there. HackDesk turns off its tools and runs it in a private folder.`;
+  }
+  return `Text you send with AI actions goes to ${PROVIDER_VENDORS[id]} through your own ${title} account and counts toward its usage limits. HackDesk turns off its tools, never reads or stores its keys, and runs it in a private empty folder.`;
+}
+
+/** Codex and Claude are always offered; other agents only once they are found on this computer. */
+function isProviderListed(id: AiProviderId, settings: AiSettings, status: AiProviderStatus | undefined) {
+  const { enabled, commandPath } = settings.providers[id];
+  return !isAcpAgent(id) || enabled || commandPath !== null || Boolean(status?.command);
+}
 
 export function describeAiProviderStatus(status: AiProviderStatus | undefined) {
   if (!status) return 'Checking…';
@@ -39,7 +55,8 @@ export function describeAiProviderStatus(status: AiProviderStatus | undefined) {
     case 'not-installed': return 'Not installed';
     case 'sign-in-required': return 'Sign in required';
     case 'failed': return 'Needs attention';
-    case 'ready': return [status.plan ?? 'Ready', `${status.models.length} models`].join(' · ');
+    // An agent without a model list still works, with the model it is set up with.
+    case 'ready': return [status.plan ?? 'Ready', ...(status.models.length ? [`${status.models.length} models`] : [])].join(' · ');
     case 'idle': return status.enabled ? 'Not checked yet' : 'Off';
   }
 }
@@ -138,7 +155,7 @@ function ProviderCard({
         />
       </div>
 
-      {settings.enabled || status?.phase === 'not-installed' ? (
+      {settings.enabled || status?.phase === 'not-installed' || status?.phase === 'failed' ? (
         <div className="space-y-3 border-t border-border-subtle px-4 py-3">
           <div className="flex items-start justify-between gap-3 text-sm">
             <div className="min-w-0">
@@ -288,7 +305,7 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
       const { confirmed } = await confirmDialog({
         title: `Turn on ${title}?`,
         message: `Let HackDesk run the ${AI_PROVIDER_COMMANDS[id]} command signed in on this computer?`,
-        detail: `Text you send with AI actions goes to ${PROVIDER_VENDORS[id]} through your own ${title} account and counts toward its usage limits. HackDesk turns off its tools, never reads or stores its keys, and runs it in a private empty folder.`,
+        detail: describeAiProviderAccess(id),
         confirmLabel: 'Turn On',
         cancelLabel: 'Cancel',
       });
@@ -341,12 +358,12 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
     <SettingsPage>
       <SettingsSection
         title="Providers"
-        description="Uses your signed-in Codex or Claude CLI."
+        description="Uses the AI command-line tools signed in on this computer."
         onRevert={revertProviders}
         revertLabel="Turn providers off and clear the default"
       >
         {error ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
-        {aiSettings ? AI_PROVIDER_IDS.map(id => (
+        {aiSettings ? AI_PROVIDER_IDS.filter(id => isProviderListed(id, aiSettings, statuses[id])).map(id => (
           <ProviderCard
             key={id}
             id={id}

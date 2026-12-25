@@ -142,7 +142,9 @@ describe('settings helpers', () => {
     }));
     expect(stored.ai.providers.claude).toEqual({ enabled: true, model: 'haiku', commandPath: null, ignoreApiKey: false });
     expect(stored.ai.providers.codex.enabled).toBe(false);
-    expect(parseStoredSettings('{"title":"HackDesk","ai":{"defaultProvider":"gemini"}}').ai).toEqual(defaultSettings.ai);
+    // Settings saved before an agent was supported gain it, turned off.
+    expect(stored.ai.providers.opencode).toEqual({ enabled: false, model: null, commandPath: null, ignoreApiKey: false });
+    expect(parseStoredSettings('{"title":"HackDesk","ai":{"defaultProvider":"unknown"}}').ai).toEqual(defaultSettings.ai);
   });
 
   it('keeps saved AI commands and drops only a damaged one', () => {
@@ -625,6 +627,24 @@ describe('settings helpers', () => {
         "ignoreApiKey": false
       },
       "claude": {
+        "enabled": false,
+        "model": null,
+        "commandPath": null,
+        "ignoreApiKey": false
+      },
+      "opencode": {
+        "enabled": false,
+        "model": null,
+        "commandPath": null,
+        "ignoreApiKey": false
+      },
+      "gemini": {
+        "enabled": false,
+        "model": null,
+        "commandPath": null,
+        "ignoreApiKey": false
+      },
+      "copilot": {
         "enabled": false,
         "model": null,
         "commandPath": null,

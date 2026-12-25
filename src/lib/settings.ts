@@ -6,6 +6,7 @@ import {
   MAX_AI_COMMAND_NAME_CHARACTERS,
   MAX_AI_COMMAND_PROMPT_CHARACTERS,
   MAX_AI_CUSTOM_COMMANDS,
+  forEachAiProvider,
   type AiDelivery,
   type AiProviderId,
 } from '@/lib/ai';
@@ -185,7 +186,7 @@ export const defaultWorkspaceNavigationSettings: WorkspaceNavigationSettings = {
 const defaultAiProviderSettings: AiProviderSettings = { enabled: false, model: null, commandPath: null, ignoreApiKey: false };
 
 export const defaultAiSettings: AiSettings = {
-  providers: { codex: defaultAiProviderSettings, claude: defaultAiProviderSettings },
+  providers: forEachAiProvider(() => defaultAiProviderSettings),
   defaultProvider: null,
   selectionChip: true,
   translateLanguage: 'English',
@@ -780,10 +781,7 @@ const aiCustomCommandsSchema = z.array(z.unknown()).default([]).transform((items
   return commands.slice(0, MAX_AI_CUSTOM_COMMANDS);
 });
 const aiSettingsSchema = z.object({
-  providers: z.object({
-    codex: aiProviderSettingsSchema,
-    claude: aiProviderSettingsSchema,
-  }).default(defaultAiSettings.providers),
+  providers: z.object(forEachAiProvider(() => aiProviderSettingsSchema)).default(defaultAiSettings.providers),
   defaultProvider: z.enum(AI_PROVIDER_IDS).nullable().default(null),
   selectionChip: z.boolean().default(true),
   translateLanguage: z.string().trim().min(1).max(64).default('English'),

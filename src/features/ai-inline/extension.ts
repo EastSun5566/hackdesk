@@ -238,7 +238,7 @@ function aiKeymap(host: AiInlineHost) {
   // The dialog may mount before its initial focus leaves the editor.
   const accept = (view: EditorView) => {
     const session = getAiInlineState(view.state);
-    return session.comparison ? true : session.phase === 'preview' && acceptAiInline(view);
+    return session.comparison ? true : session.phase === 'preview' && (acceptAiInline(view) || !session.output.trim());
   };
   return Prec.highest(keymap.of([
     {

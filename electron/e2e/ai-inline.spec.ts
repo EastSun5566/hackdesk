@@ -10,23 +10,23 @@ import { definedEnvironment } from './fixtures/environment';
 const repoRoot = resolve(import.meta.dirname, '../..');
 const mod = process.platform === 'darwin' ? 'Meta' : 'Control';
 
-/** Opens HackDesk on a one-note vault with Claude on, backed by a fake `claude` that answers "Hello". */
-async function launch(customCommands: AiCustomCommand[] = []) {
+/** Opens HackDesk on a one-note vault with a provider on, backed by a fake CLI that answers "Hello". */
+async function launch(customCommands: AiCustomCommand[] = [], provider: 'claude' | 'opencode' = 'claude') {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-ai-inline-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
   await mkdir(vault);
   await writeFile(join(vault, 'Draft.md'), '# Draft\n\nHelo wrold\n');
-  // A configured command path keeps the real `claude` on the login shell's PATH out of the test.
-  const fake = await createFakeCli('claude');
+  // A configured command path keeps the real CLI on the login shell's PATH out of the test.
+  const fake = await createFakeCli(provider);
   await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
     ...defaultSettings,
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
     ai: {
       ...defaultSettings.ai,
-      providers: { ...defaultSettings.ai.providers, claude: { enabled: true, model: null, commandPath: fake.executable } },
-      defaultProvider: 'claude',
+      providers: { ...defaultSettings.ai.providers, [provider]: { enabled: true, model: null, commandPath: fake.executable } },
+      defaultProvider: provider,
       customCommands,
     },
   }));
@@ -161,6 +161,26 @@ test('an external edit closes the detailed comparison without applying the old a
     await expect(comparison).not.toBeVisible();
     await expect(page.locator('.cm-content')).toContainText('Changed externally');
     await expect(page.locator('.cm-content')).not.toContainText('Hello');
+  } finally {
+    await app.close();
+  }
+});
+
+test('an ACP agent fixes selected text and is listed in Settings', async () => {
+  const { app, page } = await launch([], 'opencode');
+  try {
+    await selectDraftLine(page);
+    await page.keyboard.press(`${mod}+k`);
+    const menu = page.getByRole('dialog', { name: 'Ask AI' });
+    await menu.getByText('Fix spelling & grammar').click();
+    await expect(page.locator('.cm-ai-inserted')).toHaveText('Hello');
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press(`${mod}+,`);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: 'AI' }).click();
+    await expect(settings.getByRole('switch', { name: 'OpenCode' })).toBeChecked();
+    await expect(settings.getByText('Ready · 2 models')).toBeVisible();
   } finally {
     await app.close();
   }

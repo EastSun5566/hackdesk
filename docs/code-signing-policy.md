@@ -43,7 +43,9 @@ Opening a Local Vault keeps its files on your computer.
   its earlier questions and answers, and the matching passages and titles of up to
   eight notes from the current workspace's offline copies the same way. Provider checks can contact the
   service for account, model and usage information. HackDesk disables tool use
-  for these writing requests. The provider's account terms and data controls apply;
+  for these writing requests. OpenCode, Gemini CLI and GitHub Copilot work the
+  same way. They may start the MCP servers you set up in them, though a request cannot
+  use those tools, and may keep a record of the request. The provider's account terms and data controls apply;
   see the [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) and
   [Anthropic privacy policy](https://www.anthropic.com/legal/privacy).
 - **Agent access:** Off by default. Turning it on in **Settings → AI** lets coding

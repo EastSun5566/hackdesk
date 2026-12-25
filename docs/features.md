@@ -144,6 +144,8 @@ Arrow keys or Space advance, and **O** opens the overview. Press **F** for full 
 
 Install and sign in to the Codex or Claude CLI, then enable the provider in **Settings → AI**. AI is off by default.
 
+HackDesk also works with OpenCode, Gemini CLI and GitHub Copilot CLI through the [Agent Client Protocol](https://agentclientprotocol.com). They appear in **Settings → AI** once they are installed. HackDesk starts each one with its tools turned off, including tools from MCP servers you set up there. This needs Copilot CLI 1.0.123 or later, and does not work with Gemini CLI on a computer that has system-wide policies.
+
 Select text and press **Cmd+K** / **Ctrl+K**. Choose an action, review the result, then **Replace**, **Insert**, or **Discard**. Use **Compare changes** for a full-note comparison. For the whole note, choose **Ask AI...** from the Command Palette.
 
 Save custom prompts in **Settings → AI**. Requests use your CLI account and send note text and context to the provider. Read the [privacy and network details](./code-signing-policy.md#privacy-and-network-behavior).

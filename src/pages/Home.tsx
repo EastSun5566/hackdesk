@@ -967,7 +967,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     createNoteFromTemplate: folderCommands.handleCreateNoteFromTemplate,
     askNotes: () => {
       if (!askNotesScope) toast.info('Ask Your Notes works in a workspace or Local Vault, not History.');
-      else if (!askNotes.available) toast.info('Turn on Codex or Claude in Settings › AI to ask your notes.');
+      else if (!askNotes.available) toast.info('Turn on an AI provider in Settings › AI to ask your notes.');
       else askNotes.setOpen(true);
     },
     saveAsTemplate: () => noteTemplates.saveDocumentAsTemplate(selectedDocument, { title: documentTitle, content: documentContent }),
