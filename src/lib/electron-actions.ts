@@ -63,7 +63,7 @@ export type ElectronActionWhen = (context: ElectronActionContext) => boolean;
 type ElectronActionEffect =
   | {
     effect: 'view' | 'edit' | 'save' | 'confirm';
-    /** What it acts on, when that can be another one than the selected one. */
+    /** What it acts on or in, when that can be another one than the selected one. */
     target?: 'note' | 'folder';
     /** What HackDesk asks a person for in a dialog, which an agent gives with the command. */
     args?: PluginCommand['args'];
@@ -289,7 +289,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     description: 'Open another note tab in the active pane.',
     keywords: ['tab', 'open'],
     category: 'create',
-    effect: 'view',
+    effect: 'edit',
     scope: 'editor',
     defaultKeybinding: 'mod+t',
     shortcut: '⌘T',
@@ -315,6 +315,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     keywords: ['create', 'directory'],
     category: 'create',
     effect: 'save',
+    target: 'folder',
     args: {
       type: 'object',
       properties: { name: { type: 'string', description: 'What to call the folder.' } },
@@ -398,8 +399,8 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     description: 'Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.',
     keywords: ['ai', 'assist', 'summarize', 'rewrite', 'continue', 'translate', 'codex', 'claude'],
     category: 'note',
-    effect: 'confirm',
-    target: 'note',
+    effect: 'never',
+    notForAgents: 'It waits for the user to say what they want.',
     scope: 'editor',
     getDisabledReason: requireOpenTab,
   },
@@ -409,7 +410,8 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     description: 'Ask AI a question answered from this workspace\'s notes, with links to the notes it used.',
     keywords: ['ai', 'ask', 'question', 'answer', 'chat', 'search', 'notes', 'codex', 'claude'],
     category: 'navigation',
-    effect: 'confirm',
+    effect: 'never',
+    notForAgents: 'It waits for the user to say what they want.',
     scope: 'workspace',
   },
   {
@@ -1201,6 +1203,16 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
 ];
 
 /**
+ * What the built-in plugins' commands do. plugin.json can't say it yet, so any other plugin's command counts as one
+ * that changes text (RFC 0002).
+ */
+const BUILT_IN_EFFECTS: Partial<Record<string, ElectronActionEffect>> = {
+  'hackdesk.export.markdown': { effect: 'confirm', target: 'note' },
+  'hackdesk.palette.show': { effect: 'never', notForAgents: 'It waits for the user to type what to find.' },
+  'hackdesk.search.quick-open': { effect: 'never', notForAgents: 'It waits for the user to type what to find.' },
+};
+
+/**
  * A plugin's commands as actions, so menus, keys, Settings and the palette treat them all alike.
  * Each of its views has one, too, which shows the note in it or goes back to the editor.
  */
@@ -1216,10 +1228,7 @@ export function getPluginActions({ contributes }: PluginManifest): ElectronActio
       icon,
       // A command that needs a note sits with the note's other commands.
       category: category ?? (when === 'note' ? 'note' : 'app'),
-      // plugin.json doesn't say what a command does yet, so it counts as one that changes text (RFC 0002).
-      effect: 'edit',
-      target: when === 'note' ? 'note' : undefined,
-      args,
+      ...(BUILT_IN_EFFECTS[id] ?? { effect: 'edit', target: when === 'note' ? 'note' : undefined, args }),
       scope: when === 'note' ? 'editor' : 'global',
       defaultKeybinding: keys.join(',') || undefined,
       // Keys a plugin declares reach the page first, so a focused editor can use them.

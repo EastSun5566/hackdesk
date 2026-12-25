@@ -160,7 +160,7 @@ describe('electron action registry', () => {
   });
 
   it('lists the commands only a person can use, each with a reason', () => {
-    const reasons = Object.fromEntries(APP_ACTIONS.flatMap(action => action.effect === 'never' ? [[action.id, action.notForAgents]] : []));
+    const reasons = Object.fromEntries(getElectronActions().flatMap(action => action.effect === 'never' ? [[action.id, action.notForAgents]] : []));
     expect(reasons).toEqual({
       'open-leader-menu': 'It waits for the user’s next key.',
       'focus-next-region': 'It acts on where the user’s keyboard is.',
@@ -172,6 +172,10 @@ describe('electron action registry', () => {
       'focus-inspector': 'It acts on where the user’s keyboard is.',
       'find-in-note': 'It waits for the user to type what to find.',
       'search-notes': 'It waits for the user to type what to find.',
+      'hackdesk.palette.show': 'It waits for the user to type what to find.',
+      'hackdesk.search.quick-open': 'It waits for the user to type what to find.',
+      'ai-assist': 'It waits for the user to say what they want.',
+      'ask-notes': 'It waits for the user to say what they want.',
       'attach-image': 'The user has to choose a file.',
       'import-markdown-note': 'The user has to choose a file.',
       'change-local-vault': 'The user has to choose a folder.',
@@ -179,15 +183,19 @@ describe('electron action registry', () => {
   });
 
   it('lists the commands an agent runs only after the user agrees or allows saving', () => {
-    const withEffect = (effect: string) => APP_ACTIONS.filter(action => action.effect === effect).map(({ id }) => id).sort();
+    const withEffect = (effect: string) => getElectronActions().filter(action => action.effect === effect).map(({ id }) => id).sort();
     expect(withEffect('save')).toEqual([
       'duplicate-note', 'move-note-to-folder', 'new-folder', 'rename-folder', 'rename-note', 'save-as-template', 'save-note',
     ]);
     expect(withEffect('confirm')).toEqual([
-      'ai-assist', 'ask-notes', 'clear-offline-copies', 'close-other-tabs', 'close-tab', 'close-tabs-to-right',
+      'clear-offline-copies', 'close-other-tabs', 'close-tab', 'close-tabs-to-right',
       'copy-markdown-link', 'copy-note-content', 'copy-note-link', 'delete-folder', 'delete-note', 'dictate',
-      'export-debug-logs', 'open-note-web-editor', 'reveal-note-in-finder', 'reveal-vault-in-finder', 'share-note',
+      'export-debug-logs', 'hackdesk.export.markdown', 'open-note-web-editor', 'reveal-note-in-finder', 'reveal-vault-in-finder', 'share-note',
     ]);
+  });
+
+  it('counts what starts a note or changes its text as an edit', () => {
+    expect(getElectronActions().filter(({ effect }) => effect === 'edit').map(({ id }) => id)).toEqual(['new-tab', 'new-note', 'new-note-from-template']);
   });
 
   it('says what a command acts on when it needs a selected note or folder', () => {
