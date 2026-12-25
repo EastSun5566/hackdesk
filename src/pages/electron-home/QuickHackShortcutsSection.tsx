@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { SettingsSection } from '@/components/SettingsPrimitives';
 import type { QuickCaptureShortcutStatus } from '@/lib/electron-api';
 import { displayShortcutConfig, isMacPlatform, recordShortcutFromEvent, shortcutConfigsOverlap } from '@/lib/keyboard-shortcuts';
 import {
@@ -13,8 +14,6 @@ import {
   type QuickCaptureShortcutProblem,
 } from '@/lib/quick-capture-shortcuts';
 import { cn } from '@/lib/utils';
-
-import { SettingsSection } from './SettingsPrimitives';
 
 type QuickHackShortcut = 'toggle' | 'pin';
 

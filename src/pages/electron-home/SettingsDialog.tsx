@@ -22,6 +22,7 @@ import {
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { useTheme } from '@/components/theme-provider';
 import { useThemeAppearanceDraft } from '@/components/useThemeAppearanceDraft';
+import { SettingsPage } from '@/components/SettingsPrimitives';
 import type { AppIconId } from '@/lib/app-icons';
 import { DEFAULT_CODE_THEME, setCodeTheme } from '@/lib/code-themes';
 import type { ElectronSafeSettings, UserSummary } from '@/lib/electron-api';
@@ -42,7 +43,6 @@ import {
   type SettingsTab,
 } from './SettingsDialogConfig';
 import { PluginsSettingsPanel } from './PluginsSettingsPanel';
-import { SettingsPage } from './SettingsPrimitives';
 import { SettingsTabs } from './SettingsTabs';
 import type { SettingsSearchResult } from './settings-search';
 import { ShortcutsSettingsPanel } from './ShortcutsSettingsPanel';

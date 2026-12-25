@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { toast } from '@/components/ui/toast';
+import { SettingsSection } from '@/components/SettingsPrimitives';
 import {
   APP_ICON_OPTIONS,
   DEFAULT_APP_ICON,
@@ -10,8 +11,6 @@ import {
   type AppIconId,
 } from '@/lib/app-icons';
 import { isMacPlatform } from '@/lib/keyboard-shortcuts';
-
-import { SettingsSection } from './SettingsPrimitives';
 
 const GROUP_LABELS: Record<AppIconGroup, string> = {
   classic: 'Classic',

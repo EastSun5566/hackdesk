@@ -7,6 +7,7 @@ import {
   type ElectronActionCategory,
 } from '@/lib/electron-actions';
 import { Button } from '@/components/ui/button';
+import { SettingsInput, SettingsPage, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 import type { ElectronActionId } from '@/lib/electron-api';
 import {
   displayShortcutConfig,
@@ -21,7 +22,6 @@ import {
 import { usePluginContributions } from './plugins';
 import { holdHintsPreference, leaderSpacePreference } from './keyboard-feature-preferences';
 import { QuickHackShortcutsSection } from './QuickHackShortcutsSection';
-import { SettingsInput, SettingsPage, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 import { defaultSettings } from '@/lib/settings';
 
 const SHORTCUT_LIST_CLASS = 'm-0 flex list-none flex-col divide-y divide-border-subtle p-0';

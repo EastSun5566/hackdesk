@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectLabelValue, SelectTrigger } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/toast';
+import { SettingsPage, SettingsSection } from '@/components/SettingsPrimitives';
 import {
   AI_PROVIDER_COMMANDS,
   AI_PROVIDER_IDS,
@@ -30,7 +31,6 @@ import { AiCommandDialog } from './AiCommandDialog';
 import { checkAiProvider } from './ai-plugin';
 import { createAiCustomCommand, updateAiCustomCommands } from './ai-commands';
 import { AgentAccessSection } from './AgentAccessSection';
-import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 
 const DEFAULT_MODEL_VALUE = '__default__';
 const PROVIDER_VENDORS: Record<Exclude<AiProviderId, AcpAgentId | 'apple'>, string> = { codex: 'OpenAI', claude: 'Anthropic' };

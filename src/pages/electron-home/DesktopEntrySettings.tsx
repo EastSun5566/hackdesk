@@ -2,9 +2,8 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
+import { SettingsActionRow, SettingsSection } from '@/components/SettingsPrimitives';
 import { getHackDeskAPI, type DesktopEntryStatus } from '@/lib/electron-api';
-
-import { SettingsActionRow, SettingsSection } from './SettingsPrimitives';
 
 const DESCRIPTIONS: Record<Exclude<DesktopEntryStatus, 'unavailable'>, string> = {
   missing: 'Open HackDesk from your launcher like other apps. On Wayland, the Quick Hack shortcut also needs it.',

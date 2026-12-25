@@ -1,9 +1,9 @@
+import { SettingsInput, SettingsRow, SettingsSection } from '@/components/SettingsPrimitives';
 import type { AppIconId } from '@/lib/app-icons';
 import { defaultSettings } from '@/lib/settings';
 
 import { AppIconSettings } from './AppIconSettings';
 import { DesktopEntrySettings } from './DesktopEntrySettings';
-import { SettingsInput, SettingsRow, SettingsSection } from './SettingsPrimitives';
 import { SETTINGS_TITLE_ID } from './SettingsDialogConfig';
 
 export function GeneralSettingsPanel({

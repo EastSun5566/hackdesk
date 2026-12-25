@@ -2,8 +2,8 @@ import { ThemeAppearanceFields } from '@/components/ThemeAppearanceControls';
 import { Select, SelectContent, SelectItem, SelectLabelValue, SelectTrigger } from '@/components/ui/select';
 import { CODE_THEMES, DEFAULT_CODE_THEME, isCodeThemeId, setCodeTheme, useCodeTheme } from '@/lib/code-themes';
 import type { ThemeAppearanceDraftController } from '@/components/useThemeAppearanceDraft';
+import { SettingsPage, SettingsRow, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 
-import { SettingsPage, SettingsRow, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 import { setStatusLineVisible, useStatusLineVisible } from './status-line-preference';
 import {
   isSidebarTranslucency,

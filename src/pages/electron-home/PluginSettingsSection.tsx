@@ -4,13 +4,13 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectLabelValue, SelectTrigger } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
+import { SettingsInput, SettingsRow, SettingsSecretInput, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 import type { PluginManifest } from '@/core/plugin-manifest';
 import { isSettingValue, MAX_SECRET_TEXT, MAX_SETTING_TEXT, readSetting, type PluginSettingValue, type ValueSetting } from '@/core/plugin-settings';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 
 import { pluginData } from './plugin-data';
-import { SettingsInput, SettingsRow, SettingsSecretInput, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 
 function save(pluginId: string, key: string, value: PluginSettingValue | undefined) {
   pluginData.set(pluginId, 'settings', key, value).catch((error: unknown) => {

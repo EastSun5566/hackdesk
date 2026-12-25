@@ -1,6 +1,6 @@
+import { SettingsPage, SettingsRadioList, SettingsSection } from '@/components/SettingsPrimitives';
 import { defaultSettings, type EditorMode } from '@/lib/settings';
 
-import { SettingsPage, SettingsRadioList, SettingsSection } from './SettingsPrimitives';
 import { setNewTabOpens, useNewTabOpens, type NewTabOpens } from './new-tab-preference';
 import { setFocusEditorOnOpen, useFocusEditorOnOpen } from './note-focus-preference';
 

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
+import { SettingsPage, SettingsSection } from '@/components/SettingsPrimitives';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { mustAsk, type UserPlugin, type UserPlugins } from '@/lib/user-plugins';
 import { cn } from '@/lib/utils';
@@ -12,7 +13,6 @@ import { cn } from '@/lib/utils';
 import { PluginQuestionDialog, type AskedAboutPlugin } from './PluginQuestionDialog';
 import { PluginSettingsSection } from './PluginSettingsSection';
 import { plugins as windowPlugins, usePluginContributions } from './plugins';
-import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 import { SAFE_MODE_TEXT } from './user-plugins';
 
 /** What is wrong with a plugin: a sentence, and the lines someone fixing it needs. */

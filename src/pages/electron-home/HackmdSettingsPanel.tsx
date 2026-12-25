@@ -12,10 +12,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { SettingsRow, SettingsSecretInput, SettingsSection } from '@/components/SettingsPrimitives';
 
 import { cn } from '@/lib/utils';
-
-import { SettingsRow, SettingsSecretInput, SettingsSection } from './SettingsPrimitives';
 
 const SETTINGS_TOKEN_ID = 'settings-hackmd-token';
 const SETTINGS_TOKEN_STATUS_ID = 'settings-hackmd-token-status';

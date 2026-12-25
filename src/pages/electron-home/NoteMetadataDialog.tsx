@@ -18,13 +18,13 @@ import {
   SelectLabelValue,
   SelectTrigger,
 } from '@/components/ui/select';
+import { SettingsSection } from '@/components/SettingsPrimitives';
 import { countWordsInText } from '@/lib/count-words';
 import type { DocumentSummary, UpdateNoteInput } from '@/lib/electron-api';
 import type { FolderTree } from '@/lib/hackmd-folders';
 import { cn } from '@/lib/utils';
 
 import { TagEditor } from './NoteInspectorSections';
-import { SettingsSection } from './SettingsPrimitives';
 import { formatDate } from './ui';
 import { useNoteInspectorForm } from './useNoteInspectorForm';
 

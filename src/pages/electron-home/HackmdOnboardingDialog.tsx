@@ -14,10 +14,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { SettingsRow, SettingsSecretInput } from '@/components/SettingsPrimitives';
 import type { HackmdCliConfigStatus, ImportHackmdCliTokenResult, UserSummary } from '@/lib/electron-api';
 import { cn } from '@/lib/utils';
-
-import { SettingsRow, SettingsSecretInput } from './SettingsPrimitives';
 
 const ONBOARDING_TOKEN_ID = 'hackmd-onboarding-token';
 const ONBOARDING_TOKEN_STATUS_ID = 'hackmd-onboarding-token-status';

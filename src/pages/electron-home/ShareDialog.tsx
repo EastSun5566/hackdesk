@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/field';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { SettingsSection } from '@/components/SettingsPrimitives';
 import type {
   DocumentSummary,
   NotePermissionRole,
@@ -21,8 +22,6 @@ import {
   getHackmdNoteUrl,
   getMarkdownNoteLink,
 } from '@/lib/electron-note-links';
-
-import { SettingsSection } from './SettingsPrimitives';
 
 type PermissionOption = {
   value: NotePermissionRole;
