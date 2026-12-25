@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
+import { AI_PROVIDER_IDS, forEachAiProvider, MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
 import { isPluginId, PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
 import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
@@ -86,7 +86,7 @@ const pinnedTeamIdsSchema = z.array(nonEmptyStringSchema).nullable().refine(
   'Pinned team IDs must be unique.',
 );
 
-const aiProviderIdSchema = z.enum(['codex', 'claude']);
+const aiProviderIdSchema = z.enum(AI_PROVIDER_IDS);
 const aiDeliverySchema = z.enum(['replace', 'insert-below']);
 /** A BCP 47 tag such as zh-TW; the helper checks it against the languages macOS supports. */
 const dictationLocaleSchema = z.string().regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,4}$/).max(35);
@@ -118,7 +118,7 @@ export const settingsUpdateSchema = z.strictObject({
     hackmdTokenSetupDeferred: z.boolean(),
   }).optional(),
   ai: z.strictObject({
-    providers: z.strictObject({ codex: aiProviderSettingsSchema, claude: aiProviderSettingsSchema }),
+    providers: z.strictObject(forEachAiProvider(() => aiProviderSettingsSchema)),
     defaultProvider: aiProviderIdSchema.nullable(),
     selectionChip: z.boolean(),
     translateLanguage: z.string().trim().min(1).max(64),

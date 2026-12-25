@@ -77,6 +77,7 @@ function wellKnownDirectories(platform: NodeJS.Platform, home: string, env: Node
     '/usr/local/bin',
     join(home, '.local', 'bin'),
     join(home, '.claude', 'local'),
+    join(home, '.opencode', 'bin'),
     join(home, '.npm-global', 'bin'),
     join(home, '.bun', 'bin'),
     join(home, '.volta', 'bin'),

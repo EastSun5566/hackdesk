@@ -101,6 +101,25 @@ describe('AI service', () => {
     expect(launched.KEEP).toBe('1');
   });
 
+  it('finds an ACP agent, checks it once it is on, and answers with it', async () => {
+    const fake = await createFakeCli('opencode');
+    const settings: AppSettings = structuredClone(defaultSettings);
+    const service = createAiService({
+      appVersion: '1.0.0',
+      rootPath: await mkdtemp(join(tmpdir(), 'hackdesk-ai-root-')),
+      readSettings: async () => settings,
+      locator: { env: { ...process.env, PATH: dirname(fake.executable) }, platform: process.platform, home: '/nonexistent', loginShellPath: async () => null },
+    });
+    const off = await service.refresh('opencode');
+    expect(off).toMatchObject({ phase: 'idle', enabled: false });
+    expect(off.command).toContain('opencode');
+
+    settings.ai.providers.opencode.enabled = true;
+    expect(await service.refresh('opencode')).toMatchObject({ phase: 'ready', version: '2.6.7' });
+    const text = await service.runTurn({ requestId: 'r', providerId: 'opencode', action: 'fix', text: 'Helo' }, new AbortController().signal, () => undefined);
+    expect(text).toBe('Hello');
+  });
+
   it('stops a provider process when the provider is switched off', async () => {
     const { service, claude, codex } = await setup(settingsWith({ enabled: true }));
     service.applySettings(settingsWith({ enabled: true }).ai);

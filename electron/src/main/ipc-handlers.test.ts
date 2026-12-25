@@ -329,7 +329,7 @@ describe('registerIpcHandlers', () => {
     const other = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() });
     const requestId = '6c4a1a39-5d9b-4c4f-9a43-5f1c2b0d9e11';
     const input = { requestId, providerId: 'claude', action: 'summarize', text: 'Note' };
-    expect(() => run({ sender }, { ...input, providerId: 'gemini' })).toThrow(/Invalid/);
+    expect(() => run({ sender }, { ...input, providerId: 'unknown' })).toThrow(/Invalid/);
     expect(() => run({ sender }, { ...input, command: '/bin/sh' })).toThrow(/Invalid/);
     let signal!: AbortSignal;
     aiServiceMock.runTurn.mockImplementationOnce((_input, input: AbortSignal, onDelta: (text: string) => void) => {

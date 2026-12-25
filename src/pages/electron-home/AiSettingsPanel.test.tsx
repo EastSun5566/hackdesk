@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AiProviderId, AiProviderStatus } from '@/lib/ai';
+import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { defaultSettings, type AiSettings } from '@/lib/settings';
 
 import { AiSettingsPanel, describeAiProviderStatus } from './AiSettingsPanel';
@@ -16,7 +17,7 @@ function status(id: AiProviderId, overrides: Partial<AiProviderStatus> = {}): Ai
   };
 }
 
-function installApi({ apiKeyInEnvironment = false } = {}) {
+function installApi({ apiKeyInEnvironment = false, installed = ['codex', 'claude'] as AiProviderId[] } = {}) {
   let ai: AiSettings = {
     ...defaultSettings.ai,
     providers: { ...defaultSettings.ai.providers, claude: { ...defaultSettings.ai.providers.claude, enabled: true } },
@@ -32,7 +33,9 @@ function installApi({ apiKeyInEnvironment = false } = {}) {
     app: { confirm: vi.fn(async () => ({ confirmed: true })) },
     ai: {
       listProviders: vi.fn(async () => [status('codex'), status('claude', { apiKeyInEnvironment })]),
-      refreshProvider: vi.fn(async (id: AiProviderId) => status(id, { apiKeyInEnvironment: id === 'claude' && apiKeyInEnvironment })),
+      refreshProvider: vi.fn(async (id: AiProviderId) => installed.includes(id)
+        ? status(id, { apiKeyInEnvironment: id === 'claude' && apiKeyInEnvironment })
+        : status(id, { phase: 'not-installed', command: null })),
       runTurn: vi.fn(),
       cancelTurn: vi.fn(),
     },
@@ -54,10 +57,29 @@ describe('describeAiProviderStatus', () => {
     expect(describeAiProviderStatus(status('claude', { phase: 'sign-in-required' }))).toBe('Sign in required');
     expect(describeAiProviderStatus(status('claude', { phase: 'failed' }))).toBe('Needs attention');
     expect(describeAiProviderStatus(status('claude', { plan: 'Pro', models: [{ id: 'm', label: 'M', isDefault: true }] }))).toBe('Pro · 1 models');
+    expect(describeAiProviderStatus(status('opencode'))).toBe('Ready');
   });
 });
 
 describe('AiSettingsPanel', () => {
+  it('lists an ACP agent only when it is installed, and always lists Codex and Claude', async () => {
+    installApi({ installed: ['opencode'] });
+    render(<AiSettingsPanel active />);
+    expect(await screen.findByRole('switch', { name: 'OpenCode' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /^Codex/ })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /^Claude/ })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: 'Gemini CLI' })).not.toBeInTheDocument();
+  });
+
+  it('says that an ACP agent keeps its own tools before turning it on', async () => {
+    const { update } = installApi({ installed: ['opencode'] });
+    render(<><AiSettingsPanel active /><ConfirmDialogHost /></>);
+    fireEvent.click(await screen.findByRole('switch', { name: 'OpenCode' }));
+    expect(await screen.findByText(/cannot turn off its tools/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
+    await waitFor(() => expect(update.mock.calls.at(-1)?.[0].ai.providers.opencode.enabled).toBe(true));
+  });
+
   it('offers the subscription switch only when an ANTHROPIC_API_KEY is exported', async () => {
     const { update } = installApi({ apiKeyInEnvironment: true });
     render(<AiSettingsPanel active />);

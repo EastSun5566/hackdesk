@@ -2,15 +2,20 @@ import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
+  ACP_AGENT_ARGS,
   AI_PROVIDER_COMMANDS,
   AI_PROVIDER_IDS,
   AI_PROVIDER_TITLES,
+  AI_SIGN_IN_COMMANDS,
+  forEachAiProvider,
+  isAcpAgent,
   type AiProviderId,
   type AiProviderStatus,
   type AiTurnInput,
   type AskNotesInput,
 } from '../../../../src/lib/ai';
 import type { AppSettings } from '../../../../src/lib/settings';
+import { createAcpProvider } from './acp-agent';
 import { claudeProvider } from './claude-cli';
 import { createCodexProvider } from './codex-app-server';
 import { resolveCommand, type LocatorOptions } from './executable-locator';
@@ -33,11 +38,15 @@ function emptyStatus(id: AiProviderId, enabled: boolean): AiProviderStatus {
 /** Claude Code bills an exported key instead of the claude.ai sign-in, so these can be held back. */
 const ANTHROPIC_KEY_VARIABLES = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'];
 
+function createAdapter(id: AiProviderId, appVersion: string): AiProviderAdapter {
+  if (isAcpAgent(id)) {
+    return createAcpProvider({ title: AI_PROVIDER_TITLES[id], args: ACP_AGENT_ARGS[id], signInCommand: AI_SIGN_IN_COMMANDS[id], appVersion });
+  }
+  return id === 'codex' ? createCodexProvider(appVersion) : claudeProvider;
+}
+
 export function createAiService(options: AiServiceOptions) {
-  const adapters: Record<AiProviderId, AiProviderAdapter> = {
-    codex: options.adapters?.codex ?? createCodexProvider(options.appVersion),
-    claude: options.adapters?.claude ?? claudeProvider,
-  };
+  const adapters = forEachAiProvider(id => options.adapters?.[id] ?? createAdapter(id, options.appVersion));
   const statuses = new Map<AiProviderId, AiProviderStatus>();
   const refreshes = new Map<AiProviderId, Promise<AiProviderStatus>>();
 

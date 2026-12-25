@@ -24,8 +24,15 @@ import {
   validateNonEmptyString,
 } from './ipc-validation';
 import { writeLog } from './logging';
+import { defaultSettings } from '../../../src/lib/settings';
 
 describe('IPC runtime validation', () => {
+  it('accepts the default AI settings and any provider in them as the default', () => {
+    const ai = { ...defaultSettings.ai, defaultProvider: 'opencode' };
+    expect(validateIpcInput('settings:update', settingsUpdateSchema, { ai })).toEqual({ ai });
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { ai: { ...ai, defaultProvider: 'unknown' } })).toThrow(/Invalid/);
+  });
+
   it('accepts personal and team trash list paths', () => {
     expect(listTrashTeamPathSchema.parse(null)).toBeNull();
     expect(listTrashTeamPathSchema.parse('team-a')).toBe('team-a');

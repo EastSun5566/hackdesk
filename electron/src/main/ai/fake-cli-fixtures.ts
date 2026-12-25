@@ -127,6 +127,70 @@ function handle(message) {
 }
 `;
 
+/** A stand-in for `opencode acp`: an ACP agent that logs what it is sent and answers "Hello". */
+const FAKE_OPENCODE = String.raw`
+const fs = require('node:fs');
+if (process.argv[process.argv.length - 1] !== 'acp') process.exit(2);
+const env = process.env;
+const log = (value) => fs.appendFileSync(require('node:path').join(__dirname, 'received.ndjson'), JSON.stringify(value) + '\n');
+const out = (value) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...value }) + '\n');
+const update = (update) => out({ method: 'session/update', params: { sessionId: 's1', update } });
+const say = (text) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+let promptId = null;
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  let index;
+  while ((index = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, index); buffer = buffer.slice(index + 1);
+    if (line.trim()) handle(JSON.parse(line));
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+function answer() {
+  update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } });
+  say('Hel');
+  say('lo');
+  out({ id: promptId, result: { stopReason: env.FAKE_STOP_REASON || 'end_turn' } });
+}
+function handle(message) {
+  log(message);
+  const reply = (result) => out({ id: message.id, result });
+  if (message.id === 'ask-1') return answer();
+  switch (message.method) {
+    case 'initialize': return reply({
+      protocolVersion: env.FAKE_PROTOCOL ? Number(env.FAKE_PROTOCOL) : 1,
+      agentInfo: { name: 'fake', version: '2.6.7' },
+      agentCapabilities: { sessionCapabilities: { delete: {}, ...(env.FAKE_SYSTEM_PROMPT ? { systemPrompt: JSON.parse(env.FAKE_SYSTEM_PROMPT) } : {}) } },
+    });
+    case 'session/new':
+      if (env.FAKE_SIGNED_OUT) return out({ id: message.id, error: { code: -32000, message: 'Authentication required' } });
+      return reply({ sessionId: 's1', configOptions: [
+        { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: 'build', options: [{ value: 'build', name: 'Build' }] },
+        { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: 'a/one', options: [
+          { group: 'a', name: 'A', options: [{ value: 'a/one', name: 'A / One' }] },
+          { group: 'b', name: 'B', options: [{ value: 'b/two', name: 'B / Two' }] },
+        ] },
+      ] });
+    case 'session/set_config_option': return reply({ configOptions: [] });
+    case 'session/prompt':
+      promptId = message.id;
+      if (env.FAKE_MODE === 'hang') return say('partial');
+      if (env.FAKE_MODE === 'crash') { process.stderr.write('crashed mid-turn\n', () => process.exit(1)); return; }
+      if (env.FAKE_MODE === 'error') return out({ id: message.id, error: { code: -32603, message: 'Internal error', data: { details: 'Usage limit reached' } } });
+      if (env.FAKE_MODE === 'ask') return out({ id: 'ask-1', method: 'session/request_permission', params: {
+        sessionId: 's1', toolCall: { toolCallId: 'c1', title: 'Run a command' },
+        options: [{ optionId: 'once', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Reject', kind: 'reject_once' }],
+      } });
+      return answer();
+    case 'session/delete': return reply({});
+  }
+}
+`;
+
+const FAKE_SOURCES = { claude: FAKE_CLAUDE, codex: FAKE_CODEX, opencode: FAKE_OPENCODE };
+
 /**
  * What npm installs on Windows for a CLI: a `.cmd` shim that runs the script under Node. Windows
  * cannot run a script by its shebang, and HackDesk reads the shim instead of running it.
@@ -139,9 +203,9 @@ function windowsCmdShim(script: string) {
   ].join('\r\n');
 }
 
-export async function createFakeCli(kind: 'claude' | 'codex', extraEnv: Record<string, string> = {}) {
+export async function createFakeCli(kind: keyof typeof FAKE_SOURCES, extraEnv: Record<string, string> = {}) {
   const directory = await mkdtemp(join(tmpdir(), `hackdesk-fake-${kind}-`));
-  const source = kind === 'claude' ? FAKE_CLAUDE : FAKE_CODEX;
+  const source = FAKE_SOURCES[kind];
   const env = { ...process.env, FAKE_ARGS_FILE: join(directory, 'args.ndjson'), ...extraEnv };
   let executable: string;
   let launch: ProviderLaunch;
@@ -158,5 +222,5 @@ export async function createFakeCli(kind: 'claude' | 'codex', extraEnv: Record<s
     launch = { executable, cwd: directory, env };
   }
   const workspace = join(directory, 'workspace');
-  return { directory, executable, workspace, launch, argsFile: join(directory, 'args.ndjson'), promptsFile: join(directory, 'prompts.ndjson') };
+  return { directory, executable, workspace, launch, argsFile: join(directory, 'args.ndjson'), promptsFile: join(directory, 'prompts.ndjson'), receivedFile: join(directory, 'received.ndjson') };
 }
