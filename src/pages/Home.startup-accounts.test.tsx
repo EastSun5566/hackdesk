@@ -4,6 +4,7 @@ import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
 import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import {
+  getChanges,
   useHomeTestLifecycle,
   note,
   folder,
@@ -40,7 +41,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await cancelDeleteNoteDialog();
 
-    expect(api.providers.call).not.toHaveBeenCalled();
+    expect(getChanges(api)).toEqual([]);
   });
 
   it('deletes a note after confirmation succeeds', async () => {

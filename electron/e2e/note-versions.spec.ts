@@ -1,82 +1,35 @@
-import type { ElectronApplication } from '@playwright/test';
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
 import { HACKDESK_THEME_PRESETS, resolveHackDeskTheme } from '../../src/lib/themes';
 import { expect, test, type HackDesk, type LaunchOptions } from './fixtures/hackdesk';
 
-type Fixture = { compares: string[][]; createdVersions: unknown[]; updatedVersions: unknown[] };
-
 const NOTE = { id: 'remote-note', title: 'Roadmap', content: '# Roadmap\n\nShip v2 in November.\n' };
 
-/** The fake HackMD keeps the note, and its versions are answered here. */
 async function openVersionedNote(hackdesk: (options: LaunchOptions) => Promise<HackDesk>) {
-  const desk = await hackdesk({ settings: { hackmdApiToken: 'fake-hackmd-token' }, fakeHackmd: true, hackmdNotes: [NOTE] });
-  const { app, page } = desk;
-  await app.evaluate(({ ipcMain }, { channels, current }) => {
-    const replace = (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
-      ipcMain.removeHandler(channel);
-      ipcMain.handle(channel, handler);
-    };
-    type FixtureVersion = {
-      id: string; name: string; nameSource: string; description: string | null; createdAtMillis: number;
-      createdBy: { userId: string; displayName: string; photo: null } | null; contentAvailable: boolean;
-    };
-    const versions: FixtureVersion[] = [
-      {
-        id: 'v-2', name: 'Before launch', nameSource: 'user', description: 'Plan agreed with the team.',
-        createdAtMillis: Date.UTC(2026, 9, 14, 10, 30), createdBy: { userId: 'u-1', displayName: 'Ada', photo: null }, contentAvailable: true,
+  const desk = await hackdesk({
+    settings: { hackmdApiToken: 'fake-hackmd-token' },
+    fakeHackmd: true,
+    hackmdNotes: [NOTE],
+    hackmdState: {
+      versions: {
+        [NOTE.id]: [
+          {
+            id: 'v-2', name: 'Before launch', name_source: 'user', description: 'Plan agreed with the team.', created_at: Date.UTC(2026, 9, 14, 10, 30),
+            created_by: { user_id: 'u-1', display_name: 'Ada', photo: null }, content: '# Roadmap\n\nShip v2 in October.\n',
+          },
+          { id: 'v-1', name: '', name_source: 'system', description: null, created_at: Date.UTC(2026, 9, 13, 8), created_by: null, content: '# Roadmap\n' },
+        ],
       },
-      {
-        id: 'v-1', name: '', nameSource: 'system', description: null,
-        createdAtMillis: Date.UTC(2026, 9, 13, 8), createdBy: null, contentAvailable: true,
-      },
-    ];
-    const contents: Record<string, string> = {
-      'v-2': '# Roadmap\n\nShip v2 in October.\n',
-      'v-1': '# Roadmap\n',
-    };
-    const fixture = { compares: [] as string[][], createdVersions: [] as unknown[], updatedVersions: [] as unknown[] };
-    (globalThis as { versionsFixture?: typeof fixture }).versionsFixture = fixture;
-    replace(channels.hackmdListNoteVersions, () => ({ versions, page: 1, totalPages: 1, total: versions.length }));
-    replace(channels.hackmdCreateNoteVersion, (_event, _noteId: string, input: { name: string; description?: string; base?: string }) => {
-      fixture.createdVersions.push(input);
-      const named = input.base?.startsWith('version:') ? versions.find((version) => `version:${version.id}` === input.base) : null;
-      if (named) {
-        Object.assign(named, { name: input.name, nameSource: 'user', description: input.description ?? null });
-        return { status: 'created', version: { ...named } };
-      }
-      if (fixture.createdVersions.length > 1) {
-        return { status: 'no_content_change', latestVersionId: 'v-3' };
-      }
-      const version = {
-        id: 'v-3', name: input.name, nameSource: 'user', description: input.description ?? null,
-        createdAtMillis: Date.UTC(2026, 9, 15, 7), createdBy: { userId: 'fixture-user', displayName: 'Fixture', photo: null }, contentAvailable: true,
-      };
-      versions.unshift(version);
-      contents['v-3'] = current;
-      return { status: 'created', version };
-    });
-    replace(channels.hackmdUpdateNoteVersion, (_event, _noteId: string, versionId: string, input: { name: string; description: string }) => {
-      fixture.updatedVersions.push([versionId, input]);
-      const version = versions.find((candidate) => candidate.id === versionId)!;
-      Object.assign(version, { name: input.name, description: input.description || null });
-      return { ...version };
-    });
-    replace(channels.hackmdGetNoteVersion, (_event, _noteId: string, versionId: string) => ({
-      ...versions.find((version) => version.id === versionId), content: contents[versionId],
-    }));
-    replace(channels.hackmdCompareNoteVersions, (_event, _noteId: string, base: string, target: string) => {
-      fixture.compares.push([base, target]);
-      return { unifiedDiff: '@@ -1,3 +1,3 @@\n # Roadmap\n \n-Ship v2 in October.\n+Ship v2 in November.\n' };
-    });
-  }, { channels: ELECTRON_CHANNELS, current: NOTE.content });
+    },
+  });
+  const { page } = desk;
   await page.getByRole('treeitem', { name: 'Roadmap', exact: true }).dblclick();
   await expect(page.locator('.cm-content')).toContainText('Ship v2 in November.');
   return desk;
 }
 
-function readFixture(app: ElectronApplication) {
-  return app.evaluate(() => (globalThis as unknown as { versionsFixture: Fixture }).versionsFixture);
-}
+/** What was written to the note's versions. */
+const writes = async ({ hackmdRequests }: HackDesk) => (await hackmdRequests())
+  .filter(({ method, path }) => method !== 'GET' && path === `/v1/notes/${NOTE.id}/versions`).map(({ method, body }) => [method, body]);
 
 test('compares a saved version and restores it into the editor', async ({ hackdesk }) => {
   const { app, page, hackmdRequests } = await openVersionedNote(hackdesk);
@@ -92,7 +45,7 @@ test('compares a saved version and restores it into the editor', async ({ hackde
   const changes = dialog.getByRole('region', { name: 'Before launch compared with Saved on HackMD' });
   await expect(changes).toContainText('Ship v2 in October.');
   await expect(changes).toContainText('Ship v2 in November.');
-  expect((await readFixture(app)).compares).toEqual([['version:v-2', 'note_content']]);
+  expect((await hackmdRequests()).filter(({ path }) => path.endsWith('/versions/compare')).map(({ search }) => search)).toEqual(['?base=version%3Av-2&target=note_content']);
   const originalStyle = await page.locator('html').getAttribute('style');
   for (const preset of HACKDESK_THEME_PRESETS) {
     for (const mode of ['light', 'dark'] as const) {
@@ -149,7 +102,8 @@ test('compares a saved version and restores it into the editor', async ({ hackde
 });
 
 test('saves the current content as a named version', async ({ hackdesk }) => {
-  const { app, page } = await openVersionedNote(hackdesk);
+  const desk = await openVersionedNote(hackdesk);
+  const { page } = desk;
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: /Version History/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Version History' });
@@ -161,7 +115,7 @@ test('saves the current content as a named version', async ({ hackdesk }) => {
 
   await expect(form).toHaveCount(0);
   const rows = dialog.getByRole('list', { name: 'Versions' }).getByRole('button');
-  await expect(rows.nth(1)).toHaveText(/Launch plan.*Fixture/);
+  await expect(rows.nth(1)).toHaveText(/Launch plan.*Fake User/);
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
 
   // Saving again without changes is explained instead of failing.
@@ -169,11 +123,12 @@ test('saves the current content as a named version', async ({ hackdesk }) => {
   await form.getByLabel('Name').fill('Launch plan again');
   await form.getByRole('button', { name: 'Save Version' }).click();
   await expect(form.getByRole('status')).toContainText('nothing new to save');
-  expect((await readFixture(app)).createdVersions).toEqual([{ name: 'Launch plan' }, { name: 'Launch plan again' }]);
+  expect(await writes(desk)).toEqual([['POST', { base: 'note_content', name: 'Launch plan' }], ['POST', { base: 'note_content', name: 'Launch plan again' }]]);
 });
 
 test('names an auto-saved version and edits a named one', async ({ hackdesk }) => {
-  const { app, page } = await openVersionedNote(hackdesk);
+  const desk = await openVersionedNote(hackdesk);
+  const { page } = desk;
   await page.getByRole('button', { name: 'More actions' }).click();
   await page.getByRole('menuitem', { name: /Version History/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Version History' });
@@ -196,7 +151,7 @@ test('names an auto-saved version and edits a named one', async ({ hackdesk }) =
   await expect(editForm).toHaveCount(0);
   await expect(dialog.getByRole('heading', { name: 'Launch v2' })).toBeVisible();
 
-  const fixture = await readFixture(app);
-  expect(fixture.createdVersions).toEqual([{ name: 'Draft A', base: 'version:v-1' }]);
-  expect(fixture.updatedVersions).toEqual([['v-2', { name: 'Launch v2', description: 'Plan agreed with the team.' }]]);
+  expect(await writes(desk)).toEqual([
+    ['POST', { base: 'version:v-1', name: 'Draft A' }], ['PATCH', { base: 'version:v-2', name: 'Launch v2', description: 'Plan agreed with the team.' }],
+  ]);
 });

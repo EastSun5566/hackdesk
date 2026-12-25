@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ListedNote } from '@/core/providers/note-provider';
 import { toDocumentSummary } from '@/core/providers/vault-lists';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
+import { callFakeHackmd, type FakeHackmd } from '@/test/fake-hackmd';
 
 import type { WorkspaceScope } from './types';
 import { getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations } from './workspace-operations';
@@ -93,10 +94,10 @@ describe('getWorkspaceCapabilities', () => {
 
 describe('getWorkspaceOperations', () => {
   it('fails a duplicate when HackMD cannot read the original', async () => {
-    const { api, calls } = createApi({ 'hackmd.getNote': { source: 'error', error: 'Note not found.' } });
+    const { api, calls } = createApi({ 'providers.call': { source: 'error', error: 'Note not found.' } });
     const note = { provider: 'hackmd', workspace: 'team-a', id: 'note-1' } as DocumentSummary;
     await expect(getWorkspaceOperations(api, scopes.team, 'vault-1').duplicateNote(note)).rejects.toThrow('Note not found.');
-    expect(calls).toEqual(['hackmd.getNote']);
+    expect(calls).toEqual(['providers.call']);
   });
 
   it('puts a template in the Local Vault folder it just created', async () => {
@@ -112,7 +113,7 @@ describe('getWorkspaceOperations', () => {
 
   it('makes no note while the Local Vault folder changes', async () => {
     const { api, calls } = createApi();
-    await expect(getWorkspaceOperations(api, scopes.local, null).createNote({ title: 'T' })).rejects.toThrow('still loading');
+    await expect(getWorkspaceOperations(api, scopes.local, null).createNote({ title: 'T', content: '' })).rejects.toThrow('still loading');
     expect(calls).toEqual([]);
   });
 
@@ -125,11 +126,10 @@ describe('getWorkspaceOperations', () => {
 
   it('creates notes in the team the workspace shows, not the note it copies', async () => {
     const source = { provider: 'hackmd', workspace: null, id: 'note-1' } as DocumentSummary;
-    const { api } = createApi({
-      'hackmd.getNote': { source: 'remote', data: { title: 'A', content: '', description: '', tags: [], folderPaths: [] } },
-    });
+    const [getNote, createTeamNote] = [vi.fn(async () => ({ source: 'remote', data: { title: 'A', content: '', description: '', tags: [], folderPaths: [] } })), vi.fn(async () => source)];
+    const api = { providers: { call: callFakeHackmd({ getNote, createTeamNote } as unknown as FakeHackmd) } } as HackDeskElectronAPI;
     await getWorkspaceOperations(api, scopes.team, 'vault-1').duplicateNote(source);
-    expect(api.hackmd.getNote).toHaveBeenCalledWith('note-1', null);
-    expect(api.hackmd.createTeamNote).toHaveBeenCalledWith('team-a', expect.objectContaining({ title: 'Copy of A' }));
+    expect(getNote).toHaveBeenCalledWith('note-1', null);
+    expect(createTeamNote).toHaveBeenCalledWith('team-a', expect.objectContaining({ title: 'Copy of A' }));
   });
 });

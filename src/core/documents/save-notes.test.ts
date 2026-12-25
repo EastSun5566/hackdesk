@@ -32,11 +32,11 @@ function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetail
     hackmd: {
       read: vi.fn<HackmdNotes['read']>(async () => ({ source: 'remote', data: inHackmd(latest) })),
       readIfChanged: vi.fn<HackmdNotes['readIfChanged']>(async () => null),
-      write: vi.fn<HackmdNotes['write']>(async (_note, { title, content }) => {
+      update: vi.fn<HackmdNotes['update']>(async (_note, { title, content = '' }) => {
         latest = content;
         return inHackmd(content, { title });
       }),
-      create: vi.fn<HackmdNotes['create']>(async (teamPath, { title, content }) => inHackmd(content, { id: 'made', workspace: teamPath, title })),
+      create: vi.fn<HackmdNotes['create']>(async (teamPath, { title, content = '' }) => inHackmd(content, { id: 'made', workspace: teamPath, title })),
     },
     vault: {
       locate: vi.fn<WorkspaceProvider['locate']>(async (id) => (id === 'local-1' ? { workspace: 'v', path: 'Plans/A b.md' } : null)),
@@ -60,7 +60,7 @@ function setup(unsaved: { key: string; text: string; details?: UnsavedNoteDetail
       const length = notes.read(id)!.text.length;
       notes.receive('one', { type: 'edit', id, replicaId: 'r', version: version++, changes: [length, [0, text]], origin: 'editor' });
     },
-    written: () => places.hackmd.write.mock.calls.map(([, { content }]) => content),
+    written: () => places.hackmd.update.mock.calls.map(([, { content }]) => content),
   };
 }
 
@@ -68,7 +68,7 @@ describe('saving a note', () => {
   it('writes its text and tells what was written', async () => {
     const { places, notes, saved, saver } = setup([{ key: KEY, text: 'Edited' }]);
     const result = await saver.save(HACKMD);
-    expect(places.hackmd.write).toHaveBeenCalledExactlyOnceWith({ provider: 'hackmd', workspace: null, id: '1' }, { title: 'Note', content: 'Edited' });
+    expect(places.hackmd.update).toHaveBeenCalledExactlyOnceWith({ provider: 'hackmd', workspace: null, id: '1' }, { title: 'Note', content: 'Edited' });
     expect(result).toEqual({ status: 'saved', saved: {
       key: KEY, nextKey: KEY, title: 'Note', text: 'Edited',
       details: { title: 'Note', baseTitle: 'Note', baseContent: 'Edited' },
@@ -81,7 +81,7 @@ describe('saving a note', () => {
   it('saves one note at a time, each time with the text it has by then', async () => {
     const { places, append, written, saver, notes } = setup([{ key: KEY, text: 'One' }]);
     const first = Promise.withResolvers<void>();
-    places.hackmd.write.mockImplementationOnce(async (_note, { content }) => { await first.promise; return inHackmd(content); });
+    places.hackmd.update.mockImplementationOnce(async (_note, { content = '' }) => { await first.promise; return inHackmd(content); });
     places.hackmd.read.mockResolvedValueOnce({ source: 'remote', data: inHackmd('Base') }).mockResolvedValue({ source: 'remote', data: inHackmd('One') });
     const saves = [saver.save(HACKMD)];
     await vi.waitFor(() => expect(written()).toEqual(['One']));
@@ -105,7 +105,7 @@ describe('saving a note', () => {
 
   it('goes on after a save that failed', async () => {
     const { places, written, saver } = setup([{ key: KEY, text: 'Edited' }]);
-    places.hackmd.write.mockRejectedValueOnce(new Error('Offline'));
+    places.hackmd.update.mockRejectedValueOnce(new Error('Offline'));
     const [first, second] = await Promise.allSettled([saver.save(HACKMD), saver.save(HACKMD)]);
     expect([first.status, second.status]).toEqual(['rejected', 'fulfilled']);
     expect(written()).toEqual(['Edited', 'Edited']);
@@ -115,9 +115,9 @@ describe('saving a note', () => {
     const other = noteKey('note:["hackmd",null,"2"]');
     const { places, saver } = setup([{ key: KEY, text: 'One' }, { key: other, text: 'Two' }]);
     const never = new Promise<never>(() => undefined);
-    places.hackmd.write.mockImplementationOnce(() => never);
+    places.hackmd.update.mockImplementationOnce(() => never);
     void saver.save(HACKMD);
-    await vi.waitFor(() => expect(places.hackmd.write).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(places.hackmd.update).toHaveBeenCalledOnce());
     await expect(saver.save({ key: other, target: { note: { provider: 'hackmd', workspace: null, id: '2' } } })).resolves.toMatchObject({ status: 'saved' });
   });
 
@@ -131,7 +131,7 @@ describe('saving a note', () => {
   it('waits for the saves that run', async () => {
     const { saver, places } = setup([{ key: KEY, text: 'Edited' }]);
     expect(saver.finish()).toBeNull();
-    places.hackmd.write.mockRejectedValueOnce(new Error('Offline'));
+    places.hackmd.update.mockRejectedValueOnce(new Error('Offline'));
     saver.save(HACKMD).catch(() => undefined);
     await expect(saver.finish()).resolves.toBeDefined();
     expect(saver.finish()).toBeNull();
@@ -209,7 +209,7 @@ describe('saving a new note', () => {
   ])('is made once in %s, also when it is saved again before a window knows', async (_name, target, nextNote) => {
     const { saver, append, places } = setup([{ key: DRAFT, text: 'One', details: { title: 'Plan' } }]);
     places.hackmd.read.mockResolvedValue({ source: 'remote', data: inHackmd('One') });
-    const [create, write] = 'folder' in target && target.provider === 'vault' ? [places.vault.create, places.vault.write] : [places.hackmd.create, places.hackmd.write];
+    const [create, write] = 'folder' in target && target.provider === 'vault' ? [places.vault.create, places.vault.write] : [places.hackmd.create, places.hackmd.update];
     const made = Promise.withResolvers<void>();
     places.hackmd.create.mockImplementationOnce(async () => { await made.promise; return inHackmd('One', { id: 'made', title: 'Plan' }); });
     places.vault.create.mockImplementationOnce(async () => { await made.promise; return inVault('One', { id: 'made', title: 'Plan' }); });
@@ -301,7 +301,7 @@ describe('what plugins do with a save', () => {
     const before: (string | null)[] = [];
     events.willSave.mockImplementation(async (getUri) => { before.push(await getUri()); });
     const save = (key: string, target: SaveRequest['target']) => saver.save({ key, target }).catch(() => undefined);
-    places.hackmd.write.mockRejectedValueOnce(new Error('Offline'));
+    places.hackmd.update.mockRejectedValueOnce(new Error('Offline'));
     await save(KEY, { note: { provider: 'hackmd', workspace: 'core', id: '1' } });
     places.vault.write.mockRejectedValueOnce(new Error('Gone'));
     await save(KEY, { note: { provider: 'vault', workspace: null, id: 'gone' } });
@@ -336,7 +336,7 @@ describe('what plugins do with a save', () => {
       note.edit([{ from: 0, insert: 'late' }], 'acme.date');
     });
     expect(await saver.save(HACKMD)).toEqual({ status: 'saved', saved: null });
-    expect(places.hackmd.write).not.toHaveBeenCalled();
+    expect(places.hackmd.update).not.toHaveBeenCalled();
     expect(events.didSave).not.toHaveBeenCalled();
   });
 
@@ -352,7 +352,7 @@ describe('what plugins do with a save', () => {
   it('tells them nothing of a save that fails', async () => {
     const events = createEvents();
     const { places, saver } = setup([{ key: KEY, text: 'one' }], 'Base', events);
-    places.hackmd.write.mockRejectedValue(new Error('Offline'));
+    places.hackmd.update.mockRejectedValue(new Error('Offline'));
     await expect(saver.save(HACKMD)).rejects.toThrow('Offline');
     expect(events.didSave).not.toHaveBeenCalled();
   });
@@ -370,7 +370,7 @@ describe('what plugins do with a save', () => {
 it('saves a note once at a time, also from two workspaces', async () => {
   const { places, saver } = setup([]);
   const answers: (() => void)[] = [];
-  places.hackmd.write.mockImplementation((_note, { title, content }) => new Promise((resolve) => { answers.push(() => resolve(inHackmd(content, { title }))); }));
+  places.hackmd.update.mockImplementation((_note, { title, content = '' }) => new Promise((resolve) => { answers.push(() => resolve(inHackmd(content, { title }))); }));
   const first = saver.save({ ...HACKMD, own: { text: 'one', details: BASE } });
   const second = saver.save({ ...HACKMD, key: JSON.stringify(['plugins', 'note:["hackmd",null,"1"]']), own: { text: 'two', details: BASE } });
   await vi.waitFor(() => expect(answers).toHaveLength(1));

@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import type { PluginApi, PluginNote, SlotComponent } from '@/core/plugin-api';
 import type { DocumentSummary } from '@/lib/electron-api';
 import { expectToolbarRovingFocus } from '@/test/accessibility-contracts';
+import { callFakeHackmd } from '@/test/fake-hackmd';
 
 import { plugins, providePluginNotes } from './plugins';
 import { NoteDetails } from './NoteDetails';
@@ -137,7 +138,7 @@ describe('NoteDetails', () => {
 
   it('offers comments open by default only with a way to show them in the note', async () => {
     const listNoteComments = vi.fn(async () => ({ comments: [], page: 1, hasNext: false }));
-    window.hackdeskAPI = { hackmd: { listNoteComments } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+    window.hackdeskAPI = { providers: { call: callFakeHackmd({ listNoteComments }) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
 
     const { unmount } = renderNoteDetails();
     expect(screen.queryByRole('button', { name: /^Comments/ })).not.toBeInTheDocument();

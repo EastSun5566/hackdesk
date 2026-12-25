@@ -11,6 +11,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   expectMenuReturnsFocus,
 } from '@/test/accessibility-contracts';
+import { callFakeHackmd } from '@/test/fake-hackmd';
 
 import { FolderNavigator, type FolderNavigatorProps } from './FolderNavigator';
 import { NoteSummaryCard } from './FolderNavigatorRows';
@@ -626,7 +627,7 @@ describe('FolderNavigator', () => {
 
   it('pins Trash above the account row, outside the tree', () => {
     window.hackdeskAPI = {
-      hackmd: { listTrash: vi.fn(async () => []) },
+      providers: { call: callFakeHackmd({ listTrash: async () => [] }) },
     } as unknown as NonNullable<typeof window.hackdeskAPI>;
     const { overlayStore } = renderFolderNavigator({
       trash: { onOpenNote: vi.fn(), scope: { type: 'personal', label: 'My Workspace' } },
@@ -660,7 +661,7 @@ describe('FolderNavigator', () => {
   });
 
   it('shows History as a sidebar view with Back while keeping the workspace', async () => {
-    window.hackdeskAPI = { hackmd: { listHistory: vi.fn(async () => ({ source: 'remote', data: [note({ id: 'recent', title: 'Recent note' }), note({ id: 'alpha', title: 'Alpha' })] })) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+    window.hackdeskAPI = { providers: { call: callFakeHackmd({ listHistory: async () => ({ source: 'remote', data: [note({ id: 'recent', title: 'Recent note' }), note({ id: 'alpha', title: 'Alpha' })] }) }) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
     const { navigation, overlayStore } = renderFolderNavigator({ overlays: { history: true } });
     expect(screen.getByRole('button', { name: 'Switch workspace, current: My Workspace' })).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Recent note' })).toBeVisible();

@@ -1,11 +1,12 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
+import { toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
+import { callCancellable } from '@/lib/cancellable-requests';
 import { getHackDeskAPI, type NoteComment, type NoteCommentPage } from '@/lib/electron-api';
-import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { isNoteCommentsUnavailableError, stripIpcErrorPrefix } from '@/lib/note-errors';
 
 export const noteCommentsKeys = {
-  all: (noteId: string) => ['electron', 'hackmd', 'note-comments', noteId] as const,
+  all: ({ provider, id }: Pick<NoteIdentity, 'provider' | 'id'>) => ['electron', provider, 'note-comments', id] as const,
 };
 
 export type CommentThread = {
@@ -16,7 +17,7 @@ export type CommentThread = {
 function requireApi() {
   const api = getHackDeskAPI();
   if (!api) throw new Error('Comments need the HackDesk desktop app.');
-  return api.hackmd;
+  return api;
 }
 
 export function getCommentErrorMessage(error: unknown) {
@@ -56,27 +57,24 @@ export function groupCommentThreads(comments: NoteComment[]): { open: CommentThr
   return { open, resolved };
 }
 
-export function useNoteComments(noteId: string, enabled: boolean) {
+export function useNoteComments(note: NoteIdentity, enabled: boolean) {
   return useInfiniteQuery({
-    queryKey: noteCommentsKeys.all(noteId),
+    queryKey: noteCommentsKeys.all(note),
     enabled,
     initialPageParam: 1,
-    queryFn: ({ pageParam, signal }) => {
-      const hackmd = requireApi();
-      return runHackmdRequest(hackmd, signal, hackmd.listNoteComments, [noteId, { page: pageParam }]);
-    },
+    queryFn: ({ pageParam, signal }) => callCancellable(requireApi(), signal, note.provider, 'listComments', toNoteIdentity(note), { page: pageParam }),
     getNextPageParam: (page: NoteCommentPage) => (page.hasNext ? page.page + 1 : undefined),
     // "Unavailable" is HackMD's answer for this note, so retrying will not change it.
     retry: (failureCount, error) => failureCount < 1 && !isNoteCommentsUnavailableError(error.message),
   });
 }
 
-export function useSetCommentResolved(noteId: string) {
+export function useSetCommentResolved(note: NoteIdentity) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ commentId, resolved }: { commentId: string; resolved: boolean }) => (
-      requireApi().setNoteCommentResolved(noteId, commentId, resolved)
+    mutationFn: async ({ commentId, resolved }: { commentId: string; resolved: boolean }) => (
+      requireApi().providers.call(note.provider, 'setCommentResolved', toNoteIdentity(note), commentId, resolved)
     ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: noteCommentsKeys.all(noteId) }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: noteCommentsKeys.all(note) }),
   });
 }

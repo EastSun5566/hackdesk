@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary } from '@/lib/electron-api';
 import type { ResolveNoteLinkInput } from '@/lib/note-index';
+import { callFakeHackmd } from '@/test/fake-hackmd';
 
 import { BookContents, ChapterNav } from './BookContents';
 import { chapterTarget, useBookSession, type BookSession } from './useBookSession';
@@ -33,7 +34,7 @@ function installApi() {
     target === 'https://hackmd.io/@me/setup' ? { kind: 'hackmd' as const, noteId: 'setup-id', teamPath: null, title: 'Setup', shortId: 'setup', snippet: null } : null
   ));
   const resolveNote = vi.fn(async () => ({ noteId: 'tools-id', teamPath: null, title: 'Tools', shortId: 'tools-short' }));
-  window.hackdeskAPI = { getRuntimeEnvironment: () => 'electron', noteIndex: { resolveLink }, hackmd: { resolveNote } } as unknown as typeof window.hackdeskAPI;
+  window.hackdeskAPI = { getRuntimeEnvironment: () => 'electron', noteIndex: { resolveLink }, providers: { call: callFakeHackmd({ resolveNote }) } } as unknown as typeof window.hackdeskAPI;
   return { resolveLink, resolveNote };
 }
 
