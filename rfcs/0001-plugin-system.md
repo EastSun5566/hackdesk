@@ -284,7 +284,8 @@ This is the whole list. Anything not here is not public.
 | --- | --- | --- |
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
 | `hd.documents` | both | `open(uri)`: a note's `uri`, `title` and `text`. In `ui.tsx`, `active()` and `onDidChange` for it. In `main.ts`, `onWillSave` (may return edits) and `onDidSave`, and `edit()` on an opened note. |
-| `hd.notes` | both | `list()`, the notes of the workspace on screen; `backlinks(uri)`; `show(uri)` in a tab; `onDidChange` for the list. |
+| `hd.notes` | both | `list()`, the notes of the workspace on screen; `recent()`; `search(query)` in their text; `backlinks(uri)`; `show(uri, { reveal })` in a tab, and in the sidebar; `onDidChange` for the lists. |
+| `hd.folders` | ui | `list()`, the folders of the workspace on screen; `active()`, the one selected in the sidebar; `show(id)` there; `onDidChange` for both. |
 | `hd.resources` | main | `registerProvider(scheme, provider)` for a provider in `plugin.json`. `list`, `read` and `write` are required, as the editor has no read-only mode yet. `create`, `delete`, `moveNote` and those for folders are optional, and the UI offers only what the provider has. Text only: files such as PDFs come later. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document, which can also `reveal(position)` in the note's editor, its saved `state` and `setState`. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
@@ -299,6 +300,7 @@ This is the whole list. Anything not here is not public.
 
 `hd.ui.pick({ title, items })` searches a list of items itself. With `items: (query) => …` the plugin decides what to
 show for each query; the command palette works that way. It resolves to the item, or null when the user closes the list.
+With `back: { label, run }`, Escape runs something instead, such as showing the list this one was opened from.
 
 The module also exports `splitFrontMatter(text)` and `fuzzySearch(items, query, texts)`, so plugins read front matter and
 rank matches the way HackDesk does.

@@ -9,7 +9,7 @@ let requestCount = 0;
 /** Shows a searchable list, in place of one already showing, and waits for the user (`hd.ui.pick`). */
 export function pickFromList<Item extends PickItem>(
   store: OverlayStore,
-  { title, label = 'Search', empty = 'Nothing found.', items }: PickOptions<Item>,
+  { title, label = 'Search', empty = 'Nothing found.', items, back }: PickOptions<Item>,
 ): Promise<Item | null> {
   return new Promise((resolve, reject) => {
     const isShown = () => {
@@ -43,6 +43,18 @@ export function pickFromList<Item extends PickItem>(
         request.picked = true;
         resolve(item as Item);
         closeSoon();
+      },
+      back: back && {
+        label: back.label,
+        run: () => {
+          request.picked = true;
+          try {
+            back.run();
+          } catch (error) {
+            reject(error);
+          }
+          closeSoon();
+        },
       },
     };
 

@@ -109,17 +109,19 @@ export function useHomeQuickOpen({
    * Opens the note a link points to. A linked HackMD note may be in no workspace list, such as
    * someone else's note, so one that is not loaded opens directly; HackDesk reads it by ID.
    * Following a link (or a book's chapter) keeps the sidebar as it is: a hidden one stays hidden.
+   * With `reveal` it opens as from Quick Open: from its workspace, with the sidebar.
    */
   const openNoteTarget = useCallback((entry: ElectronRecentNote, options: OpenNoteTargetOptions = {}) => {
     const inTree = tree.allNotes.some(candidate => recentNoteMatches(candidate.note, entry));
     const inOtherFolder = inTree ? undefined : listedNotes.find(note => recentNoteMatches(note, entry));
     const isElsewhere = entry.provider === 'vault' ? !inOtherFolder : entry.provider !== 'hackmd' && !recentNoteTargetsScope(entry, scope);
-    if (inTree || isElsewhere) {
-      handleQuickOpenRecentNote(entry, { expandNavigator: false, inPlace: options.inPlace });
+    if (inTree || isElsewhere || (options.reveal && !inOtherFolder)) {
+      handleQuickOpenRecentNote(entry, { expandNavigator: options.reveal ?? false, inPlace: options.inPlace });
       return;
     }
+    if (options.reveal) expandNavigator();
     void requestSelectNote(inOtherFolder ?? linkedNoteSummary(entry), { focusEditor: readFocusEditorOnOpen(), trackRecent: true, inPlace: options.inPlace });
-  }, [handleQuickOpenRecentNote, listedNotes, requestSelectNote, scope, tree.allNotes]);
+  }, [expandNavigator, handleQuickOpenRecentNote, listedNotes, requestSelectNote, scope, tree.allNotes]);
 
   return {
     quickOpenProps: {

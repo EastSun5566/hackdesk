@@ -141,10 +141,16 @@ Each note has a URI, such as `hackmd://note/<id>` or `vault://<folder>/<path>`. 
 | `hd.documents.active()` | The open note: its `uri`, `title` and `text`, with unsaved changes. Null when none is open. |
 | `hd.documents.open(uri)` | The same for any note, open or not. |
 | `hd.documents.onDidChange(listener)` | Calls `listener` when `active()` gives something else, also as the user types. |
-| `hd.notes.list()` | The notes in the workspace the window shows: each one's `uri`, `title` and `workspace`. |
-| `hd.notes.onDidChange(listener)` | Calls `listener` when that list changes, such as after a note is deleted. |
+| `hd.notes.list()` | The notes in the workspace the window shows: each one's `uri`, `title`, `workspace`, `folder`, `tags` and `updatedAt`. |
+| `hd.notes.recent()` | The notes opened last, in any workspace, newest first. |
+| `hd.notes.search(query)` | The listed notes with these words, each with a `snippet` of its text. HackMD notes count once they were opened in HackDesk. |
+| `hd.notes.onDidChange(listener)` | Calls `listener` when `list()` or `recent()` changes, such as after a note is deleted. |
 | `hd.notes.backlinks(uri)` | The notes that link to an open or listed note. HackMD notes count once they were opened in HackDesk. |
-| `hd.notes.show(uri)` | Shows the note in a tab. |
+| `hd.notes.show(uri)` | Shows the note in a tab. With `{ reveal: true }`, also in the sidebar. |
+| `hd.folders.list()` | The folders of that workspace: each one's `id`, `title` and `parent`. The first is Root. |
+| `hd.folders.active()` | The `id` of the folder selected in the sidebar, or null. |
+| `hd.folders.show(id)` | Selects the folder in the sidebar. |
+| `hd.folders.onDidChange(listener)` | Calls `listener` when `list()` or `active()` changes. |
 
 This command goes to a note that links to the open one:
 
@@ -165,7 +171,25 @@ export default definePlugin((hd) => {
 });
 ```
 
-A component that follows the open note uses React's `useSyncExternalStore`, which works with `hd.notes` as well:
+This one lists what changed in the last week:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.week', async () => {
+    const weekAgo = Date.now() - 7 * 24 * 60 * 60_000;
+    const changed = hd.notes.list().filter(({ updatedAt }) => updatedAt && updatedAt > weekAgo);
+    const picked = await hd.ui.pick({
+      title: 'Changed this week',
+      items: changed.map(({ uri, title, tags }) => ({ id: uri, title, detail: tags.join(', ') })),
+    });
+    if (picked) await hd.notes.show(picked.id);
+  });
+});
+```
+
+A component that follows the open note uses React's `useSyncExternalStore`, which works with `hd.notes` and `hd.folders` as well:
 
 ```tsx
 import { useSyncExternalStore } from 'react';
@@ -256,7 +280,7 @@ export default definePlugin((hd) => {
 });
 ```
 
-HackDesk searches that list as the user types. To search it yourself, give `items` a function that gets what was typed.
+HackDesk searches that list as the user types. To search it yourself, give `items` a function that gets what was typed. `back: { label, run }` makes Escape run something, such as showing the list this one was opened from.
 
 ## A section in Note Details
 

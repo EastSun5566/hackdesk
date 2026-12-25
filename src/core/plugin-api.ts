@@ -32,6 +32,25 @@ export type PluginNote = {
   workspace: string;
 };
 
+/** A note in the workspace the window shows. */
+export type WorkspaceNote = PluginNote & {
+  /** The id of its folder in `hd.folders.list`, or null when that list doesn't have it. */
+  folder: string | null;
+  tags: string[];
+  /** When it last changed, in milliseconds since 1970; null when nothing says so. */
+  updatedAt: number | null;
+  /** What else finds the note but isn't shown, such as its description and its short id. */
+  keywords: string[];
+};
+
+/** A folder in the workspace the window shows. */
+export type WorkspaceFolder = {
+  id: string;
+  title: string;
+  /** The id of the folder it is in, or null at the top. */
+  parent: string | null;
+};
+
 /** Puts `insert` where the text from `from` up to `to` is. Without `to` it only inserts, and without `insert` it only deletes. */
 export type TextEdit = { from: number; to?: number; insert?: string };
 
@@ -127,6 +146,8 @@ export type PickItem = {
   disabled?: boolean;
   /** False to leave the title as it is, instead of marking the part that matches the query. */
   highlight?: false;
+  /** True to mark the part of `detail` that matches the query, too. */
+  highlightDetail?: boolean;
 };
 
 export type PickOptions<Item extends PickItem> = {
@@ -141,6 +162,11 @@ export type PickOptions<Item extends PickItem> = {
    * returns what to show, in order; it runs on every key, so it must be quick and change nothing.
    */
   items: Item[] | ((query: string) => Item[]);
+  /**
+   * What Escape does instead of only closing the list, such as showing the list this one was opened from.
+   * `label` is shown beside the key: "Commands". `pick` then resolves to null.
+   */
+  back?: { label: string; run: () => void };
 };
 
 export type CommandHandler = (args?: unknown) => unknown;
@@ -173,6 +199,19 @@ export type PluginApi = {
     /** Reads a note by its URI, open or not. Fails when it can't be read. */
     open: (uri: string) => Promise<PluginDocument>;
   };
+  folders: {
+    /**
+     * The folders in the workspace the window shows, each before the ones in it. The first is Root, with the
+     * notes that are in no other. The same array until something in it changes.
+     */
+    list: () => readonly WorkspaceFolder[];
+    /** The id of the folder selected in the sidebar, or null. */
+    active: () => string | null;
+    /** Calls `listener` when `list` or `active` gives something else. Returns a function that stops that. */
+    onDidChange: (listener: () => void) => () => void;
+    /** Selects a folder in the sidebar and shows it there. Fails when `list` doesn't have it. */
+    show: (folderId: string) => Promise<void>;
+  };
   markdown: {
     fences: {
       /** Shows code fences of a language this plugin's `plugin.json` declares, while the cursor is not in them. */
@@ -181,16 +220,26 @@ export type PluginApi = {
   };
   notes: {
     /** The notes in the workspace the window shows. The same array until something in it changes. */
-    list: () => readonly PluginNote[];
-    /** Calls `listener` when `list` gives something else, such as after a note is deleted. Returns a function that stops that. */
+    list: () => readonly WorkspaceNote[];
+    /** The notes opened last, in any workspace, newest first. The same array until something in it changes. */
+    recent: () => readonly PluginNote[];
+    /** Calls `listener` when `list` or `recent` gives something else, such as after a note is deleted. Returns a function that stops that. */
     onDidChange: (listener: () => void) => () => void;
     /**
      * The notes that link to a note that is open or in `list`. HackDesk finds them in the Local Vault and in
      * the HackMD notes opened before.
      */
     backlinks: (uri: string) => Promise<PluginNote[]>;
-    /** Shows a note in a tab. Fails when there is none at `uri`. */
-    show: (uri: string) => Promise<void>;
+    /**
+     * The notes in `list` with all the words of `query` in their title or text, each with the part of its text
+     * around a match. HackDesk searches one Local Vault folder, or the HackMD notes opened before.
+     */
+    search: (query: string) => Promise<(WorkspaceNote & { snippet: string })[]>;
+    /**
+     * Shows a note in a tab. With `reveal`, also in the sidebar, which then goes to the note's workspace. Fails when
+     * there is none at `uri`.
+     */
+    show: (uri: string, options?: { reveal?: boolean }) => Promise<void>;
   };
   /**
    * Calls `callback` when the plugin is turned off or reloaded. HackDesk takes away all that was

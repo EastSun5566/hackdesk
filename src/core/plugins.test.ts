@@ -564,7 +564,7 @@ describe('plugins that need others', () => {
 
 describe('changes of notes', () => {
   it('tells a plugin until it stops listening or is gone, and reports a listener that fails', async () => {
-    const watching = { documents: new Set<() => void>(), notes: new Set<() => void>() };
+    const watching = { documents: new Set<() => void>(), folders: new Set<() => void>(), notes: new Set<() => void>() };
     const watch = (listeners: Set<() => void>) => (listener: () => void) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
@@ -576,25 +576,27 @@ describe('changes of notes', () => {
       hd.commands.handle('acme.a.run', () => 'on');
       hd.documents.onDidChange(() => heard.push('document'));
       hd.documents.onDidChange(() => { throw new Error('boom'); });
+      hd.folders.onDidChange(() => heard.push('folders'));
       stopNotes = hd.notes.onDidChange(() => heard.push('notes'));
       hd.notes.onDidChange(() => undefined);
     })], {
       ...services,
       onError,
       documents: { ...services.documents, onDidChange: watch(watching.documents) },
+      folders: { ...services.folders, onDidChange: watch(watching.folders) },
       notes: { ...services.notes, onDidChange: watch(watching.notes) },
     });
     await plugins.runCommand('acme.a.run');
-    const tell = () => [...watching.documents, ...watching.notes].forEach((listener) => listener());
+    const tell = () => [...watching.documents, ...watching.folders, ...watching.notes].forEach((listener) => listener());
 
     tell();
-    expect(heard).toEqual(['document', 'notes']);
+    expect(heard).toEqual(['document', 'folders', 'notes']);
     expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ folder: 'acme.a' }), new Error('boom'), false);
     stopNotes();
     tell();
-    expect(heard).toEqual(['document', 'notes', 'document']);
+    expect(heard).toEqual(['document', 'folders', 'notes', 'document', 'folders']);
     plugins.remove('acme.a');
-    expect(watching.documents.size + watching.notes.size).toBe(0);
+    expect(watching.documents.size + watching.folders.size + watching.notes.size).toBe(0);
   });
 });
 

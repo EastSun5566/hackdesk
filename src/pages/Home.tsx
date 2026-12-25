@@ -35,6 +35,7 @@ import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getL
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
 import { runPluginCommand } from './electron-home/plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
+import { usePluginFolders } from './electron-home/usePluginFolders';
 import { usePluginNotes } from './electron-home/usePluginNotes';
 import { usePluginProviders } from './electron-home/usePluginProviders';
 import { readNote as readRemoteNote } from './electron-home/read-note';
@@ -890,9 +891,13 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     teams,
     tree: folderTree,
   });
+  usePluginFolders({ tree: folderTree, selectedFolderId, revealFolder });
   usePluginNotes({
     api,
     listed: listedNotes,
+    tree: folderTree,
+    recentNotes,
+    searchScope: getNoteSearchScope(scope),
     vaultLists,
     workspace: noteWorkspace.state,
     getNoteUri,

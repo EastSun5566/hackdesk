@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type { NoteIdentity } from '@/core/documents/document-key';
 import type { PluginProvider } from '@/core/providers/features';
@@ -66,13 +66,15 @@ export function useElectronHomeRecentNotes(
     });
   }, [updateRecentNotes, vaultId]);
 
+  // Local notes show for their folder, HackMD notes for the account that opened them, and a plugin's while it is on.
+  const shownNotes = useMemo(() => recentNotes.filter(({ provider, ...note }) => (
+    provider === 'vault' ? !!vaultId && note.vaultId === vaultId
+      : provider === 'hackmd' ? note.accountId === accountId
+        : pluginProviders.some(({ scheme }) => scheme === provider)
+  )).slice(0, 12), [recentNotes, vaultId, accountId, pluginProviders]);
+
   return {
-    // Local notes show for their folder, HackMD notes for the account that opened them, and a plugin's while it is on.
-    recentNotes: recentNotes.filter(({ provider, ...note }) => (
-      provider === 'vault' ? !!vaultId && note.vaultId === vaultId
-        : provider === 'hackmd' ? note.accountId === accountId
-          : pluginProviders.some(({ scheme }) => scheme === provider)
-    )).slice(0, 12),
+    recentNotes: shownNotes,
     removeRecentNoteEntry,
     trackRecentNote,
     syncLocalRecentNotes,

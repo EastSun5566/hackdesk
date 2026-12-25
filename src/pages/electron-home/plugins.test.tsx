@@ -64,5 +64,10 @@ it('has no notes, and says so when asked for one, while no workspace is open', a
   expect(hd.documents.active()).toBeNull();
   expect(hd.notes.list()).toEqual([]);
   expect(hd.notes.list()).toBe(hd.notes.list());
+  expect(hd.notes.recent()).toEqual([]);
+  expect(hd.folders.list()).toEqual([]);
+  expect(hd.folders.active()).toBeNull();
   await expect(hd.notes.show('hackmd://note/a')).rejects.toThrow('No workspace is open.');
+  await expect(hd.notes.search('a')).rejects.toThrow('No workspace is open.');
+  await expect(hd.folders.show('a')).rejects.toThrow('No workspace is open.');
 });

@@ -19,7 +19,7 @@ const roadmap = (workspace: string): PluginNote => ({ uri: 'hackmd://note/a', ti
 
 function provideBacklinks(notes: PluginNote[], show = vi.fn(async (_uri: string) => undefined)) {
   const backlinks = vi.fn(async (_uri: string) => notes);
-  stopProviding = providePluginNotes({ list: () => [], backlinks, show });
+  stopProviding = providePluginNotes({ list: () => [], recent: () => [], search: async () => [], backlinks, show });
   return backlinks;
 }
 
@@ -182,7 +182,7 @@ describe('Backlinks in Note Details', () => {
 
     const section = await screen.findByRole('region', { name: 'Backlinks' });
     fireEvent.click(await within(section).findByRole('button', { name: /^Roadmap\s*Team: team-a/ }));
-    expect(show).toHaveBeenCalledExactlyOnceWith('hackmd://note/a');
+    expect(show).toHaveBeenCalledExactlyOnceWith('hackmd://note/a', undefined);
     expect(within(section).getByRole('heading', { name: 'Linked from · 1' })).toBeVisible();
     expect(sectionButtons()).toEqual([expect.stringMatching(/^Comments/), 'Backlinks (1)']);
     // Once: reporting the number must not start the search again.

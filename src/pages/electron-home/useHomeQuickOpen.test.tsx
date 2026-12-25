@@ -150,8 +150,13 @@ describe('useHomeQuickOpen', () => {
     act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', provider: 'vault', workspace: null, vaultId: 'vault-b' })); });
     expect(options.requestSelectNote).toHaveBeenCalledExactlyOnceWith(other, expect.objectContaining({ trackRecent: true }));
 
+    expect(options.expandNavigator).not.toHaveBeenCalled();
+    act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', provider: 'vault', workspace: null, vaultId: 'vault-b' }), { reveal: true }); });
+    expect(options.requestSelectNote).toHaveBeenCalledTimes(2);
+    expect(options.expandNavigator).toHaveBeenCalledOnce();
+
     act(() => { result.current.openNoteTarget(recent({ noteId: 'closed.md', provider: 'vault', workspace: null, vaultId: 'vault-c' })); });
-    expect(options.requestSelectNote).toHaveBeenCalledOnce();
+    expect(options.requestSelectNote).toHaveBeenCalledTimes(2);
   });
 
   it('queues a note of a plugin before its workspace opens, and opens a link in it directly', () => {
@@ -170,6 +175,17 @@ describe('useHomeQuickOpen', () => {
     expect(inBox.requestSelectNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', provider: 'box' }), expect.anything());
     expect(inBox.setWorkspaceScope).not.toHaveBeenCalled();
     setPluginProviders([]);
+  });
+
+  it('goes to the workspace of a note to reveal it, and shows the sidebar', () => {
+    const options = createOptions();
+    const { result } = renderHook(() => useHomeQuickOpen(options));
+    act(() => result.current.openNoteTarget(recent({ noteId: 'team-note', workspace: 'team-one' }), { reveal: true }));
+    expect(options.setWorkspaceScope).toHaveBeenCalledWith({ label: 'Team One', teamPath: 'team-one', type: 'team' });
+    expect(options.requestSelectNote).not.toHaveBeenCalled();
+
+    act(() => result.current.openNoteTarget(recent(), { reveal: true }));
+    expect(options.revealNoteEntry).toHaveBeenLastCalledWith(options.tree.allNotes[0], { expandNavigator: true });
   });
 
   it('queues a team recent note before switching scope', () => {
