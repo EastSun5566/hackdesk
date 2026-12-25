@@ -30,7 +30,6 @@ export type WorkbenchActionHandlersOptions = {
   book: BookSession;
   bumpAttachImageRequest: () => void;
   bumpRenameRequest: () => void;
-  bumpAiAssistRequest: () => void;
   bumpDictateRequest: () => void;
   bumpEditorSearchRequest: () => void;
   createFolder: () => void;
@@ -106,7 +105,6 @@ export function useWorkbenchActionHandlers({
   book,
   bumpAttachImageRequest,
   bumpRenameRequest,
-  bumpAiAssistRequest,
   bumpDictateRequest,
   bumpEditorSearchRequest,
   createFolder,
@@ -213,7 +211,6 @@ export function useWorkbenchActionHandlers({
       if (activeTab && !isBlankNoteTab(activeTab)) showTabView(activeTab.tabId, activeTab.view === viewId ? null : viewId);
     },
     attachImage: bumpAttachImageRequest,
-    aiAssist: bumpAiAssistRequest,
     dictate: bumpDictateRequest,
     findInNote: bumpEditorSearchRequest,
     focusEditor: () => focusZone('editor'),
@@ -372,7 +369,6 @@ export function useWorkbenchActionHandlers({
     book,
     bumpAttachImageRequest,
     bumpRenameRequest,
-    bumpAiAssistRequest,
     bumpDictateRequest,
     bumpEditorSearchRequest,
     createFolder,

@@ -122,9 +122,10 @@ Everything is in the plugin `plugins/hackdesk.editor/`, which imports only `@hac
 
 The workbench knows nothing of CodeMirror: it asks the editor for its text, selection and keys through
 `src/core/editors.ts`, and `src/pages/electron-home/NoteEditor.tsx` gives it what it needs of the app
-(`src/core/editor-host.ts`). The editor knows nothing of AI, dictation and note links either: each lives in
-`src/features/` and attaches to it as a CodeMirror extension (`<NoteEditor extensions>`), with what it needs of the
-editor from `attach.ts`. `src/test/route-boundaries.test.ts` checks both.
+(`src/core/editor-host.ts`). The editor knows nothing of AI, dictation and note links either: each attaches to it as
+a CodeMirror extension. `plugins/hackdesk.ai` does so with the editor plugin's `addExtension`; the others live in
+`src/features/` and use `<NoteEditor extensions>`, with what they need of the editor from `attach.ts`.
+`src/test/route-boundaries.test.ts` checks both.
 
 Widgets build DOM with `createElement`/`textContent`. Never assign note content to `innerHTML`
 except output from a renderer that sanitizes it (KaTeX, Mermaid with its strict config).

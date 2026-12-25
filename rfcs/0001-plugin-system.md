@@ -384,7 +384,7 @@ shows `$x$`, with `display: false`, and `$$`. A language belongs to one plugin.
 
 `when` is a small expression over context keys: `note` (a saved note is selected), `view`, `scheme` (the active
 resource's URI scheme), `focus` (`editor`, `sidebar`, `palette`) and `platform`. Plugins can't define new context keys in v1. A command whose `when` doesn't hold
-stays listed, dimmed, with the reason. Until something needs more, `"note"` is the only expression HackDesk accepts.
+stays listed, dimmed, with the reason. Until something needs more, `"note"` is the only expression HackDesk accepts, and `"editor"` from built-in plugins.
 
 A command can also have a `description` and `keywords`, which the palette and Settings search, and an `icon` from a
 short list HackDesk keeps. `"category": "navigation"` lists it with those shortcuts in Settings. Built-in plugins' commands are in the same list as HackDesk's own: the menus, the leader menu,
@@ -482,8 +482,12 @@ the user may not wait for its end:
 | `hd.proposed.commands` | main | `handle(id, (args, { signal, progress }) => …)` for such a command. Its `signal` also says when the window that ran it has closed. |
 | `hd.proposed.app` | main | HackDesk's `version`, whether it is a development build, its `dataFolder`, and `findHelper(name)` for a program that comes with it on macOS. |
 | `hd.proposed.settings` | ui | `register(slotEntryId, { component, reset })` for a `settings` slot entry, whose `page` is the page of Settings it is on. The component gets `active`, as it is there while the page is hidden, so that the search of Settings finds what it has. The page's Reset runs `reset`. |
+| `"when": "editor"` | `plugin.json` | For a command that works on the text in the editor, drafts included. HackDesk puts the focus in the editor before the command runs, in place of a view that shows the note. Without a note, the command is dimmed. |
 | `@hackdesk/plugin/ui/proposed` | ui | HackDesk's own components, such as buttons, dialogs and the sections of a Settings page. |
 | `hd.storage` | main | The same as in v1. For a built-in plugin it is ready once a command runs, as its `main.ts` starts before HackDesk reads what plugins keep. |
+
+The ⌘K menu and the preview of an answer are a CodeMirror extension, which it gives to `hackdesk.editor` with
+`addExtension`. Another editor would have its own way to add to it.
 
 Its settings were `ai` in `settings.json`. They are copied to what the plugin stores the first time, and the old ones
 stay for an older HackDesk.

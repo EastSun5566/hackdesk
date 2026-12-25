@@ -1,29 +1,14 @@
 import { useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from 'react';
 import type { EditorView } from '@codemirror/view';
+import { Button, Command, CommandGroup, CommandInput, CommandItem, CommandList, copyText, toast } from '@hackdesk/plugin/ui/proposed';
 import { AlertCircle, BookmarkPlus, Check, Copy, GitCompareArrows, Loader2, RotateCcw, Sparkles, X } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
-import { toast } from '@/components/ui/toast';
-import {
-  AI_ACTION_DETAILS,
-  AI_PROVIDER_TITLES,
-  MAX_AI_COMMAND_NAME_CHARACTERS,
-  MAX_AI_INSTRUCTION_CHARACTERS,
-  getAiErrorMessage,
-  type AiAction,
-} from '@/lib/ai';
-import { getHackDeskAPI } from '@/lib/electron-api';
-
-import { writeClipboardText } from '@/lib/clipboard';
-import { aiSettings } from '@/pages/electron-home/ai-plugin';
-
-import { AiCommandDialog } from '../../../plugins/hackdesk.ai/AiCommandDialog';
-import { createAiCustomCommand } from '../../../plugins/hackdesk.ai/settings';
-import { isDictatedRange } from '../dictation/extension';
+import { AI_ACTION_DETAILS, AI_PROVIDER_TITLES, MAX_AI_COMMAND_NAME_CHARACTERS, MAX_AI_INSTRUCTION_CHARACTERS, type AiAction } from '../ai';
+import { AiCommandDialog } from '../AiCommandDialog';
+import { errorMessage } from '../error-message';
 import { AiComparisonDialog } from './AiComparisonDialog';
-import { acceptAiInline, closeAiInline, getAiInlineState, openAiComparison, type AiInlineState } from './state';
-import type { AiInlineController, AiInlineRun } from './useAiInline';
+import type { AiInlineController, AiInlineRun } from './inline-ai';
+import { acceptAiInline, closeAiInline, getAiInlineState, isDictatedRange, openAiComparison, type AiInlineState } from './state';
 
 const MENU_ACTIONS: AiAction[] = ['fix', 'improve', 'shorter', 'longer', 'translate', 'summarize', 'continue', 'cleanup'];
 const PANEL_CLASS = 'rounded-lg border border-border-default bg-background-default text-text-default shadow-lg';
@@ -161,14 +146,14 @@ function AiMenu({ view, session, controller }: { view: EditorView; session: AiIn
         ) : (
           <span>{provider ? AI_PROVIDER_TITLES[provider] : 'No provider'}</span>
         )}
-        <span>{controller.isTeamNote ? 'Team note · ' : ''}Esc to close</span>
+        <span>Esc to close</span>
       </div>
     </div>
   );
 }
 
 /** Offered after a typed request, so a prompt that worked can be kept as a command. */
-function SaveAsCommandButton({ run }: { run: AiInlineRun & { instruction: string } }) {
+function SaveAsCommandButton({ run, onSave }: { run: AiInlineRun & { instruction: string }; onSave: AiInlineController['saveCommand'] }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -189,7 +174,7 @@ function SaveAsCommandButton({ run }: { run: AiInlineRun & { instruction: string
           }}
           onOpenChange={setOpen}
           onSubmit={async (draft) => {
-            await aiSettings.changeCommands(commands => [...commands, createAiCustomCommand(draft)]);
+            await onSave(draft);
             toast.success(`Saved "${draft.name}" to your AI commands.`);
           }}
         />
@@ -238,16 +223,16 @@ function AiStatus({ view, session, controller }: { view: EditorView; session: Ai
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
           Retry
         </Button>
-        {savable ? <SaveAsCommandButton run={savable} /> : null}
+        {savable ? <SaveAsCommandButton run={savable} onSave={controller.saveCommand} /> : null}
         <Button size="xs" variant="ghost" onMouseDown={keepEditorFocus} onClick={() => close(view)}>Close</Button>
       </div>
     );
   }
 
   const copy = () => {
-    void writeClipboardText(getHackDeskAPI(), getAiInlineState(view.state).output.trim())
+    void copyText(getAiInlineState(view.state).output.trim())
       .then(() => toast.success('Copied AI result.'))
-      .catch(error => toast.error(getAiErrorMessage(error)));
+      .catch(error => toast.error(errorMessage(error)));
   };
 
   return (
@@ -273,7 +258,7 @@ function AiStatus({ view, session, controller }: { view: EditorView; session: Ai
         <Copy aria-hidden="true" className="h-3.5 w-3.5" />
         Copy
       </Button>
-      {savable ? <SaveAsCommandButton run={savable} /> : null}
+      {savable ? <SaveAsCommandButton run={savable} onSave={controller.saveCommand} /> : null}
       {looksCutOff(run?.action, session.original, session.output) ? (
         <p role="alert" className="flex basis-full items-center gap-1.5 px-1 py-0.5">
           <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-destructive-default" />

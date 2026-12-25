@@ -5,13 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { aiInline, openAiInlineMenu, type AiInlineHost } from './extension';
 import { finishAiInlineRun, getAiInlineState, startAiInlineRun } from './state';
-import { dictation, toggleDictation, type DictationHost } from '../dictation/extension';
-
-import type { PluginDataUpdate, PluginDataUpdateResult } from '@/lib/user-plugins';
-import { aiSettingsWith, receiveAiSettings } from '@/test/fake-ai';
 
 import { AiInlinePanel, looksCutOff } from './AiInlinePanel';
-import type { AiInlineController } from './useAiInline';
+import type { AiInlineController } from './inline-ai';
 
 const host: AiInlineHost = {
   isAvailable: () => true,
@@ -36,7 +32,7 @@ function setup(doc = 'Hello wrold', overrides: Partial<AiInlineController> = {})
     setProviderId: vi.fn(),
     translateLanguage: 'Japanese',
     customCommands: [],
-    isTeamNote: false,
+    saveCommand: vi.fn(async () => undefined),
     run: vi.fn(),
     retry: vi.fn(),
     lastRun: null,
@@ -47,7 +43,6 @@ function setup(doc = 'Hello wrold', overrides: Partial<AiInlineController> = {})
 }
 
 afterEach(() => {
-  delete window.hackdeskAPI;
   view?.dom.parentElement?.remove();
   view?.destroy();
   view = null;
@@ -70,26 +65,16 @@ describe('AiInlinePanel', () => {
   });
 
   it('offers to clean up text just dictated first, once', () => {
-    let finish: ((text: string | null) => void) | undefined;
-    const recorder: DictationHost = {
-      start: ({ onDone }) => {
-        finish = onDone;
-        return { stop: () => undefined, cancel: () => undefined };
-      },
-      shortcutLabel: () => '',
-      isShortcut: () => false,
-    };
     view = new EditorView({
       parent: document.body.appendChild(document.createElement('div')),
-      state: EditorState.create({ doc: 'Notes:', selection: { anchor: 6 }, extensions: [aiInline(host), dictation(recorder)] }),
+      state: EditorState.create({ doc: 'Notes:', selection: { anchor: 6 }, extensions: [aiInline(host)] }),
     });
-    toggleDictation(view, recorder);
-    toggleDictation(view, recorder);
-    finish!('um so the meeting is moved');
+    // As dictation writes it.
+    view.dispatch({ changes: { from: 6, insert: ' um so the meeting is moved' }, selection: { anchor: 7, head: 33 }, userEvent: 'input.dictation' });
     openAiInlineMenu(view, host);
     const controller: AiInlineController = {
       providers: ['claude'], providerId: 'claude', setProviderId: vi.fn(), translateLanguage: 'English',
-      customCommands: [], isTeamNote: false, run: vi.fn(), retry: vi.fn(), lastRun: null,
+      customCommands: [], saveCommand: vi.fn(), run: vi.fn(), retry: vi.fn(), lastRun: null,
     };
     const { unmount } = render(<AiInlinePanel view={view} session={getAiInlineState(view.state)} controller={controller} />);
     const options = screen.getAllByRole('option');
@@ -165,12 +150,6 @@ describe('AiInlinePanel', () => {
   });
 
   it('offers to save a typed request as a command, but not a saved one', async () => {
-    const setData = vi.fn(async ({ value }: PluginDataUpdate): Promise<PluginDataUpdateResult> => ({ value }));
-    receiveAiSettings(aiSettingsWith(['claude']));
-    window.hackdeskAPI = {
-      getRuntimeEnvironment: () => 'electron',
-      plugins: { setData },
-    } as unknown as typeof window.hackdeskAPI;
     const preview = (lastRun: AiInlineController['lastRun']) => {
       const context = setup('Hello wrold', { lastRun });
       const { session } = getAiInlineState(context.view.state);
@@ -185,15 +164,12 @@ describe('AiInlinePanel', () => {
     unmount();
     saved.view.destroy();
 
-    preview({ action: 'custom', instruction: 'Make it formal' }).renderPanel();
+    const { controller, renderPanel } = preview({ action: 'custom', instruction: 'Make it formal' });
+    renderPanel();
     fireEvent.click(screen.getByRole('button', { name: /Save as command/ }));
     expect(screen.getByLabelText('Name')).toHaveValue('Make it formal');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(setData).toHaveBeenCalledOnce());
-    expect(setData.mock.calls[0]![0]).toEqual({
-      id: 'hackdesk.ai', kind: 'storage', key: 'customCommands',
-      value: [{ id: expect.any(String), name: 'Make it formal', prompt: 'Make it formal', delivery: 'replace' }],
-    });
+    await waitFor(() => expect(controller.saveCommand).toHaveBeenCalledExactlyOnceWith({ name: 'Make it formal', prompt: 'Make it formal', delivery: 'replace' }));
   });
 
   it('replaces the text when a previewed answer is accepted', () => {

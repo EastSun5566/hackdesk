@@ -104,6 +104,26 @@ describe('loading plugins', () => {
     expect(failures).toEqual([]);
   });
 
+  it('shows the editor before a command for it runs, and does not run it when there is none', async () => {
+    const steps: string[] = [];
+    const showEditor = vi.fn(async () => { steps.push('editor'); });
+    const { runCommand } = load([source(
+      { ...manifest('hackdesk.a', []), contributes: { commands: [{ id: 'hackdesk.a.sort', title: 'Sort', when: 'editor' }, { id: 'hackdesk.a.count', title: 'Count', when: 'note' }] } } as never,
+      (hd) => {
+        hd.commands.handle('hackdesk.a.sort', () => { steps.push('sort'); });
+        hd.commands.handle('hackdesk.a.count', () => { steps.push('count'); });
+      },
+      { builtIn: true },
+    )], { ...services, showEditor });
+    await runCommand('hackdesk.a.sort');
+    await runCommand('hackdesk.a.count');
+    expect(steps).toEqual(['editor', 'sort', 'count']);
+
+    showEditor.mockRejectedValueOnce(new Error('Open a note first.'));
+    await expect(runCommand('hackdesk.a.sort')).rejects.toThrow('Open a note first.');
+    expect(steps).toHaveLength(3);
+  });
+
   it('runs a command no plugin has through the app', async () => {
     const runAppCommand = vi.fn(async () => 'from the app');
     const { runCommand } = load([source(manifest('acme.a', ['run']), (hd) => {

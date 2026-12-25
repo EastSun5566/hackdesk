@@ -60,7 +60,6 @@ function createHandlers(overrides: Partial<WorkbenchActionHandlers> = {}): Workb
     runPluginCommand: vi.fn(),
     toggleView: vi.fn(),
     attachImage: vi.fn(),
-    aiAssist: vi.fn(),
     dictate: vi.fn(),
     findInNote: vi.fn(),
     focusEditor: vi.fn(),
@@ -214,15 +213,6 @@ describe('useWorkbenchActions', () => {
     result.current.runAction('attach-image');
 
     expect(handlers.attachImage).toHaveBeenCalledOnce();
-  });
-
-  it('routes ai-assist to the AI Assist handler', () => {
-    const handlers = createHandlers();
-    const { result } = renderHook(() => useWorkbenchActions(createOptions({ handlers })));
-
-    result.current.runAction('ai-assist');
-
-    expect(handlers.aiAssist).toHaveBeenCalledOnce();
   });
 
   it('routes dictate to the dictation handler', () => {

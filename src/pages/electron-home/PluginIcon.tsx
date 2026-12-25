@@ -1,4 +1,4 @@
-import { Download, GalleryHorizontalEnd, ListTree, Puzzle, Search, type LucideIcon } from 'lucide-react';
+import { Download, GalleryHorizontalEnd, ListTree, Puzzle, Search, Sparkles, type LucideIcon } from 'lucide-react';
 
 import type { PluginIconName } from '@/core/plugin-manifest';
 
@@ -7,6 +7,7 @@ const ICONS: Record<PluginIconName, LucideIcon> = {
   outline: ListTree,
   search: Search,
   slides: GalleryHorizontalEnd,
+  sparkles: Sparkles,
 };
 
 /** The icon a plugin names in its `plugin.json`, or a puzzle piece when it names none. */

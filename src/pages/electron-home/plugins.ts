@@ -49,6 +49,7 @@ const workbench = fromWorkspace<{
   listCommands: ProposedApi['commands']['list'];
   /** Runs one of HackDesk's own commands. Throws when there is none with this id. */
   runCommand: (commandId: string, args?: unknown) => void;
+  showEditor: () => Promise<void>;
 }>();
 export const providePluginDocuments = documents.provide;
 export const tellPluginsDocumentChanged = documents.tell;
@@ -96,6 +97,7 @@ export const plugins = createPlugins({
   data: pluginData,
   onError: ({ folder, build }, error, whileStarting) => reportPluginError(folder, error, whileStarting ? build : undefined),
   runAppCommand: async (commandId, args) => workbench.need().runCommand(commandId, args),
+  showEditor: async () => workbench.need().showEditor(),
   proposed: {
     commands: {
       list: () => workbench.get()?.listCommands() ?? [],

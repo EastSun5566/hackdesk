@@ -1,10 +1,16 @@
 import { useMemo } from 'react';
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
-
-import { NoteComparisonView } from '@/components/NoteComparisonView';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  NoteComparisonView,
+} from '@hackdesk/plugin/ui/proposed';
 
 import { acceptAiInline, closeAiComparison, getAiInlineEdit, getAiInlineState } from './state';
 

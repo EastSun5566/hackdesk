@@ -21,8 +21,3 @@ export async function askAi(
 ) {
   return await plugins.runAndFollow('hackdesk.ai.ask', question, options as CommandRunOptions) as string;
 }
-
-/** Starts a provider the user is about to ask. */
-export async function prepareAiProvider(provider: AiProviderId) {
-  await plugins.runAnyCommand('hackdesk.ai.prepare', { provider });
-}

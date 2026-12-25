@@ -384,7 +384,7 @@ export function DocumentWorkspace({
                 searchRequestId: requestId('search'),
                 attachImageRequestId: requestId('attach-image'),
                 renameRequestId: requestId('rename'),
-                aiAssistRequestId: requestId('ai-assist'),
+                showEditorRequestId: requestId('editor'),
                 dictateRequestId: requestId('dictate'),
                 onRequestHandled: onEditorRequestHandled,
                 noteMetadataOpen: isActivePane && noteMetadataOpen,

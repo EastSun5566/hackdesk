@@ -59,7 +59,7 @@ describe('electron action registry', () => {
   });
 
   it('lists a plugin command with what its plugin.json says', () => {
-    const [count, about] = getPluginActions(parsePluginManifest({
+    const [count, about, mark] = getPluginActions(parsePluginManifest({
       id: 'hackdesk.word-count',
       version: '1.0.0',
       api: '1',
@@ -68,6 +68,7 @@ describe('electron action registry', () => {
         commands: [
           { id: 'hackdesk.word-count.show', title: 'Show Word Count', description: 'Counts words.', keywords: ['length'], when: 'note' },
           { id: 'hackdesk.word-count.about', title: 'About Word Count' },
+          { id: 'hackdesk.word-count.mark', title: 'Mark Long Sentences', when: 'editor' },
         ],
         keybindings: [{ command: 'hackdesk.word-count.show', key: 'mod+shift+y' }],
       },
@@ -87,6 +88,11 @@ describe('electron action registry', () => {
 
     expect(about).toMatchObject({ category: 'app', scope: 'global', defaultKeybinding: undefined });
     expect(getActionDisabledReason(about, { ...baseContext, selectedNoteId: null })).toBeNull();
+
+    // The editor also has drafts.
+    expect(mark).toMatchObject({ category: 'note', scope: 'editor' });
+    expect(getActionDisabledReason(mark, { ...baseContext, selectedNoteId: null, openTabCount: 1 })).toBeNull();
+    expect(getActionDisabledReason(mark, { ...baseContext, selectedNoteId: null, openTabCount: 0 })).toBe('Open a note tab first.');
   });
 
   it('has no two commands that ask for the same default key, built-in plugins included', () => {

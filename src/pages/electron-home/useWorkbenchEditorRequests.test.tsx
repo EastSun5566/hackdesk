@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { useWorkbenchEditorRequests, type EditorRequestTarget } from './useWorkbenchEditorRequests';
 
@@ -76,6 +76,32 @@ describe('useWorkbenchEditorRequests', () => {
       rerender({ current: opened });
       expect(result.current.editorRequests).toEqual([]);
     });
+  });
+
+  it('says when the editor is shown, to everyone who waits for it', async () => {
+    const { result } = renderHook(() => useWorkbenchEditorRequests(target));
+    const shown = vi.fn();
+    act(() => {
+      void result.current.showEditor().then(shown);
+      void result.current.showEditor().then(shown);
+      result.current.requestEditorFocus();
+    });
+    const [editor, focus] = result.current.editorRequests;
+    expect(result.current.editorRequests.map(({ kind }) => kind)).toEqual(['editor', 'focus']);
+    await act(async () => result.current.consumeEditorRequest(focus!.id));
+    expect(shown).not.toHaveBeenCalled();
+    await act(async () => result.current.consumeEditorRequest(editor!.id));
+    expect(shown).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails to show the editor without a note, or when another takes its place first', async () => {
+    const { result, rerender } = renderHook(({ destination }) => useWorkbenchEditorRequests(destination), { initialProps: { destination: null as EditorRequestTarget | null } });
+    await expect(result.current.showEditor()).rejects.toThrow('Open a note first.');
+    rerender({ destination: target });
+    let shown!: Promise<void>;
+    act(() => { shown = result.current.showEditor(); });
+    rerender({ destination: { ...target, documentId: 'note-b' } });
+    await expect(shown).rejects.toThrow('The note was closed.');
   });
 
   it('does not enqueue work without a ready target', () => {

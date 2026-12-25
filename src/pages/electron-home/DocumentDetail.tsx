@@ -35,7 +35,6 @@ import {
 
 import { keepDocument } from '@/core/documents/open-documents';
 import { editorOf, type Editor } from '@/core/editors';
-import { useAiInline } from '@/features/ai-inline/useAiInline';
 import { useDictation } from '@/features/dictation/useDictation';
 import { useNoteLinks } from '@/features/note-links/useNoteLinks';
 import type { LocalImageContext } from '@/lib/local-image';
@@ -65,7 +64,7 @@ import { createImageUploadPlaceholder } from '@/lib/markdown-image';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { EmptyState, PanelHeader, PanelShell, ToolbarDropdownMoreTrigger, ToolbarIconButton } from './interaction-primitives';
 import { copyNoteContentText } from './useDocumentCommands';
-import { usePluginContributions, type DocumentViewEntry } from './plugins';
+import { runPluginCommand, usePluginContributions, type DocumentViewEntry } from './plugins';
 import { DocumentView } from './DocumentView';
 import type { SaveOptions } from './useElectronNoteMutations';
 import type { NoteLine } from './useViewDocument';
@@ -119,7 +118,7 @@ export type DocumentDetailDocumentState = {
 };
 
 export type DocumentDetailLayout = {
-  aiAssistRequestId?: number;
+  showEditorRequestId?: number;
   dictateRequestId?: number;
   attachImageRequestId: number;
   renameRequestId?: number;
@@ -481,7 +480,7 @@ function ActiveDocumentDetail({
   const lastHandledAttachImageRequestRef = useRef(0);
   const lastHandledFocusRequestRef = useRef(0);
   const lastHandledSearchRequestRef = useRef(0);
-  const lastHandledAiAssistRequestRef = useRef(0);
+  const lastHandledShowEditorRequestRef = useRef(0);
   const lastHandledDictateRequestRef = useRef(0);
   const lastHandledRenameRequestRef = useRef(0);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -501,12 +500,6 @@ function ActiveDocumentDetail({
     // Rename Note is unavailable for a draft, which takes its title from its first line on save.
     if (documentState.document) setRenameOpen(true);
   }, [documentState.document, layout, renameRequestId]);
-  const isTeamNote = Boolean(documentState.document?.workspace);
-  const ai = useAiInline({ noteTitle: documentState.title, isTeamNote });
-  const openAiMenu = ai?.openMenu;
-  const openAiAssist = useCallback(() => {
-    if (!openAiMenu?.()) toast.error('Turn on an AI provider in Settings › AI to use AI in the editor.');
-  }, [openAiMenu]);
   const dictation = useDictation();
   const openNoteLink = useNoteLinkOpener({
     document: documentState.document,
@@ -521,10 +514,9 @@ function ActiveDocumentDetail({
     if (!dictation) toast.error('Dictation is available in the HackDesk desktop app on macOS 26 or later.');
     else dictation.toggle();
   }, [dictation]);
-  const aiExtension = ai?.extension;
   const editorExtensions = useMemo(
-    () => [aiExtension, dictation?.extension, noteLinks].filter(extension => extension != null),
-    [aiExtension, dictation, noteLinks],
+    () => [dictation?.extension, noteLinks].filter(extension => extension != null),
+    [dictation, noteLinks],
   );
   const inspectorPanelId = layout.inspectorPanelId ?? NOTE_INSPECTOR_PANEL_ID;
   const noteDirty = documentState.isDraft
@@ -585,11 +577,11 @@ function ActiveDocumentDetail({
       onRequestHandled?.(layout.attachImageRequestId);
       fileInputRef.current.click();
     }
-    const aiAssistRequestId = layout.aiAssistRequestId ?? 0;
-    if (aiAssistRequestId > lastHandledAiAssistRequestRef.current) {
-      lastHandledAiAssistRequestRef.current = aiAssistRequestId;
-      onRequestHandled?.(aiAssistRequestId);
-      openAiAssist();
+    const showEditorRequestId = layout.showEditorRequestId ?? 0;
+    if (showEditorRequestId > lastHandledShowEditorRequestRef.current) {
+      lastHandledShowEditorRequestRef.current = showEditorRequestId;
+      onRequestHandled?.(showEditorRequestId);
+      handle.focus();
     }
     const dictateRequestId = layout.dictateRequestId ?? 0;
     if (dictateRequestId > lastHandledDictateRequestRef.current) {
@@ -598,8 +590,8 @@ function ActiveDocumentDetail({
       toggleDictation();
     }
   }, [
-    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.aiAssistRequestId, layout.dictateRequestId,
-    onRequestHandled, openAiAssist, toggleDictation,
+    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.showEditorRequestId, layout.dictateRequestId,
+    onRequestHandled, toggleDictation,
   ]);
   // A view takes the focus meant for the note; what only the editor can do brings the editor back.
   useEffect(() => {
@@ -611,11 +603,11 @@ function ActiveDocumentDetail({
     }
     if (layout.searchRequestId > lastHandledSearchRequestRef.current
       || layout.attachImageRequestId > lastHandledAttachImageRequestRef.current
-      || (layout.aiAssistRequestId ?? 0) > lastHandledAiAssistRequestRef.current
+      || (layout.showEditorRequestId ?? 0) > lastHandledShowEditorRequestRef.current
       || (layout.dictateRequestId ?? 0) > lastHandledDictateRequestRef.current) onShowView(null);
   }, [
     view, onShowView, onRequestHandled,
-    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.aiAssistRequestId, layout.dictateRequestId,
+    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.showEditorRequestId, layout.dictateRequestId,
   ]);
   // Anchors point at the saved note; revealRange falls back to the excerpt when unsaved edits moved it.
   const revealComment = useCallback(({ anchor, currentAnchor, excerpt }: NoteComment) => {
@@ -644,11 +636,6 @@ function ActiveDocumentDetail({
   const requestAttachImage = useCallback(() => {
     fileInputRef.current?.click();
   }, []);
-
-  const requestAiAssist = useCallback(() => {
-    // Leave the actions menu a frame to close and hand focus back before the editor opens its own.
-    withEditor(() => window.requestAnimationFrame(openAiAssist));
-  }, [openAiAssist, withEditor]);
 
   const handleAttachImageFile = useCallback((file: File) => {
     if (!file.type.startsWith('image/')) {
@@ -707,7 +694,6 @@ function ActiveDocumentDetail({
         noteDirty={noteDirty}
         onActionsOpenChange={setActionsOpen}
         onAttachImage={requestAttachImage}
-        onAiAssist={requestAiAssist}
         onOpenNoteMetadataDialog={openNoteMetadataDialogFromMenu}
         onOpenShareDialog={openShareDialogFromMenu}
         onOpenVersionsDialog={openVersionsDialogFromMenu}
@@ -758,7 +744,6 @@ function ActiveDocumentDetail({
           onOpenExternal={openLink}
           setEditorRef={setEditorRef}
         />}
-        {ai?.panel}
         <input
           ref={fileInputRef}
           aria-label="Attach image"
@@ -901,7 +886,6 @@ function DocumentHeader({
   layout,
   noteDirty,
   onActionsOpenChange,
-  onAiAssist,
   onAttachImage,
   onOpenNoteMetadataDialog,
   onOpenShareDialog,
@@ -916,7 +900,6 @@ function DocumentHeader({
   layout: DocumentDetailLayout;
   noteDirty: boolean;
   onActionsOpenChange: (open: boolean) => void;
-  onAiAssist: () => void;
   onAttachImage: () => void;
   onOpenNoteMetadataDialog?: () => void;
   onOpenShareDialog: () => void;
@@ -1023,7 +1006,6 @@ function DocumentHeader({
               documentState={{ ...documentState, document: documentState.document }}
               open={actionsOpen}
               onOpenChange={onActionsOpenChange}
-              onAiAssist={onAiAssist}
               onAttachImage={onAttachImage}
               onOpenNoteMetadataDialog={onOpenNoteMetadataDialog}
               onOpenShareDialog={onOpenShareDialog}
@@ -1038,11 +1020,15 @@ function DocumentHeader({
   );
 }
 
+function showAiMenu() {
+  // Leave the actions menu a frame to close and hand focus back before the AI menu takes it.
+  window.requestAnimationFrame(() => runPluginCommand('hackdesk.ai.menu'));
+}
+
 function DocumentActionsMenu({
   documentState,
   open,
   onOpenChange,
-  onAiAssist,
   onAttachImage,
   onOpenNoteMetadataDialog,
   onOpenShareDialog,
@@ -1053,7 +1039,6 @@ function DocumentActionsMenu({
   documentState: DocumentDetailDocumentState & { document: DocumentSummary };
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onAiAssist: () => void;
   onAttachImage: () => void;
   onOpenNoteMetadataDialog?: () => void;
   onOpenShareDialog: () => void;
@@ -1154,10 +1139,10 @@ function DocumentActionsMenu({
           {status.uploadingImage && !isFile && actions.onCancelImageUpload ? 'Cancel Image Upload' : 'Attach Image…'}
           {!status.uploadingImage ? <ActionMenuShortcut actionId="attach-image" /> : null}
         </DropdownMenuItem> : null}
-        <DropdownMenuItem onSelect={onAiAssist}>
+        <DropdownMenuItem onSelect={showAiMenu}>
           <Sparkles aria-hidden="true" className="h-4 w-4" />
           Ask AI…
-          <ActionMenuShortcut actionId="ai-assist" />
+          <ActionMenuShortcut actionId="hackdesk.ai.menu" />
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => actions.onExportMarkdown(documentState.document)}>
           <Download aria-hidden="true" className="h-4 w-4" />

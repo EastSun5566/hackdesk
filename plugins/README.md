@@ -16,7 +16,8 @@ plugins/
 Add a new plugin to `src/core/built-in-manifests.ts`, too; that is how its commands and views reach the palette and the
 shortcuts in Settings. To put one in a menu or the leader menu, list it in `src/lib/electron-menu-schema.ts` or
 `src/lib/leader-keys.ts`. A command can have a `description`, `keywords`, an `icon` and `"when": "note"`,
-which dims it while no saved note is selected (`src/core/plugin-manifest.ts` lists every field).
+which dims it while no saved note is selected (`src/core/plugin-manifest.ts` lists every field). A built-in plugin's
+command can have `"when": "editor"` instead: it also takes a draft, and runs with the focus in the note's editor.
 
 `src/pages/electron-home/plugins.ts` loads the code. [Write a HackDesk plugin](../docs/plugin-api.md) shows what a plugin
 can add and how; it holds for built-in plugins, too, and ships with the app (`hackdesk plugin docs`). A built-in plugin
@@ -36,7 +37,8 @@ place. This is proposed API, like all of `hd.proposed`: it may still change, so 
 - `hackdesk.hackmd` has the notes on HackMD, as a `NoteProvider`. HackDesk signs in and keeps the token
   (`electron/src/main/hackmd/`). The plugin asks HackMD through `hd.proposed.hackmd`, which adds the token and which no
   other plugin gets.
-- `hackdesk.ai` finds and runs the AI tools on this computer, and has its settings on the AI page. Its command
+- `hackdesk.ai` finds and runs the AI tools on this computer, and has its settings on the AI page. Its `ui.tsx`
+  adds the ⌘K menu and the preview of an answer to every editor, through `addExtension` of `hackdesk.editor`. Its command
   `hackdesk.ai.ask` asks one that is on there. HackDesk doesn't log a command that fails, as what a tool prints can name
   the user's account: a plugin logs what it wants with `hd.proposed.log`.
 

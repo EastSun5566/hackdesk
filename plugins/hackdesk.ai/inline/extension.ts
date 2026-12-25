@@ -16,6 +16,7 @@ import {
   aiInlineField,
   closeAiComparison,
   closeAiInline,
+  dictatedField,
   getAiInlineState,
   getAiInsertPosition,
   openAiInline,
@@ -339,6 +340,7 @@ const aiTheme = EditorView.baseTheme({
 export function aiInline(host: AiInlineHost): Extension {
   return [
     aiInlineField,
+    dictatedField,
     aiDecorations(host),
     createPanelField(host),
     createChipField(host),

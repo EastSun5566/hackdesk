@@ -61,7 +61,7 @@ describe('AI in the open note', () => {
   it('asks about the whole note from the command, and stops when the note is edited under it', async () => {
     const ai = createFakeAi();
     const { view, run } = await openNote(withAi(['claude'], ai));
-    run('ai-assist');
+    run('hackdesk.ai.menu');
 
     const menu = await screen.findByRole('dialog', { name: 'Ask AI' });
     fireEvent.click(within(menu).getByText('Fix spelling & grammar'));
@@ -84,7 +84,7 @@ describe('AI in the open note', () => {
     const writeClipboardText = vi.fn(async () => undefined);
     const { view, run } = await openNote({ ...withAi(['claude'], ai), app: { writeClipboardText } });
     const text = view().state.doc.toString();
-    run('ai-assist');
+    run('hackdesk.ai.menu');
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Ask AI' })).getByText('Fix spelling & grammar'));
     const result = async () => within(await within(view().dom).findByRole('toolbar', { name: 'AI result' }));
     await result();
@@ -107,7 +107,7 @@ describe('AI in the open note', () => {
   it('says how to turn AI on when no provider is', async () => {
     const error = vi.spyOn(toast, 'error');
     const { run } = await openNote(withAi([]));
-    run('ai-assist');
+    run('hackdesk.ai.menu');
     await waitFor(() => expect(error).toHaveBeenCalledWith('Turn on an AI provider in Settings › AI to use AI in the editor.'));
     expect(screen.queryByRole('dialog', { name: 'Ask AI' })).toBeNull();
   });

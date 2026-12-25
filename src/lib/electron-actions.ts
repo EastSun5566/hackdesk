@@ -342,15 +342,6 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     getDisabledReason: requireSelectedNote,
   },
   {
-    id: 'ai-assist',
-    label: 'Ask AI…',
-    description: 'Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.',
-    keywords: ['ai', 'assist', 'summarize', 'rewrite', 'continue', 'translate', 'codex', 'claude'],
-    category: 'note',
-    scope: 'editor',
-    getDisabledReason: requireOpenTab,
-  },
-  {
     id: 'ask-notes',
     label: 'Ask Your Notes…',
     description: 'Ask AI a question answered from this workspace\'s notes, with links to the notes it used.',
@@ -1044,12 +1035,12 @@ export function getPluginActions({ contributes }: PluginManifest): ElectronActio
       keywords,
       icon,
       // A command that needs a note sits with the note's other commands.
-      category: category ?? (when === 'note' ? 'note' : 'app'),
-      scope: when === 'note' ? 'editor' : 'global',
+      category: category ?? (when ? 'note' : 'app'),
+      scope: when ? 'editor' : 'global',
       defaultKeybinding: keys.join(',') || undefined,
       // Keys a plugin declares reach the page first, so a focused editor can use them.
       rendererShortcut: keys.length > 0,
-      getDisabledReason: when === 'note' ? requireSelectedNote : undefined,
+      getDisabledReason: when && { note: requireSelectedNote, editor: requireOpenTab }[when],
     } satisfies ElectronActionDefinition;
   });
   const views = contributes.views.map(({ id, title, description, keywords, icon }) => ({
