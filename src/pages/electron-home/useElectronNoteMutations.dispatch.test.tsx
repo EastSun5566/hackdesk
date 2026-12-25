@@ -3,10 +3,10 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { toDocumentSummary, toVaultLists } from '@/core/providers/vault-lists';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalDocument } from '@/lib/local-vault';
 
-import { toDocumentSummary } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
 
@@ -70,11 +70,10 @@ function localDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
   };
 }
 
-function snapshotOf(document: LocalDocument): LocalVaultSnapshot {
-  return { vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] };
-}
-
-const LOCAL_NOTE = toDocumentSummary(localDocument(), snapshotOf(localDocument()));
+const toLocalNote = (document: LocalDocument) => (
+  toDocumentSummary(document, toVaultLists({ vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] }))
+);
+const LOCAL_NOTE = toLocalNote(localDocument());
 const PERSONAL_NOTE = remoteDocument();
 const TEAM_NOTE = remoteDocument({ provider: 'hackmd', workspace: 'team-a', id: 'team-note-1' });
 
@@ -84,8 +83,7 @@ const TEAM_NOTE = remoteDocument({ provider: 'hackmd', workspace: 'team-a', id: 
  */
 function createRecordingApi() {
   const calls: Call[] = [];
-  const createdLocal = localDocument({ id: 'local-new', title: 'New', relativePath: 'Projects/New.md' });
-  const snapshot = snapshotOf(createdLocal);
+  const createdLocal = toLocalNote(localDocument({ id: 'local-new', title: 'New', relativePath: 'Projects/New.md' }));
   const responses: Record<string, (...args: unknown[]) => unknown> = {
     'hackmd.getNote': (id, teamPath) => ({ source: 'remote', data: remoteDocument({ provider: 'hackmd', workspace: teamPath as string | null, id: id as string }) }),
     'hackmd.createNote': () => remoteDocument({ id: 'note-new' }),
@@ -93,7 +91,7 @@ function createRecordingApi() {
     'hackmd.updateNote': (id) => remoteDocument({ id: id as string }),
     'hackmd.updateTeamNote': (teamPath, id) => remoteDocument({ provider: 'hackmd', workspace: teamPath as string, id: id as string }),
     'providers.call': (scheme, method) => {
-      const saved = scheme === 'vault' ? { kind: 'vault', document: createdLocal, snapshot } : { kind: 'hackmd', document: remoteDocument() };
+      const saved = scheme === 'vault' ? { kind: 'vault', document: createdLocal } : { kind: 'hackmd', document: remoteDocument() };
       switch (method) {
         case 'moveNote': return saved;
         case 'create': case 'write': return { saved };

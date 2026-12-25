@@ -5,11 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
+import { toDocumentSummary, toVaultLists } from '@/core/providers/vault-lists';
 import type { DocumentSummary, ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalDocument } from '@/lib/local-vault';
 
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
+import { getVaultListsQueryKey } from './local-vault-query';
 import type { NoteDocumentDraft } from './note-workspace';
 import { useElectronNoteMutations } from './useElectronNoteMutations';
 import type { SettingsFormInput, WorkspaceScope } from './types';
@@ -64,14 +66,9 @@ function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocum
   };
 }
 
-function createSnapshot(document = createLocalDocument()): LocalVaultSnapshot {
-  return {
-    vaultId: 'vault-1',
-    rootPath: '/tmp/vault',
-    folders: [],
-    notes: [document],
-  };
-}
+const createLists = (document = createLocalDocument()) => (
+  toVaultLists({ vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] })
+);
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -283,8 +280,8 @@ describe('useElectronNoteMutations folders', () => {
   });
 
   it('moves a file without taking what is on disk as the text its tab is based on', async () => {
-    const document = createLocalDocument();
-    const saved = { kind: 'vault', document, snapshot: createSnapshot(document) };
+    const document = toDocumentSummary(createLocalDocument(), createLists());
+    const saved = { kind: 'vault', document };
     const api = { providers: { call: vi.fn(async () => saved) } } as unknown as HackDeskElectronAPI;
     const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });
     const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
@@ -330,10 +327,10 @@ describe('useElectronNoteMutations settings updates', () => {
     const api = { settings: { update: vi.fn(async () => savedSettings) } } as unknown as HackDeskElectronAPI;
     const { queryClient, Wrapper } = createWrapper();
     const remoteKey = ['electron', 'hackmd', 'notes'];
-    const localKey = ['electron', 'local-vault', 'snapshot', 'vault-1'];
+    const localKey = getVaultListsQueryKey('vault-1');
     const note = createDocument();
     queryClient.setQueryData(remoteKey, [note]);
-    queryClient.setQueryData(localKey, createSnapshot());
+    queryClient.setQueryData(localKey, createLists());
     const { result } = renderHook(() => useElectronNoteMutations(createOptions({
       api, scope: { type: 'personal', label: 'My Workspace' },
     })), { wrapper: Wrapper });
@@ -342,7 +339,7 @@ describe('useElectronNoteMutations settings updates', () => {
 
     if (token) expect(queryClient.getQueryState(remoteKey)?.isInvalidated).toBe(true);
     else expect(queryClient.getQueryData(remoteKey)).toBeUndefined();
-    expect(queryClient.getQueryData(localKey)).toEqual(createSnapshot());
+    expect(queryClient.getQueryData(localKey)).toEqual(createLists());
     expect(queryClient.getQueryState(localKey)?.isInvalidated).toBe(false);
   });
 

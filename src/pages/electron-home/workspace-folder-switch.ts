@@ -3,7 +3,7 @@
  * refs and effects reacting to each other.
  *
  * A row in another folder's tree (a folder, a note, or an action on one) asks for that folder.
- * The window switches to it, waits until its snapshot is on screen (the snapshot id proves the tree
+ * The window switches to it, waits until what it holds is on screen (the id of that proves the tree
  * now belongs to it), then shows the folder or runs the action there. Clicks while a switch runs
  * only replace the target: the last click wins, instead of a second switch failing because the
  * first is still running. A folder picked in the switcher from a set that is not open opens the
@@ -21,11 +21,11 @@ export type FolderSwitchTarget =
   | { kind: 'note'; vaultId: string; noteId: string };
 
 /** Where the window stood when something was asked for. */
-type Origin = { snapshotId: string | null; vaultId: string | null; setId: string | null };
+type Origin = { shownId: string | null; vaultId: string | null; setId: string | null };
 
 export type FolderSwitchState = {
-  /** What to show or do once its folder's snapshot is on screen, and where the window stood when asked. */
-  target: (FolderSwitchTarget & { originSnapshotId: string | null; originSetId: string | null }) | null;
+  /** What to show or do once what its folder holds is on screen, and where the window stood when asked. */
+  target: (FolderSwitchTarget & { originShownId: string | null; originSetId: string | null }) | null;
   /** The folder a switch is opening; null while none runs. */
   switching: string | null;
   /**
@@ -53,8 +53,8 @@ export type FolderSwitchEvent =
 export type FolderSwitchWorld = {
   /** The open folder, as the settings say. */
   activeVaultId: string | null;
-  /** The snapshot on screen; a new one means the tree was read again. */
-  snapshotId: string | null;
+  /** The id of the folder whose tree is on screen; a new one means the tree was read again. */
+  shownId: string | null;
   /** The named set the window shows, or null when it shows something else. */
   activeSetId: string | null;
   /** Where a note lives in the tree on screen (folder ids from the top), or undefined if it isn't there. */
@@ -78,7 +78,7 @@ export function folderSwitchReducer(state: FolderSwitchState, event: FolderSwitc
     case 'requested':
       return {
         ...state,
-        target: { ...event.target, originSnapshotId: event.origin.snapshotId, originSetId: event.origin.setId },
+        target: { ...event.target, originShownId: event.origin.shownId, originSetId: event.origin.setId },
         // A click while another target waits extends the same chain of switches.
         knownVaultIds: withVault(withVault(state.target ? state.knownVaultIds : [], state.switching), event.origin.vaultId),
       };
@@ -106,7 +106,7 @@ export function folderSwitchReducer(state: FolderSwitchState, event: FolderSwitc
 /** The steps that show the target, once its folder's tree is on screen; null while it isn't yet. */
 function arrive(target: NonNullable<FolderSwitchState['target']>, world: FolderSwitchWorld): FolderSwitchCommand[] | null {
   if (world.activeVaultId !== target.vaultId) return null;
-  if (!world.snapshotId || world.snapshotId === target.originSnapshotId) return null;
+  if (!world.shownId || world.shownId === target.originShownId) return null;
   if (target.kind === 'root') {
     return target.action ? [{ type: 'run_action', action: target.action, folderId: null }] : [];
   }
@@ -146,12 +146,12 @@ export function planFolderSwitch(state: FolderSwitchState, world: FolderSwitchWo
     current = folderSwitchReducer(current, event);
   };
 
-  // A set picked in the switcher is open with a snapshot: its folder opens next, if it isn't open already.
-  if (current.setPick && world.activeSetId === current.setPick.workspaceId && world.snapshotId) {
+  // A set picked in the switcher is open and read: its folder opens next, if it isn't open already.
+  if (current.setPick && world.activeSetId === current.setPick.workspaceId && world.shownId) {
     const { vaultId } = current.setPick;
     take({ type: 'set_opened' });
     if (vaultId !== world.activeVaultId) {
-      take({ type: 'requested', target: { kind: 'root', vaultId }, origin: { snapshotId: world.snapshotId, vaultId: world.activeVaultId, setId: world.activeSetId } });
+      take({ type: 'requested', target: { kind: 'root', vaultId }, origin: { shownId: world.shownId, vaultId: world.activeVaultId, setId: world.activeSetId } });
     }
   }
 

@@ -30,7 +30,7 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => { hackmd?
       create: (teamPath, input) => (teamPath ? hackmd().createTeamNote(teamPath, input) : hackmd().createNote(input)),
     } as Partial<HackmdNotes> as HackmdNotes)],
     ['vault', createVaultProvider({
-      find: async () => null, locate: async () => null, read: (noteId) => vault().read!(noteId),
+      open: (folder) => vault().open!(folder), find: async () => null, locate: async () => null, read: (noteId) => vault().read!(noteId),
       write: (input) => vault().write!(input), create: (input) => vault().create!(input),
     } as Partial<VaultNotes> as VaultNotes)],
   ]);

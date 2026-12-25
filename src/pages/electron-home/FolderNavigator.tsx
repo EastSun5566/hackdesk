@@ -32,7 +32,8 @@ import { Button } from '@/components/ui/button';
 import { getHackDeskAPI, type NoteSummary } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
 import { removeFromHistory, useHistoryDismissals, withoutDismissedHistory } from '@/lib/history-dismissals';
-import type { LocalVaultSkippedFile, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
+import type { LocalVaultSkippedFile } from '@/lib/local-vault';
 import {
   buildFolderDropOperation,
   flattenFolderTree,
@@ -312,10 +313,10 @@ export type WorkspaceFolderTree = {
   path: string;
   /** The open folder: the navigator shows the live tree in its place. */
   active: boolean;
-  /** The id its scan reports, which keys its saved state (expanded folders, tabs) like a scope. */
-  snapshotVaultId: string | null;
-  /** Its last scan; null for the open folder, whose scan the session holds. */
-  snapshot?: LocalVaultSnapshot | null;
+  /** Its own id, known once it is read, which keys its saved state (expanded folders, tabs) like a scope. */
+  vaultId: string | null;
+  /** What it holds; null for the open folder, whose lists the session has. */
+  lists?: WorkspaceLists | null;
   tree: FolderTree;
   isLoading: boolean;
   error: string | null;
@@ -1636,8 +1637,8 @@ function NavigatorTree({
                       {section.active ? treeRows : (
                         <WorkspaceFolderPreview
                           expandCommand={expandCommand}
-                          expandedStorageKey={section.snapshotVaultId
-                            ? `${FOLDER_EXPANDED_PREFIX}${getScopeStorageKey({ type: 'local', label: section.label, vaultId: section.snapshotVaultId })}`
+                          expandedStorageKey={section.vaultId
+                            ? `${FOLDER_EXPANDED_PREFIX}${getScopeStorageKey({ type: 'local', label: section.label, vaultId: section.vaultId })}`
                             : null}
                           error={section.error}
                           folderLabel={section.label}

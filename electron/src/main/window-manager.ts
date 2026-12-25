@@ -227,10 +227,10 @@ export class WindowManager {
     return null;
   }
 
-  sendToAllMainWindows(channel: string, payload: unknown) {
+  sendToAllMainWindows(channel: string, ...payload: unknown[]) {
     for (const window of this.getMainWindows()) {
       if (!window.webContents.isDestroyed()) {
-        window.webContents.send(channel, payload);
+        window.webContents.send(channel, ...payload);
       }
     }
   }

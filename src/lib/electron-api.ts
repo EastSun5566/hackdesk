@@ -1,7 +1,7 @@
 import type { SaveRequest, SaveResult } from '@/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
 import type { PluginProvider } from '@/core/providers/features';
-import type { NoteProvider, WorkspaceMethod } from '@/core/providers/note-provider';
+import type { NoteProvider, WorkspaceLists, WorkspaceMethod } from '@/core/providers/note-provider';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
 import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
@@ -9,20 +9,12 @@ import type { HackmdNotePathInput } from './hackmd-path';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
-  LocalVaultActivateResult,
-  LocalVaultChangeEvent,
   LocalVaultChoosePathInput,
   LocalVaultFolderMeasure,
   LocalVaultCreateDirectoryInput,
   LocalVaultCreateDirectoryResult,
-  LocalVaultFolderTargetInput,
-  LocalVaultForgetResult,
   LocalVaultVaultIdInput,
-  LocalVaultRevealFolderInput,
-  LocalVaultRevealNoteInput,
-  LocalVaultSnapshot,
   LocalWorkspaceMutation,
-  LocalWorkspaceMutationResult,
 } from './local-vault';
 import type { AiProviderId, AiProviderStatus, AiTurnInput, AskNotesInput } from './ai';
 import type { DictationEvent, DictationInstallInput, DictationStartInput, DictationStatus } from './dictation';
@@ -707,21 +699,14 @@ export type HackDeskElectronAPI = {
     measure: (input: LocalVaultChoosePathInput) => Promise<LocalVaultFolderMeasure>;
     /** Chooses a vault from the in-app picker once the person has confirmed it. */
     choosePath: (input: LocalVaultChoosePathInput) => Promise<ChooseLocalVaultResult>;
-    /** Switches the active vault, returning the new settings and snapshot. */
-    activate: (input: LocalVaultVaultIdInput) => Promise<LocalVaultActivateResult>;
+    /** Switches the active vault. */
+    activate: (input: LocalVaultVaultIdInput) => Promise<ElectronSafeSettings>;
     /** Forgets one vault, falling back when it was active. */
-    forget: (input: LocalVaultVaultIdInput) => Promise<LocalVaultForgetResult>;
+    forget: (input: LocalVaultVaultIdInput) => Promise<ElectronSafeSettings>;
     /** Creates, renames, deletes, activates or re-scopes a named working set of folders. */
-    updateWorkspace: (mutation: LocalWorkspaceMutation) => Promise<LocalWorkspaceMutationResult>;
+    updateWorkspace: (mutation: LocalWorkspaceMutation) => Promise<ElectronSafeSettings>;
     createDirectory: (input: LocalVaultCreateDirectoryInput) => Promise<LocalVaultCreateDirectoryResult>;
     disconnect: () => Promise<ElectronSafeSettings>;
-    getSnapshot: (input?: LocalVaultFolderTargetInput) => Promise<LocalVaultSnapshot | null>;
-    /** Scans one known folder without making it the active vault. */
-    getVaultSnapshot: (input: LocalVaultVaultIdInput) => Promise<LocalVaultSnapshot>;
-    revealNote: (input: LocalVaultRevealNoteInput) => Promise<void>;
-    revealFolder: (input: LocalVaultRevealFolderInput) => Promise<void>;
-    revealRoot: (input?: LocalVaultFolderTargetInput) => Promise<void>;
-    onDidChange: (callback: (event: LocalVaultChangeEvent) => void) => () => void;
   };
   shell: {
     openExternal: (url: string) => Promise<void>;
@@ -763,8 +748,8 @@ export type HackDeskElectronAPI = {
     listNotes: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listNotes']>;
     listFolders: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listFolders']>;
     call: <Method extends WorkspaceMethod>(scheme: string, method: Method, ...args: Parameters<Required<NoteProvider>[Method]>) => ReturnType<Required<NoteProvider>[Method]>;
-    /** A window changed something at this scheme, which a plugin provides. */
-    onDidChange?: (callback: (scheme: string) => void) => () => void;
+    /** Something at this scheme changed. A provider with `list` tells what the workspace holds now. */
+    onDidChange?: (callback: (scheme: string, lists?: WorkspaceLists) => void) => () => void;
     /** The providers of the plugins that are on. Optional for renderer hot reloads against an older preload. */
     listPlugins?: () => Promise<PluginProvider[]>;
     onDidChangePlugins?: (callback: (providers: PluginProvider[]) => void) => () => void;
@@ -931,9 +916,9 @@ function normalizeSettingsResults(api: HackDeskElectronAPI): HackDeskElectronAPI
       ...localVault,
       choose: () => localVault.choose().then(withNormalizedSettings),
       choosePath: (input) => localVault.choosePath(input).then(withNormalizedSettings),
-      activate: (input) => localVault.activate(input).then(withNormalizedSettings),
-      forget: (input) => localVault.forget(input).then(withNormalizedSettings),
-      updateWorkspace: (mutation) => localVault.updateWorkspace(mutation).then(withNormalizedSettings),
+      activate: (input) => localVault.activate(input).then(normalizeSafeSettings),
+      forget: (input) => localVault.forget(input).then(normalizeSafeSettings),
+      updateWorkspace: (mutation) => localVault.updateWorkspace(mutation).then(normalizeSafeSettings),
       disconnect: () => localVault.disconnect().then(normalizeSafeSettings),
     },
   };

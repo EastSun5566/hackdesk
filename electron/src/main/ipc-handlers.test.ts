@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dialog } from 'electron';
 
+import { toDocumentSummary, toVaultLists } from '../../../src/core/providers/vault-lists';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 
 const ipcHandlers = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>());
@@ -101,14 +102,9 @@ const localVaultServiceMock = vi.hoisted(() => ({
   resolveLocalDirectory: vi.fn(async (path: string) => path),
   createLocalFolder: vi.fn(),
   createLocalNote: vi.fn(async () => localVaultMutationResult),
-  getActiveLocalVaultSnapshot: vi.fn(async () => localVaultSnapshot),
   readLocalVaultIdentity: vi.fn(async (): Promise<{ rootPath: string; vaultId: string } | null> => null),
   LOCAL_VAULT_SIZE_LIMIT: 20_000,
   measureLocalVaultFolder: vi.fn(async () => ({ notes: 3, entries: 5, exceedsLimit: false })),
-  // A window's own folder by id; without one, the active folder, as the service does.
-  getLocalVaultSnapshotFor: vi.fn(async (vaultId?: string) => (
-    vaultId ? localVaultSnapshot : localVaultServiceMock.getActiveLocalVaultSnapshot()
-  )),
   importLocalVaultAttachment: vi.fn(),
   moveLocalFolder: vi.fn(),
   moveLocalNote: vi.fn(),
@@ -120,7 +116,7 @@ const localVaultServiceMock = vi.hoisted(() => ({
   revealLocalVaultNote: vi.fn(),
   revealLocalVaultRoot: vi.fn(),
   scanLocalVault: vi.fn(async () => localVaultSnapshot),
-  scanLocalVaultFolder: vi.fn(async () => localVaultSnapshot),
+  scanLocalVaultFolder: vi.fn(async (_id: string) => localVaultSnapshot),
   trashLocalFolder: vi.fn(),
   trashLocalNote: vi.fn(),
   watchLocalVault: vi.fn<typeof watchLocalVault>(() => ({ close: vi.fn(), pause: vi.fn(), resume: vi.fn() })),
@@ -697,7 +693,13 @@ describe('registerIpcHandlers', () => {
     expect(settled).toBe(true);
   });
 
-  it('applies a local workspace edit and returns the active snapshot', async () => {
+  const IMAGE = { fileName: 'a.png', mimeType: 'image/png', bytes: new ArrayBuffer(4) };
+  /** As a window asks a provider. */
+  const callProvider = async (...args: unknown[]) => ipcHandlers.get(ELECTRON_CHANNELS.providersCall)?.({}, ...args);
+  const openFolder = (id = 'vault-1') => callProvider('vault', 'list', id);
+  const vaultLists = toVaultLists(localVaultSnapshot);
+
+  it('applies a local workspace edit without reading a folder', async () => {
     registerIpcHandlers(windowManager);
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultWorkspace);
 
@@ -706,7 +708,8 @@ describe('registerIpcHandlers', () => {
     expect(settingsMock.updateStoredSettings).toHaveBeenCalledWith({
       localWorkspace: { type: 'create', name: 'Work', vaultIds: ['vault-a'] },
     });
-    expect(result).toMatchObject({ snapshot: localVaultSnapshot });
+    expect(result).toBe(await settingsMock.updateStoredSettings.mock.results[0].value);
+    expect(localVaultServiceMock.scanLocalVault).not.toHaveBeenCalled();
   });
 
   it('rejects a local workspace edit that names no valid action', async () => {
@@ -717,59 +720,36 @@ describe('registerIpcHandlers', () => {
     expect(settingsMock.updateStoredSettings).not.toHaveBeenCalled();
   });
 
-  it('keeps one local vault watcher for repeated snapshot requests', async () => {
+  it('watches and indexes a folder once a window reads it', async () => {
     const close = vi.fn();
     localVaultServiceMock.watchLocalVault.mockReturnValue({ close, pause: vi.fn(), resume: vi.fn() });
     const registration = registerIpcHandlers(windowManager);
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetSnapshot);
 
-    await handler?.({});
-    await handler?.({});
+    expect(await openFolder('vault-b')).toEqual(vaultLists);
+    await openFolder('vault-b');
 
-    expect(localVaultServiceMock.getActiveLocalVaultSnapshot).toHaveBeenCalledTimes(2);
+    expect(localVaultServiceMock.scanLocalVaultFolder.mock.calls).toEqual([['vault-b'], ['vault-b']]);
     expect(localVaultServiceMock.watchLocalVault).toHaveBeenCalledOnce();
+    expect(noteIndexMock.indexVault).toHaveBeenLastCalledWith(localVaultSnapshot);
+    // Which folder is open is for the settings to say.
+    expect(settingsMock.updateStoredSettings).not.toHaveBeenCalled();
+    // Reading a folder is no change to tell of.
+    expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
 
     registration.dispose();
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it('scans a known workspace folder without changing the active vault', async () => {
-    settingsMock.readStoredSettings.mockResolvedValueOnce({
-      localVault: {
-        vaults: [{ id: 'vault-a', path: '/tmp/A' }, { id: 'vault-b', path: '/tmp/B' }],
-        activeVaultId: 'vault-a',
-        workspaces: [],
-        activeWorkspaceId: null,
-      },
-    });
+  it('says when a folder cannot be read', async () => {
+    localVaultServiceMock.scanLocalVaultFolder.mockRejectedValueOnce(new Error('That local folder is no longer available.'));
     registerIpcHandlers(windowManager);
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetVaultSnapshot);
-
-    expect(await handler?.({}, { vaultId: 'vault-b' })).toEqual(localVaultSnapshot);
-
-    expect(localVaultServiceMock.scanLocalVault).toHaveBeenCalledWith('/tmp/B');
-    expect(settingsMock.updateStoredSettings).not.toHaveBeenCalled();
+    await expect(openFolder('vault-gone')).rejects.toThrow('no longer available');
+    expect(localVaultServiceMock.watchLocalVault).not.toHaveBeenCalled();
+    await expect(openFolder('')).rejects.toThrow('Invalid');
+    await expect(callProvider('vault', 'list', null)).rejects.toThrow();
   });
 
-  it('rejects a workspace folder that is no longer configured', async () => {
-    settingsMock.readStoredSettings.mockResolvedValueOnce({
-      localVault: { vaults: [{ id: 'vault-a', path: '/tmp/A' }], activeVaultId: 'vault-a', workspaces: [], activeWorkspaceId: null },
-    });
-    registerIpcHandlers(windowManager);
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetVaultSnapshot);
-
-    await expect(handler?.({}, { vaultId: 'vault-gone' })).rejects.toThrow('no longer configured');
-    expect(localVaultServiceMock.scanLocalVault).not.toHaveBeenCalled();
-  });
-
-  it('rejects an invalid workspace folder request', async () => {
-    registerIpcHandlers(windowManager);
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetVaultSnapshot);
-
-    await expect(handler?.({}, { vaultId: '' })).rejects.toThrow('Invalid');
-  });
-
-  it('sends local vault watcher changes to the main window', async () => {
+  it('tells every window what another program changed', async () => {
     let onChange: ((snapshot: typeof localVaultSnapshot) => void) | undefined;
     localVaultServiceMock.watchLocalVault.mockImplementation((_path, callback) => {
       onChange = callback;
@@ -777,12 +757,23 @@ describe('registerIpcHandlers', () => {
     });
     registerIpcHandlers(windowManager);
 
-    await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetSnapshot)?.({});
+    await openFolder();
     onChange?.(localVaultSnapshot);
 
-    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledWith(ELECTRON_CHANNELS.localVaultDidChange, {
-      snapshot: localVaultSnapshot,
-    });
+    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.providersDidChange, 'vault', vaultLists);
+  });
+
+  it('shows a folder or a note in Finder, and tells no one', async () => {
+    registerIpcHandlers(windowManager);
+    const note = { provider: 'vault', workspace: null, id: 'local-1' };
+    await callProvider('vault', 'revealNote', note);
+    await callProvider('vault', 'revealFolder', 'vault-1', 'local-folder:Projects');
+    await callProvider('vault', 'revealFolder', 'vault-1', null);
+    expect(localVaultServiceMock.revealLocalVaultNote).toHaveBeenCalledExactlyOnceWith('local-1', expect.any(Function));
+    expect(localVaultServiceMock.revealLocalVaultFolder).toHaveBeenCalledExactlyOnceWith({ vaultId: 'vault-1', relativePath: 'Projects' }, expect.any(Function));
+    expect(localVaultServiceMock.revealLocalVaultRoot).toHaveBeenCalledExactlyOnceWith('vault-1', expect.any(Function));
+    await expect(callProvider('vault', 'revealFolder', 'vault-1', 'folder-of-another-kind')).rejects.toThrow();
+    expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
   });
 
   it('chooses a vault from an in-app picker path after resolving it, with no native dialog', async () => {
@@ -835,10 +826,6 @@ describe('registerIpcHandlers', () => {
     expect(() => ipcHandlers.get(ELECTRON_CHANNELS.localVaultCreateDirectory)?.({}, { parentPath: '/tmp', name: '' })).toThrow();
   });
 
-  const IMAGE = { fileName: 'a.png', mimeType: 'image/png', bytes: new ArrayBuffer(4) };
-  /** As a window asks a provider. */
-  const callProvider = async (...args: unknown[]) => ipcHandlers.get(ELECTRON_CHANNELS.providersCall)?.({}, ...args);
-
   it.each<[string, unknown[], keyof typeof localVaultServiceMock, unknown[], unknown, unknown]>([
     ['createFolder', ['vault-1', { name: 'Design', parent: 'local-folder:Projects' }],
       'createLocalFolder', [{ name: 'Design', vaultId: 'vault-1', parentPath: 'Projects' }], localVaultFolderMutationResult, localVaultFolderMutationResult.folder],
@@ -849,7 +836,7 @@ describe('registerIpcHandlers', () => {
     ['deleteFolder', ['vault-1', 'local-folder:Old'],
       'trashLocalFolder', [{ relativePath: 'Old', vaultId: 'vault-1' }, expect.any(Function)], localVaultSnapshot, undefined],
     ['moveNote', [{ provider: 'vault', workspace: null, id: 'local-1' }, null],
-      'moveLocalNote', [{ noteId: 'local-1', parentPath: null }], localVaultMutationResult, { kind: 'vault', ...localVaultMutationResult }],
+      'moveLocalNote', [{ noteId: 'local-1', parentPath: null }], localVaultMutationResult, { kind: 'vault', document: toDocumentSummary(localVaultMutationResult.document, toVaultLists(localVaultSnapshot)) }],
     ['deleteNote', [{ provider: 'vault', workspace: null, id: 'local-1' }],
       'trashLocalNote', [{ noteId: 'local-1' }, expect.any(Function)], localVaultSnapshot, undefined],
     ['addImage', [{ provider: 'vault', workspace: null, id: 'local-1' }, IMAGE],
@@ -859,7 +846,7 @@ describe('registerIpcHandlers', () => {
     registerIpcHandlers(windowManager);
     expect(await callProvider('vault', method, ...args)).toEqual(expected);
     expect(localVaultServiceMock[name]).toHaveBeenCalledExactlyOnceWith(...sent);
-    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: localVaultSnapshot });
+    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.providersDidChange, 'vault', vaultLists);
   });
 
   it('tells every window that a plugin’s notes may have changed, also when that failed', async () => {
@@ -907,7 +894,7 @@ describe('registerIpcHandlers', () => {
     const resume = vi.fn();
     localVaultServiceMock.watchLocalVault.mockReturnValue({ close, pause, resume });
     registerIpcHandlers(windowManager);
-    await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetSnapshot)?.({});
+    await openFolder();
 
     const result = await callProvider('vault', 'create', { workspace: 'vault-1', folder: null }, { title: 'Draft', content: 'Body' });
 
@@ -915,9 +902,10 @@ describe('registerIpcHandlers', () => {
     expect(resume).toHaveBeenCalledOnce();
     expect(close).not.toHaveBeenCalled();
     expect(localVaultServiceMock.createLocalNote).toHaveBeenCalledOnce();
-    expect(localVaultServiceMock.getActiveLocalVaultSnapshot).toHaveBeenCalledOnce();
     expect(localVaultServiceMock.watchLocalVault).toHaveBeenCalledOnce();
-    expect(result).toMatchObject({ saved: { snapshot: localVaultSnapshot } });
+    // What it now holds goes to every window.
+    expect(result).toMatchObject({ saved: { kind: 'vault', document: { id: localVaultMutationResult.document.id } } });
+    expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.providersDidChange, 'vault', vaultLists);
   });
 
   it('does not restore a disconnected vault after an in-flight mutation finishes', async () => {
@@ -938,7 +926,7 @@ describe('registerIpcHandlers', () => {
     } as never);
     localVaultServiceMock.readLocalVaultIdentity.mockResolvedValueOnce({ rootPath: '/tmp/local-vault', vaultId: 'vault-1' });
     registerIpcHandlers(windowManager);
-    await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetSnapshot)?.({});
+    await openFolder();
 
     const mutation = callProvider('vault', 'create', { workspace: 'vault-1', folder: null }, { title: 'Draft', content: 'Body' });
     const mutationRejection = expect(mutation).rejects.toThrow('active local vault changed');
@@ -959,7 +947,7 @@ describe('registerIpcHandlers', () => {
     localVaultServiceMock.readLocalVaultIdentity.mockResolvedValueOnce({ rootPath: '/real/a', vaultId: 'manifest-a' });
     const closeA = vi.fn();
     const closeB = vi.fn();
-    localVaultServiceMock.scanLocalVault
+    localVaultServiceMock.scanLocalVaultFolder
       .mockResolvedValueOnce({ ...localVaultSnapshot, rootPath: '/real/a' })
       .mockResolvedValueOnce({ ...localVaultSnapshot, rootPath: '/real/b' });
     localVaultServiceMock.watchLocalVault
@@ -967,8 +955,8 @@ describe('registerIpcHandlers', () => {
       .mockReturnValueOnce({ close: closeB, pause: vi.fn(), resume: vi.fn() });
     registerIpcHandlers(windowManager);
     // Two windows: one reads A, the other B.
-    await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetVaultSnapshot)?.({}, { vaultId: 'vault-a' });
-    await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetVaultSnapshot)?.({}, { vaultId: 'vault-b' });
+    await openFolder('vault-a');
+    await openFolder('vault-b');
 
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultForget)?.({}, { vaultId: 'vault-a' });
 
@@ -986,10 +974,10 @@ describe('registerIpcHandlers', () => {
     } as never);
     localVaultServiceMock.readLocalVaultIdentity.mockResolvedValueOnce({ rootPath: '/real/b', vaultId: 'manifest-b' });
     const closeB = vi.fn();
-    localVaultServiceMock.scanLocalVault.mockResolvedValueOnce({ ...localVaultSnapshot, rootPath: '/real/b' });
+    localVaultServiceMock.scanLocalVaultFolder.mockResolvedValueOnce({ ...localVaultSnapshot, rootPath: '/real/b' });
     localVaultServiceMock.watchLocalVault.mockReturnValueOnce({ close: closeB, pause: vi.fn(), resume: vi.fn() });
     registerIpcHandlers(windowManager);
-    await ipcHandlers.get(ELECTRON_CHANNELS.localVaultGetVaultSnapshot)?.({}, { vaultId: 'vault-b' });
+    await openFolder('vault-b');
 
     await ipcHandlers.get(ELECTRON_CHANNELS.localVaultForget)?.({}, { vaultId: 'vault-b' });
 
@@ -1328,6 +1316,20 @@ describe('registerIpcHandlers', () => {
     for (const wrong of [{ target: { scheme: 'hackmd' } }, { target: { scheme: 'vault', folder: null } }, { target: { ...target, workspace: null } }, { target: { ...target, revision: 1 } }, { key: '' }, { own: { text: 'x' } }]) {
       expect(() => save({ key: 'gone', target, ...wrong })).toThrow(/Invalid unsaved-notes:save payload/);
     }
+  });
+
+  it('tells the windows that their text is saved before what the folder holds now', async () => {
+    registerIpcHandlers(windowManager);
+    const heard: string[] = [];
+    const sender = { on: vi.fn(), isDestroyed: () => false, send: vi.fn((_channel: string, message: { type: string }) => heard.push(message.type)) };
+    vi.mocked(windowManager.sendToAllMainWindows).mockImplementation((channel, scheme) => { heard.push(`${channel} ${scheme}`); });
+    const send = (request: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesSend)?.({ sender }, request);
+    send({ type: 'start', windowId: 'one' });
+    send({ type: 'open', id: 'a', key: '["w","note"]', text: 'Body', details: { title: 'Draft', baseTitle: 'Draft', baseContent: '', baseRevision: 'old' } });
+    localVaultServiceMock.writeLocalNote.mockResolvedValueOnce(localVaultMutationResult);
+    heard.length = 0;
+    await ipcHandlers.get(ELECTRON_CHANNELS.unsavedNotesSave)?.({ sender }, { key: '["w","note"]', target: { note: { provider: 'vault', workspace: null, id: 'note-1' } } });
+    await vi.waitFor(() => expect(heard).toEqual(['saved', `${ELECTRON_CHANNELS.providersDidChange} vault`]));
   });
 
   it('validates and forwards quick capture submission acknowledgements', () => {

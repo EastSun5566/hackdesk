@@ -1,5 +1,5 @@
 import type { CreateFolderInput, DocumentSummary, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput, UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
-import type { LocalVaultDocumentMutationResult } from '@/lib/local-vault';
+import type { LocalVaultSkippedFile } from '@/lib/local-vault';
 
 import type { NoteIdentity } from '../documents/document-key';
 
@@ -11,6 +11,8 @@ export type NoteProvider = {
   listNotes: (workspace: string | null, signal?: AbortSignal) => Promise<RepositoryValue<NoteSummary[]>>;
   /** Folders with the same parent are in the order to show them in. */
   listFolders: (workspace: string | null, signal?: AbortSignal) => Promise<RepositoryValue<FolderSummary[]>>;
+  /** Everything in a workspace at once, for a provider that also tells what is in it after each change. */
+  list?: (workspace: string) => Promise<WorkspaceLists>;
   /** The note at a URI, or null when there is none. */
   find: (uri: string) => Promise<NoteIdentity | null>;
   /** Where a note is, or null when it is gone. */
@@ -32,10 +34,42 @@ export type NoteProvider = {
   updateFolder: (workspace: string | null, folder: string, details: FolderDetails) => Promise<{ id: string }>;
   moveFolder: (workspace: string | null, folder: string, move: FolderMove) => Promise<void>;
   deleteFolder: (workspace: string | null, folder: string) => Promise<void>;
+  /** Shows a note's file in the system's file manager. */
+  revealNote?: (note: NoteIdentity) => Promise<void>;
+  /** Shows a folder there, or the workspace itself for null. */
+  revealFolder?: (workspace: string, folder: string | null) => Promise<void>;
+};
+
+/** What a workspace holds. It is small, as every window gets it after each change. */
+export type WorkspaceLists = {
+  workspace: string;
+  notes: ListedNote[];
+  folders: ListedFolder[];
+  /** Files that could not be listed. */
+  skippedFiles: LocalVaultSkippedFile[];
+};
+
+/** `folder` is the id of the folder it is in, or null. `path` is where it is in the workspace. */
+export type ListedNote = {
+  id: string;
+  title: string;
+  path: string;
+  folder: string | null;
+  createdAtMillis: number | null;
+  updatedAtMillis: number | null;
+  revision: string;
+};
+
+export type ListedFolder = {
+  id: string;
+  name: string;
+  parent: string | null;
+  createdAtMillis: number | null;
+  updatedAtMillis: number | null;
 };
 
 /** What a window asks of a provider directly. Unsaved text is saved through `save-notes.ts`. */
-export type WorkspaceMethod = 'read' | 'write' | 'create' | 'moveNote' | 'deleteNote' | 'addImage' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
+export type WorkspaceMethod = 'list' | 'revealNote' | 'revealFolder' | 'read' | 'write' | 'create' | 'moveNote' | 'deleteNote' | 'addImage' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
 
 /** A provider keeps what it can of these, and at least the name. */
 export type FolderDetails = Omit<UpdateFolderInput, 'parentFolderId'> & { name: string };
@@ -76,9 +110,7 @@ export type WrittenNote = {
 };
 
 /** A saved note, as the place that keeps it returned it. */
-export type SavedNote =
-  | { kind: 'hackmd' | 'plugin'; document: DocumentSummary }
-  | { kind: 'vault' } & LocalVaultDocumentMutationResult;
+export type SavedNote = { kind: 'hackmd' | 'plugin' | 'vault'; document: DocumentSummary };
 
 export const getUriScheme = (uri: string) => /^([a-z]+):\/\//.exec(uri)?.[1] ?? '';
 
@@ -93,6 +125,6 @@ export function requireProvider(providers: NoteProviders, scheme: string) {
 
 export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall): Promise<unknown> {
   const run = requireProvider(providers, scheme)[method] as ((...args: unknown[]) => Promise<unknown>) | undefined;
-  if (!run) throw new Error(`The notes at ${scheme}:// don't have ${method}.`);
+  if (!run) throw new Error(method === 'addImage' ? 'These notes can’t keep images.' : `The notes at ${scheme}:// don't have ${method}.`);
   return run(...args);
 }

@@ -18,7 +18,7 @@ function world(overrides: Partial<FolderSwitchWorld> & { tree?: typeof A_TREE } 
   const { tree = A_TREE, ...rest } = overrides;
   return {
     activeVaultId: 'vault-a',
-    snapshotId: 'a-1',
+    shownId: 'a-1',
     activeSetId: 'work',
     noteFolderIds: (noteId) => tree.notes[noteId],
     hasFolder: (folderId) => tree.folders.has(folderId),
@@ -26,9 +26,9 @@ function world(overrides: Partial<FolderSwitchWorld> & { tree?: typeof A_TREE } 
   };
 }
 /** Folder B's tree is on screen. */
-const onB = (overrides: Partial<FolderSwitchWorld> = {}) => world({ activeVaultId: 'vault-b', snapshotId: 'b-1', tree: B_TREE, ...overrides });
+const onB = (overrides: Partial<FolderSwitchWorld> = {}) => world({ activeVaultId: 'vault-b', shownId: 'b-1', tree: B_TREE, ...overrides });
 
-const FROM_A = { snapshotId: 'a-1', vaultId: 'vault-a', setId: 'work' };
+const FROM_A = { shownId: 'a-1', vaultId: 'vault-a', setId: 'work' };
 const PLANS: FolderSwitchTarget = { kind: 'folder', vaultId: 'vault-b', folderIds: ['plans'] };
 
 /** The state right after a click asked for this target from A. */
@@ -40,7 +40,7 @@ const asked = (target: FolderSwitchTarget = PLANS, overrides: Partial<FolderSwit
 describe('folderSwitchReducer', () => {
   it('records each step, and returns the same state when nothing changes', () => {
     const requested = asked({ kind: 'note', vaultId: 'vault-b', noteId: 'note-1' });
-    expect(requested.target).toEqual({ kind: 'note', vaultId: 'vault-b', noteId: 'note-1', originSnapshotId: 'a-1', originSetId: 'work' });
+    expect(requested.target).toEqual({ kind: 'note', vaultId: 'vault-b', noteId: 'note-1', originShownId: 'a-1', originSetId: 'work' });
     expect(requested.knownVaultIds).toEqual(['vault-a']);
 
     const switching = folderSwitchReducer(requested, { type: 'switch_started', vaultId: 'vault-b' });
@@ -59,12 +59,12 @@ describe('folderSwitchReducer', () => {
     const switchingToB = folderSwitchReducer(asked(), { type: 'switch_started', vaultId: 'vault-b' });
     // The settings show B already (the switch sets them first) when C's row is clicked.
     const toC = folderSwitchReducer(switchingToB, {
-      type: 'requested', target: { kind: 'root', vaultId: 'vault-c' }, origin: { snapshotId: 'a-1', vaultId: 'vault-b', setId: 'work' },
+      type: 'requested', target: { kind: 'root', vaultId: 'vault-c' }, origin: { shownId: 'a-1', vaultId: 'vault-b', setId: 'work' },
     });
     expect(toC.knownVaultIds).toEqual(['vault-a', 'vault-b']);
 
     const fresh = folderSwitchReducer(initialFolderSwitchState, {
-      type: 'requested', target: PLANS, origin: { snapshotId: 'c-1', vaultId: 'vault-c', setId: 'work' },
+      type: 'requested', target: PLANS, origin: { shownId: 'c-1', vaultId: 'vault-c', setId: 'work' },
     });
     expect(fresh.knownVaultIds).toEqual(['vault-c']);
   });
@@ -105,8 +105,8 @@ describe('planFolderSwitch', () => {
 
   it('waits for a new snapshot: the tree of the folder the click came from does not count', () => {
     // Settings already say B is open, but the snapshot on screen is still the one asked from.
-    expect(planFolderSwitch(asked(), onB({ snapshotId: 'a-1' }))).toEqual({ events: [], commands: [] });
-    expect(planFolderSwitch(asked(), onB({ snapshotId: null }))).toEqual({ events: [], commands: [] });
+    expect(planFolderSwitch(asked(), onB({ shownId: 'a-1' }))).toEqual({ events: [], commands: [] });
+    expect(planFolderSwitch(asked(), onB({ shownId: null }))).toEqual({ events: [], commands: [] });
   });
 
   it('waits until the folder is in the new tree, then shows it', () => {
@@ -151,7 +151,7 @@ describe('planFolderSwitch', () => {
     const picked = { ...initialFolderSwitchState, setPick: { workspaceId: 'work', vaultId: 'vault-b' } };
     // The set is still opening.
     expect(planFolderSwitch(picked, world({ activeSetId: null }))).toEqual({ events: [], commands: [] });
-    expect(planFolderSwitch(picked, world({ snapshotId: null }))).toEqual({ events: [], commands: [] });
+    expect(planFolderSwitch(picked, world({ shownId: null }))).toEqual({ events: [], commands: [] });
 
     const plan = planFolderSwitch(picked, world());
     expect(plan.events).toEqual([
@@ -172,7 +172,7 @@ describe('another path moving the window', () => {
   it('abandons the target when a folder it never saw or caused opens (#432 review)', () => {
     // A row of B was clicked; then Settings > Add vault, the folder list or the palette opened N.
     const switching = asked(PLANS, { switching: 'vault-b', knownVaultIds: ['vault-a', 'vault-b'] });
-    expect(planFolderSwitch(switching, world({ activeVaultId: 'vault-n', snapshotId: 'n-1' }))).toEqual({
+    expect(planFolderSwitch(switching, world({ activeVaultId: 'vault-n', shownId: 'n-1' }))).toEqual({
       events: [{ type: 'abandoned' }],
       commands: [],
     });
@@ -195,13 +195,13 @@ describe('another path moving the window', () => {
     const store = createFolderSwitchStore();
     store.dispatch({ type: 'requested', target: PLANS, origin: FROM_A });
     expect(store.advance(world())).toEqual([{ type: 'switch_vault', vaultId: 'vault-b' }]);
-    expect(store.advance(world({ activeVaultId: 'vault-n', snapshotId: 'n-1' }))).toEqual([]);
+    expect(store.advance(world({ activeVaultId: 'vault-n', shownId: 'n-1' }))).toEqual([]);
     store.dispatch({ type: 'switch_finished' });
     expect(store.getState()).toEqual(initialFolderSwitchState);
 
     // Clicking B's row again from N switches to B, and B's tree then shows Plans.
-    store.dispatch({ type: 'requested', target: PLANS, origin: { snapshotId: 'n-1', vaultId: 'vault-n', setId: 'work' } });
-    const fromN = world({ activeVaultId: 'vault-n', snapshotId: 'n-1' });
+    store.dispatch({ type: 'requested', target: PLANS, origin: { shownId: 'n-1', vaultId: 'vault-n', setId: 'work' } });
+    const fromN = world({ activeVaultId: 'vault-n', shownId: 'n-1' });
     expect(store.advance(fromN)).toEqual([{ type: 'switch_vault', vaultId: 'vault-b' }]);
     store.dispatch({ type: 'switch_finished' });
     expect(store.advance(onB())).toEqual([{ type: 'show_folder', folderIds: ['plans'] }]);

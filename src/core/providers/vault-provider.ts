@@ -1,16 +1,17 @@
-import { getLocalFolderPathFromFolderId, type LocalDocument, type LocalFolder, type LocalVaultDocumentMutationResult, type LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalDocument, LocalFolder, LocalVaultDocumentMutationResult, LocalVaultSnapshot } from '@/lib/local-vault';
 import { LOCAL_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import type { UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
 
 import { formatResourceUri, parseResourceUri } from '../resource-uri';
 import type { NoteProvider, WrittenNote } from './note-provider';
-import { listVaultFolders, listVaultNotes } from './vault-lists';
+import { getLocalFolderPathFromFolderId, listVaultFolders, listVaultNotes, toDocumentSummary, toVaultLists } from './vault-lists';
 
 type NoteFile = { vaultId: string; relativePath: string };
 
 /** What the Local Vault is asked for. */
 export type VaultNotes = {
-  scan: (vaultId: string) => Promise<LocalVaultSnapshot>;
+  /** Reads a folder, by its own id or the one it has in the settings, and tells of its changes from then on. */
+  open: (folder: string) => Promise<LocalVaultSnapshot>;
   /** The id of the note in a file, or null when there is none. */
   find: (file: NoteFile) => Promise<string | null>;
   /** The file a note is in, or null when it is gone. */
@@ -26,13 +27,18 @@ export type VaultNotes = {
   renameFolder: (input: { relativePath: string; vaultId: string; name: string }) => Promise<LocalFolder>;
   moveFolder: (input: { relativePath: string; vaultId: string; parentPath: string | null }) => Promise<unknown>;
   removeFolder: (input: { relativePath: string; vaultId: string }) => Promise<unknown>;
+  revealNote: (noteId: string) => Promise<void>;
+  /** The Local Vault folder itself when `relativePath` is null. */
+  revealFolder: (input: { vaultId: string; relativePath: string | null }) => Promise<void>;
 };
 
 const toUri = ({ vaultId, relativePath }: NoteFile) => formatResourceUri({ scheme: 'vault', vaultId, path: relativePath });
 
+const toSaved = ({ document, snapshot }: LocalVaultDocumentMutationResult) => ({ kind: 'vault' as const, document: toDocumentSummary(document, toVaultLists(snapshot)) });
+
 function toWritten(result: LocalVaultDocumentMutationResult): WrittenNote {
   const { document: { id, title, relativePath, revision }, snapshot: { vaultId } } = result;
-  return { note: { provider: 'vault', workspace: null, id }, uri: toUri({ vaultId, relativePath }), title, revision, saved: { kind: 'vault', ...result } };
+  return { note: { provider: 'vault', workspace: null, id }, uri: toUri({ vaultId, relativePath }), title, revision, saved: toSaved(result) };
 }
 
 /** The active folder is that of the window which last opened one, so it is never a stand-in. */
@@ -50,9 +56,11 @@ function toFolder(workspace: string | null, id: string) {
 
 /** The Markdown files in Local Vault folders. A workspace is a folder's id. Its subfolders go by name. */
 export function createVaultProvider(vault: VaultNotes): NoteProvider {
+  const list = async (workspace: string | null) => toVaultLists(await vault.open(requireVault(workspace)));
   return {
-    listNotes: async (workspace) => ({ source: 'remote', data: listVaultNotes(await vault.scan(requireVault(workspace))) }),
-    listFolders: async (workspace) => ({ source: 'remote', data: listVaultFolders(await vault.scan(requireVault(workspace))) }),
+    list,
+    listNotes: async (workspace) => ({ source: 'remote', data: listVaultNotes(await list(workspace)) }),
+    listFolders: async (workspace) => ({ source: 'remote', data: listVaultFolders(await list(workspace)) }),
     async find(uri) {
       const ref = parseResourceUri(uri);
       const id = ref?.scheme === 'vault' ? await vault.find({ vaultId: ref.vaultId, relativePath: ref.path }) : null;
@@ -75,7 +83,7 @@ export function createVaultProvider(vault: VaultNotes): NoteProvider {
     async create({ workspace, folder }, { title, content }) {
       return toWritten(await vault.create({ title, content, vaultId: requireVault(workspace), parentPath: getLocalFolderPathFromFolderId(folder) }));
     },
-    moveNote: async ({ id }, folder) => ({ kind: 'vault', ...await vault.move({ noteId: id, parentPath: getLocalFolderPathFromFolderId(folder) }) }),
+    moveNote: async ({ id }, folder) => toSaved(await vault.move({ noteId: id, parentPath: getLocalFolderPathFromFolderId(folder) })),
     async deleteNote({ id }) {
       await vault.remove(id);
     },
@@ -93,5 +101,7 @@ export function createVaultProvider(vault: VaultNotes): NoteProvider {
     async deleteFolder(workspace, folder) {
       await vault.removeFolder(toFolder(workspace, folder));
     },
+    revealNote: ({ id }) => vault.revealNote(id),
+    revealFolder: (workspace, folder) => vault.revealFolder(folder === null ? { vaultId: workspace, relativePath: null } : toFolder(workspace, folder)),
   };
 }

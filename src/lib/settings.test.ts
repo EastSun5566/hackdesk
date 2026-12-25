@@ -417,6 +417,8 @@ describe('settings helpers', () => {
     expect(stored.localVault.vaults[0]).toMatchObject({ path: '/tmp/vault' });
     expect(stored.localVault.activeVaultId).toBe(stored.localVault.vaults[0].id);
     expect(getActiveLocalVaultPath(stored)).toBe('/tmp/vault');
+    // Windows name the folder by its id before it is saved.
+    expect(parseStoredSettings(JSON.stringify({ localVault: { path: '/tmp/vault' } })).localVault).toEqual(stored.localVault);
     // A legacy empty path means no vault, like before.
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', localVault: { path: '' } })).localVault)
       .toEqual(defaultLocalVaultSettings);

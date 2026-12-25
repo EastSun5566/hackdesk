@@ -28,11 +28,6 @@ export type LocalVaultSkippedFile = {
   reason: string;
 };
 
-/** The path in a Local Vault folder's id, or null for any other id. */
-export function getLocalFolderPathFromFolderId(folderId: string | null | undefined) {
-  return folderId?.startsWith('local-folder:') ? folderId.slice('local-folder:'.length) : null;
-}
-
 export type LocalVaultSnapshot = {
   vaultId: string;
   rootPath: string;
@@ -46,7 +41,6 @@ export type LocalVaultSnapshot = {
 export type ChooseLocalVaultResult = {
   canceled: boolean;
   settings?: import('./electron-api').ElectronSafeSettings;
-  snapshot?: LocalVaultSnapshot;
 };
 
 export type LocalDirectoryEntry = {
@@ -88,21 +82,6 @@ export type LocalWorkspaceMutation =
   | { type: 'activate'; id: string | null }
   | { type: 'setVaults'; id: string; vaultIds: string[] };
 
-export type LocalWorkspaceMutationResult = {
-  settings: import('./electron-api').ElectronSafeSettings;
-  snapshot: LocalVaultSnapshot | null;
-};
-
-export type LocalVaultActivateResult = {
-  settings: import('./electron-api').ElectronSafeSettings;
-  snapshot: LocalVaultSnapshot | null;
-};
-
-export type LocalVaultForgetResult = {
-  settings: import('./electron-api').ElectronSafeSettings;
-  snapshot: LocalVaultSnapshot | null;
-};
-
 export type LocalVaultCreateDirectoryInput = {
   parentPath: string;
   name: string;
@@ -138,10 +117,6 @@ export type LocalVaultMoveNoteInput = {
 };
 
 export type LocalVaultTrashNoteInput = {
-  noteId: string;
-};
-
-export type LocalVaultRevealNoteInput = {
   noteId: string;
 };
 
@@ -213,24 +188,4 @@ export type LocalVaultTrashFolderInput = {
    * active folder is used.
    */
   vaultId?: string;
-};
-
-export type LocalVaultRevealFolderInput = {
-  relativePath: string;
-  /**
-   * The folder the call is for: the manifest id its snapshots carry. With several windows open on
-   * different folders, the app-wide active folder may belong to another window. Without it, the
-   * active folder is used.
-   */
-  vaultId?: string;
-};
-
-/** A call addressed to a whole folder, such as revealing its root. */
-export type LocalVaultFolderTargetInput = {
-  /** The folder's manifest id; without it, the active folder. */
-  vaultId?: string;
-};
-
-export type LocalVaultChangeEvent = {
-  snapshot: LocalVaultSnapshot;
 };

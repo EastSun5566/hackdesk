@@ -74,10 +74,10 @@ describe('the lists of a HackMD workspace', () => {
 
 describe('the lists of a Local Vault folder', () => {
   const entry = (relativePath: string) => ({ id: `local-folder:${relativePath}`, name: relativePath.split('/').at(-1), relativePath, parentPath: relativePath.split('/').slice(0, -1).join('/') || null });
-  const scan = vi.fn<VaultNotes['scan']>(async (vaultId) => ({
+  const open = vi.fn<VaultNotes['open']>(async (vaultId) => ({
     vaultId, folders: ['b', 'B2', 'a', 'b/z', 'b/c'].map(entry), notes: [{ ...entry('b/Plan.md'), id: 'plan', title: 'Plan', tags: [] }],
   }) as unknown as LocalVaultSnapshot);
-  const vault = createVaultProvider({ scan } as Partial<VaultNotes> as VaultNotes);
+  const vault = createVaultProvider({ open } as Partial<VaultNotes> as VaultNotes);
 
   it('gives its notes, and its folders by name', async () => {
     const { data: folders } = await vault.listFolders('vault-1');
@@ -86,7 +86,7 @@ describe('the lists of a Local Vault folder', () => {
     ]);
     const { data: notes } = await vault.listNotes('vault-1');
     expect(notes).toMatchObject([{ id: 'plan', title: 'Plan', provider: 'vault', workspace: null, folderPaths: [{ id: 'local-folder:b' }] }]);
-    expect(scan.mock.calls).toEqual([['vault-1'], ['vault-1']]);
+    expect(open.mock.calls).toEqual([['vault-1'], ['vault-1']]);
   });
 
   it('never takes the folder another window shows', async () => {
@@ -206,7 +206,8 @@ describe('the Local Vault provider', () => {
     expect(vault.addImage).toHaveBeenCalledExactlyOnceWith({ noteId: 'n1', ...image });
     // Not every provider does.
     const providers = new Map([['hackmd', createHackmdProvider({} as HackmdNotes)]]);
-    await expect(callProvider(providers, { scheme: 'hackmd', method: 'addImage', args: [] })).rejects.toThrow('hackmd://');
+    await expect(callProvider(providers, { scheme: 'hackmd', method: 'addImage', args: [] })).rejects.toThrow('These notes can’t keep images.');
+    await expect(callProvider(providers, { scheme: 'hackmd', method: 'list', args: [] })).rejects.toThrow('hackmd://');
   });
 
   it('changes nothing without the folder it is for', async () => {
