@@ -16,10 +16,10 @@ const argument = (name: string) => process.argv.find((value) => value.startsWith
 const require = createRequire(import.meta.url);
 const measuredRuns = 5;
 // The CJS bundle crosses a process boundary; describe only fields used by this harness.
-type Snapshot = { notes: { id: string; relativePath: string; revision: { contentHash: string; mtimeMs: number } }[] };
+type Snapshot = { notes: { id: string; relativePath: string; revision: unknown }[] };
 type BenchmarkService = {
   scanLocalVault: (path: string) => Promise<Snapshot>;
-  writeLocalNote: (input: { noteId: string; content: string; expectedRevision: Snapshot['notes'][number]['revision'] }) => Promise<{
+  writeLocalNote: (input: { noteId: string; content: string; expectedRevision: unknown }) => Promise<{
     document: { id: string; content: string }; snapshot: Snapshot;
   }>;
 };

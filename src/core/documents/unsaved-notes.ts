@@ -1,6 +1,5 @@
 import { ChangeSet } from '@codemirror/state';
 
-import type { LocalRevision } from '@/lib/local-vault';
 
 import { createDocument, toDocumentText } from './document';
 import { parseDocumentKey } from './document-key';
@@ -21,7 +20,7 @@ export type UnsavedNoteDetails = {
   /** The saved note the text started from. A new note has none. */
   baseTitle?: string;
   baseContent?: string;
-  baseRevision?: LocalRevision;
+  baseRevision?: string;
 };
 
 export type UnsavedNote = {

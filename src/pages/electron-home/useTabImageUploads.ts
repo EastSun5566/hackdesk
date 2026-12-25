@@ -4,7 +4,7 @@ import { toast } from '@/components/ui/toast';
 import { formatMarkdownImage } from '@/lib/markdown-image';
 import type { DocumentSummary, UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
 
-import { getLocalRevision } from './local-vault-adapter';
+import { getLocalRevision } from '@/core/providers/vault-lists';
 import { getDraftKey, getTabDraft, type NoteWorkspaceState, type OpenNoteTab, type SavedNoteDocument } from './note-workspace';
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;

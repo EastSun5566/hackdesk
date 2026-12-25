@@ -4,13 +4,13 @@ import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useShowHiddenFiles } from './hidden-files-preference';
 
 import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 import { getLocalVaultDocumentQueryKey, watchLocalVaultSnapshots } from './local-vault-query';
 export { getLocalVaultDocumentQueryKey, getLocalVaultSnapshotQueryKey, cacheLocalVaultSnapshot } from './local-vault-query';
 import { pickDocumentQueryStates } from './document-query-states';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
-import { adaptLocalVaultSnapshot, localDocumentRepositoryValue } from './local-vault-adapter';
+import { adaptLocalVaultSnapshot, localDocumentRepositoryValue, readVaultDocument, type LocalDocumentSummary } from './local-vault-adapter';
 
 /** Which folder's snapshot holds each note: the open folder first, then the rest of the set. */
 export function buildLocalNoteOwners(
@@ -82,17 +82,19 @@ export function useElectronLocalVault({
       .slice(0, MAX_NOTE_PANES);
   }, [activeDocumentNotes, selectedNote]);
 
+  const read = (note: NoteIdentity) => {
+    const owner = ownerOf(note);
+    if (!api) throw new Error('Electron API is unavailable.');
+    if (!owner) throw new Error('Local Vault is still loading. Try again when it is ready.');
+    return readVaultDocument(api, note, owner);
+  };
   const documentQueryResults = useQueries({
     queries: selectedDocumentNotes.map((note) => ({
       // Keyed by the folder that holds the note, so opening another folder of the set keeps it.
       queryKey: getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.vaultId),
       networkMode: 'always' as const,
       queryFn: async ({ signal }) => {
-        if (!api) {
-          throw new Error('Electron API is unavailable.');
-        }
-
-        const document = await api.localVault.readNote(note.id);
+        const document = await read(note);
         signal.throwIfAborted();
         return document;
       },
@@ -122,22 +124,15 @@ export function useElectronLocalVault({
     return new Map(entries);
   }, [documentQueryResults, ownerOf, selectedDocumentNotes]);
 
-  const refetchByIdentity = (note: NoteIdentity) => {
+  /** The note as it is on disk, or as it was last read when that fails. */
+  const refetchByIdentity = async (note: NoteIdentity): Promise<LocalDocumentSummary | undefined> => {
     const query = documentQueriesByKey.get(getNoteIdentityKey(note));
-    if (query) {
-      return query.refetch();
-    }
-
-    if (!api) {
-      return Promise.reject(new Error('Electron API is unavailable.'));
-    }
-
-    return api.localVault.readNote(note.id);
+    return query ? (await query.refetch()).data : read(note);
   };
 
   // The cache as it is now, which can be ahead of documentsByKey until the next render.
   const readLatest = useCallback((note: NoteIdentity) => localDocumentRepositoryValue(
-    queryClient.getQueryData<LocalDocument>(getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.vaultId)),
+    queryClient.getQueryData<LocalDocumentSummary>(getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.vaultId)),
     ownerOf(note),
   ), [ownerOf, queryClient]);
 

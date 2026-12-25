@@ -4,13 +4,14 @@ import { useMemo } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
 import {
   getLocalVaultDocumentQueryKey,
   getLocalVaultSnapshotQueryKey,
   getLocalVaultVaultSnapshotQueryKey,
 } from './local-vault-query';
+import { toVaultDocument } from './local-vault-adapter';
 import { useElectronLocalVault } from './useElectronLocalVault';
 import { useWorkspaceFolderTrees } from './useWorkspaceFolderTrees';
 
@@ -19,13 +20,14 @@ import { useWorkspaceFolderTrees } from './useWorkspaceFolderTrees';
 
 const note = (id: string, relativePath: string): LocalVaultSnapshot['notes'][number] => ({
   id, title: id, relativePath, parentPath: null, createdAtMillis: null, updatedAtMillis: 1,
-  revision: { contentHash: 'hash', mtimeMs: 1 },
-});
-const doc = (id: string, relativePath: string): LocalDocument => ({
-  ...note(id, relativePath), content: 'Body', createdAtMillis: 1,
+  revision: 'hash',
 });
 const folderA = (path = 'Old.md'): LocalVaultSnapshot => ({ vaultId: 'manifest-a', rootPath: '/A', folders: [], notes: [note('n1', path)] });
 const folderB = (path = 'Old.md'): LocalVaultSnapshot => ({ vaultId: 'manifest-b', rootPath: '/B', folders: [], notes: [note('m1', path)] });
+
+const doc = (id: string, relativePath: string) => toVaultDocument(
+  { provider: 'vault', workspace: null, id }, { title: id, content: 'Body' }, { ...folderA(), notes: [note(id, relativePath)] },
+);
 
 const VAULTS = [{ id: 'vault-a', path: '/A' }, { id: 'vault-b', path: '/B' }];
 const settings = (activeVaultId: string) => ({

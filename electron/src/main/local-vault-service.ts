@@ -34,14 +34,12 @@ import type {
   LocalVaultFolderMutationResult,
   LocalVaultImportAttachmentInput,
   LocalNoteSummary,
-  LocalRevision,
   LocalVaultCreateFolderInput,
   LocalVaultFolderTargetInput,
   LocalVaultCreateNoteInput,
   LocalVaultMoveFolderInput,
   LocalVaultMoveNoteInput,
   LocalVaultRenameFolderInput,
-  LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
@@ -477,10 +475,7 @@ function createNoteSummary(
     parentPath: dirname(entry.relativePath) === '.' ? null : dirname(entry.relativePath).split(sep).join('/'),
     createdAtMillis: Number(fileStat.birthtimeNs) / 1e6,
     updatedAtMillis: Number(fileStat.mtimeNs) / 1e6,
-    revision: {
-      contentHash,
-      mtimeMs: Number(fileStat.mtimeNs) / 1e6,
-    },
+    revision: contentHash,
   };
 }
 
@@ -1125,8 +1120,8 @@ async function atomicWriteFile(filePath: string, content: string) {
   }
 }
 
-function assertRevisionMatches(current: LocalRevision, expected: LocalRevision) {
-  if (current.contentHash !== expected.contentHash) {
+function assertRevisionMatches(current: string, expected: string) {
+  if (current !== expected) {
     throw new Error(LOCAL_NOTE_CHANGED_MESSAGE);
   }
 }
@@ -1140,7 +1135,7 @@ export async function writeLocalNote(input: LocalVaultWriteInput): Promise<Local
     const currentContent = await readFile(filePath, 'utf8');
     // A file that has this very text already, from an earlier try or another app, is not in the way.
     if (currentContent !== input.content) {
-      assertRevisionMatches({ contentHash: hashContent(currentContent), mtimeMs: (await stat(filePath)).mtimeMs }, input.expectedRevision);
+      assertRevisionMatches(hashContent(currentContent), input.expectedRevision);
       await atomicWriteFile(filePath, input.content);
     }
 
@@ -1160,24 +1155,6 @@ export async function writeLocalNote(input: LocalVaultWriteInput): Promise<Local
       }
     }
 
-    const document = await readLocalNoteUnlocked(vaultRoot, input.noteId);
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
-    return { document, snapshot };
-  });
-}
-
-export async function renameLocalNote(input: LocalVaultRenameNoteInput): Promise<LocalVaultDocumentMutationResult> {
-  const vaultRoot = await requireNoteVaultRoot(input.noteId);
-  return enqueueVaultOperation(vaultRoot, async () => {
-    const note = await findNoteById(vaultRoot, input.noteId);
-    if (input.expectedRevision) {
-      assertRevisionMatches(note.revision, input.expectedRevision);
-    }
-
-    const source = resolveInsideVault(vaultRoot, note.relativePath);
-    const target = await createUniqueMarkdownPath(vaultRoot, note.parentPath, input.title);
-    await rename(source, target);
-    await moveManifestNotePath(vaultRoot, note.relativePath, toVaultRelativePath(vaultRoot, target));
     const document = await readLocalNoteUnlocked(vaultRoot, input.noteId);
     const snapshot = await scanLocalVaultUnlocked(vaultRoot);
     return { document, snapshot };

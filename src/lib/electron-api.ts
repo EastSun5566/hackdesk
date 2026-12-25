@@ -9,9 +9,7 @@ import type { HackmdNotePathInput } from './hackmd-path';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
-  LocalDocument,
   LocalVaultActivateResult,
-  LocalVaultAttachmentMutationResult,
   LocalVaultChangeEvent,
   LocalVaultChoosePathInput,
   LocalVaultFolderMeasure,
@@ -20,14 +18,9 @@ import type {
   LocalVaultFolderTargetInput,
   LocalVaultForgetResult,
   LocalVaultVaultIdInput,
-  LocalVaultCreateNoteInput,
-  LocalVaultDocumentMutationResult,
-  LocalVaultImportAttachmentInput,
-  LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
-  LocalVaultWriteInput,
   LocalWorkspaceMutation,
   LocalWorkspaceMutationResult,
 } from './local-vault';
@@ -725,12 +718,7 @@ export type HackDeskElectronAPI = {
     getSnapshot: (input?: LocalVaultFolderTargetInput) => Promise<LocalVaultSnapshot | null>;
     /** Scans one known folder without making it the active vault. */
     getVaultSnapshot: (input: LocalVaultVaultIdInput) => Promise<LocalVaultSnapshot>;
-    readNote: (noteId: string) => Promise<LocalDocument>;
-    createNote: (input: LocalVaultCreateNoteInput) => Promise<LocalVaultDocumentMutationResult>;
-    writeNote: (input: LocalVaultWriteInput) => Promise<LocalVaultDocumentMutationResult>;
-    renameNote: (input: LocalVaultRenameNoteInput) => Promise<LocalVaultDocumentMutationResult>;
     revealNote: (input: LocalVaultRevealNoteInput) => Promise<void>;
-    importAttachment: (input: LocalVaultImportAttachmentInput) => Promise<LocalVaultAttachmentMutationResult>;
     revealFolder: (input: LocalVaultRevealFolderInput) => Promise<void>;
     revealRoot: (input?: LocalVaultFolderTargetInput) => Promise<void>;
     onDidChange: (callback: (event: LocalVaultChangeEvent) => void) => () => void;
@@ -774,7 +762,7 @@ export type HackDeskElectronAPI = {
   providers: {
     listNotes: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listNotes']>;
     listFolders: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listFolders']>;
-    call: <Method extends WorkspaceMethod>(scheme: string, method: Method, ...args: Parameters<NoteProvider[Method]>) => ReturnType<NoteProvider[Method]>;
+    call: <Method extends WorkspaceMethod>(scheme: string, method: Method, ...args: Parameters<Required<NoteProvider>[Method]>) => ReturnType<Required<NoteProvider>[Method]>;
     /** A window changed something at this scheme, which a plugin provides. */
     onDidChange?: (callback: (scheme: string) => void) => () => void;
     /** The providers of the plugins that are on. Optional for renderer hot reloads against an older preload. */

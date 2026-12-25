@@ -29,9 +29,9 @@ function setup({ activeTab = active, dirty = [], loaded = ['active', 'background
   const getNote = vi.fn(async (id: string, teamPath: string | null) => (id === 'gone'
     ? { source: 'error' as const, error: 'Note not found.' }
     : { source: 'remote' as const, data: { title: `Read ${id}`, content: `from HackMD, ${teamPath}` } }));
-  const readNote = vi.fn(async (id: string) => ({ title: `Read ${id}`, content: 'from disk' }));
+  const call = vi.fn(async (_scheme: string, _method: string, { id }: { id: string }) => ({ title: `Read ${id}`, content: 'from disk' }));
   const hook = renderHook(({ listed }) => usePluginDocuments({
-    api: { hackmd: { getNote }, localVault: { readNote } } as unknown as HackDeskElectronAPI,
+    api: { hackmd: { getNote }, providers: { call } } as unknown as HackDeskElectronAPI,
     activeTab,
     tabs: Object.fromEntries([active, background, draft, blank, local].map((tab) => [tab.tabId, tab])),
     findLocalNote: (noteId) => (listed && noteId === 'l1' ? { vaultId: 'v2', relativePath: 'Plans/A b.md' } : null),
@@ -46,7 +46,7 @@ function setup({ activeTab = active, dirty = [], loaded = ['active', 'background
       isTabDirty: (tab) => dirty.includes(tab.tabId),
     },
   }), { initialProps: { listed: true } });
-  return { ...hook, getNote, readNote, documents: provided.documents! };
+  return { ...hook, getNote, call, documents: provided.documents! };
 }
 
 describe('plugin documents', () => {
@@ -78,9 +78,9 @@ describe('plugin documents', () => {
   });
 
   it('reads a Local Vault note from the folder its URI names', async () => {
-    const { documents, readNote } = setup();
+    const { documents, call } = setup();
     await expect(documents.open('vault://v2/Plans/A%20b.md')).resolves.toMatchObject({ title: 'Read l1', text: 'from disk' });
-    expect(readNote).toHaveBeenCalledWith('l1');
+    expect(call).toHaveBeenCalledWith('vault', 'read', { provider: 'vault', workspace: null, id: 'l1' });
   });
 
   it('keeps the URI of an open Local Vault note whose file is gone', () => {

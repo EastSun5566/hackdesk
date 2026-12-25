@@ -15,11 +15,11 @@ const KEY = noteKey('note:["hackmd",null,"1"]');
 const HACKMD: SaveRequest = { key: KEY, target: { note: { provider: 'hackmd', workspace: null, id: '1' } } };
 const DRAFT = noteKey('draft:d1');
 const BASE = { title: 'Note', baseTitle: 'Note', baseContent: 'Base' };
-const revision = { contentHash: 'hash', mtimeMs: 1 };
+const revision = 'hash';
 
 const inHackmd = (content: string, more: Partial<DocumentSummary> = {}) => ({ id: '1', provider: 'hackmd', workspace: null, title: 'Note', content, ...more }) as DocumentSummary;
 const inVault = (content: string, more: object = {}) => ({
-  document: { id: 'local-1', title: 'Note', content, relativePath: 'Note.md', revision: { contentHash: 'next', mtimeMs: 2 }, ...more }, snapshot: { vaultId: 'v' },
+  document: { id: 'local-1', title: 'Note', content, relativePath: 'Note.md', revision: 'next', ...more }, snapshot: { vaultId: 'v' },
 }) as unknown as LocalVaultDocumentMutationResult;
 
 /** The notes with unsaved text, and the places they are saved to. HackMD has one note, with `latest`. */
@@ -236,7 +236,7 @@ describe('saving a file', () => {
     const { places, saver } = setup([{ key: KEY, text: 'Edited', details: { ...BASE, title, baseRevision: revision } }]);
     const result = await saver.save(VAULT);
     expect(places.vault.write).toHaveBeenCalledWith({ noteId: 'local-1', ...renamed, content: 'Edited', expectedRevision: revision });
-    expect(result).toMatchObject({ saved: { details: { baseRevision: { contentHash: 'next' } }, note: { kind: 'vault', snapshot: { vaultId: 'v' } } } });
+    expect(result).toMatchObject({ saved: { details: { baseRevision: 'next' }, note: { kind: 'vault', snapshot: { vaultId: 'v' } } } });
   });
 
   it('keeps its line endings when only its name changes', async () => {
@@ -253,7 +253,7 @@ describe('saving a file', () => {
 
   it('goes by the revision of the text when the request has an older one', async () => {
     const { places, saver } = setup([{ key: KEY, text: 'Edited', details: { ...BASE, baseRevision: revision } }]);
-    await saver.save({ ...VAULT, target: { ...VAULT.target, revision: { contentHash: 'older', mtimeMs: 0 } } });
+    await saver.save({ ...VAULT, target: { ...VAULT.target, revision: 'older' } });
     expect(places.vault.write).toHaveBeenCalledWith(expect.objectContaining({ expectedRevision: revision }));
   });
 

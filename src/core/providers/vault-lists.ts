@@ -1,12 +1,18 @@
 import type { FolderSummary, NoteSummary } from '@/lib/electron-api';
 import { compareFolderNames } from '@/lib/hackmd-folders';
-import type { LocalFolder, LocalNoteSummary, LocalRevision, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalFolder, LocalNoteSummary, LocalVaultSnapshot } from '@/lib/local-vault';
 
 export type LocalNoteListSummary = NoteSummary & {
   localVaultId: string;
   localRelativePath: string;
-  localRevision: LocalRevision;
+  localRevision: string;
 };
+
+/** The version of a Local Vault's note, which a note of another place has none of. */
+export function getLocalRevision(note: object | null | undefined): string | undefined {
+  const revision = (note as Partial<LocalNoteListSummary> | null | undefined)?.localRevision;
+  return typeof revision === 'string' ? revision : undefined;
+}
 
 function getFolderId(relativePath: string) {
   return `local-folder:${relativePath}`;

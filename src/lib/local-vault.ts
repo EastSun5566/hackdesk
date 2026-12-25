@@ -1,8 +1,3 @@
-export type LocalRevision = {
-  contentHash: string;
-  mtimeMs: number;
-};
-
 export type LocalFolder = {
   id: string;
   name: string;
@@ -19,7 +14,8 @@ export type LocalNoteSummary = {
   parentPath: string | null;
   createdAtMillis: number | null;
   updatedAtMillis: number | null;
-  revision: LocalRevision;
+  /** A hash of its text. */
+  revision: string;
 };
 
 export type LocalDocument = LocalNoteSummary & {
@@ -120,7 +116,7 @@ export type LocalVaultWriteInput = {
   noteId: string;
   title?: string;
   content: string;
-  expectedRevision: LocalRevision;
+  expectedRevision: string;
 };
 
 export type LocalVaultCreateNoteInput = {
@@ -135,16 +131,10 @@ export type LocalVaultCreateNoteInput = {
   vaultId?: string;
 };
 
-export type LocalVaultRenameNoteInput = {
-  noteId: string;
-  title: string;
-  expectedRevision?: LocalRevision;
-};
-
 export type LocalVaultMoveNoteInput = {
   noteId: string;
   parentPath: string | null;
-  expectedRevision?: LocalRevision;
+  expectedRevision?: string;
 };
 
 export type LocalVaultTrashNoteInput = {

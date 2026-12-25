@@ -12,7 +12,7 @@ import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/el
  * A main process for one window, next to another window that is only the messages it would send. It saves to
  * `places`, a function because a test can replace them.
  */
-export function createMainProcess(kept: KeptNote[] = [], places: () => Partial<Pick<HackDeskElectronAPI, 'hackmd' | 'localVault'>> = () => ({})) {
+export function createMainProcess(kept: KeptNote[] = [], places: () => { hackmd?: HackDeskElectronAPI['hackmd']; vault?: Partial<VaultNotes> } = () => ({})) {
   let hear: (message: UnsavedNotesMessage) => void = () => undefined;
   let windowId = '';
   const heardByOther: UnsavedNotesMessage[] = [];
@@ -21,22 +21,20 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => Partial<P
     if (id !== windowId) heardByOther.push(message);
   });
   main.restore(kept);
-  const [hackmd, vault] = [() => places().hackmd!, () => places().localVault!];
-  const saver = createNoteSaver({
-    notes: main,
-    providers: new Map([
-      ['hackmd', createHackmdProvider({
-        read: ({ id, workspace: teamPath }) => hackmd().getNote(id, teamPath),
-        readIfChanged: ({ id, workspace: teamPath }, etag) => hackmd().getNoteIfChanged(id, teamPath, etag),
-        write: ({ id, workspace: teamPath }, input) => (teamPath ? hackmd().updateTeamNote(teamPath, id, input) : hackmd().updateNote(id, input)),
-        create: (teamPath, input) => (teamPath ? hackmd().createTeamNote(teamPath, input) : hackmd().createNote(input)),
-      } as Partial<HackmdNotes> as HackmdNotes)],
-      ['vault', createVaultProvider({
-        find: async () => null, locate: async () => null, read: (noteId: string) => vault().readNote(noteId),
-        write: (input) => vault().writeNote(input), create: (input) => vault().createNote(input),
-      } as Partial<VaultNotes> as VaultNotes)],
-    ]),
-  });
+  const [hackmd, vault] = [() => places().hackmd!, () => places().vault!];
+  const providers = new Map([
+    ['hackmd', createHackmdProvider({
+      read: ({ id, workspace: teamPath }) => hackmd().getNote(id, teamPath),
+      readIfChanged: ({ id, workspace: teamPath }, etag) => hackmd().getNoteIfChanged(id, teamPath, etag),
+      write: ({ id, workspace: teamPath }, input) => (teamPath ? hackmd().updateTeamNote(teamPath, id, input) : hackmd().updateNote(id, input)),
+      create: (teamPath, input) => (teamPath ? hackmd().createTeamNote(teamPath, input) : hackmd().createNote(input)),
+    } as Partial<HackmdNotes> as HackmdNotes)],
+    ['vault', createVaultProvider({
+      find: async () => null, locate: async () => null, read: (noteId) => vault().read!(noteId),
+      write: (input) => vault().write!(input), create: (input) => vault().create!(input),
+    } as Partial<VaultNotes> as VaultNotes)],
+  ]);
+  const saver = createNoteSaver({ notes: main, providers });
   const submittedOf = (key: string) => {
     const { text, details: { title } } = main.find(key)!;
     return { title, text };
@@ -58,6 +56,7 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => Partial<P
   } as unknown as HackDeskElectronAPI;
   return {
     api,
+    providers,
     flush,
     setNotKept: main.setNotKept,
     /** A save that wrote `submitted`, or else all there is, is done, and the note is now `note`. */

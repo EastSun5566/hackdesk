@@ -5,7 +5,7 @@ import { indexLocalVault, type ReadNotesForIndex } from './local-vault-index';
 import { openNoteStore } from './note-store';
 
 function summary(id: string, contentHash: string): LocalNoteSummary {
-  return { id, title: id, relativePath: `${id}.md`, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: { contentHash, mtimeMs: 0 } };
+  return { id, title: id, relativePath: `${id}.md`, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: contentHash };
 }
 
 function snapshot(notes: LocalNoteSummary[]): LocalVaultSnapshot {
@@ -17,7 +17,7 @@ describe('Local Vault index', () => {
     const store = openNoteStore(':memory:');
     const files: Record<string, string> = { a: 'first note text', b: 'second note text' };
     const readNotes = vi.fn<ReadNotesForIndex>(async (_snapshot, notes) => notes.map(note => ({
-      note, content: files[note.id]!, contentHash: note.revision.contentHash,
+      note, content: files[note.id]!, contentHash: note.revision,
     })));
 
     await indexLocalVault(store, snapshot([summary('a', 'h1'), summary('b', 'h1')]), readNotes);

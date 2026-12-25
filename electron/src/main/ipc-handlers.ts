@@ -27,13 +27,9 @@ import { createHackmdProvider } from '../../../src/core/providers/hackmd-provide
 import { callProvider, requireProvider, type NoteProviders } from '../../../src/core/providers/note-provider';
 import { createVaultProvider } from '../../../src/core/providers/vault-provider';
 import type {
-  LocalVaultCreateNoteInput,
-  LocalVaultImportAttachmentInput,
-  LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
-  LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
 import type { DictationEvent } from '../../../src/lib/dictation';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -114,7 +110,6 @@ import {
   renameLocalFolder,
   findLocalNoteId,
   locateLocalNote,
-  renameLocalNote,
   moveLocalFolder,
   moveLocalNote,
   scanLocalVault,
@@ -158,14 +153,10 @@ import {
   createNoteInputSchema,
   fatalRendererErrorSchema,
   localVaultFolderTargetInputSchema,
-  localVaultCreateNoteInputSchema,
-  localVaultImportAttachmentInputSchema,
-  localVaultRenameNoteInputSchema,
   localVaultRevealFolderInputSchema,
   localVaultRevealNoteInputSchema,
   localVaultVaultIdInputSchema,
   localVaultWorkspaceInputSchema,
-  localVaultWriteInputSchema,
   localVaultBrowseInputSchema,
   localVaultChoosePathInputSchema,
   localVaultCreateDirectoryInputSchema,
@@ -651,41 +642,17 @@ export function registerIpcHandlers(
 
     return snapshot;
   });
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultReadNote, (_event, noteId: string) => (
-    readLocalNote(validateNonEmptyString(ELECTRON_CHANNELS.localVaultReadNote, noteId))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultCreateNote, (_event, input: LocalVaultCreateNoteInput) => (
-    runLocalVaultMutation(
-      () => createLocalNote(validateIpcInput(ELECTRON_CHANNELS.localVaultCreateNote, localVaultCreateNoteInputSchema, input)),
-      (result) => result.snapshot,
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultWriteNote, (_event, input: LocalVaultWriteInput) => (
-    runLocalVaultMutation(
-      () => writeLocalNote(validateIpcInput(ELECTRON_CHANNELS.localVaultWriteNote, localVaultWriteInputSchema, input)),
-      (result) => result.snapshot,
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRenameNote, (_event, input: LocalVaultRenameNoteInput) => (
-    runLocalVaultMutation(
-      () => renameLocalNote(validateIpcInput(ELECTRON_CHANNELS.localVaultRenameNote, localVaultRenameNoteInputSchema, input)),
-      (result) => result.snapshot,
-    )
-  ));
+
+
+
+
   ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealNote, (_event, input: LocalVaultRevealNoteInput) => (
     revealLocalVaultNote(
       validateIpcInput(ELECTRON_CHANNELS.localVaultRevealNote, localVaultRevealNoteInputSchema, input),
       (path) => shell.showItemInFolder(path),
     )
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultImportAttachment, (_event, input: LocalVaultImportAttachmentInput) => (
-    runLocalVaultMutation(
-      () => importLocalVaultAttachment(
-        validateIpcInput(ELECTRON_CHANNELS.localVaultImportAttachment, localVaultImportAttachmentInputSchema, input),
-      ),
-      (result) => result.snapshot,
-    )
-  ));
+
   ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealFolder, (_event, input: LocalVaultRevealFolderInput) => (
     revealLocalVaultFolder(
       validateIpcInput(ELECTRON_CHANNELS.localVaultRevealFolder, localVaultRevealFolderInputSchema, input),
@@ -1006,6 +973,7 @@ export function registerIpcHandlers(
       write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
       create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
       move: (input) => changeLocalVault(() => moveLocalNote(input), ({ snapshot }) => snapshot),
+      addImage: async (input) => (await changeLocalVault(() => importLocalVaultAttachment(input), ({ snapshot }) => snapshot)).attachment,
       remove: (noteId) => changeLocalVault(() => trashLocalNote({ noteId }, shell.trashItem), isSnapshot),
       createFolder: async (input) => (await changeLocalVault(() => createLocalFolder(input), ({ snapshot }) => snapshot)).folder,
       renameFolder: async (input) => (await changeLocalVault(() => renameLocalFolder(input), ({ snapshot }) => snapshot)).folder,

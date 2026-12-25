@@ -13,7 +13,7 @@ const document: LocalDocument = {
   id: 'local-1',
   parentPath: null,
   relativePath: 'Note.md',
-  revision: { contentHash: 'hash-1', mtimeMs: 1 },
+  revision: 'hash-1',
   title: 'Note',
   updatedAtMillis: 1,
 };
@@ -48,12 +48,11 @@ function createApi(responses: Record<string, unknown> = {}) {
 }
 
 describe('getNoteOperations', () => {
-  it('keeps a Local Vault note on disk', async () => {
-    const { api, calls } = createApi({ 'localVault.importAttachment': { attachment: { link: 'image.png' }, snapshot } });
-    const cacheSnapshot = vi.fn();
-    await getNoteOperations(api, localNote, cacheSnapshot).uploadImage(localNote, { fileName: 'image.png', mimeType: 'image/png', bytes: new ArrayBuffer(1) });
-    expect(calls).toEqual(['localVault.importAttachment']);
-    expect(cacheSnapshot).toHaveBeenCalledWith(snapshot);
+  it('keeps an image next to a Local Vault note', async () => {
+    const { api } = createApi({ 'providers.call': { link: 'image.png' } });
+    const image = { fileName: 'image.png', mimeType: 'image/png', bytes: new ArrayBuffer(1) };
+    expect(await getNoteOperations(api, localNote, vi.fn()).uploadImage(localNote, image)).toEqual({ link: 'image.png' });
+    expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('vault', 'addImage', { provider: 'vault', workspace: null, id: 'local-1' }, image);
   });
 
   it('offers Undo only for personal HackMD notes, which go to a trash they can come back from', () => {
@@ -111,13 +110,29 @@ describe('getWorkspaceOperations', () => {
   });
 
   it('puts a template in the Local Vault folder it just created', async () => {
-    const { api } = createApi({
-      'providers.call': { id: 'local-folder:Templates' },
-      'localVault.createNote': { document, snapshot },
-    });
-    await getWorkspaceOperations(api, scopes.local, 'vault-1', vi.fn()).saveTemplate({ title: 'T', content: 'c', templatesFolderId: null });
-    expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('vault', 'createFolder', 'vault-1', { name: 'Templates', parent: null });
-    expect(api.localVault.createNote).toHaveBeenCalledWith({ title: 'T', content: 'c', parentPath: 'Templates' });
+    const call = vi.fn(async (_scheme: string, method: string) => (method === 'createFolder' ? { id: 'local-folder:Templates' } : { saved: { kind: 'vault', document, snapshot } }));
+    const cacheSnapshot = vi.fn();
+    const api = { providers: { call } } as unknown as HackDeskElectronAPI;
+    const saved = await getWorkspaceOperations(api, scopes.local, 'vault-1', cacheSnapshot).saveTemplate({ title: 'T', content: 'c', templatesFolderId: null });
+    expect(call.mock.calls).toEqual([
+      ['vault', 'createFolder', 'vault-1', { name: 'Templates', parent: null }],
+      ['vault', 'create', { workspace: 'vault-1', folder: 'local-folder:Templates' }, { title: 'T', content: 'c' }],
+    ]);
+    expect(saved).toEqual(localNote);
+    expect(cacheSnapshot).toHaveBeenCalledExactlyOnceWith(snapshot);
+  });
+
+  it('makes no note while the Local Vault folder changes', async () => {
+    const { api, calls } = createApi();
+    await expect(getWorkspaceOperations(api, scopes.local, null, vi.fn()).createNote({ title: 'T' })).rejects.toThrow('still loading');
+    expect(calls).toEqual([]);
+  });
+
+  it('puts a copy beside the note, also in a folder of the set that is not open', async () => {
+    const call = vi.fn(async (_scheme: string, method: string) => (method === 'read' ? { title: 'Note', content: 'On disk' } : { saved: { kind: 'vault', document, snapshot } }));
+    const api = { providers: { call } } as unknown as HackDeskElectronAPI;
+    await getWorkspaceOperations(api, scopes.local, 'vault-2', vi.fn()).duplicateNote(localNote);
+    expect(call).toHaveBeenLastCalledWith('vault', 'create', { workspace: 'vault-1', folder: null }, { title: 'Copy of Note', content: 'On disk' });
   });
 
   it('creates notes in the team the workspace shows, not the note it copies', async () => {

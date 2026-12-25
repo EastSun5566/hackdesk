@@ -337,7 +337,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
       parentPath: null,
       createdAtMillis: 1,
       updatedAtMillis: 2,
-      revision: { contentHash: 'local-hash', mtimeMs: 2 },
+      revision: 'local-hash',
     };
     const snapshot: LocalVaultSnapshot = {
       vaultId: 'vault-1',
@@ -358,8 +358,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
           localVault: { vaults: [{ id: 'vault-tmp', path: '/tmp/vault' }], activeVaultId: 'vault-tmp', workspaces: [], activeWorkspaceId: null },
         })),
       },
-      localVault: { getSnapshot, readNote },
-    });
+      localVault: { getSnapshot },
+    }, { read: readNote });
 
     renderHome(api);
     await waitFor(() => expect(getSnapshot).toHaveBeenCalledOnce());

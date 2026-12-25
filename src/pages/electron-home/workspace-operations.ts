@@ -1,7 +1,8 @@
 import { toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
 import type { SaveTarget } from '@/core/documents/save-notes';
-import { getProviderName } from '@/core/providers/features';
+import { getWorkspaceProvider } from '@/core/providers/features';
 import type { WrittenNote } from '@/core/providers/note-provider';
+import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
 import type {
   CreateNoteInput,
   DocumentSummary,
@@ -12,17 +13,16 @@ import type {
   UploadNoteImageResult,
 } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
-import { getLocalFolderPathFromFolderId, type LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 
-import { toDocumentSummary, type LocalDocumentSummary } from './local-vault-adapter';
-import { readNote } from './read-note';
+import { toDocumentSummary } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
 
 /**
- * What each workspace operation sends to the backend that stores it: a Local Vault folder on disk or
- * a HackMD workspace (My Workspace or a team), or a plugin. Folders, moves and deletes go through a provider instead.
+ * What each workspace operation sends to the backend that stores it: a HackMD workspace (My Workspace or a team),
+ * or a provider. Folders, moves and deletes of every workspace go through a provider.
  *
  * Creating a note follows the workspace on screen. Operations on one note (its details, uploads)
  * follow where that note lives, whatever is on screen.
@@ -50,48 +50,6 @@ export type NewNoteInput = Omit<CreateNoteInput, 'parentFolderId'> & { parentFol
 export type LocalSnapshotSink = (snapshot: LocalVaultSnapshot) => void;
 
 type Backend = Omit<WorkspaceOperations, 'importNote' | 'saveTemplate'>;
-
-function localVaultBackend(localVault: HackDeskElectronAPI['localVault'], cacheSnapshot: LocalSnapshotSink): Backend & NoteOperations {
-  return {
-    restoresFromTrash: false,
-    async createNote({ title, content, parentFolderId }) {
-      const { document, snapshot } = await localVault.createNote({
-        title,
-        content,
-        parentPath: getLocalFolderPathFromFolderId(parentFolderId),
-      });
-      cacheSnapshot(snapshot);
-      return toDocumentSummary(document, snapshot);
-    },
-    async duplicateNote(note) {
-      const source = await localVault.readNote(note.id);
-      const { document, snapshot } = await localVault.createNote({
-        title: `Copy of ${source.title.trim() || 'Untitled'}`,
-        content: source.content,
-        parentPath: source.parentPath,
-      });
-      cacheSnapshot(snapshot);
-      return toDocumentSummary(document, snapshot);
-    },
-    async updateNote(note, { title }) {
-      const local = note as LocalDocumentSummary;
-      if (title === undefined || title === note.title) return local;
-      const { document, snapshot } = await localVault.writeNote({
-        noteId: note.id,
-        title,
-        content: local.content,
-        expectedRevision: local.localRevision,
-      });
-      cacheSnapshot(snapshot);
-      return toDocumentSummary(document, snapshot);
-    },
-    async uploadImage(note, input) {
-      const { attachment, snapshot } = await localVault.importAttachment({ noteId: note.id, ...input });
-      cacheSnapshot(snapshot);
-      return attachment;
-    },
-  };
-}
 
 /** A HackMD workspace: a team's when `teamPath` is set, otherwise My Workspace. */
 function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string | null): Backend & NoteOperations {
@@ -128,21 +86,25 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
   };
 }
 
-/** The notes a plugin provides. They have a title and text, and nothing else to copy or change. */
-function pluginBackend(api: HackDeskElectronAPI, provider: string): Backend & NoteOperations {
-  // A plugin's note comes back whole, as HackMD's does.
-  const toDocument = ({ saved }: WrittenNote) => saved.document as DocumentSummary;
-  const createNote = async ({ title = 'Untitled', content = '', parentFolderId }: NewNoteInput) => toDocument(
-    await api.providers.call(provider, 'create', { workspace: null, folder: parentFolderId || null }, { title, content }),
+/** The Local Vault and plugins, whose notes have a title and text, and nothing else to copy or change. */
+function providerBackend(api: HackDeskElectronAPI, provider: string, getWorkspace: () => string | null, cacheSnapshot: LocalSnapshotSink): Backend & NoteOperations {
+  const toDocument = ({ saved }: WrittenNote) => {
+    // A plugin's note comes back whole, as HackMD's does.
+    if (saved.kind !== 'vault') return saved.document as DocumentSummary;
+    cacheSnapshot(saved.snapshot);
+    return toDocumentSummary(saved.document, saved.snapshot);
+  };
+  const create = async (workspace: string | null, folder: string | null | undefined, { title, content }: { title: string; content: string }) => (
+    toDocument(await api.providers.call(provider, 'create', { workspace, folder: folder || null }, { title, content }))
   );
   return {
     restoresFromTrash: false,
-    createNote,
+    createNote: async ({ title = 'Untitled', content = '', parentFolderId }) => create(getWorkspace(), parentFolderId, { title, content }),
     async duplicateNote(note) {
-      const source = await readNote(api, note);
-      if (source.source === 'error') throw new Error(source.error);
-      const { title, content } = source.data;
-      return createNote({ title: `Copy of ${title.trim() || 'Untitled'}`, content, parentFolderId: note.folderPaths.at(-1)?.id });
+      const { title, content } = await api.providers.call(provider, 'read', toNoteIdentity(note));
+      // Beside the note, which can be in another folder of a set than the one that is open.
+      const workspace = (note as Partial<LocalNoteListSummary>).localVaultId ?? note.workspace;
+      return create(workspace, note.folderPaths.at(-1)?.id, { title: `Copy of ${title.trim() || 'Untitled'}`, content });
     },
     async updateNote(note, { title }) {
       if (title === undefined || title === note.title) return note as DocumentSummary;
@@ -152,9 +114,7 @@ function pluginBackend(api: HackDeskElectronAPI, provider: string): Backend & No
       if ('changed' in written) throw new Error(REMOTE_NOTE_CHANGED_MESSAGE);
       return toDocument(written);
     },
-    uploadImage() {
-      return Promise.reject(new Error(`${getProviderName(provider)} can’t keep images.`));
-    },
+    uploadImage: (note, image) => api.providers.call(provider, 'addImage', toNoteIdentity(note), image),
   };
 }
 
@@ -190,9 +150,8 @@ export function getWorkspaceOperations(
   localVaultId: string | null,
   cacheSnapshot: LocalSnapshotSink,
 ): WorkspaceOperations {
-  const backend = scope.type === 'local'
-    ? localVaultBackend(api.localVault, cacheSnapshot)
-    : scope.type === 'plugin' ? pluginBackend(api, scope.provider)
+  const backend = scope.type === 'local' || scope.type === 'plugin'
+    ? providerBackend(api, getWorkspaceProvider(scope), () => getWorkspacePlace(scope, localVaultId).workspace, cacheSnapshot)
     : hackmdBackend(api.hackmd, scope.type === 'team' ? scope.teamPath : null);
   return withComposedOperations(backend, () => {
     const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
@@ -213,12 +172,11 @@ export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string |
   return { ...getWorkspacePlace(scope, localVaultId), folder: parentFolderId || null };
 }
 
-/** The backend a note lives in: its Local Vault file, its HackMD workspace, or its plugin. */
+/** The backend a note lives in: its HackMD workspace, or its provider. */
 export function getNoteOperations(
   api: HackDeskElectronAPI,
   note: Pick<NoteIdentity, 'provider' | 'workspace'>,
   cacheSnapshot: LocalSnapshotSink,
 ): NoteOperations {
-  if (note.provider === 'vault') return localVaultBackend(api.localVault, cacheSnapshot);
-  return note.provider === 'hackmd' ? hackmdBackend(api.hackmd, note.workspace) : pluginBackend(api, note.provider);
+  return note.provider === 'hackmd' ? hackmdBackend(api.hackmd, note.workspace) : providerBackend(api, note.provider, () => note.workspace, cacheSnapshot);
 }

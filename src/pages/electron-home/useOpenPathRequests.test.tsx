@@ -13,8 +13,8 @@ function snapshot(notes: { id: string; relativePath: string }[]): LocalVaultSnap
     vaultId: 'folder-new',
     rootPath: '/notes',
     folders: [],
-    notes: notes.map(note => ({ ...note, title: note.id, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: { mtimeMs: 0, size: 0, contentHash: '' } })),
-  } as LocalVaultSnapshot;
+    notes: notes.map(note => ({ ...note, title: note.id, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: '' })),
+  };
 }
 
 function setup(overrides: Partial<OpenPathRequestsOptions> = {}) {

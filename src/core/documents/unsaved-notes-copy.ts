@@ -48,7 +48,7 @@ const difference = (before: Text, after: Text) => (
 const splitDraft = ({ content, ...details }: Draft) => ({ content, details });
 const sameDetails = (one: UnsavedNoteDetails, other: UnsavedNoteDetails) => (
   one.title === other.title && one.baseTitle === other.baseTitle && one.baseContent === other.baseContent
-  && one.baseRevision?.contentHash === other.baseRevision?.contentHash && one.baseRevision?.mtimeMs === other.baseRevision?.mtimeMs
+  && one.baseRevision === other.baseRevision
 );
 
 /**

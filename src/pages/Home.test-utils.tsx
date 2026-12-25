@@ -12,6 +12,8 @@ import type {
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { defaultSettings } from '@/lib/settings';
 import { connectUnsavedNotes } from './electron-home/unsaved-notes-connection';
+import { callProvider, type WorkspaceMethod } from '@/core/providers/note-provider';
+import type { VaultNotes } from '@/core/providers/vault-provider';
 import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import { Home } from './Home';
 
@@ -315,7 +317,8 @@ export function createSafeSettings(overrides: Partial<ElectronSafeSettings> = {}
   };
 }
 
-export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDeskElectronAPI {
+/** `vault` answers for the Local Vault's notes. */
+export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: Partial<VaultNotes>): HackDeskElectronAPI {
   const base: HackDeskElectronAPI = {
     getRuntimeEnvironment: () => 'electron',
     platform: 'darwin',
@@ -378,8 +381,9 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
     providers: {
       listNotes: vi.fn(async (_scheme: string, workspace: string | null) => ({ source: 'remote' as const, data: workspace ? [] : [note] })),
       listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-      call: vi.fn(async (_scheme: string, method: string) => (
-        method === 'createFolder' || method === 'updateFolder' ? { id: folder.id } : method === 'moveNote' ? { kind: 'hackmd', document } : undefined
+      call: vi.fn(async (scheme: string, method: WorkspaceMethod, ...args: unknown[]) => (
+        scheme === 'vault' ? callProvider(main.providers, { scheme, method, args })
+          : method === 'createFolder' || method === 'updateFolder' ? { id: folder.id } : method === 'moveNote' ? { kind: 'hackmd', document } : undefined
       )) as unknown as HackDeskElectronAPI['providers']['call'],
     },
     localVault: {
@@ -391,15 +395,7 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
       disconnect: vi.fn(async () => createSafeSettings()),
       getSnapshot: vi.fn(async () => null),
       getVaultSnapshot: vi.fn(async () => { throw new Error('No vault'); }),
-      readNote: vi.fn(),
-      createNote: vi.fn(),
-      writeNote: vi.fn(),
-      renameNote: vi.fn(),
       revealNote: vi.fn(async () => undefined),
-      importAttachment: vi.fn(async () => ({
-        attachment: { link: 'attachments/image.png', relativePath: 'attachments/image.png' },
-        snapshot: { vaultId: 'vault-test', rootPath: '/tmp/vault', notes: [], folders: [] },
-      })),
       revealFolder: vi.fn(async () => undefined),
       revealRoot: vi.fn(async () => undefined),
       browse: vi.fn(async () => ({ path: '/tmp', parent: '/', home: '/tmp', entries: [] })),
@@ -438,8 +434,9 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}): HackDes
   sessionLocalVault.switchVault ??= vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null }));
   sessionLocalVault.forgetVault ??= vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null }));
 
+  const main = createMainProcess([], () => ({ hackmd: api.hackmd, vault }));
   const api: HackDeskElectronAPI = {
-    ...createMainProcess([], () => api).api,
+    ...main.api,
     ...base,
     ...overrides,
     settings: { ...base.settings, ...overrides.settings },
