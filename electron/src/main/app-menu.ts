@@ -106,14 +106,16 @@ function schemaItemToMenuItem(
   options: ApplicationMenuOptions,
 ): Electron.MenuItemConstructorOptions {
   switch (item.type) {
-  case 'action':
-    return actionMenuItem(
+  case 'action': {
+    const menuItem = actionMenuItem(
       item.actionId,
       options.sendCommand,
       options.shortcuts,
       options.characterShortcutsEnabled ?? true,
       options.newWindow,
     );
+    return item.label ? { ...menuItem, label: item.label } : menuItem;
+  }
   case 'role':
     return roleMenuItem(item.role, isMac, options.closeWindow);
   case 'link':
