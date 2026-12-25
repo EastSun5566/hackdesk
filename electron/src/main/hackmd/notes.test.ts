@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createHackmdProvider } from '../../../../src/core/providers/hackmd-provider';
+import { createHackmdProvider } from '../../../../plugins/hackdesk.hackmd/provider';
 import { callProvider, type ProviderCall } from '../../../../src/core/providers/note-provider';
 import {
   HACKMD_NOTE_COMMENTS_UNAVAILABLE_MESSAGE,
@@ -9,8 +9,7 @@ import {
   HACKMD_NOTE_VERSIONS_UNAVAILABLE_MESSAGE,
   HACKMD_TEAM_TRASH_FORBIDDEN_MESSAGE,
 } from '../../../../src/lib/note-errors';
-import { createHackmd } from './hackmd';
-import { createTestHackmd, jsonResponse, noteRef, textResponse } from './hackmd.test-utils';
+import { createTestHackmd, jsonResponse, noteRef, startHackmd, textResponse } from './hackmd.test-utils';
 
 describe('HackMD notes', () => {
   it('maps list/get/history requests with auth headers and escaped path segments', async () => {
@@ -380,7 +379,7 @@ describe('HackMD notes', () => {
   it('stops a read nobody waits for, but never a change', async () => {
     const asked: [string, AbortSignal][] = [];
     const answer = Promise.withResolvers<void>();
-    const { notes } = createHackmd({
+    const { notes } = startHackmd({
       readToken: async () => 'token',
       fetcher: async (url, init) => {
         asked.push([`${init?.method ?? 'GET'} ${String(url).split('/').at(-1)}`, init!.signal!]);
@@ -528,12 +527,12 @@ describe('HackMD notes', () => {
   });
 
   it('does not share what is kept between accounts', async () => {
-    const accountA = createHackmd({
+    const accountA = startHackmd({
       baseUrl: 'https://api.test/v1',
       readToken: async () => 'token-a',
       fetcher: vi.fn(async () => jsonResponse([{ id: 'note-a', title: 'Account A' }])) as typeof fetch,
     });
-    const accountB = createHackmd({
+    const accountB = startHackmd({
       baseUrl: 'https://api.test/v1',
       readToken: async () => 'token-b',
       fetcher: vi.fn(async () => { throw new Error('offline'); }) as typeof fetch,
@@ -687,7 +686,7 @@ describe('HackMD notes kept for reading offline', () => {
   type Route = (url: string, init: RequestInit) => Response | Promise<Response>;
 
   function createRoutedHackmd(route: { current: Route }) {
-    return createHackmd({
+    return startHackmd({
       baseUrl: 'https://api.test/v1',
       timeoutMs: 1000,
       fetcher: (async (input: RequestInfo | URL, init?: RequestInit) => route.current(String(input), init ?? {})) as typeof fetch,
@@ -716,8 +715,8 @@ describe('HackMD notes kept for reading offline', () => {
 
   it.each([
     // The saved document is the newest copy, so it becomes the note's fallback.
-    ['update', (hackmd: ReturnType<typeof createHackmd>) => hackmd.notes.update(noteRef('n1'), { content: 'Updated' }), 'Updated body'],
-    ['delete', (hackmd: ReturnType<typeof createHackmd>) => hackmd.notes.remove(noteRef('n1')), null],
+    ['update', (hackmd: ReturnType<typeof startHackmd>) => hackmd.notes.update(noteRef('n1'), { content: 'Updated' }), 'Updated body'],
+    ['delete', (hackmd: ReturnType<typeof startHackmd>) => hackmd.notes.remove(noteRef('n1')), null],
   ])('invalidates note lists, the document and history after %s', async (_, mutate, fallbackContent) => {
     const route = { current: okRoute({ '/notes': [note('n1')], '/notes/n1': note('n1'), '/history?limit=20': [note('n1')] }) };
     const hackmd = createRoutedHackmd(route);

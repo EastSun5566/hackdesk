@@ -504,7 +504,7 @@ function ActiveDocumentDetail({
   const ai = useAiInline({ noteTitle: documentState.title, isTeamNote });
   const openAiMenu = ai?.openMenu;
   const openAiAssist = useCallback(() => {
-    if (!openAiMenu?.()) toast.error('Turn on Codex or Claude in Settings › AI to use AI in the editor.');
+    if (!openAiMenu?.()) toast.error('Turn on an AI provider in Settings › AI to use AI in the editor.');
   }, [openAiMenu]);
   const dictation = useDictation();
   const openNoteLink = useNoteLinkOpener({

@@ -122,11 +122,17 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
 
   function check() {
     return new Promise<string | null>((resolve) => {
-      const timer = setTimeout(() => resolve('it did not answer'), CHECK_TIMEOUT_MS);
-      checks.push((error) => {
+      const answer = (error: string | null) => {
         clearTimeout(timer);
         resolve(error);
-      });
+      };
+      const timer = setTimeout(() => {
+        checks = checks.filter(waiting => waiting !== answer);
+        // It hangs, so the next try gets another one.
+        if (!recording) release();
+        resolve('it did not answer');
+      }, CHECK_TIMEOUT_MS);
+      checks.push(answer);
       getEngine().postMessage({ type: 'check' });
       releaseWhenIdle();
     });

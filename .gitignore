@@ -46,5 +46,5 @@ docs/.vitepress/cache
 playwright-report/
 test-results/
 
-# Native helpers built by scripts/build-speech-helper.ts
+# Native helpers built by scripts/build-native-helpers.ts
 /build/native/

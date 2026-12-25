@@ -103,22 +103,23 @@ export function getDictationState(state: EditorState) {
   return state.field(dictationField, false) ?? IDLE_DICTATION;
 }
 
-const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}　-〿＀-￯]/u;
+/** Characters of languages written without spaces between words. Korean has them. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}　-〿＀-￯]/u;
 const OPENING = /[([{"'“‘`*_~]/;
 const CLOSING_PUNCTUATION = /^[.,;:!?)\]}"'”’`*_~]/;
 
 /**
  * The transcript as it should be inserted between `before` and `after`: a space where two words
- * of a spaced language would otherwise run together, none around Chinese, Japanese or Korean.
+ * of a spaced language would otherwise run together, none around Chinese or Japanese.
  */
 export function joinDictation(before: string, text: string, after: string) {
   const trimmed = text.trim();
   if (!trimmed) return { insert: '', start: 0, length: 0 };
   const needsSpaceBefore = Boolean(before) && !/\s/.test(before) && !OPENING.test(before)
-    && !CJK.test(before) && !CJK.test(trimmed[0]!) && !CLOSING_PUNCTUATION.test(trimmed);
+    && !UNSPACED.test(before) && !UNSPACED.test(trimmed[0]!) && !CLOSING_PUNCTUATION.test(trimmed);
   const last = trimmed[trimmed.length - 1]!;
   const needsSpaceAfter = Boolean(after) && !/\s/.test(after) && !CLOSING_PUNCTUATION.test(after)
-    && !CJK.test(after) && !CJK.test(last);
+    && !UNSPACED.test(after) && !UNSPACED.test(last);
   return {
     insert: `${needsSpaceBefore ? ' ' : ''}${trimmed}${needsSpaceAfter ? ' ' : ''}`,
     start: needsSpaceBefore ? 1 : 0,
@@ -188,7 +189,8 @@ export function toggleDictation(view: EditorView, host: DictationHost) {
     onError: () => {
       if (!isCurrent()) return;
       recordings.delete(view);
-      view.dispatch({ effects: endDictation.of(null) });
+      // What was recognized before it failed is on screen already, so it is kept.
+      insertDictation(view, session, getDictationState(view.state).finals);
     },
   });
   if (!recording) {

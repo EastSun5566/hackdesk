@@ -22,7 +22,9 @@ import {
 import { getActiveLines, revealInitialSelection } from './hfm-decoration-ranges';
 import {
   findClosestElement,
+  getRelativeNoteLink,
   getSafeExternalLink,
+  isLinkOpenClick,
   type OpenLinkRef,
 } from './preview-links';
 import { treeGrowthEffect } from './tree-progress';
@@ -505,7 +507,7 @@ function findNextCellInlineToken(
     const prefix = pattern.className === 'cm-hackmd-table-cell-em' ? match[1] ?? '' : '';
     const start = match.index + prefix.length;
     const text = pattern.className === 'cm-hackmd-table-cell-em' ? match[2] ?? '' : match[1] ?? '';
-    const url = pattern.className === 'cm-hackmd-table-cell-link' ? getSafeExternalLink(match[2] ?? '') ?? undefined : undefined;
+    const url = pattern.className === 'cm-hackmd-table-cell-link' ? getSafeExternalLink(match[2] ?? '') ?? getRelativeNoteLink(match[2] ?? '') ?? undefined : undefined;
     const markerAfter = pattern.className === 'cm-hackmd-table-cell-link' ? `](${match[2] ?? ''})` : pattern.markerAfter;
     const candidate = {
       start,
@@ -564,8 +566,20 @@ function installTableCellLinkHandlers(source: HTMLElement, onOpenLinkRef: OpenLi
   }
 
   source.dataset.linkHandlersInstalled = 'true';
+  // Whether a press is a Cmd/Ctrl-click is decided at the press, as in the rest of the note.
+  let press: { x: number; y: number; open: boolean } | null = null;
   source.addEventListener('pointerdown', (event) => {
-    if (!findTableCellLinkHit(event)) {
+    // Only a primary press leads to a click; a right-click's press would linger.
+    const current = event.button === 0 ? { x: event.clientX, y: event.clientY, open: isLinkOpenClick(event) } : null;
+    press = current;
+    if (current) {
+      // A press released outside the table gets no click here; it must not decide a later one.
+      source.ownerDocument.defaultView?.addEventListener('pointerup', (up) => {
+        if (press === current && !(up.target instanceof Node && source.contains(up.target))) press = null;
+      }, { capture: true, once: true });
+    }
+    // Any button's press on the open button stays the button's, as it always has.
+    if (!findTableCellLinkHit(event, current?.open ?? false)) {
       return;
     }
 
@@ -573,7 +587,12 @@ function installTableCellLinkHandlers(source: HTMLElement, onOpenLinkRef: OpenLi
     event.stopPropagation();
   });
   source.addEventListener('click', (event) => {
-    const url = findTableCellLinkHit(event);
+    const pressed = press;
+    press = null;
+    // A drag or the second click of a double-click opens nothing.
+    // A keyboard click (detail 0) has no pointer travel to measure.
+    const dragged = pressed !== null && event.detail > 0 && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) > 4;
+    const url = dragged || event.detail > 1 ? null : findTableCellLinkHit(event, pressed?.open ?? isLinkOpenClick(event));
     if (!url) {
       return;
     }
@@ -582,9 +601,15 @@ function installTableCellLinkHandlers(source: HTMLElement, onOpenLinkRef: OpenLi
     event.stopPropagation();
     onOpenLinkRef.current?.(url);
   });
+  source.addEventListener('pointercancel', () => { press = null; });
 }
 
-function findTableCellLinkHit(event: MouseEvent | PointerEvent): string | null {
+function findTableCellLinkHit(event: MouseEvent | PointerEvent, openClick: boolean): string | null {
+  // Cmd-click (Ctrl-click on Windows and Linux) on the link's text opens it, as in the rest of the note.
+  if (openClick) {
+    const link = findClosestElement(event.target, '.cm-hackmd-table-cell-link[data-url]');
+    if (link?.dataset.url) return link.dataset.url;
+  }
   const button = findClosestElement(event.target, '.cm-hackmd-link-open');
   if (!button?.dataset.url || !button.closest('.cm-hackmd-table-cell-link')) {
     return null;

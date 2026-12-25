@@ -72,5 +72,3 @@ export function createHackmdCache() {
     },
   };
 }
-
-export type HackmdCache = ReturnType<typeof createHackmdCache>;

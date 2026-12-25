@@ -18,8 +18,15 @@ import {
   validateNonEmptyString,
 } from './ipc-validation';
 import { writeLog } from './logging';
+import { defaultSettings } from '../../../src/lib/settings';
 
 describe('IPC runtime validation', () => {
+  it('accepts the default AI settings and any provider in them as the default', () => {
+    const ai = { ...defaultSettings.ai, defaultProvider: 'opencode' };
+    expect(validateIpcInput('settings:update', settingsUpdateSchema, { ai })).toEqual({ ai });
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { ai: { ...ai, defaultProvider: 'unknown' } })).toThrow(/Invalid/);
+  });
+
   it('rejects oversized restore batches before validating individual elements', () => {
     const parse = (ids: unknown[]) => providerCallSchema.safeParse({ scheme: 'hackmd', method: 'restoreNotes', args: [null, ids] });
     const result = parse(Array(101).fill(null));

@@ -32,6 +32,7 @@ describe('continueTranscript', () => {
     ['你好。', '世界', '世界'],
     ['用 Docker', '部署', '部署'],
     ['你好。', 'Hello', 'Hello'],
+    ['안녕하세요.', '반갑습니다.', ' 반갑습니다.'],
     ['Hello.', '  ', ''],
   ])('adds to %j the segment %j as %j', (before, segment, added) => {
     expect(continueTranscript(before, segment)).toBe(added);

@@ -1,13 +1,22 @@
-import type { HackmdNotes } from '../../../../src/core/providers/hackmd-provider';
-import type { CreateFolderInput, DocumentSummary, UpdateFolderInput, UpdateNoteInput } from '../../../../src/lib/electron-api';
 import {
   HACKMD_NOTE_COMMENTS_UNAVAILABLE_MESSAGE,
   HACKMD_NOTE_NOT_FOUND_MESSAGE,
   HACKMD_NOTE_VERSION_NOT_NAMED_MESSAGE,
   HACKMD_NOTE_VERSIONS_UNAVAILABLE_MESSAGE,
   HACKMD_TEAM_TRASH_FORBIDDEN_MESSAGE,
-} from '../../../../src/lib/note-errors';
-import type { HackmdCache } from './cache';
+  asBoolean,
+  asNullableString,
+  getJsonArray,
+  type CreateFolderInput,
+  type DocumentSummary,
+  type HackmdCache,
+  type HackmdRequest,
+  type HackmdRequestError,
+  type HackmdRequestInit,
+  type UpdateFolderInput,
+  type UpdateNoteInput,
+} from '@hackdesk/plugin/main/proposed';
+
 import {
   asRecord,
   createEmptyDocument,
@@ -30,8 +39,7 @@ import {
   type NoteVersionDto,
   type TrashNoteDto,
 } from './mapping';
-import type { HackmdRequest, HackmdRequestError, HackmdRequestInit } from './request';
-import { asBoolean, asNullableString, getJsonArray } from './values';
+import type { HackmdNotes } from './provider';
 
 const COMMENT_PAGE_SIZE = 100;
 const EMPTY_NOTE_MESSAGE = 'HackMD returned an empty note.';
@@ -67,7 +75,7 @@ const isOfNotes = (teamPath: string | null, ...ids: string[]) => {
 };
 
 /** The notes of the signed-in account: what HackMD's API is asked, and what is kept of its answers for reading offline. */
-export function createHackmdNotes(request: HackmdRequest, cache: Pick<HackmdCache, 'load' | 'remember' | 'invalidate'>): HackmdNotes {
+export function createHackmdNotes(request: HackmdRequest, cache: HackmdCache): HackmdNotes {
   /**
    * Invalidates before and after a write. The second pass drops responses for
    * reads that started while the write was in flight and may predate it.

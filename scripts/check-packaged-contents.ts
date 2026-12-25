@@ -30,7 +30,7 @@ export function inspectArchive(archive: string) {
 }
 
 /**
- * `requireSpeechHelper` is for macOS packages: electron-builder only warns when the dictation
+ * `requireNativeHelpers` is for macOS packages: electron-builder only warns when a native
  * helper is missing, so the artifact itself is checked.
  */
 /** Every icon the running app can switch to, and the macOS menu bar template. */
@@ -52,7 +52,7 @@ export function packagedDictationEngineFiles(platform: NodeJS.Platform) {
     : ['libtranscribe.so', 'libggml.so', 'libggml-base.so'])];
 }
 
-export async function checkPackagedContents(resources: string, { requireSpeechHelper = false, platform = process.platform } = {}) {
+export async function checkPackagedContents(resources: string, { requireNativeHelpers = false, platform = process.platform } = {}) {
   const archive = join(resources, 'app.asar');
   const contents = inspectArchive(archive);
   assert(!contents.files.some(name => name.split('/').includes('node_modules')), 'Packaged npm files duplicate bundled dependencies');
@@ -102,10 +102,12 @@ export async function checkPackagedContents(resources: string, { requireSpeechHe
       throw new Error(`Missing packaged dictation engine file: ${name}`);
     });
   }
-  if (requireSpeechHelper) {
-    await access(join(resources, 'native/hackdesk-speech'), constants.X_OK).catch(() => {
-      throw new Error('Missing packaged dictation helper: native/hackdesk-speech');
-    });
+  if (requireNativeHelpers) {
+    for (const name of ['native/hackdesk-speech', 'native/hackdesk-foundation-models']) {
+      await access(join(resources, name), constants.X_OK).catch(() => {
+        throw new Error(`Missing packaged native helper: ${name}`);
+      });
+    }
   }
   return { asarBytes: (await stat(archive)).size, payloadBytes: contents.payloadBytes, nodeModulesBytes: contents.nodeModulesBytes, files: contents.files.length };
 }
@@ -117,5 +119,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ? join(process.arch === 'arm64' ? 'mac-arm64' : 'mac', `${pkg.productName}.app`, 'Contents', 'Resources')
     : join(process.platform === 'win32' ? 'win-unpacked' : process.arch === 'arm64' ? 'linux-arm64-unpacked' : 'linux-unpacked', 'resources');
   const resources = process.argv[2] ?? join(root, pkg.build.directories.output, folder);
-  console.log('Packaged contents verified:', await checkPackagedContents(resources, { requireSpeechHelper: process.platform === 'darwin' }));
+  console.log('Packaged contents verified:', await checkPackagedContents(resources, { requireNativeHelpers: process.platform === 'darwin' }));
 }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary } from '@/lib/electron-api';
 
 import type { WorkspaceProvider } from '../plugin-main-api-proposed';
-import { createHackmdProvider, type HackmdNotes } from '../providers/hackmd-provider';
+import { createHackmdProvider, type HackmdNotes } from '../../../plugins/hackdesk.hackmd/provider';
 import type { NoteProvider } from '../providers/note-provider';
 import { createPluginProvider } from '../providers/plugin-provider';
 import { createVaultProvider } from '../providers/vault-provider';
