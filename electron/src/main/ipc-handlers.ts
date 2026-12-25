@@ -19,48 +19,8 @@ import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceChan
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import type { DictationEvent } from '../../../src/lib/dictation';
 import { ELECTRON_CHANNELS } from '../shared/channels';
-import {
-  createFolder,
-  createNote,
-  createTeamFolder,
-  createTeamNote,
-  deleteFolder,
-  deleteNote,
-  deleteTeamFolder,
-  deleteTeamNote,
-  getCurrentUser,
-  getFolderOrder,
-  getNote,
-  getNoteIfChanged,
-  resolveNote,
-  getTeamFolderOrder,
-  listFolders,
-  listHistory,
-  listNotes,
-  listTeamFolders,
-  listTeamNotes,
-  listTeams,
-  listTrash,
-  restoreNotes,
-  listNoteComments,
-  setNoteCommentResolved,
-  updateFolder,
-  updateFolderOrder,
-  updateNote,
-  updateTeamFolder,
-  updateTeamFolderOrder,
-  updateTeamNote,
-  uploadNoteImage,
-  listNoteVersions,
-  getNoteVersion,
-  compareNoteVersions,
-  createNoteVersion,
-  updateNoteVersion,
-  validateToken,
-  clearHackmdCache,
-  setHackmdDurableFallback,
-} from './hackmd-service';
-import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateStoredSettings } from './settings';
+import { createHackmd } from './hackmd/hackmd';
+import { getSafeSettings, readHackmdApiToken, readHackmdCliAccessToken, readStoredSettings, updateStoredSettings } from './settings';
 import { getActiveLocalVault, type AppSettings, type LocalVaultEntry } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentCommands } from './agent-bridge/commands';
@@ -258,7 +218,8 @@ export function registerIpcHandlers(
     readNotes: vault.readMany,
     log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
   });
-  setHackmdDurableFallback(noteIndex.hackmdFallback);
+  const hackmd = createHackmd({ readToken: readHackmdApiToken });
+  hackmd.setDurableFallback(noteIndex.hackmdFallback);
   const agentProposals = createAgentProposals();
   const { plugins, pluginTools, pluginHost } = options;
   const pluginTypesFolder = join(getHackDeskRootPath(), 'plugin-types');
@@ -356,7 +317,7 @@ export function registerIpcHandlers(
   ));
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexClear, () => {
     // The in-memory fallback goes too, so nothing cached survives the request.
-    clearHackmdCache();
+    hackmd.clearCache();
     return noteIndex.status();
   });
 
@@ -377,7 +338,7 @@ export function registerIpcHandlers(
     const update = validateIpcInput(ELECTRON_CHANNELS.settingsUpdate, settingsUpdateSchema, settings);
     const nextSettings = await updateStoredSettings(update);
     // Another token may mean another account: nothing cached for the old one may remain.
-    if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) clearHackmdCache();
+    if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) hackmd.clearCache();
     if (update.offline) noteIndex.setKeepHackmdNotes(update.offline.keepHackmdNotes);
     if (update.agentBridge) void agentBridge.setEnabled(update.agentBridge.enabled);
     if (nextSettings.ai) ai.applySettings(nextSettings.ai);
@@ -386,9 +347,9 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.settingsImportHackmdCliToken, async () => {
     const token = await readHackmdCliAccessToken();
-    const user = await validateToken(token);
+    const user = await hackmd.account.validateToken(token);
     const settings = await updateStoredSettings({ hackmdApiToken: token, hackmdAccountLabel: `@${user.username}` });
-    clearHackmdCache();
+    hackmd.clearCache();
     options.onSettingsUpdated?.(settings);
     return { settings, user };
   });
@@ -473,10 +434,10 @@ export function registerIpcHandlers(
     return settings;
   });
   ipcMain.handle(ELECTRON_CHANNELS.hackmdValidateToken, (event, token: string, options?: RequestOptions) => (
-    runRequest(event, options, validateToken, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdValidateToken, token)])
+    runRequest(event, options, hackmd.account.validateToken, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdValidateToken, token)])
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetCurrentUser, (event, options?: RequestOptions) => runRequest(event, options, getCurrentUser, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeams, (event, options?: RequestOptions) => runRequest(event, options, listTeams, []));
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetCurrentUser, (event, options?: RequestOptions) => runRequest(event, options, hackmd.account.getCurrentUser, []));
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeams, (event, options?: RequestOptions) => runRequest(event, options, hackmd.account.listTeams, []));
   ipcMain.handle(ELECTRON_CHANNELS.shellOpenExternal, (_event, url: string) => (
     openExternalUrl(validateNonEmptyString(ELECTRON_CHANNELS.shellOpenExternal, url))
   ));
@@ -617,35 +578,7 @@ export function registerIpcHandlers(
 
   const tellOfHackmdChange = (change: WorkspaceChange) => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'hackmd', change);
   const builtInProviders: NoteProviders = new Map([
-    ['hackmd', createHackmdProvider({
-      listNotes: (teamPath, signal) => (teamPath ? listTeamNotes(teamPath, signal) : listNotes(signal)),
-      listFolders: (teamPath, signal) => (teamPath ? listTeamFolders(teamPath, signal) : listFolders(signal)),
-      read: ({ id, workspace: teamPath }, signal) => getNote(id, teamPath, signal),
-      readIfChanged: ({ id, workspace: teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
-      update: ({ id, workspace: teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
-      create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
-      remove: ({ id, workspace: teamPath }) => (teamPath ? deleteTeamNote(teamPath, id) : deleteNote(id)),
-      restore: restoreNotes,
-      async resolveLink(link, signal) {
-        const { noteId, teamPath, ...found } = await resolveNote(link, signal);
-        return { ...found, note: { provider: 'hackmd', workspace: teamPath, id: noteId } };
-      },
-      createFolder: (teamPath, input) => (teamPath ? createTeamFolder(teamPath, input) : createFolder(input)),
-      updateFolder: (teamPath, id, input) => (teamPath ? updateTeamFolder(teamPath, id, input) : updateFolder(id, input)),
-      removeFolder: (teamPath, id) => (teamPath ? deleteTeamFolder(teamPath, id) : deleteFolder(id)),
-      readFolderOrder: (teamPath, signal) => (teamPath ? getTeamFolderOrder(teamPath, signal) : getFolderOrder(signal)),
-      writeFolderOrder: (teamPath, order) => (teamPath ? updateTeamFolderOrder(teamPath, order) : updateFolderOrder(order)),
-      listHistory,
-      listTrash,
-      listVersions: ({ id }, query, signal) => listNoteVersions(id, query, signal),
-      getVersion: ({ id }, version, signal) => getNoteVersion(id, version, signal),
-      compareVersions: ({ id }, base, target, signal) => compareNoteVersions(id, base, target, signal),
-      createVersion: ({ id }, input) => createNoteVersion(id, input),
-      updateVersion: ({ id }, version, input) => updateNoteVersion(id, version, input),
-      listComments: ({ id }, query, signal) => listNoteComments(id, query, signal),
-      setCommentResolved: ({ id }, comment, resolved) => setNoteCommentResolved(id, comment, resolved),
-      addImage: ({ id }, image, signal) => uploadNoteImage(id, image, signal),
-    }, tellOfHackmdChange)],
+    ['hackmd', createHackmdProvider(hackmd.notes, tellOfHackmdChange)],
     ['vault', createVaultProvider(vault, onVaultLists)],
   ]);
   const providers: NoteProviders = { get: (scheme) => builtInProviders.get(scheme) ?? pluginHost?.getProvider(scheme) };
@@ -750,7 +683,7 @@ export function registerIpcHandlers(
       ai.dispose();
       dictationRequests.dispose();
       dictation.dispose();
-      setHackmdDurableFallback(null);
+      hackmd.setDurableFallback(null);
       void noteIndex.close();
     },
   };

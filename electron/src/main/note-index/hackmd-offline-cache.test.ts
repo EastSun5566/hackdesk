@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { createHackmdService } from '../hackmd-service';
+import { createHackmd } from '../hackmd/hackmd';
+import { noteRef } from '../hackmd/hackmd.test-utils';
 import { createHackmdOfflineCache } from './hackmd-offline-cache';
 import { openNoteStore } from './note-store';
 
@@ -22,12 +23,12 @@ function fakeHackmd(routes: Routes) {
 
 const note = (id: string, content: string) => ({ id, title: `Title ${id}`, content, tags: [], lastChangedAt: 1 });
 
-/** A fresh service over the same store, as after restarting the app. */
+/** A fresh hackmd over the same store, as after restarting the app. */
 function restart(store: ReturnType<typeof openNoteStore>, fetcher: typeof fetch) {
-  const service = createHackmdService({ baseUrl: 'https://api.test/v1', fetcher, readToken: async () => 'token', readAttempts: 1, timeoutMs: 1000 });
+  const hackmd = createHackmd({ baseUrl: 'https://api.test/v1', fetcher, readToken: async () => 'token', readAttempts: 1, timeoutMs: 1000 });
   const cache = createHackmdOfflineCache(store);
-  service.setDurableFallback(cache);
-  return { service, cache };
+  hackmd.setDurableFallback(cache);
+  return { hackmd, cache };
 }
 
 describe('HackMD offline cache', () => {
@@ -45,18 +46,18 @@ describe('HackMD offline cache', () => {
       'GET /teams/atlas/notes/t1': { ...stored, content: 'New text' },
     });
     api.state.online = false;
-    const offline = restart(store, api.fetcher).service;
-    for (const value of [await offline.listTeamNotes('atlas'), await offline.listHistory(20)]) {
+    const offline = restart(store, api.fetcher).hackmd;
+    for (const value of [await offline.notes.listNotes('atlas'), await offline.notes.listHistory(20)]) {
       expect(value).toMatchObject({ source: 'error', data: [{ id: 't1', workspace: 'atlas' }] });
       expect((value.data as object[])[0]).not.toHaveProperty('teamPath');
     }
-    expect(await offline.getNote('t1', 'atlas')).toMatchObject({ source: 'error', data: { id: 't1', workspace: 'atlas', content: 'Old text' } });
+    expect(await offline.notes.read(noteRef('t1', 'atlas'))).toMatchObject({ source: 'error', data: { id: 't1', workspace: 'atlas', content: 'Old text' } });
 
     api.state.online = true;
-    const online = restart(store, api.fetcher).service;
-    await online.listTeamNotes('atlas');
-    await online.listHistory(20);
-    await online.getNote('t1', 'atlas');
+    const online = restart(store, api.fetcher).hackmd;
+    await online.notes.listNotes('atlas');
+    await online.notes.listHistory(20);
+    await online.notes.read(noteRef('t1', 'atlas'));
     const written = [
       (store.getResponse('team:atlas:notes') as object[])[0]!,
       (store.getResponse('history:20') as object[])[0]!,
@@ -77,18 +78,18 @@ describe('HackMD offline cache', () => {
       'GET /notes': [note('n1', ''), note('n2', '')],
       'GET /notes/n1': note('n1', 'Offline body text'),
     });
-    const online = restart(store, api.fetcher).service;
-    await online.getCurrentUser();
-    await online.listNotes();
-    expect(await online.getNote('n1')).toMatchObject({ source: 'remote' });
+    const online = restart(store, api.fetcher).hackmd;
+    await online.account.getCurrentUser();
+    await online.notes.listNotes(null);
+    expect(await online.notes.read(noteRef('n1'))).toMatchObject({ source: 'remote' });
 
     api.state.online = false;
-    const offline = restart(store, api.fetcher).service;
-    expect(await offline.listNotes()).toMatchObject({ source: 'error', data: [{ id: 'n1' }, { id: 'n2' }] });
-    expect(await offline.getNote('n1')).toMatchObject({ source: 'error', data: { id: 'n1', content: 'Offline body text', etag: '"e1"' } });
+    const offline = restart(store, api.fetcher).hackmd;
+    expect(await offline.notes.listNotes(null)).toMatchObject({ source: 'error', data: [{ id: 'n1' }, { id: 'n2' }] });
+    expect(await offline.notes.read(noteRef('n1'))).toMatchObject({ source: 'error', data: { id: 'n1', content: 'Offline body text', etag: '"e1"' } });
     // Never opened, so never downloaded.
-    expect(await offline.getNote('n2')).toMatchObject({ source: 'error' });
-    expect((await offline.getNote('n2')).data).toBeUndefined();
+    expect(await offline.notes.read(noteRef('n2'))).toMatchObject({ source: 'error' });
+    expect((await offline.notes.read(noteRef('n2'))).data).toBeUndefined();
     expect(store.search({ query: 'body text', source: 'hackmd', workspace: 'personal' }).matches.map(match => match.noteId)).toEqual(['n1']);
   });
 
@@ -101,18 +102,18 @@ describe('HackMD offline cache', () => {
       'GET /teams/team-a/notes': [note('t2', '')],
     };
     const api = fakeHackmd(routes);
-    const { service } = restart(store, api.fetcher);
-    await service.getNote('n1');
-    await service.updateNote('n1', { content: 'after the save' });
+    const { hackmd } = restart(store, api.fetcher);
+    await hackmd.notes.read(noteRef('n1'));
+    await hackmd.notes.update(noteRef('n1'), { content: 'after the save' });
     expect(store.getNote('hackmd', 'personal', 'n1')?.content).toBe('after the save');
 
-    await service.getNote('t1', 'team-a');
+    await hackmd.notes.read(noteRef('t1', 'team-a'));
     expect(store.getNote('hackmd', 'team-a', 't1')).not.toBeNull();
-    await service.listTeamNotes('team-a');
+    await hackmd.notes.listNotes('team-a');
     expect(store.getNote('hackmd', 'team-a', 't1')).toBeNull();
 
     routes['GET /notes'] = [];
-    await service.listNotes();
+    await hackmd.notes.listNotes(null);
     expect(store.getNote('hackmd', 'personal', 'n1')).toBeNull();
   });
 
@@ -132,15 +133,15 @@ describe('HackMD offline cache', () => {
       const stale = { ...note('n1', 'stale re-read'), lastChangedAt: 1 };
       return new Response(JSON.stringify(stale), { headers: { 'Content-Type': 'application/json', ETag: '"e0"' } });
     }) as typeof fetch;
-    const { service } = restart(store, fetcher);
+    const { hackmd } = restart(store, fetcher);
 
-    const older = service.updateNote('n1', { content: 'older' });
-    await service.updateNote('n1', { content: 'newer' });
+    const older = hackmd.notes.update(noteRef('n1'), { content: 'older' });
+    await hackmd.notes.update(noteRef('n1'), { content: 'newer' });
     pending.forEach(release => release());
     await older;
     expect(store.getNote('hackmd', 'personal', 'n1')?.content).toBe('newer');
 
-    await service.getNoteIfChanged('n1', null, '"e-old"');
+    await hackmd.notes.readIfChanged(noteRef('n1'), '"e-old"');
     expect(store.getNote('hackmd', 'personal', 'n1')?.content).toBe('newer');
   });
 
@@ -155,10 +156,10 @@ describe('HackMD offline cache', () => {
       const response = new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json', ETag: `"e${reads}"` } });
       return reads === 1 ? new Promise<Response>(resolve => releases.push(() => resolve(response))) : response;
     }) as typeof fetch;
-    const { service } = restart(store, fetcher);
+    const { hackmd } = restart(store, fetcher);
 
-    const first = service.getNote('n1');
-    await expect(service.getNote('n1')).resolves.toMatchObject({ data: { content: 'after the edit' } });
+    const first = hackmd.notes.read(noteRef('n1'));
+    await expect(hackmd.notes.read(noteRef('n1'))).resolves.toMatchObject({ data: { content: 'after the edit' } });
     releases.forEach(release => release());
     // The caller still gets what HackMD answered; only the cached copy keeps the newer one.
     await expect(first).resolves.toMatchObject({ data: { content: 'before the edit' } });
@@ -169,18 +170,18 @@ describe('HackMD offline cache', () => {
     const store = openNoteStore(':memory:');
     const routes: Routes = { 'GET /me': { id: 'user-1' }, 'GET /notes/n1': note('n1', 'private text') };
     const api = fakeHackmd(routes);
-    const { service, cache } = restart(store, api.fetcher);
-    await service.getCurrentUser();
-    await service.getNote('n1');
+    const { hackmd, cache } = restart(store, api.fetcher);
+    await hackmd.account.getCurrentUser();
+    await hackmd.notes.read(noteRef('n1'));
     routes['GET /me'] = { id: 'user-2' };
-    await service.getCurrentUser();
+    await hackmd.account.getCurrentUser();
     expect(store.status().hackmdNotes).toBe(0);
     expect(store.getMeta('account_id')).toBe('user-2');
 
-    await service.getNote('n1');
+    await hackmd.notes.read(noteRef('n1'));
     cache.setEnabled(false);
     expect(store.status().hackmdNotes).toBe(0);
-    await service.getNote('n1');
+    await hackmd.notes.read(noteRef('n1'));
     expect(store.status().hackmdNotes).toBe(0);
   });
 });
