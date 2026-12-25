@@ -55,6 +55,16 @@ describe('Segmenter', () => {
     expect(run(...parts)).toEqual([]);
   });
 
+  it('loses nothing whenever the recording stops after speech', () => {
+    // The microphone sends the last sound in pieces of 8 ms.
+    for (const [spoken, from] of [[1, 0.6], [9, 0.2]] as const) {
+      for (let pause = from; pause < from + 0.2; pause += 0.008) {
+        const heard = run(tone(spoken), silence(pause)).reduce((sum, seconds) => sum + seconds, 0);
+        expect(heard, `stopped ${pause.toFixed(3)} s after ${spoken} s of speech`).toBeGreaterThanOrEqual(spoken);
+      }
+    }
+  });
+
   it('hears speech above background noise', () => {
     expect(run(tone(3, 0.004), tone(1), tone(2, 0.004))).toHaveLength(1);
   });
