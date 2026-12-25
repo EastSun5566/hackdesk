@@ -4,7 +4,7 @@ import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-ca
 import { getActiveLocalVault, type QuickCaptureSettings } from '../../../src/lib/settings';
 import type { RunningPlugins } from '../../../src/lib/user-plugins';
 import { join } from 'node:path';
-import { app, dialog, shell, utilityProcess, type BrowserWindow } from 'electron';
+import { app, dialog, session, shell, utilityProcess, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -13,6 +13,8 @@ import { APP_ID } from './app-id';
 import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
+import { authorizeHackmdImages } from './hackmd-images';
+import { createHackmd } from './hackmd/hackmd';
 import { registerIpcHandlers } from './ipc-handlers';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { refreshDesktopEntry } from './linux-desktop-entry';
@@ -32,7 +34,7 @@ import { createTrayCommandRunner, listTrayCommands, type TrayCommand } from './p
 import { createUserPlugins } from './plugins/user-plugins';
 import { createQuitWait } from './quit-wait';
 import { registerRendererProtocol } from './renderer-protocol';
-import { readStoredSettings, updateStoredSettings } from './settings';
+import { readHackmdApiToken, readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
 import { isTrayAvailable } from './tray-availability';
 import { shouldStartInBackground, waitForTray } from './startup-mode';
@@ -299,7 +301,10 @@ function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
 
 app.whenReady().then(async () => {
   registerRendererProtocol({ getPluginFile: plugins.getBuildFile, readImage: vault.readImage });
+  const hackmd = createHackmd({ readToken: readHackmdApiToken });
+  authorizeHackmdImages(session.defaultSession, hackmd.getImageToken);
   const ipcHandlers = registerIpcHandlers(windowManager, {
+    hackmd,
     builtInPlugins,
     plugins,
     pluginTools,
