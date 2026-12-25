@@ -5,7 +5,7 @@ import {
   type ElectronActionContext,
 } from './electron-actions';
 import type { ElectronActionId } from './electron-api';
-import type { ShortcutOverrides } from './keyboard-shortcuts';
+import { isMacPlatform, type ShortcutOverrides } from './keyboard-shortcuts';
 
 /** Where keyboard focus is: a workbench region, or the note search box inside the navigator. */
 export type KeyHintContext = 'navigator' | 'finder' | 'tabs' | 'editor' | 'inspector';
@@ -93,4 +93,9 @@ export function getKeyHints(context: KeyHintContext, {
     const keys = getResolvedActionShortcut(spec.action, shortcuts, platform, characterShortcutsEnabled);
     return keys ? [{ keys: keys.split(', ')[0]!, label: spec.label }] : [];
   });
+}
+
+/** The click that opens the link under the pointer in a note: Cmd on macOS, Ctrl elsewhere. */
+export function getLinkOpenHint(platform: string): KeyHint {
+  return { keys: isMacPlatform(platform) ? 'Cmd+Click' : 'Ctrl+Click', label: 'Open link' };
 }

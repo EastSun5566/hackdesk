@@ -1,6 +1,28 @@
-/** Agent CLIs HackDesk drives with the account the user already signed in on this computer. */
-export const AI_PROVIDER_IDS = ['codex', 'claude'] as const;
+/**
+ * Agent CLIs HackDesk drives with the account the user already signed in on this computer, and
+ * `apple`, the model built into macOS.
+ */
+export const AI_PROVIDER_IDS = ['codex', 'claude', 'opencode', 'gemini', 'copilot', 'apple'] as const;
 export type AiProviderId = typeof AI_PROVIDER_IDS[number];
+type AiCliId = Exclude<AiProviderId, 'apple'>;
+
+/** Apple's model holds a few thousand tokens, fewer than the passages of one question can take. */
+export function canAskNotes(id: AiProviderId) {
+  return id !== 'apple';
+}
+
+/** An object with one entry per provider, such as its settings. */
+export function forEachAiProvider<T>(create: (id: AiProviderId) => T) {
+  return Object.fromEntries(AI_PROVIDER_IDS.map(id => [id, create(id)])) as Record<AiProviderId, T>;
+}
+
+/** Agents HackDesk talks to over the Agent Client Protocol. */
+const ACP_AGENT_IDS = ['opencode', 'gemini', 'copilot'] as const satisfies readonly AiProviderId[];
+export type AcpAgentId = typeof ACP_AGENT_IDS[number];
+
+export function isAcpAgent(id: AiProviderId): id is AcpAgentId {
+  return (ACP_AGENT_IDS as readonly AiProviderId[]).includes(id);
+}
 
 export const AI_ACTIONS = ['fix', 'improve', 'shorter', 'longer', 'translate', 'summarize', 'continue', 'cleanup', 'custom'] as const;
 export type AiAction = typeof AI_ACTIONS[number];
@@ -38,16 +60,27 @@ export const MAX_AI_CONTEXT_CHARACTERS = 1_500;
 export const AI_PROVIDER_TITLES: Record<AiProviderId, string> = {
   codex: 'Codex',
   claude: 'Claude',
+  opencode: 'OpenCode',
+  gemini: 'Gemini CLI',
+  copilot: 'GitHub Copilot',
+  apple: 'Apple Intelligence',
 };
 
-export const AI_PROVIDER_COMMANDS: Record<AiProviderId, string> = {
+export const AI_PROVIDER_COMMANDS: Record<AiCliId, string> = {
   codex: 'codex',
   claude: 'claude',
+  opencode: 'opencode',
+  gemini: 'gemini',
+  copilot: 'copilot',
 };
 
-export const AI_SIGN_IN_COMMANDS: Record<AiProviderId, string> = {
+export const AI_SIGN_IN_COMMANDS: Record<AiCliId, string> = {
   codex: 'codex login',
   claude: 'claude auth login',
+  opencode: 'opencode auth login',
+  // Gemini CLI and Copilot ask for the sign-in once they are open.
+  gemini: 'gemini',
+  copilot: 'copilot',
 };
 
 /** Large enough for a long note, small enough that one request cannot flood a CLI's stdin. */

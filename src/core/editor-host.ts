@@ -1,7 +1,7 @@
 import type { ComponentType } from 'react';
 import type { ChangeSet, Extension } from '@codemirror/state';
 
-import type { EditorStatusSnapshot } from '@/lib/editor-status-store';
+import type { EditorLinkPlace, EditorStatusSnapshot } from '@/lib/editor-status-store';
 import type { EditorMode } from '@/lib/settings';
 import type { ResolvedThemeMode } from '@/lib/themes';
 
@@ -52,6 +52,8 @@ export type EditorHost = {
   register: (element: HTMLElement, editor: Editor) => () => void;
   /** Tells the app what to show in the status line; null when no editor is left. */
   reportStatus: (status: EditorStatusSnapshot | null) => void;
+  /** Tells the app where the link under the pointer, or the one the cursor is in, goes; null when it is on none. */
+  reportLink: (place: EditorLinkPlace, url: string | null) => void;
   /**
    * Uploads an image, for a note that can have one. HackDesk calls `insert` right away with text to put
    * at the cursor, and replaces that text in the note when the image is there, even if the editor has closed.

@@ -214,7 +214,7 @@ function createHackmdEditorView({ parent, runtime, doc, hostRef }: {
         ...(host.focusOnOpen ? [] : hideInitialSelection),
         runtime.reservedShortcutCompartment.of(createReservedAppShortcutExtension(runtime.editorMode, runtime.findKeys)),
         runtime.editorModeCompartment.of([]),
-        hackmdLinkOpenAffordance(openLinkRef),
+        hackmdLinkOpenAffordance(openLinkRef, (place, url) => hostRef.current.reportLink(place, url)),
         ...writingExtensions,
         editorStatus((status) => hostRef.current.reportStatus(status)),
         runtime.fencesCompartment.of(hackmdRichPreviewWidgets(host.fences)),

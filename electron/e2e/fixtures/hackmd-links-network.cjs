@@ -14,7 +14,7 @@ shell.openExternal = async (url) => { fixture.external.push(url); };
 const base = { tags: [], readPermission: 'owner', writePermission: 'owner', userPath: 'fixture', teamPath: null, publishType: 'edit', lastChangedAt: 1_700_000_000_000 };
 const alpha = {
   ...base, id: 'note-a', shortId: 'alpha-short', permalink: null, title: 'Alpha',
-  content: '# Alpha\n\n{%hackmd @fixture/beta %}\n\nSee [Gamma](https://hackmd.io/@fixture/gamma) and [Site](https://example.com/page).\n',
+  content: '# Alpha\n\n{%hackmd @fixture/beta %}\n\nSee [Gamma](https://hackmd.io/@fixture/gamma) and [Site](https://example.com/page).\n\nRead the [Docs][docs].\n\n[docs]: https://example.com/docs\n',
 };
 const beta = { ...base, id: 'note-b', shortId: 'beta-short', permalink: 'beta', title: 'Beta', content: '# Beta\n\nBeta body text.\n' };
 const gamma = { ...base, id: 'note-c', shortId: 'gamma-short', permalink: 'gamma', title: 'Gamma', content: '# Gamma\n\nGamma body text.\n' };

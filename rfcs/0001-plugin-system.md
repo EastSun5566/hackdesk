@@ -458,7 +458,8 @@ When a built-in plugin needs something the API doesn't have, we add proposed API
 
 | Proposed API | Where | What |
 | --- | --- | --- |
-| `hd.proposed.hackmd` | main | `request({ method, path, body })` sends a request to the HackMD API as the signed-in account: the core adds the token, accepts only a path on the HackMD API, and returns the status, body and the headers the plugin needs, such as `ETag`. `cache` keeps each account's notes and lists for when HackMD can't be reached. |
+| `hd.proposed.hackmd` | main | `request(path, { method, body, ifNoneMatch, signal })` sends a request to the HackMD API as the signed-in account: the core adds the token, accepts only a path on the HackMD API, and returns `{ status, etag, data }`. `cache` keeps the account's notes and lists for when HackMD can't be reached. |
+| `hd.proposed.providers` | main | `registerNotes(scheme, provider)` for notes in the workspaces of an account, with all a note can have: versions, comments, sharing, history and trash. It returns `changed(change)` to tell of each change the provider makes. |
 
 `hackdesk.hackmd` gets this API in every build, releases included. No other plugin gets it, not even in a development
 build, and it won't become v1 API. Other plugins use what `hackdesk.hackmd` exports through `hd.plugins.get`:

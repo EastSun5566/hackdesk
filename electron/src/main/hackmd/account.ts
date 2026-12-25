@@ -1,7 +1,7 @@
+import type { HackmdCache } from '../../../../src/core/plugin-main-api-proposed';
 import type { TeamSummary, UserSummary } from '../../../../src/lib/electron-api';
-import type { HackmdCache } from './cache';
+import { asBoolean, asNullableString, asString, getJsonArray, toMillis } from '../../../../src/lib/json-values';
 import { createHackmdRequest, type HackmdRequestSettings } from './request';
-import { asBoolean, asNullableString, asString, getJsonArray, toMillis } from './values';
 
 type TeamDto = {
   id?: unknown;

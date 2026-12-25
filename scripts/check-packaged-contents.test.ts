@@ -90,6 +90,14 @@ it.each(PLUGIN_TOOLS)('requires what plugins are built and checked with: %s', as
   await rm(join(resources, name));
   await expect(checkPackagedContents(resources)).rejects.toThrow(`Missing packaged plugin tool: ${name}`);
 });
+it('requires every executable native helper when asked to', async () => {
+  const resources = await fixture();
+  for (const name of ['native/hackdesk-speech', 'native/hackdesk-foundation-models']) {
+    await expect(checkPackagedContents(resources, { requireNativeHelpers: true })).rejects.toThrow(`Missing packaged native helper: ${name}`);
+    await writeFile(join(resources, name), '#!/bin/sh\n', { mode: 0o755 });
+  }
+  await expect(checkPackagedContents(resources, { requireNativeHelpers: true })).resolves.toMatchObject({ files: expect.any(Number) });
+});
 it.each([['win32', 'vcruntime140.dll'], ['linux', 'libtranscribe.so']] as const)('requires the dictation engine on %s, and not on macOS', async (platform, name) => {
   const resources = await fixture();
   // What the other platforms need, so that only the engine is missing.
@@ -99,12 +107,6 @@ it.each([['win32', 'vcruntime140.dll'], ['linux', 'libtranscribe.so']] as const)
   await rm(join(resources, 'native/dictation-engine', name));
   await expect(checkPackagedContents(resources, { platform })).rejects.toThrow(`Missing packaged dictation engine file: ${name}`);
   await expect(checkPackagedContents(resources, { platform: 'darwin' })).resolves.toBeDefined();
-});
-it('requires an executable dictation helper when asked to', async () => {
-  const resources = await fixture();
-  await expect(checkPackagedContents(resources, { requireSpeechHelper: true })).rejects.toThrow('Missing packaged dictation helper');
-  await writeFile(join(resources, 'native/hackdesk-speech'), '#!/bin/sh\n', { mode: 0o755 });
-  await expect(checkPackagedContents(resources, { requireSpeechHelper: true })).resolves.toMatchObject({ files: expect.any(Number) });
 });
 
 it('rejects copied npm files even when all bundles exist', async () => {

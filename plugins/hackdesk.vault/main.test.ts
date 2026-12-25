@@ -30,10 +30,11 @@ beforeEach(async () => {
   startVault({
     onStop: (callback) => { stop = callback as () => void; },
     proposed: {
+      hackmd: null as never,
       files,
       folders: { list: async () => settings },
       log: vi.fn(),
-      providers: { register: (_scheme, provider) => { vault = provider; return { changed }; } },
+      providers: { register: (_scheme, provider) => { vault = provider; return { changed }; }, registerNotes: vi.fn() },
     },
   } satisfies BuiltInMainApi);
 });

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getFeatures } from '@/core/providers/features';
@@ -6,7 +6,7 @@ import { registerEditor } from '@/core/editors';
 import type { ElectronActionContext } from '@/lib/electron-actions';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 
-import { publishEditorStatus, clearEditorStatus } from '@/lib/editor-status-store';
+import { publishEditorLink, publishEditorStatus, clearEditorStatus } from '@/lib/editor-status-store';
 import { createFakeEditor } from '@/test/fake-editor';
 
 import { KeyHintBar } from './KeyHintBar';
@@ -54,6 +54,8 @@ function setup({ shortcuts, characterShortcutsEnabled = true, platform = 'darwin
 afterEach(() => {
   vi.useRealTimers();
   clearEditorStatus();
+  publishEditorLink('pointer', null);
+  publishEditorLink('cursor', null);
 });
 
 describe('KeyHintBar', () => {
@@ -201,5 +203,119 @@ describe('KeyHintBar', () => {
     else expect(badge).toBeNull();
     fireEvent.click(button);
     expect(onOpenShortcuts).toHaveBeenCalledOnce();
+  });
+
+  it('over a link in a note, shows where it goes and the click that opens it', () => {
+    const { bar } = setup({ platform: 'darwin' });
+    act(() => screen.getByRole('textbox', { name: 'Note' }).focus());
+    expect(bar).toHaveTextContent('Palette');
+
+    act(() => publishEditorLink('pointer', 'https://example.com/docs'));
+    expect(within(bar).getByTestId('editor-link-target')).toHaveTextContent('https://example.com/docs');
+    expect(bar).toHaveTextContent('Cmd+Click');
+    expect(bar).toHaveTextContent('Open link');
+    expect(bar).not.toHaveTextContent('Palette');
+
+    act(() => publishEditorLink('pointer', null));
+    expect(within(bar).queryByTestId('editor-link-target')).toBeNull();
+    expect(bar).not.toHaveTextContent('Open link');
+    expect(bar).toHaveTextContent('Palette');
+  });
+
+  it('in split mode shows the link beside the editor status, with Ctrl off macOS', () => {
+    publishEditorStatus({ active: true, editorMode: 'standard', vimMode: null, kakouneMode: null, line: 2, column: 5, wordCount: 3 });
+    const { bar } = setup({ platform: 'win32', splitStatusLine: true, sidebarWidth: 280 });
+    act(() => publishEditorLink('pointer', './B.md'));
+    const right = within(bar).getByTestId('key-hint-half-right');
+    expect(right).toHaveTextContent('Ln 2, Col 5');
+    expect(right).toHaveTextContent('Ctrl+Click');
+    expect(within(right).getByTestId('editor-link-target')).toHaveTextContent('./B.md');
+    expect(within(bar).getByTestId('key-hint-half-left')).not.toHaveTextContent('Open link');
+  });
+
+  it('with the cursor in a link, adds the click that opens it last while Cmd is held alone', () => {
+    vi.useFakeTimers();
+    const { bar } = setup({ platform: 'darwin' });
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    act(() => note.focus());
+    act(() => publishEditorLink('cursor', 'https://example.com/docs'));
+    // Only while the key is held: the cursor alone is no reason to click.
+    expect(bar).not.toHaveTextContent('Open link');
+
+    fireEvent.keyDown(note, { key: 'Meta', metaKey: true });
+    // A moment first, so a shortcut such as Cmd+S never flashes it.
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(bar).not.toHaveTextContent('Open link');
+    act(() => { vi.advanceTimersByTime(300); });
+    const hint = within(bar).getByTestId('editor-caret-link-hint');
+    expect(hint).toHaveTextContent('Cmd+ClickOpen link');
+    expect(bar).toHaveTextContent('Palette');
+    // After the editor's keys, and before where it goes.
+    const lastKey = within(bar).getAllByRole('listitem').at(-1)!;
+    expect(lastKey.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hint.nextElementSibling).toHaveTextContent('https://example.com/docs');
+
+    // A shortcut while it is held is not a click.
+    fireEvent.keyDown(note, { key: 's', metaKey: true });
+    expect(bar).not.toHaveTextContent('Open link');
+    fireEvent.keyUp(note, { key: 's', metaKey: true });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(bar).not.toHaveTextContent('Open link');
+
+    // Shift let go with Cmd still held leaves Cmd alone again.
+    fireEvent.keyDown(note, { key: 'Shift', metaKey: true, shiftKey: true });
+    fireEvent.keyUp(note, { key: 'Shift', metaKey: true, shiftKey: false });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(bar).toHaveTextContent('Open link');
+    fireEvent.keyUp(note, { key: 'Meta', metaKey: false });
+
+    fireEvent.keyDown(note, { key: 'Meta', metaKey: true });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(bar).toHaveTextContent('Open link');
+    // A release the page never saw shows on the next pointer move.
+    fireEvent.pointerMove(document, { metaKey: false });
+    expect(bar).not.toHaveTextContent('Open link');
+    expect(within(bar).queryByTestId('editor-link-target')).toBeNull();
+
+    // Ctrl is no such key on macOS.
+    fireEvent.keyDown(note, { key: 'Control', ctrlKey: true });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(bar).not.toHaveTextContent('Open link');
+  });
+
+  it('with the cursor in a link, adds the Ctrl click last in split mode off macOS', () => {
+    vi.useFakeTimers();
+    const { bar } = setup({ platform: 'win32', splitStatusLine: true, sidebarWidth: 280 });
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    act(() => note.focus());
+    act(() => publishEditorLink('cursor', './B.md'));
+    fireEvent.keyDown(note, { key: 'Control', ctrlKey: true });
+    act(() => { vi.advanceTimersByTime(300); });
+    const right = within(bar).getByTestId('key-hint-half-right');
+    expect(within(right).getByTestId('editor-caret-link-hint')).toHaveTextContent('Ctrl+ClickOpen link');
+    expect(within(right).getByTestId('editor-link-target')).toHaveTextContent('./B.md');
+
+    // Focus elsewhere, the editor's cursor is not where the keys go.
+    act(() => screen.getByRole('treeitem').focus());
+    expect(bar).not.toHaveTextContent('Open link');
+  });
+
+  it('with key hints off, names no click for the cursor\'s link', () => {
+    vi.useFakeTimers();
+    const { bar } = setup({ splitStatusLine: true, sidebarWidth: 280, keyHintsVisible: false });
+    const note = screen.getByRole('textbox', { name: 'Note' });
+    act(() => note.focus());
+    act(() => publishEditorLink('cursor', 'https://example.com/docs'));
+    fireEvent.keyDown(note, { key: 'Meta', metaKey: true });
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(bar).not.toHaveTextContent('Open link');
+    expect(within(bar).queryByTestId('editor-link-target')).toBeNull();
+  });
+
+  it('with key hints off, still shows where a hovered link goes, without the hint', () => {
+    const { bar } = setup({ splitStatusLine: true, sidebarWidth: 280, keyHintsVisible: false });
+    act(() => publishEditorLink('pointer', 'https://example.com/docs'));
+    expect(within(bar).getByTestId('editor-link-target')).toHaveTextContent('https://example.com/docs');
+    expect(bar).not.toHaveTextContent('Open link');
   });
 });

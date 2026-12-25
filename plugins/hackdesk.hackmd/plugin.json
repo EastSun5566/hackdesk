@@ -1,0 +1,10 @@
+{
+  "id": "hackdesk.hackmd",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "HackMD",
+  "description": "Keeps notes on HackMD.",
+  "contributes": {
+    "providers": [{ "scheme": "hackmd", "title": "HackMD" }]
+  }
+}

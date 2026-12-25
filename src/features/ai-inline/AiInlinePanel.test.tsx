@@ -9,7 +9,7 @@ import { dictation, toggleDictation, type DictationHost } from '../dictation/ext
 
 import { defaultSettings } from '@/lib/settings';
 
-import { AiInlinePanel } from './AiInlinePanel';
+import { AiInlinePanel, looksCutOff } from './AiInlinePanel';
 import type { AiInlineController } from './useAiInline';
 
 const host: AiInlineHost = {
@@ -53,6 +53,21 @@ afterEach(() => {
 });
 
 describe('AiInlinePanel', () => {
+  it('warns about a correction that is much shorter than the text', () => {
+    const original = 'word '.repeat(300);
+    const { view, renderPanel } = setup(original, { lastRun: { action: 'fix' } });
+    const { session } = getAiInlineState(view.state);
+    view.dispatch({ effects: startAiInlineRun.of({ delivery: 'replace' }) });
+    view.dispatch({ effects: finishAiInlineRun.of({ session, output: original.slice(0, 700) }) });
+    renderPanel();
+    expect(screen.getByRole('alert')).toHaveTextContent('Much shorter than the original');
+
+    expect(looksCutOff('fix', original, original.slice(0, 1_400))).toBe(false);
+    expect(looksCutOff('shorter', original, 'word')).toBe(false);
+    expect(looksCutOff('translate', original, 'word')).toBe(false);
+    expect(looksCutOff('fix', 'a short line', 'a')).toBe(false);
+  });
+
   it('offers to clean up text just dictated first, once', () => {
     let finish: ((text: string | null) => void) | undefined;
     const recorder: DictationHost = {

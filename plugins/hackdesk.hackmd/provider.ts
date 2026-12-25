@@ -1,10 +1,27 @@
-import type { CreateFolderInput, CreateNoteInput, DocumentSummary, FolderOrder, FolderSummary, NoteSummary, RepositoryValue, RestoreTrashResult, UpdateFolderInput, UpdateNoteInput } from '@/lib/electron-api';
-import { HACKMD_NOTE_UNCHECKED_MESSAGE } from '@/lib/note-errors';
-
-import { toNoteIdentity, type NoteIdentity } from '../documents/document-key';
-import { formatResourceUri, parseResourceUri } from '../resource-uri';
-import { orderFolders, placeFolder } from './folder-order';
-import type { BaseNote, FolderMove, LinkedNote, NoteProvider, WorkspaceChange, WrittenNote } from './note-provider';
+import {
+  HACKMD_NOTE_UNCHECKED_MESSAGE,
+  formatResourceUri,
+  orderFolders,
+  parseResourceUri,
+  placeFolder,
+  type BaseNote,
+  type CreateFolderInput,
+  type CreateNoteInput,
+  type DocumentSummary,
+  type FolderMove,
+  type FolderOrder,
+  type FolderSummary,
+  type LinkedNote,
+  type NoteIdentity,
+  type NoteProvider,
+  type NoteSummary,
+  type RepositoryValue,
+  type RestoreTrashResult,
+  type UpdateFolderInput,
+  type UpdateNoteInput,
+  type WorkspaceChange,
+  type WrittenNote,
+} from '@hackdesk/plugin/main/proposed';
 
 /** What HackMD is asked for in the same way by the UI. */
 type AskedAsIs = Required<Pick<NoteProvider,
@@ -36,7 +53,7 @@ const messageOf = (error: unknown) => (error instanceof Error ? ` ${error.messag
 const toUri = ({ id, workspace }: NoteIdentity) => formatResourceUri({ scheme: 'hackmd', noteId: id, teamPath: workspace });
 
 function toWritten(document: DocumentSummary, content: string): WrittenNote {
-  const note = toNoteIdentity(document);
+  const note: NoteIdentity = { provider: 'hackmd', workspace: document.workspace, id: document.id };
   return {
     note,
     uri: toUri(note),

@@ -1,6 +1,6 @@
 import { createRef, StrictMode, type RefObject } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { redo, undo } from '@codemirror/commands';
 
@@ -1168,6 +1168,122 @@ describe('NoteEditor', () => {
 
     expect(onOpenLink).toHaveBeenCalledWith('https://example.com/docs');
     expect(ref.current?.getText()).toBe(markdown);
+  });
+
+  it('opens a table cell link on Ctrl-click of its text, and only then', async () => {
+    const onOpenLink = vi.fn();
+    const markdown = ['Intro', '', '| Name | Link |', '| --- | --- |', '| a | [docs](https://example.com/docs) |'].join('\n');
+
+    render(<NoteEditor value={markdown} onChange={vi.fn()} onOpenLink={onOpenLink} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const link = await waitFor(() => {
+      const target = editor.querySelector<HTMLElement>('.cm-hackmd-table-cell-link');
+      expect(target).not.toBeNull();
+      return target as HTMLElement;
+    });
+
+    fireEvent.click(link);
+    expect(onOpenLink).not.toHaveBeenCalled();
+    fireEvent.click(link, { ctrlKey: true, metaKey: true });
+    expect(onOpenLink).not.toHaveBeenCalled();
+
+    fireEvent.click(link, { ctrlKey: true });
+    expect(onOpenLink).toHaveBeenCalledWith('https://example.com/docs');
+  });
+
+  it('opens a table cell link only for a Ctrl-click, not a Ctrl-drag or a late Ctrl', async () => {
+    const onOpenLink = vi.fn();
+    const markdown = ['Intro', '', '| Name | Link |', '| --- | --- |', '| a | [docs](https://example.com/docs) |'].join('\n');
+
+    render(<NoteEditor value={markdown} onChange={vi.fn()} onOpenLink={onOpenLink} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const link = await waitFor(() => {
+      const target = editor.querySelector<HTMLElement>('.cm-hackmd-table-cell-link');
+      expect(target).not.toBeNull();
+      return target as HTMLElement;
+    });
+
+    fireEvent.pointerDown(link, { ctrlKey: true, clientX: 0, clientY: 0 });
+    fireEvent.click(link, { ctrlKey: true, clientX: 40, clientY: 0, detail: 1 });
+    expect(onOpenLink).not.toHaveBeenCalled();
+
+    // Ctrl pressed only after the button went down is not a Ctrl-click either.
+    fireEvent.pointerDown(link, { clientX: 0, clientY: 0 });
+    fireEvent.click(link, { ctrlKey: true, clientX: 0, clientY: 0 });
+    expect(onOpenLink).not.toHaveBeenCalled();
+
+    fireEvent.pointerDown(link, { ctrlKey: true, clientX: 0, clientY: 0 });
+    fireEvent.click(link, { ctrlKey: true, clientX: 0, clientY: 0 });
+    expect(onOpenLink).toHaveBeenCalledOnce();
+
+    // Ctrl held at the press counts, even if let go before the release.
+    fireEvent.pointerDown(link, { ctrlKey: true, clientX: 0, clientY: 0 });
+    fireEvent.click(link, { clientX: 0, clientY: 0 });
+    expect(onOpenLink).toHaveBeenCalledTimes(2);
+
+    // A right-click's press, which never clicks, does not count against a later keyboard click.
+    fireEvent.pointerDown(link, { button: 2, clientX: 500, clientY: 300 });
+    fireEvent.click(link.querySelector('.cm-hackmd-link-open') as HTMLElement, { detail: 0 });
+    expect(onOpenLink).toHaveBeenCalledTimes(3);
+
+    // A Ctrl press released outside the table does not make a later keyboard click a Ctrl-click.
+    fireEvent.pointerDown(link, { ctrlKey: true, clientX: 0, clientY: 0 });
+    fireEvent.pointerUp(document.body);
+    fireEvent.click(link, { detail: 0 });
+    expect(onOpenLink).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps every press on a table link\'s open button for the button', async () => {
+    const markdown = ['Intro', '', '| Name | Link |', '| --- | --- |', '| a | [docs](https://example.com/docs) |'].join('\n');
+
+    render(<NoteEditor value={markdown} onChange={vi.fn()} onOpenLink={vi.fn()} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const button = await waitFor(() => {
+      const target = editor.querySelector<HTMLElement>('.cm-hackmd-table-cell-link .cm-hackmd-link-open');
+      expect(target).not.toBeNull();
+      return target as HTMLElement;
+    });
+
+    // fireEvent returns false once a handler cancels the event.
+    expect(fireEvent.pointerDown(button, { button: 0 })).toBe(false);
+    expect(fireEvent.pointerDown(button, { button: 1 })).toBe(false);
+    expect(fireEvent.pointerDown(button, { button: 2 })).toBe(false);
+  });
+
+  it('opens a table cell link with Cmd-click on macOS, where Ctrl-click is a right-click', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    onTestFinished(() => platform.mockRestore());
+    const onOpenLink = vi.fn();
+    const markdown = ['Intro', '', '| Name | Link |', '| --- | --- |', '| a | [docs](https://example.com/docs) |'].join('\n');
+
+    render(<NoteEditor value={markdown} onChange={vi.fn()} onOpenLink={onOpenLink} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const link = await waitFor(() => {
+      const target = editor.querySelector<HTMLElement>('.cm-hackmd-table-cell-link');
+      expect(target).not.toBeNull();
+      return target as HTMLElement;
+    });
+
+    fireEvent.click(link, { ctrlKey: true });
+    expect(onOpenLink).not.toHaveBeenCalled();
+    fireEvent.click(link, { metaKey: true });
+    expect(onOpenLink).toHaveBeenCalledWith('https://example.com/docs');
+  });
+
+  it('opens a relative note link in a table cell, as in a paragraph', async () => {
+    const onOpenLink = vi.fn();
+    const markdown = ['Intro', '', '| Name | Link |', '| --- | --- |', '| a | [Plan](./plan.md) |'].join('\n');
+
+    render(<NoteEditor value={markdown} onChange={vi.fn()} onOpenLink={onOpenLink} />);
+    const editor = await screen.findByTestId('hackmd-markdown-editor');
+    const link = await waitFor(() => {
+      const target = editor.querySelector<HTMLElement>('.cm-hackmd-table-cell-link');
+      expect(target).not.toBeNull();
+      return target as HTMLElement;
+    });
+
+    fireEvent.click(link, { ctrlKey: true });
+    expect(onOpenLink).toHaveBeenCalledWith('./plan.md');
   });
 
   it('commits table cell composition only after IME composition ends', async () => {

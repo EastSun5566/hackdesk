@@ -8,7 +8,7 @@ import { createReplica } from '@/core/documents/replica';
 import type { EditorHost } from '@/core/editor-host';
 import { registerEditor, type Editor } from '@/core/editors';
 import { getDesktopAPI } from '@/lib/desktop-api';
-import { clearEditorStatus, publishEditorStatus } from '@/lib/editor-status-store';
+import { clearEditorStatus, publishEditorLink, publishEditorStatus } from '@/lib/editor-status-store';
 import { resolveWorkbenchShortcut } from '@/lib/electron-actions';
 import { toCodeMirrorKeys } from '@/lib/keyboard-shortcuts';
 import { resolvePreviewImageSource, type LocalImageContext } from '@/lib/local-image';
@@ -152,6 +152,7 @@ export const NoteEditor = forwardRef<Editor | null, NoteEditorProps>(function No
           connect,
           register,
           reportStatus,
+          reportLink: publishEditorLink,
           attachImage,
           openLink: onOpenLink,
           setMenuShortcutsIgnored: getDesktopAPI()?.platform === 'darwin' ? undefined : setMenuShortcutsIgnored,

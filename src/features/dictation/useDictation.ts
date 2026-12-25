@@ -70,8 +70,13 @@ export function useDictation(): Dictation | null {
     let microphone: MicrophoneCapture | null = null;
     // Why the window could not record; the recorder only knows that it was cancelled.
     let microphoneError: unknown = null;
+    // What the microphone still holds goes ahead of the request to stop.
+    const stop = () => void Promise.resolve(microphone?.stop()).then(() => recorder.stop(requestId)).catch(() => undefined);
     const capture = () => {
-      microphone = captureMicrophone(samples => void recorder.sendAudio(requestId, samples).catch(() => undefined));
+      microphone = captureMicrophone(samples => void recorder.sendAudio(requestId, samples).catch(() => undefined), () => {
+        toast.error('The microphone was disconnected, so dictation stopped.');
+        stop();
+      });
       microphone.started.catch((error: unknown) => {
         microphoneError = error;
         void recorder.cancel(requestId).catch(() => undefined);
@@ -92,8 +97,7 @@ export function useDictation(): Dictation | null {
       if (activeRef.current === requestId) activeRef.current = null;
     });
     return {
-      // What the microphone still holds goes ahead of the request to stop.
-      stop: () => void Promise.resolve(microphone?.stop()).then(() => recorder.stop(requestId)).catch(() => undefined),
+      stop,
       cancel: () => void recorder.cancel(requestId).catch(() => undefined),
     };
   }, [api, settings]);

@@ -62,6 +62,17 @@ describe('dictation', () => {
     view.destroy();
   });
 
+  it('keeps what it heard when the recording fails', () => {
+    const { view, host, send, callbacks } = setup('Notes:');
+    toggleDictation(view, host);
+    send({ type: 'ready' });
+    send({ type: 'final', text: 'Hello world.' });
+    callbacks().onError('The engine stopped.');
+    expect(view.state.doc.toString()).toBe('Notes: Hello world.');
+    expect(getDictationState(view.state).phase).toBe('idle');
+    view.destroy();
+  });
+
   it('Enter finishes, Escape cancels and leaves nothing behind', () => {
     const first = setup('A');
     toggleDictation(first.view, first.host);
@@ -157,6 +168,7 @@ describe('joinDictation', () => {
     expect(joinDictation(' ', 'Hello', 'x')).toEqual({ insert: 'Hello ', start: 0, length: 5 });
     expect(joinDictation('。', '你好', '')).toMatchObject({ insert: '你好' });
     expect(joinDictation('a', '你好', 'b')).toMatchObject({ insert: '你好' });
+    expect(joinDictation('요', '반갑습니다', '')).toMatchObject({ insert: ' 반갑습니다' });
     expect(joinDictation('(', 'Hello', ')')).toMatchObject({ insert: 'Hello' });
     expect(joinDictation('word', '.', '')).toMatchObject({ insert: '.' });
     expect(joinDictation('', '   ', '')).toMatchObject({ insert: '' });

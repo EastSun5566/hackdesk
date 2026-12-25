@@ -82,7 +82,7 @@ In a Local Vault, link by relative path: `[Plan](./plan.md)`. In HackMD, use the
 
 Type `[text](` to pick a note, or `{%hackmd ` to pick an embed. When pasting a URL, choose **URL**, **Reference**, or **Preview**. Standalone embeds and previews appear as cards with an **Open** button.
 
-Known notes open in tabs; other links open in your browser. Resolving an unknown HackMD note makes an API request. **Note Details → Backlinks** lists backlinks across the Local Vault or the HackMD notes you have opened.
+To open a link while writing, hold **Cmd** (macOS) or **Ctrl** (Windows and Linux) and click it. The status line shows where the link under the pointer goes. Known notes open in tabs; other links open in your browser. Resolving an unknown HackMD note makes an API request. **Note Details → Backlinks** lists backlinks across the Local Vault or the HackMD notes you have opened.
 
 For local images, use a path relative to the note, such as `![Diagram](./images/diagram.png)`. Paths must stay inside the vault. New drafts need to be saved before relative images can resolve.
 
@@ -144,9 +144,13 @@ Arrow keys or Space advance, and **O** opens the overview. Press **F** for full 
 
 Install and sign in to the Codex or Claude CLI, then enable the provider in **Settings → AI**. AI is off by default.
 
+HackDesk also works with OpenCode, Gemini CLI and GitHub Copilot CLI through the [Agent Client Protocol](https://agentclientprotocol.com). They appear in **Settings → AI** once they are installed. HackDesk starts each one with its tools turned off, including tools from MCP servers you set up there. This needs Copilot CLI 1.0.123 or later, and does not work with Gemini CLI on a computer that has system-wide policies.
+
+On a Mac with Apple silicon and macOS 26 or later, you can enable **Apple Intelligence** instead: it uses the model built into macOS, needs no account, and keeps the text on your Mac. Turn on Apple Intelligence in System Settings first. The model is small, so it suits short selections. HackDesk sends it only the selected text, instructions and note title, and asks you to select less when the text does not fit. **Ask Your Notes** needs one of the other providers.
+
 Select text and press **Cmd+K** / **Ctrl+K**. Choose an action, review the result, then **Replace**, **Insert**, or **Discard**. Use **Compare changes** for a full-note comparison. For the whole note, choose **Ask AI...** from the Command Palette.
 
-Save custom prompts in **Settings → AI**. Requests use your CLI account and send note text and context to the provider. Read the [privacy and network details](./code-signing-policy.md#privacy-and-network-behavior).
+Save custom prompts in **Settings → AI**. Except with Apple Intelligence, requests use your CLI account and send note text and context to the provider. Read the [privacy and network details](./code-signing-policy.md#privacy-and-network-behavior).
 
 ### Ask your notes
 

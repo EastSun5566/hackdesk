@@ -6,7 +6,7 @@ import type { FromPluginHost, FromPluginThread, ToPluginHost } from '../shared/p
 const PING_EVERY_MS = 10_000;
 const MAX_MISSED_PINGS = 3;
 
-type Thread = { worker: Worker; missedPings: number; /** Why it is being ended. */ reason: string | null };
+type Thread = { worker: Worker; /** Whether its code runs yet. */ isRunning: boolean; missedPings: number; /** Why it is being ended. */ reason: string | null };
 
 /** Runs plugins, each in a thread with `code`, so that one can't stop another. */
 export function createPluginThreads({ code, send, pingEveryMs = PING_EVERY_MS }: {
@@ -19,8 +19,9 @@ export function createPluginThreads({ code, send, pingEveryMs = PING_EVERY_MS }:
   function start(key: number, workerData: Extract<ToPluginHost, { start: unknown }>['start']) {
     const { path } = workerData;
     const worker = new Worker(code, { eval: true, name: workerData.id, workerData, env: path === null ? process.env : { ...process.env, PATH: path } });
-    const thread: Thread = { worker, missedPings: 0, reason: `${workerData.id} ended itself.` };
+    const thread: Thread = { worker, isRunning: false, missedPings: 0, reason: `${workerData.id} ended itself.` };
     threads.set(key, thread);
+    worker.on('online', () => { thread.isRunning = true; });
     worker.on('message', (message: FromPluginThread) => {
       if (message.type === 'pong') thread.missedPings = 0;
       else send({ key, message });
@@ -40,6 +41,8 @@ export function createPluginThreads({ code, send, pingEveryMs = PING_EVERY_MS }:
   // It counts answers, not time, so that a computer that was asleep ends nothing.
   setInterval(() => {
     for (const thread of threads.values()) {
+      // On a busy computer, starting takes a while.
+      if (!thread.isRunning) continue;
       if (thread.missedPings === MAX_MISSED_PINGS) {
         end(thread, 'It stopped answering.');
         continue;

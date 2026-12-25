@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createHackmd } from '../hackmd/hackmd';
-import { noteRef } from '../hackmd/hackmd.test-utils';
+import { noteRef, startHackmd } from '../hackmd/hackmd.test-utils';
 import { createHackmdOfflineCache } from './hackmd-offline-cache';
 import { openNoteStore } from './note-store';
 
@@ -25,7 +24,7 @@ const note = (id: string, content: string) => ({ id, title: `Title ${id}`, conte
 
 /** A fresh hackmd over the same store, as after restarting the app. */
 function restart(store: ReturnType<typeof openNoteStore>, fetcher: typeof fetch) {
-  const hackmd = createHackmd({ baseUrl: 'https://api.test/v1', fetcher, readToken: async () => 'token', readAttempts: 1, timeoutMs: 1000 });
+  const hackmd = startHackmd({ baseUrl: 'https://api.test/v1', fetcher, readToken: async () => 'token', readAttempts: 1, timeoutMs: 1000 });
   const cache = createHackmdOfflineCache(store);
   hackmd.setDurableFallback(cache);
   return { hackmd, cache };

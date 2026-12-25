@@ -201,7 +201,7 @@ vi.mock('./global-shortcuts', () => ({
 
 import { isDictating } from './dictation/dictating-windows';
 import { registerIpcHandlers } from './ipc-handlers';
-import type { HackmdNotes } from '../../../src/core/providers/hackmd-provider';
+import { createHackmdProvider, type HackmdNotes } from '../../../plugins/hackdesk.hackmd/provider';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import type { BuiltInPlugins } from './plugins/built-in-plugins';
 import type { UserPluginsService } from './plugins/user-plugins';
@@ -265,10 +265,12 @@ const vault = {
   revealFolder: vi.fn<WorkspaceProvider['revealFolder']>(async () => undefined),
 };
 const onDidChange = vi.fn<BuiltInPlugins['onDidChange']>();
+const onDidChangeNotes = vi.fn<BuiltInPlugins['onDidChangeNotes']>();
+const notes = new Map([['hackmd', createHackmdProvider(hackmdMock.notes, (change) => onDidChangeNotes.mock.lastCall![0]('hackmd', change))]]);
 
 const register = (options: Partial<Parameters<typeof registerIpcHandlers>[1]> = {}) => registerIpcHandlers(windowManager, {
   hackmd: hackmdMock,
-  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, onDidChange },
+  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes },
   ...options,
 });
 
@@ -296,7 +298,7 @@ describe('registerIpcHandlers', () => {
     const other = Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() });
     const requestId = '6c4a1a39-5d9b-4c4f-9a43-5f1c2b0d9e11';
     const input = { requestId, providerId: 'claude', action: 'summarize', text: 'Note' };
-    expect(() => run({ sender }, { ...input, providerId: 'gemini' })).toThrow(/Invalid/);
+    expect(() => run({ sender }, { ...input, providerId: 'unknown' })).toThrow(/Invalid/);
     expect(() => run({ sender }, { ...input, command: '/bin/sh' })).toThrow(/Invalid/);
     let signal!: AbortSignal;
     aiServiceMock.runTurn.mockImplementationOnce((_input, input: AbortSignal, onDelta: (text: string) => void) => {

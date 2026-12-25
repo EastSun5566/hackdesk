@@ -14,6 +14,9 @@ const CODE = `
     if (commandId === 'throw') throw new Error('No disk');
   });`;
 
+/** Longer than a wait in a test, so that a failed one shows what came instead. */
+const SHOWS_WHAT_CAME_MS = 15_000;
+
 it('ends a thread that stops answering or fails, says why, and leaves the others alone', async () => {
   const sent: FromPluginHost[] = [];
   const threads = createPluginThreads({ code: CODE, send: (message) => sent.push(message), pingEveryMs: 100 });
@@ -34,7 +37,23 @@ it('ends a thread that stops answering or fails, says why, and leaves the others
   expect(sent.filter((message) => 'message' in message && message.message.type === 'pong')).toEqual([]);
   threads.receive({ key: 5, end: true });
   await vi.waitFor(() => expect(endOf(5)).toEqual([null]));
-});
+}, SHOWS_WHAT_CAME_MS);
+
+it('waits for a thread that is slow to start', async () => {
+  const sent: FromPluginHost[] = [];
+  vi.useFakeTimers({ toFake: ['setInterval'] });
+  try {
+    const threads = createPluginThreads({ code: CODE, send: (message) => sent.push(message), pingEveryMs: 100 });
+    threads.receive({ key: 1, start: { id: 'acme.p1', path: null } } as unknown as ToPluginHost);
+    // Many pings are due before the thread can say that it runs.
+    vi.advanceTimersByTime(1_000);
+    threads.receive({ key: 1, message: { type: 'command', request: 1, commandId: 'say', args: null } });
+    await vi.waitFor(() => expect(sent).toEqual([{ key: 1, message: { type: 'log', level: 'log', text: 'acme.p1' } }]), 10_000);
+    threads.receive({ key: 1, end: true });
+  } finally {
+    vi.useRealTimers();
+  }
+}, SHOWS_WHAT_CAME_MS);
 
 it('gives a thread its own PATH and the rest of the environment', async () => {
   const sent: FromPluginHost[] = [];
@@ -49,4 +68,4 @@ it('gives a thread its own PATH and the rest of the environment', async () => {
   } finally {
     vi.unstubAllEnvs();
   }
-});
+}, SHOWS_WHAT_CAME_MS);

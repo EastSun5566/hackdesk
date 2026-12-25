@@ -1,10 +1,11 @@
-import { mkdtemp, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import { defaultSettings, type AppSettings } from '../../../../src/lib/settings';
 import { createAiService } from './ai-service';
+import { createFakeAppleHelper } from './fake-apple-helper';
 import { createFakeCli } from './fake-cli-fixtures';
 import type { AiProviderAdapter } from './provider-types';
 
@@ -23,6 +24,8 @@ function adapter(): AiProviderAdapter {
   };
 }
 
+const noApple = () => ({ path: null, message: 'Needs a Mac.' });
+
 async function setup(settings: AppSettings, env: NodeJS.ProcessEnv = {}) {
   const fake = await createFakeCli('claude');
   const claude = adapter();
@@ -32,6 +35,7 @@ async function setup(settings: AppSettings, env: NodeJS.ProcessEnv = {}) {
     appVersion: '1.0.0',
     rootPath,
     readSettings: async () => settings,
+    locateApple: noApple,
     adapters: { claude, codex },
     locator: { env: { PATH: dirname(fake.executable), ...env }, platform: process.platform, home: '/nonexistent', loginShellPath: async () => null },
   });
@@ -99,6 +103,73 @@ describe('AI service', () => {
     expect(launched.ANTHROPIC_API_KEY).toBeUndefined();
     expect(launched.ANTHROPIC_AUTH_TOKEN).toBeUndefined();
     expect(launched.KEEP).toBe('1');
+  });
+
+  it('finds an ACP agent, checks it once it is on, and answers with it', async () => {
+    const fake = await createFakeCli('opencode');
+    const settings: AppSettings = structuredClone(defaultSettings);
+    const service = createAiService({
+      appVersion: '1.0.0',
+      rootPath: await mkdtemp(join(tmpdir(), 'hackdesk-ai-root-')),
+      readSettings: async () => settings,
+      locateApple: noApple,
+      locator: { env: { ...process.env, PATH: dirname(fake.executable) }, platform: process.platform, home: '/nonexistent', loginShellPath: async () => null },
+    });
+    const off = await service.refresh('opencode');
+    expect(off).toMatchObject({ phase: 'idle', enabled: false });
+    expect(off.command).toContain('opencode');
+
+    settings.ai.providers.opencode.enabled = true;
+    expect(await service.refresh('opencode')).toMatchObject({ phase: 'ready', version: '2.6.7' });
+    const text = await service.runTurn({ requestId: 'r', providerId: 'opencode', action: 'fix', text: 'Helo' }, new AbortController().signal, () => undefined);
+    expect(text).toBe('Hello');
+  });
+
+  it.skipIf(process.platform === 'win32')('uses the bundled helper for Apple Intelligence and sends it no surrounding text', async () => {
+    const fake = await createFakeAppleHelper();
+    const settings: AppSettings = structuredClone(defaultSettings);
+    let located: ReturnType<typeof noApple> | { path: string } = noApple();
+    const service = createAiService({
+      appVersion: '1.0.0',
+      rootPath: await mkdtemp(join(tmpdir(), 'hackdesk-ai-root-')),
+      readSettings: async () => settings,
+      locateApple: () => located,
+    });
+    expect(await service.refresh('apple')).toMatchObject({ phase: 'not-installed', command: null, message: 'Needs a Mac.' });
+    located = { path: fake.executable };
+    expect(await service.refresh('apple')).toMatchObject({ phase: 'idle', command: fake.executable });
+
+    settings.ai.providers.apple.enabled = true;
+    expect(await service.refresh('apple')).toMatchObject({ phase: 'ready' });
+    const text = await service.runTurn({
+      requestId: 'r', providerId: 'apple', action: 'fix', text: 'Helo', context: { before: 'Earlier text', after: 'Later text' },
+    }, new AbortController().signal, () => undefined);
+    expect(text).toBe('Hello');
+    const { prompt } = JSON.parse(await readFile(fake.requestFile, 'utf8'));
+    expect(prompt).toContain('<selection>\nHelo\n</selection>');
+    expect(prompt).not.toMatch(/Earlier text|Later text/);
+  });
+
+  it('reports an answer without any text as an error', async () => {
+    const { service, claude } = await setup(settingsWith({ enabled: true }));
+    vi.mocked(claude.stream).mockImplementationOnce(async (_launch, turn) => turn.onDelta(' \n'));
+    await expect(service.runTurn({ requestId: 'r', providerId: 'claude', action: 'fix', text: 'x' }, new AbortController().signal, () => undefined))
+      .rejects.toThrow('Claude returned no answer');
+  });
+
+  it('names a Windows launcher it found but cannot run', async () => {
+    const service = createAiService({
+      appVersion: '1.0.0',
+      rootPath: '/unused',
+      readSettings: async () => defaultSettings,
+      locateApple: noApple,
+      locator: {
+        env: { Path: 'C:\\bin' }, platform: 'win32', home: 'C:\\Users\\me', loginShellPath: async () => null,
+        files: { isExecutable: async path => path === 'C:\\bin\\gemini.cmd', readText: async () => 'powershell -File gemini.ps1' },
+      },
+    });
+    expect(await service.refresh('gemini')).toMatchObject({ phase: 'failed', command: 'C:\\bin\\gemini.cmd', message: expect.stringContaining('Set the command path') });
+    expect(await service.refresh('copilot')).toMatchObject({ phase: 'not-installed', command: null });
   });
 
   it('stops a provider process when the provider is switched off', async () => {

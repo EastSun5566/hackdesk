@@ -61,6 +61,17 @@ describe('createEngineDictationService', () => {
     expect(await setup({ problem: 'no library' }).service.status()).toMatchObject({ available: false, message: 'Speech recognition cannot run on this computer.' });
   });
 
+  it('ends an engine that does not answer, and tries another the next time', async () => {
+    const { service, engines } = setup({ problem: 'hangs' });
+    const status = service.status();
+    engines[0]!.removeAllListeners('message');
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await status).toMatchObject({ available: false });
+    expect(engines[0]!.kill).toHaveBeenCalledOnce();
+    void service.status();
+    expect(engines).toHaveLength(2);
+  });
+
   it('records, passes the audio on and resolves with the transcript', async () => {
     const { service, engines, start } = setup();
     const { events, transcript } = await start('a', undefined, 'zh-Hant-TW');
