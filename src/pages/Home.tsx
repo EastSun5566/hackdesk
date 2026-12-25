@@ -29,6 +29,7 @@ import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { DocumentSummary, ElectronSafeSettings, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { getNoteCurrentFolderId } from '@/lib/hackmd-note-dnd';
+import { recentNoteMatches } from '@/lib/electron-recent-notes';
 import type { FolderSearchResult } from '@/lib/folder-search';
 import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getLocalVaults, getLocalWorkspaces } from '@/lib/settings';
 
@@ -778,12 +779,25 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const {
     documentContent,
     documentTitle,
+    getTabIdentity,
     getTabSyncState,
     getTabTitle,
+    getTabUnavailable,
     isTabDirty,
     noteDirty,
     selectedDocument,
   } = workbenchDocuments;
+
+  // A note that HackMD (or a plugin) says is gone isn't offered again. The Local Vault's own list tells for its notes.
+  useEffect(() => {
+    for (const tab of Object.values(openTabs)) {
+      const unavailable = getTabUnavailable(tab);
+      if (unavailable?.kind !== 'missing' || unavailable.hasDraft) continue;
+      const identity = getTabIdentity(tab);
+      if (identity.provider === 'vault' || !recentNotes.some((recent) => recentNoteMatches(identity, recent))) continue;
+      removeRecentNoteEntry(identity);
+    }
+  }, [openTabs, getTabIdentity, getTabUnavailable, recentNotes, removeRecentNoteEntry]);
 
   const refreshWorkspace = useElectronHomeRefresh({
     localVaultQuery: localVault.listsQuery,

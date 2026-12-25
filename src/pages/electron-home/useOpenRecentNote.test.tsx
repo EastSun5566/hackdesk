@@ -78,7 +78,7 @@ function createOptions(overrides: Partial<OpenRecentNoteOptions> = {}): OpenRece
     isWorkspaceLoading: false,
     clearPendingRecentNote: vi.fn(),
     queuePendingRecentNote: vi.fn(),
-    removeRecentNoteEntry: vi.fn(),
+    openUnlistedNote: vi.fn(),
     revealNoteEntry: vi.fn(async () => true),
     scope: { type: 'personal', label: 'My Workspace' },
     setWorkspaceScope: vi.fn(),
@@ -97,7 +97,7 @@ describe('useOpenRecentNote', () => {
     }
     expect(options.revealNoteEntry).not.toHaveBeenCalled();
     expect(options.queuePendingRecentNote).not.toHaveBeenCalled();
-    expect(options.removeRecentNoteEntry).not.toHaveBeenCalled();
+    expect(options.openUnlistedNote).not.toHaveBeenCalled();
     expect(options.setWorkspaceScope).not.toHaveBeenCalled();
   });
   it('reveals a recent note that is already loaded', () => {
@@ -108,17 +108,16 @@ describe('useOpenRecentNote', () => {
 
     expect(options.clearPendingRecentNote).toHaveBeenCalledOnce();
     expect(options.revealNoteEntry).toHaveBeenCalledWith(options.tree.allNotes[0], undefined);
-    expect(options.removeRecentNoteEntry).not.toHaveBeenCalled();
+    expect(options.openUnlistedNote).not.toHaveBeenCalled();
   });
 
-  it('removes a missing recent note from the loaded current scope', () => {
+  it('opens a note that the workspace on screen doesn\'t list', () => {
     const options = createOptions();
     const { result } = renderHook(() => useOpenRecentNote(options));
 
     result.current(recent({ noteId: 'missing', title: 'Missing note' }));
 
-    expect(options.removeRecentNoteEntry).toHaveBeenCalledWith({ provider: 'hackmd', workspace: null, id: 'missing' });
-    expect(toast.info).toHaveBeenCalledWith('“Missing note” is no longer available in this workspace.');
+    expect(options.openUnlistedNote).toHaveBeenCalledExactlyOnceWith(recent({ noteId: 'missing', title: 'Missing note' }));
     expect(options.setWorkspaceScope).not.toHaveBeenCalled();
   });
 

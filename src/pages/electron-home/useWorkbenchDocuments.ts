@@ -415,6 +415,7 @@ export function useWorkbenchDocuments({
     getTabDiskChanged,
     getTabSyncState,
     getTabTitle,
+    getTabUnavailable,
     handleDocumentContentChange,
     handleDocumentTitleChange,
     isTabDirty,

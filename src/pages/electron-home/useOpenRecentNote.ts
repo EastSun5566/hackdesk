@@ -1,9 +1,8 @@
 import { useCallback } from 'react';
 import { toast } from '@/components/ui/toast';
 
-import type { NoteIdentity } from '@/core/documents/document-key';
 import { getProviderName } from '@/core/providers/features';
-import { getRecentNoteIdentity, recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
+import { recentNoteMatches, type ElectronRecentNote } from '@/lib/electron-recent-notes';
 import type { TeamSummary } from '@/lib/electron-api';
 import type { FolderTree, FolderTreeNote } from '@/lib/hackmd-folders';
 
@@ -19,7 +18,8 @@ export type OpenRecentNoteOptions = {
   isWorkspaceLoading: boolean;
   clearPendingRecentNote: () => void;
   queuePendingRecentNote: (note: ElectronRecentNote) => void;
-  removeRecentNoteEntry: (note: NoteIdentity) => void;
+  /** Called for a note that the workspace on screen doesn't list. */
+  openUnlistedNote: (note: ElectronRecentNote) => void;
   revealNoteEntry: (entry: FolderTreeNote, options?: RevealNoteOptions) => Promise<boolean>;
   scope: WorkspaceScope;
   setWorkspaceScope: (scope: WorkspaceScope) => void;
@@ -35,7 +35,7 @@ export function useOpenRecentNote({
   isWorkspaceLoading,
   clearPendingRecentNote,
   queuePendingRecentNote,
-  removeRecentNoteEntry,
+  openUnlistedNote,
   revealNoteEntry,
   scope,
   setWorkspaceScope,
@@ -55,8 +55,7 @@ export function useOpenRecentNote({
     }
 
     if (recentNoteTargetsScope(entry, scope) && !isWorkspaceLoading && !isWorkspaceFetching) {
-      removeRecentNoteEntry(getRecentNoteIdentity(entry));
-      toast.info(`“${entry.title || 'Untitled'}” is no longer available in this workspace.`);
+      openUnlistedNote(entry);
       return;
     }
 
@@ -100,8 +99,8 @@ export function useOpenRecentNote({
     focusNavigator,
     isWorkspaceFetching,
     isWorkspaceLoading,
+    openUnlistedNote,
     queuePendingRecentNote,
-    removeRecentNoteEntry,
     revealNoteEntry,
     scope,
     setWorkspaceScope,

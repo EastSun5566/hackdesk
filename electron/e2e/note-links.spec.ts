@@ -125,6 +125,12 @@ test('HackMD embeds show as cards, links open in the app, and pasted URLs offer 
     await expect(editor(page)).toContainText('Gamma body text.');
     expect(await lookups(app)).toEqual(['https://hackmd.io/@fixture/gamma']);
 
+    // No workspace lists Gamma, and Quick Open still opens it again.
+    await openAlpha();
+    await page.keyboard.press('ControlOrMeta+p');
+    await page.getByRole('dialog', { name: 'Quick Open' }).getByRole('option', { name: /^Gamma/ }).click();
+    await expect(editor(page)).toContainText('Gamma body text.');
+
     await openAlpha();
     await links.nth(1).click();
     await expect.poll(() => externalOpens(app)).toEqual(['https://example.com/page']);

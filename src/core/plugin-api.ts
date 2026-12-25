@@ -39,7 +39,7 @@ export type PluginNote = {
 export type WorkspaceNote = PluginNote & {
   /** The id of its folder in `hd.folders.list`, or null when that list doesn't have it. */
   folder: string | null;
-  /** What it opens as. */
+  /** What it opens as. Read it when you draw: opening the note can change it, and `onDidChange` doesn't tell. */
   type: 'note' | 'slide' | 'book';
   tags: string[];
   /** When it last changed, in milliseconds since 1970; null when nothing says so. */
@@ -244,8 +244,8 @@ export type PluginApi = {
      */
     search: (query: string) => Promise<(WorkspaceNote & { snippet: string })[]>;
     /**
-     * Shows a note in a tab. With `reveal`, also in the sidebar, which then goes to the note's workspace. Fails when
-     * there is none at `uri`.
+     * Shows a note in a tab. With `reveal`, also in the sidebar, which then goes to the note's workspace, unless no
+     * workspace lists it, as for someone else's note. Fails when there is none at `uri`.
      */
     show: (uri: string, options?: { reveal?: boolean }) => Promise<void>;
   };
