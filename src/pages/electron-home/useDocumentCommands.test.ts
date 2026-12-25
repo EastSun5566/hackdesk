@@ -16,8 +16,11 @@ function setup() {
   const writeClipboardText = vi.fn(async () => undefined);
   const api = {
     app: { writeClipboardText },
-    hackmd: { getNote: vi.fn(async () => ({ source: 'remote', data: { title: 'Other', content: 'remote body' } })) },
-    providers: { call: vi.fn(async () => ({ title: 'Local', content: 'local body' })) },
+    providers: {
+      call: vi.fn(async (scheme: string) => (
+        scheme === 'vault' ? { title: 'Local', content: 'local body' } : { source: 'remote', data: { title: 'Other', content: 'remote body' } }
+      )),
+    },
   } as unknown as HackDeskElectronAPI;
   const options = {
     api,

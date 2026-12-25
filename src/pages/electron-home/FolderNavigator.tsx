@@ -30,7 +30,7 @@ import {
 import type { ProviderFeature } from '@/core/providers/features';
 import { Button } from '@/components/ui/button';
 import { getHackDeskAPI, type NoteSummary } from '@/lib/electron-api';
-import { runHackmdRequest } from '@/lib/hackmd-requests';
+import { callCancellable } from '@/lib/cancellable-requests';
 import { removeFromHistory, useHistoryDismissals, withoutDismissedHistory } from '@/lib/history-dismissals';
 import type { WorkspaceLists } from '@/core/providers/note-provider';
 import type { LocalVaultSkippedFile } from '@/lib/local-vault';
@@ -494,7 +494,7 @@ function ExpandedNavigator({
     queryFn: ({ signal }) => {
       const api = getHackDeskAPI();
       if (!api) throw new Error('The HackDesk desktop app is unavailable.');
-      return runHackmdRequest(api.hackmd, signal, api.hackmd.listHistory, [40]);
+      return callCancellable(api, signal, 'hackmd', 'listHistory', 40);
     },
     enabled: history.open,
   });

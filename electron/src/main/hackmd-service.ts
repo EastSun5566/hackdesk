@@ -1166,14 +1166,6 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
       );
     },
 
-    /** Restores a personal note from the HackMD trash. */
-    restoreNote(noteId: string) {
-      return writing(
-        (key) => isNoteDependentKey(key, null, noteId),
-        () => requestHackmd<void>(`/trash/${encodePathSegment(noteId)}/restore`, { method: 'PUT' }, serviceOptions),
-      );
-    },
-
     /** Lists personal or team trash. Not cached: the trash only makes sense online. */
     async listTrash(teamPath?: string | null, signal?: AbortSignal): Promise<TrashedNoteSummary[]> {
       const path = teamPath
@@ -1421,7 +1413,6 @@ export const getTeamFolderOrder = defaultHackmdService.getTeamFolderOrder;
 export const getNote = defaultHackmdService.getNote;
 export const getNoteIfChanged = defaultHackmdService.getNoteIfChanged;
 export const resolveNote = defaultHackmdService.resolveNote;
-export const restoreNote = defaultHackmdService.restoreNote;
 export const listTrash = defaultHackmdService.listTrash;
 export const restoreNotes = defaultHackmdService.restoreNotes;
 export const listNoteComments = defaultHackmdService.listNoteComments;

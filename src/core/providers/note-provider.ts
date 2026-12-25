@@ -1,4 +1,27 @@
-import type { CreateFolderInput, DocumentSummary, FolderSummary, NoteSummary, RepositoryValue, UpdateFolderInput, UploadNoteImageInput, UploadNoteImageResult } from '@/lib/electron-api';
+import type {
+  CreateFolderInput,
+  CreateNoteVersionInput,
+  CreateNoteVersionResult,
+  DocumentSummary,
+  FolderSummary,
+  NoteCommentPage,
+  NoteCommentResolutionResult,
+  NoteCommentsQuery,
+  NoteSummary,
+  NoteVersionDetail,
+  NoteVersionPage,
+  NoteVersionRef,
+  NoteVersionsQuery,
+  NoteVersionSummary,
+  RepositoryValue,
+  RestoreTrashResult,
+  TrashedNoteSummary,
+  UpdateFolderInput,
+  UpdateNoteInput,
+  UpdateNoteVersionInput,
+  UploadNoteImageInput,
+  UploadNoteImageResult,
+} from '@/lib/electron-api';
 import type { LocalVaultSkippedFile } from '@/lib/local-vault';
 
 import type { NoteIdentity } from '../documents/document-key';
@@ -23,12 +46,12 @@ export type NoteProvider = {
    * text already is not in the way, as an earlier save may have been written although its answer never came.
    */
   write: (note: NoteIdentity, input: { title: string; content: string; base: BaseNote }) => Promise<WrittenNote | { changed: DocumentSummary }>;
-  create: (place: NewNotePlace, input: { title: string; content: string }) => Promise<WrittenNote>;
+  create: (place: NewNotePlace, input: NewNote) => Promise<WrittenNote>;
   /** Takes a note to another folder of its workspace, or out of every folder. */
   moveNote: (note: NoteIdentity, folder: string | null) => Promise<SavedNote>;
   deleteNote: (note: NoteIdentity) => Promise<void>;
   /** Keeps an image for a note, and gives the link to it as the note's text has it. */
-  addImage?: (note: NoteIdentity, image: UploadNoteImageInput) => Promise<UploadNoteImageResult>;
+  addImage?: (note: NoteIdentity, image: UploadNoteImageInput, signal?: AbortSignal) => Promise<UploadNoteImageResult>;
   createFolder: (workspace: string | null, input: NewFolder) => Promise<{ id: string }>;
   /** Gives the folder's id, which a provider can make from its name. */
   updateFolder: (workspace: string | null, folder: string, details: FolderDetails) => Promise<{ id: string }>;
@@ -38,7 +61,43 @@ export type NoteProvider = {
   revealNote?: (note: NoteIdentity) => Promise<void>;
   /** Shows a folder there, or the workspace itself for null. */
   revealFolder?: (workspace: string, folder: string | null) => Promise<void>;
+
+  // For a provider with `noteSettings` or `sharing`.
+  /** A note with its details. When it can't be read, the last one that was comes with why. */
+  readDocument?: (note: NoteIdentity, signal?: AbortSignal) => Promise<RepositoryValue<DocumentSummary>>;
+  /** Changes only what `details` has. */
+  updateDetails?: (note: NoteIdentity, details: NoteDetailsUpdate) => Promise<DocumentSummary>;
+
+  // `webLinks`
+  /** The note a link names, which can be in any workspace. */
+  resolveLink?: (link: string, signal?: AbortSignal) => Promise<LinkedNote>;
+
+  // `history`
+  listHistory?: (limit: number, signal?: AbortSignal) => Promise<RepositoryValue<NoteSummary[]>>;
+
+  // `trash`
+  listTrash?: (workspace: string | null, signal?: AbortSignal) => Promise<TrashedNoteSummary[]>;
+  /** Some can fail while the others come back. */
+  restoreNotes?: (workspace: string | null, ids: string[]) => Promise<RestoreTrashResult>;
+
+  // `versions`
+  listVersions?: (note: NoteIdentity, query: NoteVersionsQuery, signal?: AbortSignal) => Promise<NoteVersionPage>;
+  getVersion?: (note: NoteIdentity, version: string, signal?: AbortSignal) => Promise<NoteVersionDetail>;
+  compareVersions?: (note: NoteIdentity, base: NoteVersionRef, target: NoteVersionRef, signal?: AbortSignal) => Promise<{ unifiedDiff: string }>;
+  createVersion?: (note: NoteIdentity, input: CreateNoteVersionInput) => Promise<CreateNoteVersionResult>;
+  updateVersion?: (note: NoteIdentity, version: string, input: UpdateNoteVersionInput) => Promise<NoteVersionSummary>;
+
+  // `comments`
+  listComments?: (note: NoteIdentity, query: NoteCommentsQuery, signal?: AbortSignal) => Promise<NoteCommentPage>;
+  setCommentResolved?: (note: NoteIdentity, comment: string, resolved: boolean) => Promise<NoteCommentResolutionResult>;
 };
+
+export type NoteDetailsUpdate = Omit<UpdateNoteInput, 'content'>;
+
+/** A provider keeps what it can of the details. */
+export type NewNote = Pick<NoteDetailsUpdate, 'description' | 'tags' | 'readPermission' | 'writePermission'> & { title: string; content: string };
+
+export type LinkedNote = { note: NoteIdentity; title: string; shortId: string };
 
 /** What a workspace holds. It is small, as every window gets it after each change. */
 export type WorkspaceLists = {
@@ -68,8 +127,22 @@ export type ListedFolder = {
   updatedAtMillis: number | null;
 };
 
+/** A change made here to what a workspace holds, from a provider without `list`. Saved text is told with the unsaved notes instead. */
+export type WorkspaceChange = {
+  workspace: string | null;
+  /** The note as it is now, when it was made, renamed or moved. */
+  note?: DocumentSummary;
+  /** What has to be read again. */
+  lists?: ('notes' | 'folders' | 'trash')[];
+  noteIds?: string[];
+};
+
 /** What a window asks of a provider directly. Unsaved text is saved through `save-notes.ts`. */
-export type WorkspaceMethod = 'list' | 'revealNote' | 'revealFolder' | 'read' | 'write' | 'create' | 'moveNote' | 'deleteNote' | 'addImage' | 'createFolder' | 'updateFolder' | 'moveFolder' | 'deleteFolder';
+export type WorkspaceMethod = Exclude<keyof NoteProvider, 'find' | 'getUri'>;
+type WithoutSignal<Args extends unknown[]> = Required<Args> extends [...infer Rest, AbortSignal] ? Rest : Args;
+/** A window can't send a signal. It gives its call an id to cancel it by. */
+export type WorkspaceMethodArgs<Method extends WorkspaceMethod> = WithoutSignal<Parameters<Required<NoteProvider>[Method]>>;
+export type WorkspaceMethodResult<Method extends WorkspaceMethod> = Awaited<ReturnType<Required<NoteProvider>[Method]>>;
 
 /** A provider keeps what it can of these, and at least the name. */
 export type FolderDetails = Omit<UpdateFolderInput, 'parentFolderId'> & { name: string };
@@ -123,8 +196,8 @@ export function requireProvider(providers: NoteProviders, scheme: string) {
   return provider;
 }
 
-export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall): Promise<unknown> {
+export async function callProvider(providers: NoteProviders, { scheme, method, args }: ProviderCall, signal?: AbortSignal): Promise<unknown> {
   const run = requireProvider(providers, scheme)[method] as ((...args: unknown[]) => Promise<unknown>) | undefined;
   if (!run) throw new Error(method === 'addImage' ? 'These notes can’t keep images.' : `The notes at ${scheme}:// don't have ${method}.`);
-  return run(...args);
+  return signal ? run(...args, signal) : run(...args);
 }

@@ -5,17 +5,14 @@ vi.mock('./logging', () => ({
 }));
 
 import {
-  listTrashTeamPathSchema,
   newWindowInputSchema,
-  restoreNotesInputSchema,
-  createNoteInputSchema,
   openHackmdEditorInputSchema,
   saveTextFileInputSchema,
   settingsUpdateSchema,
   agentRequestAckSchema,
   agentProposalDecisionSchema,
   themeSurfaceInputSchema,
-  updateNoteInputSchema,
+  providerCallSchema,
   uploadNoteImageInputSchema,
   validateIpcInput,
   validateNonEmptyString,
@@ -23,33 +20,20 @@ import {
 import { writeLog } from './logging';
 
 describe('IPC runtime validation', () => {
-  it('accepts personal and team trash list paths', () => {
-    expect(listTrashTeamPathSchema.parse(null)).toBeNull();
-    expect(listTrashTeamPathSchema.parse('team-a')).toBe('team-a');
-    expect(listTrashTeamPathSchema.safeParse('').success).toBe(false);
-  });
-
   it('rejects oversized restore batches before validating individual elements', () => {
-    const result = restoreNotesInputSchema.safeParse(Array(101).fill(null));
-    expect(result.success).toBe(false);
-    expect(result.error?.issues).toMatchObject([{ code: 'too_big', path: [] }]);
-    expect(result.error?.issues).toHaveLength(1);
-    expect(restoreNotesInputSchema.parse(Array.from({ length: 100 }, (_, index) => `note-${index}`))).toHaveLength(100);
-    expect(restoreNotesInputSchema.safeParse(['valid-note', null]).success).toBe(false);
+    const parse = (ids: unknown[]) => providerCallSchema.safeParse({ scheme: 'hackmd', method: 'restoreNotes', args: [null, ids] });
+    const result = parse(Array(101).fill(null));
+    expect(result.error?.issues).toMatchObject([{ code: 'too_big', path: ['args', 1] }]);
+    expect(parse(Array.from({ length: 100 }, (_, index) => `note-${index}`)).success).toBe(true);
+    expect(parse(['valid-note', null]).success).toBe(false);
   });
 
-  it('accepts valid HackMD note and folder payloads', () => {
-    expect(validateIpcInput('hackmd:create-note', createNoteInputSchema, {
-      title: 'Spec',
-      content: '# Spec',
-      tags: ['desktop'],
-      readPermission: 'signed_in',
-      writePermission: 'owner',
-      commentPermission: 'owners',
-      suggestEditPermission: 'owners',
-      noteFeatures: { comments: true },
-      parentFolderId: 'folder-1',
-    })).toMatchObject({ title: 'Spec', readPermission: 'signed_in' });
+  it('says what is wrong with a call by its method alone', () => {
+    const result = providerCallSchema.safeParse({ scheme: 'hackmd', method: 'updateDetails', args: [{ provider: 'hackmd', workspace: null, id: '1' }, { content: 'Text' }] });
+    expect(result.error?.issues).toMatchObject([{ code: 'unrecognized_keys', keys: ['content'], path: ['args', 1] }]);
+    expect(providerCallSchema.safeParse({ scheme: 'hackmd', method: 'updateDetails', args: [{ provider: 'hackmd', workspace: null, id: '1' }, {
+      title: 'Spec', tags: ['desktop'], readPermission: 'signed_in', writePermission: 'owner', parentFolderId: 'folder-1',
+    }] }).success).toBe(true);
   });
 
   it('validates the renderer answers to agent requests', () => {
@@ -93,9 +77,8 @@ describe('IPC runtime validation', () => {
 
   it('rejects missing identifiers, wrong primitives, and unknown object fields', () => {
     expect(() => validateNonEmptyString('hackmd:get-note', '  ')).toThrow(/Invalid hackmd:get-note payload/);
-    expect(() => validateIpcInput('hackmd:update-note', updateNoteInputSchema, {
-      title: 'Updated',
-      unexpected: true,
+    expect(() => validateIpcInput('providers:call', providerCallSchema, {
+      scheme: 'hackmd', method: 'listTrash', args: [null], unexpected: true,
     })).toThrow(/Unrecognized key/);
     expect(writeLog).toHaveBeenCalledWith(
       'ipc',

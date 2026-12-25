@@ -72,6 +72,6 @@ test('@core connects HackMD, stays connected after restart, and saves, creates a
     'PATCH /v1/notes/note-alpha',
     'POST /v1/notes',
     'DELETE /v1/notes/note-1',
-    'PUT /v1/trash/note-1/restore',
+    'PUT /v1/trash/batch-restore',
   ]);
 });

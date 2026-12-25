@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
 
+import type { NoteIdentity } from '@/core/documents/document-key';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldLabel, Input, Textarea } from '@/components/ui/field';
 import type { NoteVersionSummary } from '@/lib/electron-api';
@@ -26,13 +27,13 @@ const FORM_TEXT = {
 } as const;
 
 export function SaveVersionForm({
-  noteId,
+  note,
   noteDirty,
   mode,
   onSaved,
   onCancel,
 }: {
-  noteId: string;
+  note: NoteIdentity;
   noteDirty: boolean;
   mode: VersionFormMode;
   onSaved: (version: NoteVersionSummary) => void;
@@ -44,8 +45,8 @@ export function SaveVersionForm({
   const [name, setName] = useState(editing?.name ?? '');
   const [description, setDescription] = useState(editing?.description ?? '');
   const [message, setMessage] = useState<string | null>(null);
-  const create = useCreateNoteVersion(noteId);
-  const update = useUpdateNoteVersion(noteId);
+  const create = useCreateNoteVersion(note);
+  const update = useUpdateNoteVersion(note);
   const pending = create.isPending || update.isPending;
   const trimmedName = name.trim();
   const text = FORM_TEXT[mode.kind];

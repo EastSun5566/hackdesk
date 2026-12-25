@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/toast';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import type { NoteComment, NoteCommentPage } from '@/lib/electron-api';
 import { HACKMD_NOTE_COMMENTS_UNAVAILABLE_MESSAGE } from '@/lib/note-errors';
+import { callFakeHackmd, type FakeHackmd } from '@/test/fake-hackmd';
 
 import { CommentsSection } from './NoteComments';
 
@@ -23,13 +24,13 @@ const openHead = comment({ id: 'c-1', threadId: 't-1', body: 'Should this be Q4?
 const reply = comment({ id: 'c-2', threadId: 't-1', isThreadHead: false, threadStatus: null, actor: { kind: 'deleted_user', displayName: null }, body: 'Yes, moved it.' });
 const resolvedHead = comment({ id: 'c-3', threadId: 't-2', body: 'Typo here', threadStatus: 'hidden', threadStatusReason: 'resolved' });
 
-function installApi(overrides: Partial<NonNullable<typeof window.hackdeskAPI>['hackmd']> = {}) {
+function installApi(overrides: Partial<FakeHackmd> = {}) {
   const hackmd = {
     listNoteComments: vi.fn(async (): Promise<NoteCommentPage> => ({ comments: [openHead, reply, resolvedHead], page: 1, hasNext: false })),
     setNoteCommentResolved: vi.fn(async () => ({ status: 'updated' as const })),
     ...overrides,
   };
-  window.hackdeskAPI = { hackmd } as unknown as NonNullable<typeof window.hackdeskAPI>;
+  window.hackdeskAPI = { providers: { call: callFakeHackmd(hackmd) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
   return hackmd;
 }
 
@@ -38,7 +39,7 @@ function renderSection(onRevealComment = vi.fn()) {
   render(
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <CommentsSection noteId="note-1" onRevealComment={onRevealComment} />
+        <CommentsSection note={{ provider: 'hackmd', workspace: null, id: 'note-1' }} onRevealComment={onRevealComment} />
       </TooltipProvider>
     </QueryClientProvider>,
   );

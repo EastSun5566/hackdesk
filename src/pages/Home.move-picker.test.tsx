@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  getChanges,
   useHomeTestLifecycle,
   folder,
   renderHome,
@@ -33,7 +34,7 @@ describe('Home folder picker payload', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Move to…/ }));
     fireEvent.click(await screen.findByRole('option', { name: /Archive/ }));
 
-    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveFolder', null, 'folder-1', { from: null, to: 'folder-2' }));
+    await waitFor(() => expect(getChanges(api)).toEqual([['hackmd', 'moveFolder', null, 'folder-1', { from: null, to: 'folder-2' }]]));
   });
 
   async function openNewNoteWithTitle(title: string) {
