@@ -141,3 +141,68 @@ test('HackMD embeds show as cards, links open in the app, and pasted URLs offer 
     await killApp(app);
   }
 });
+
+test('Cmd-click (Ctrl-click off macOS) opens links in a note, and hovering one says so', async () => {
+  const directory = await home('hackdesk-link-click-', { hackmdApiToken: 'synthetic-fixture-token' });
+  const app = await electron.launch({
+    args: [join(repoRoot, 'electron/e2e/fixtures/hackmd-links-network.cjs'), `--hackdesk-home=${directory}`, `--user-data-dir=${join(directory, 'user-data')}`],
+    cwd: repoRoot,
+    env: environment(),
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.getByRole('treeitem', { name: /Alpha/ }).first().click();
+    await expect(editor(page)).toContainText('See');
+    const hint = process.platform === 'darwin' ? 'Cmd+Click' : 'Ctrl+Click';
+    const site = editor(page).locator('.cm-hackmd-link', { hasText: 'Site' });
+    const bar = page.getByRole('note', { name: 'Keys you can press' });
+
+    const tooltip = page.locator('.cm-hackmd-link-tooltip');
+    // One hover's move can land while the note is still settling; move on and off until it shows.
+    await expect(async () => {
+      await editor(page).locator('.cm-line').first().hover();
+      await site.hover();
+      await expect(tooltip).toContainText(`${hint} to open link`, { timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await expect(tooltip).toContainText('https://example.com/page');
+    await expect(bar.getByTestId('editor-link-target')).toHaveText('https://example.com/page');
+    await expect(bar).toContainText(`${hint}Open link`);
+
+    // Off the link, the status bar goes back to the editor's keys.
+    await editor(page).locator('.cm-line').first().hover();
+    await expect(bar.getByTestId('editor-link-target')).toHaveCount(0);
+
+    // A plain click only puts the cursor in the link.
+    await site.click();
+    await expect(editor(page)).toContainText('[Site](https://example.com/page)');
+    expect(await externalOpens(app)).toEqual([]);
+
+    // With the cursor in the link and the pointer away, holding Cmd/Ctrl adds the click last.
+    await page.mouse.move(5, 5);
+    await expect(bar.getByTestId('editor-link-target')).toHaveCount(0);
+    await expect(bar).not.toContainText('Open link');
+    await page.keyboard.down('ControlOrMeta');
+    await expect(bar.getByTestId('editor-caret-link-hint')).toHaveText(`${hint}Open link`);
+    await expect(bar.getByTestId('editor-link-target')).toHaveText('https://example.com/page');
+    await page.keyboard.up('ControlOrMeta');
+    await expect(bar).not.toContainText('Open link');
+
+    // Through the URL policy to the system browser, even after a long hold has shown navigation hints.
+    await site.hover();
+    await page.keyboard.down('ControlOrMeta');
+    await expect(page.locator('[data-keyboard-navigation-overlay]')).toBeVisible();
+    await site.click({ modifiers: ['ControlOrMeta'] });
+    await page.keyboard.up('ControlOrMeta');
+    await expect.poll(() => externalOpens(app)).toEqual(['https://example.com/page']);
+    await expect(page.locator('[data-keyboard-navigation-overlay]')).toHaveCount(0);
+
+    // A HackMD link opens the note in the app, as the open button does.
+    await editor(page).locator('.cm-hackmd-link', { hasText: 'Gamma' }).first().click({ modifiers: ['ControlOrMeta'] });
+    await expect(editor(page)).toContainText('Gamma body text.');
+    expect(await lookups(app)).toEqual(['https://hackmd.io/@fixture/gamma']);
+    expect(await externalOpens(app)).toEqual(['https://example.com/page']);
+  } finally {
+    await killApp(app);
+  }
+});

@@ -3,10 +3,10 @@ import { type CSSProperties, useEffect, useState } from 'react';
 import { editorAt } from '@/core/editors';
 import { getResolvedActionShortcut, type ElectronActionContext } from '@/lib/electron-actions';
 import type { ElectronActionId } from '@/lib/electron-api';
-import { useEditorStatus, type EditorStatusSnapshot } from '@/lib/editor-status-store';
-import { getKeyHints, type KeyHint, type KeyHintContext } from '@/lib/key-hints';
+import { useEditorLinks, useEditorStatus, type EditorStatusSnapshot } from '@/lib/editor-status-store';
+import { getKeyHints, getLinkOpenHint, type KeyHint, type KeyHintContext } from '@/lib/key-hints';
 import type { LeaderLevel } from '@/lib/leader-keys';
-import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
+import { isMacPlatform, type ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 import { cn } from '@/lib/utils';
 
 import { FOCUS_RING_INSET_CLASS, HACK_MODE_HIDDEN_CLASS } from './ui';
@@ -25,6 +25,61 @@ export function currentContext(fallback: KeyHintContext): KeyHintContext {
   if (element.matches('input[name="noteSearch"]')) return 'finder';
   const zone = element.closest<HTMLElement>('[data-hackdesk-focus]')?.dataset.hackdeskFocus;
   return zone === 'navigator' || zone === 'tabs' || zone === 'editor' || zone === 'inspector' ? zone : fallback;
+}
+
+/** How long the key is held alone before the bar names its click, so Cmd+S never flashes it. */
+const LINK_MODIFIER_DELAY_MS = 300;
+
+/**
+ * Whether the key that opens links on a click (Cmd on macOS, Ctrl elsewhere) is held on its own.
+ * Another key makes it a shortcut, not a click; pointer events carry the key too, so a release
+ * the page never saw (under a native menu) is caught on the next move.
+ */
+function useLinkModifierHeld(platform: string) {
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    const mac = isMacPlatform(platform);
+    const primary = mac ? 'Meta' : 'Control';
+    let timer: number | undefined;
+    const set = (next: boolean) => {
+      window.clearTimeout(timer);
+      timer = undefined;
+      setHeld(next);
+    };
+    const alone = (event: KeyboardEvent) => (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && !event.shiftKey;
+    const arm = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => set(true), LINK_MODIFIER_DELAY_MS);
+    };
+    const down = (event: KeyboardEvent) => {
+      if (event.key === primary && !event.repeat && alone(event)) arm();
+      else if (event.key !== primary) set(false);
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.key === primary || !(mac ? event.metaKey : event.ctrlKey)) set(false);
+      // Shift or Option let go with the key still held leaves it alone again.
+      else if (MODIFIERS.has(event.key) || event.key === 'Shift') { if (alone(event)) arm(); }
+    };
+    const pointer = (event: PointerEvent) => { if (!(mac ? event.metaKey : event.ctrlKey)) set(false); };
+    const release = () => set(false);
+    const hidden = () => { if (document.hidden) set(false); };
+    document.addEventListener('keydown', down, true);
+    document.addEventListener('keyup', up, true);
+    document.addEventListener('pointermove', pointer, true);
+    document.addEventListener('pointerdown', pointer, true);
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('blur', release);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('keydown', down, true);
+      document.removeEventListener('keyup', up, true);
+      document.removeEventListener('pointermove', pointer, true);
+      document.removeEventListener('pointerdown', pointer, true);
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('blur', release);
+    };
+  }, [platform]);
+  return held;
 }
 
 function isLeftContext(context: KeyHintContext) {
@@ -52,6 +107,27 @@ function EditorStatusText({ status }: { status: EditorStatusSnapshot }) {
     <span className="shrink-0 tabular-nums" data-testid="editor-status-text">
       {segments.join(' · ')}
     </span>
+  );
+}
+
+/** Where the link under the pointer goes; it takes the rest of the line and truncates. */
+function LinkTarget({ url, className }: { url: string; className?: string }) {
+  return <span className={cn('min-w-0 truncate', className)} data-testid="editor-link-target">{url}</span>;
+}
+
+/**
+ * The click that opens the link the cursor is in, after the editor's keys. It never shrinks: when
+ * the line is short of room, its URL goes first, then the editor's keys from the end.
+ */
+function CaretLinkHint({ hint, url }: { hint: KeyHint; url: string }) {
+  return (
+    <>
+      <span data-testid="editor-caret-link-hint" className="flex h-5 shrink-0 items-center gap-1.5 whitespace-nowrap">
+        <kbd className="rounded-sm border border-border-default bg-background-default px-1 leading-4 text-text-default">{hint.keys}</kbd>
+        <span>{hint.label}</span>
+      </span>
+      <LinkTarget url={url} className="flex-1 basis-0" />
+    </>
   );
 }
 
@@ -131,6 +207,8 @@ export function KeyHintBar({
   keyHintsVisible?: boolean;
 }) {
   const editorStatus = useEditorStatus();
+  const { pointer: hoveredLink, cursor: caretLink } = useEditorLinks();
+  const linkModifierHeld = useLinkModifierHeld(platform);
   const { statusItems } = usePluginContributions();
   const [context, setContext] = useState<KeyHintContext>('navigator');
   const [typing, setTyping] = useState(false);
@@ -183,9 +261,15 @@ export function KeyHintBar({
     ]
     : getKeyHints(context, options);
 
+  // Over a link in a note, the editor's keys give way to the click that opens it.
+  const linkHint = hoveredLink && !leader ? getLinkOpenHint(platform) : null;
+  // With the cursor in a link and Cmd/Ctrl held, the click joins the editor's keys, last.
+  const caretLinkHint = keyHintsVisible && !linkHint && !leader && caretLink && linkModifierHeld && context === 'editor'
+    ? getLinkOpenHint(platform)
+    : null;
   const showSplit = splitStatusLine && !leader;
   const leftHints = keyHintsVisible ? getKeyHints('navigator', options) : [];
-  const rightHints = keyHintsVisible ? getKeyHints('editor', options) : [];
+  const rightHints = keyHintsVisible ? (linkHint ? [linkHint] : getKeyHints('editor', options)) : [];
   const leftActive = isLeftContext(context);
   const splitStyle = showSplit && !navigatorCollapsed && sidebarWidth > 0
     // Less the bar's own 16px left padding, so the split lands on the sidebar's edge.
@@ -242,18 +326,22 @@ export function KeyHintBar({
           >
             <EditorStatusText status={editorStatus} />
             <HintList hints={rightHints} />
+            {hoveredLink && linkHint ? <LinkTarget url={hoveredLink} /> : null}
+            {caretLink && caretLinkHint ? <CaretLinkHint hint={caretLinkHint} url={caretLink} /> : null}
           </div>
         </div>
       ) : showKeys ? (
-        <ul data-testid="key-hints" className={cn('flex min-w-0 flex-1 items-center gap-4 overflow-hidden whitespace-nowrap', fade)}>
-          {hints.map(hint => (
+        <ul data-testid="key-hints" className={cn('flex min-w-0 items-center gap-4 overflow-hidden whitespace-nowrap', !caretLinkHint && 'flex-1', fade)}>
+          {(linkHint ? [linkHint] : hints).map(hint => (
             <li key={`${hint.keys}:${hint.label}`} className="flex shrink-0 items-center gap-1.5">
               <kbd className="rounded-sm border border-border-default bg-background-default px-1 leading-4 text-text-default">{hint.keys}</kbd>
               <span>{hint.label}</span>
             </li>
           ))}
+          {hoveredLink && linkHint ? <li className="flex min-w-0 items-center"><LinkTarget url={hoveredLink} /></li> : null}
         </ul>
       ) : null}
+      {!showSplit && showKeys && caretLink && caretLinkHint ? <CaretLinkHint hint={caretLinkHint} url={caretLink} /> : null}
       {/* Always the same place among the children, so an item goes on when the line changes around it. */}
       <PluginStatusItems items={statusItems} onRunCommand={onRunCommand} />
       {showKeys ? (

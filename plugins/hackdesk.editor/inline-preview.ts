@@ -28,6 +28,7 @@ import { getHfmDocumentIndex, hfmDocumentIndexExtension } from './hfm-document-i
 import { addMetadataTagRanges } from './hfm-metadata-tags';
 import { getOrderedListMarkerPreviews } from './list-markers';
 import { pushReplace, type PreviewRange } from './preview-ranges';
+import { getReferenceLabels, normalizeReferenceLabel } from './reference-labels';
 import {
   addListMarker,
   addTaskMarker,
@@ -269,29 +270,6 @@ function buildPreviewDocument(state: EditorState) {
 }
 
 type SyntaxNodeRef = Parameters<NonNullable<Parameters<ReturnType<typeof syntaxTree>['iterate']>[0]['enter']>>[0];
-
-const blockContainerNames = new Set(['Document', 'Blockquote', 'BulletList', 'OrderedList', 'ListItem']);
-
-/** A reference label as CommonMark matches it: case-insensitive, with runs of whitespace as one space. */
-function normalizeReferenceLabel(label: string) {
-  return label.trim().replace(/\s+/g, ' ').toLowerCase();
-}
-
-/** The labels of every `[label]: url` definition, which live in block containers, never inside paragraphs. */
-function getReferenceLabels(state: EditorState, tree: ReturnType<typeof syntaxTree>) {
-  const labels = new Set<string>();
-  tree.iterate({
-    enter(node) {
-      if (node.name === 'LinkReference') {
-        const label = node.node.getChild('LinkLabel');
-        if (label) labels.add(normalizeReferenceLabel(state.sliceDoc(label.from + 1, label.to - 1)));
-        return false;
-      }
-      return blockContainerNames.has(node.name);
-    },
-  });
-  return labels;
-}
 
 /**
  * Whether a link without a URL (`[text]`, `[text][]`, `[text][label]`) points at a definition. Without

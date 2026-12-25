@@ -61,3 +61,28 @@ export function publishEditorStatus(next: EditorStatusSnapshot) {
 export function clearEditorStatus() {
   publishEditorStatus(EMPTY_STATUS);
 }
+
+/** What is on a link in a note: the pointer, or the cursor of the editor that has the focus. */
+export type EditorLinkPlace = 'pointer' | 'cursor';
+
+/** Where those links go; null for none. */
+type EditorLinks = Readonly<Record<EditorLinkPlace, string | null>>;
+
+const NO_LINKS: EditorLinks = { pointer: null, cursor: null };
+let links = NO_LINKS;
+const linkListeners = new Set<() => void>();
+
+function subscribeEditorLinks(listener: () => void) {
+  linkListeners.add(listener);
+  return () => linkListeners.delete(listener);
+}
+
+export function useEditorLinks() {
+  return useSyncExternalStore(subscribeEditorLinks, () => links, () => NO_LINKS);
+}
+
+export function publishEditorLink(place: EditorLinkPlace, url: string | null) {
+  if (links[place] === url) return;
+  links = { ...links, [place]: url };
+  linkListeners.forEach((listener) => listener());
+}

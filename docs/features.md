@@ -82,7 +82,7 @@ In a Local Vault, link by relative path: `[Plan](./plan.md)`. In HackMD, use the
 
 Type `[text](` to pick a note, or `{%hackmd ` to pick an embed. When pasting a URL, choose **URL**, **Reference**, or **Preview**. Standalone embeds and previews appear as cards with an **Open** button.
 
-Known notes open in tabs; other links open in your browser. Resolving an unknown HackMD note makes an API request. **Note Details → Backlinks** lists backlinks across the Local Vault or the HackMD notes you have opened.
+To open a link while writing, hold **Cmd** (macOS) or **Ctrl** (Windows and Linux) and click it. The status line shows where the link under the pointer goes. Known notes open in tabs; other links open in your browser. Resolving an unknown HackMD note makes an API request. **Note Details → Backlinks** lists backlinks across the Local Vault or the HackMD notes you have opened.
 
 For local images, use a path relative to the note, such as `![Diagram](./images/diagram.png)`. Paths must stay inside the vault. New drafts need to be saved before relative images can resolve.
 

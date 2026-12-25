@@ -766,6 +766,29 @@ export const inlineMarksTheme = {
     color: 'var(--link-text-default)',
     opacity: '1',
   },
+  // The link tooltip looks like HackDesk's own (`TooltipContent`). From the editor, to outrank CodeMirror's base theme.
+  '& .cm-tooltip.cm-tooltip-hover:has(> .cm-hackmd-link-tooltip)': {
+    maxWidth: '16rem',
+    border: '1px solid var(--border-default)',
+    borderRadius: '4px',
+    backgroundColor: 'var(--background-raised)',
+    color: 'var(--text-default)',
+    boxShadow: '0 3px 15px 0 rgba(0, 0, 0, 0.15)',
+  },
+  '.cm-hackmd-link-tooltip': {
+    padding: '0.25rem 0.5rem',
+    fontFamily: 'var(--font-sans)',
+    fontSize: '0.75rem',
+    fontWeight: '500',
+    lineHeight: '1rem',
+  },
+  '.cm-hackmd-link-tooltip-target': {
+    overflow: 'hidden',
+    color: 'var(--text-subtle)',
+    fontWeight: '400',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   '.cm-hackmd-image': {
     color: 'var(--link-text-default)',
   },
