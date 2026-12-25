@@ -342,7 +342,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
   {
     id: 'ai-assist',
-    label: 'Ask AI...',
+    label: 'Ask AI…',
     description: 'Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.',
     keywords: ['ai', 'assist', 'summarize', 'rewrite', 'continue', 'translate', 'codex', 'claude'],
     category: 'note',
@@ -351,7 +351,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
   {
     id: 'ask-notes',
-    label: 'Ask Your Notes...',
+    label: 'Ask Your Notes…',
     description: 'Ask AI a question answered from this workspace\'s notes, with links to the notes it used.',
     keywords: ['ai', 'ask', 'question', 'answer', 'chat', 'search', 'notes', 'codex', 'claude'],
     category: 'navigation',
@@ -373,7 +373,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
   {
     id: 'attach-image',
-    label: 'Attach Image...',
+    label: 'Attach Image…',
     description: 'Insert an image attachment at the current cursor.',
     keywords: ['image', 'attachment', 'upload', 'insert', 'paste'],
     category: 'note',
