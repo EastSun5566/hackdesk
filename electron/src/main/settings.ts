@@ -26,7 +26,7 @@ import {
 import type { LocalWorkspaceMutation } from '../../../src/lib/local-vault';
 import type { ElectronSafeSettings, ElectronSettingsUpdate, HackmdCliConfigStatus } from '../../../src/lib/electron-api';
 import { getHackDeskRootPath, getHackmdCliConfigPath, getSettingsPath } from './paths';
-import { renameOver } from './rename-over';
+import { renameOver } from '../../../src/lib/rename-over';
 import { decryptHackmdToken, encryptHackmdToken } from './token-storage';
 
 const defaultHackmdCliConfigStatus: HackmdCliConfigStatus = {

@@ -15,7 +15,7 @@ export function useHomeOverlayProps({
   displayScope,
   localVaultActions,
   localVaultError,
-  localVaultSnapshot,
+  localVaultNoteCount,
   mutations,
   onHackmdDisconnected,
   onChooseNoteLocation,
@@ -29,7 +29,7 @@ export function useHomeOverlayProps({
   displayScope: WorkspaceScope;
   localVaultActions: HomeLocalVaultActions;
   localVaultError: string | null;
-  localVaultSnapshot: ElectronHomeOverlaysProps['dialogs']['localVaultSnapshot'];
+  localVaultNoteCount: ElectronHomeOverlaysProps['dialogs']['localVaultNoteCount'];
   mutations: NoteMutations;
   onHackmdDisconnected: () => void;
   onChooseNoteLocation?: () => void;
@@ -46,7 +46,7 @@ export function useHomeOverlayProps({
       workspaceProvider: getWorkspaceProvider(displayScope),
       settings,
       localVaultError,
-      localVaultSnapshot,
+      localVaultNoteCount,
       status: {
         creatingFolder: mutations.createFolderMutation.isPending,
         creatingNote: mutations.createNoteMutation.isPending,

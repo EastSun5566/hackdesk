@@ -3,18 +3,20 @@ import type { ReactNode } from 'react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 import type { ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
-import { defaultSettings, getActiveLocalVaultPath } from '@/lib/settings';
+import { defaultSettings } from '@/lib/settings';
 import { confirmDialog } from '@/components/ConfirmDialogHost';
 import { useLocalVaultSession } from './useLocalVaultSession';
 import { useElectronSettings } from './useElectronSettings';
 
 vi.mock('@/components/ConfirmDialogHost', () => ({ confirmDialog: vi.fn(async () => ({ confirmed: true })) }));
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
-import { getLocalVaultDocumentQueryKey, getLocalVaultSnapshotQueryKey, getLocalVaultVaultSnapshotQueryKey, guardLocalVaultApi, type VaultAccess } from './local-vault-query';
+import { getVaultListsQueryKey } from './local-vault-query';
 
-const snapshot = (id: string): LocalVaultSnapshot => ({ vaultId: id, rootPath: `/tmp/${id}`, folders: [], notes: [] });
+/** Folder A is `vault-/tmp/A` in the settings, and `A` in its own manifest. */
+const listing = (id: string): WorkspaceLists => ({ workspace: id, folders: [], notes: [], skippedFiles: [] });
+const storedId = (id: string) => `vault-/tmp/${id}`;
 const settings = (path: string | null): ElectronSafeSettings => ({
   ...defaultSettings,
   localVault: path
@@ -33,44 +35,31 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 function fixture(pickFolder?: () => Promise<string | null>) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const changed = vi.fn();
+  // Fresh for a minute, as in App.tsx.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  const read = vi.fn(async (_scheme: string, _method: string, id: string) => listing(id.split('/').at(-1)!));
   const api = {
     settings: { get: vi.fn(async () => settings('/tmp/A')) },
+    providers: { call: read },
     localVault: {
-      getSnapshot: vi.fn(async () => {
-        const path = getActiveLocalVaultPath(client.getQueryData<ElectronSafeSettings>(['electron', 'settings']));
-        return snapshot(path ? path.split('/').at(-1) ?? 'A' : 'A');
-      }),
-      choose: vi.fn(async () => ({ canceled: false, settings: settings('/tmp/B'), snapshot: snapshot('B') })),
+      choose: vi.fn(async () => ({ canceled: false, settings: settings('/tmp/B'), lists: listing('B') })),
       measure: vi.fn(async ({ path }: { path: string }) => ({ path, name: path.split('/').at(-1), notes: 2, exceedsLimit: false, limit: 20_000 })),
-      choosePath: vi.fn(async ({ path }: { path: string }) => ({
-        canceled: false as const,
-        settings: settings(path),
-        snapshot: snapshot(path.split('/').at(-1) ?? path),
-      })),
+      choosePath: vi.fn(async ({ path }: { path: string }) => ({ canceled: false as const, settings: settings(path), lists: listing(path.split('/').at(-1)!) })),
       disconnect: vi.fn(async () => settings(null)),
-      activate: vi.fn(async () => ({ settings: settings('/tmp/B'), snapshot: snapshot('B') })),
-      forget: vi.fn(async () => ({ settings: settings(null), snapshot: null })),
-      getVaultSnapshot: vi.fn(async ({ vaultId }: { vaultId: string }) => snapshot(vaultId)),
+      activate: vi.fn(async () => settings('/tmp/B')),
+      forget: vi.fn(async () => settings(null)),
       updateWorkspace: vi.fn(async (mutation: { id: string; vaultIds: string[] }) => {
         const current = client.getQueryData<ElectronSafeSettings>(['electron', 'settings'])!;
         return {
-          settings: {
-            ...current,
-            localVault: {
-              ...current.localVault,
-              workspaces: current.localVault.workspaces.map((workspace) => (
-                workspace.id === mutation.id ? { ...workspace, vaultIds: mutation.vaultIds } : workspace
-              )),
-            },
+          ...current,
+          localVault: {
+            ...current.localVault,
+            workspaces: current.localVault.workspaces.map((workspace) => (
+              workspace.id === mutation.id ? { ...workspace, vaultIds: mutation.vaultIds } : workspace
+            )),
           },
-          snapshot: snapshot('A'),
         };
       }),
-      browse: vi.fn(async () => ({ path: '/tmp' })),
-      revealNote: vi.fn(async () => undefined),
-      onDidChange: vi.fn((callback) => { changed.mockImplementation(callback); return () => {}; }),
     },
   } as unknown as HackDeskElectronAPI;
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -83,7 +72,7 @@ function fixture(pickFolder?: () => Promise<string | null>) {
     useLayoutEffect(() => { beforeChange.current = flush; }, [flush]);
     return { session, tabs };
   }
-  return { api, client, changed, ...renderHook(useFixture, { wrapper }) };
+  return { api, client, read, ...renderHook(useFixture, { wrapper }) };
 }
 afterEach(() => { cleanup(); localStorage.clear(); onlineManager.setOnline(true); vi.restoreAllMocks(); });
 
@@ -95,8 +84,8 @@ describe('Local Vault session', () => {
     current.localVault.workspaces = [{ id: 'work', name: 'Work', vaultIds: [current.localVault.activeVaultId!] }];
     current.localVault.activeWorkspaceId = 'work';
     f.client.setQueryData(['electron', 'settings'], current);
-    vi.mocked(f.api.localVault.updateWorkspace).mockResolvedValueOnce({ settings: settings('/tmp/A'), snapshot: snapshot('A') });
-    await act(async () => { await f.result.current.session.api!.localVault.openStandaloneVault('vault-B'); });
+    vi.mocked(f.api.localVault.updateWorkspace).mockResolvedValueOnce(settings('/tmp/A'));
+    await act(async () => { await f.result.current.session.folders!.openAlone('vault-B'); });
     expect(f.api.localVault.updateWorkspace).toHaveBeenCalledWith({ type: 'activate', id: null });
     expect(f.api.localVault.activate).toHaveBeenCalledWith({ vaultId: 'vault-B' });
     expect(vi.mocked(f.api.localVault.updateWorkspace).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(f.api.localVault.activate).mock.invocationCallOrder[0]);
@@ -106,58 +95,56 @@ describe('Local Vault session', () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
     expect(f.api.settings.get).toHaveBeenCalled();
-    expect(f.api.localVault.getSnapshot).toHaveBeenCalled();
+    expect(f.read).toHaveBeenCalledExactlyOnceWith('vault', 'list', storedId('A'));
   });
 
-  it('waits for snapshot identity and rejects operations before it is ready', async () => {
-    const f = fixture();
-    expect(f.result.current.session.vaultId).toBeNull();
-    await expect(f.result.current.session.api!.localVault.revealNote({ noteId: 'note' })).rejects.toThrow('still loading');
-    expect(f.api.localVault.revealNote).not.toHaveBeenCalled();
-    await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-  });
-
-  it('flushes immediately, cancels old requests and ignores late responses and watcher events', async () => {
+  it("keeps the last text typed in the folder it leaves, and shows none of that folder's reads", async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Last A input' }); });
-    const delayed = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['browse']>>>();
-    vi.mocked(f.api.localVault.browse).mockReturnValueOnce(delayed.promise);
-    const oldApi = f.result.current.session.api!;
-    const read = oldApi.localVault.browse();
-    const rejection = expect(read).rejects.toThrow('changed');
-    const oldEvent = f.changed.getMockImplementation()!;
-    await act(async () => { await f.result.current.session.api!.localVault.choose(); });
+    act(() => { f.result.current.tabs.openDraftNote({ content: 'Last A input' }); });
+    const late = deferred<WorkspaceLists>();
+    f.read.mockReturnValueOnce(late.promise);
+    void f.result.current.session.listsQuery.refetch();
+    const isKept = () => localStorage.getItem('hackdesk_note_workspace:local:A')?.includes('Last A input') ?? false;
+    let keptBefore = false;
+    vi.mocked(f.api.localVault.choose).mockImplementationOnce(async () => {
+      keptBefore = isKept();
+      return { canceled: false, settings: settings('/tmp/B') };
+    });
+    await act(async () => { await f.result.current.session.folders!.choose(); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('B'));
-    delayed.resolve({ path: 'late A' } as Awaited<ReturnType<HackDeskElectronAPI['localVault']['browse']>>);
-    await rejection;
-    await expect(oldApi.localVault.browse()).rejects.toThrow('still loading');
-    act(() => { oldEvent({ snapshot: snapshot('A') }); });
-    expect(f.result.current.session.vaultId).toBe('B');
-    expect(f.client.getQueryData(getLocalVaultSnapshotQueryKey('/tmp/B'))).toEqual(snapshot('B'));
-    expect(localStorage.getItem('hackdesk_note_workspace:local:A')).toContain('Last A input');
+    await act(async () => { late.resolve(listing('A')); await late.promise; });
+    expect(f.result.current.session.lists).toEqual(listing('B'));
+    expect([keptBefore, isKept()]).toEqual([true, true]);
     expect(f.result.current.tabs.state.tabs).toEqual({});
-    expect(getLocalVaultDocumentQueryKey('same-note', 'A')).not.toEqual(getLocalVaultDocumentQueryKey('same-note', 'B'));
   });
 
-  it('reads another folder of the set even while the open folder is changing', async () => {
+  it('shows the folder that was open until the next one is read, and changes one at a time', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    const pending = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['activate']>>>();
-    vi.mocked(f.api.localVault.activate).mockReturnValueOnce(pending.promise);
-    const sessionApi = f.result.current.session.api!;
+    const pending = deferred<WorkspaceLists>();
+    f.read.mockReturnValueOnce(pending.promise);
     let switching!: Promise<unknown>;
-    act(() => { switching = sessionApi.localVault.switchVault('vault-B'); });
-    await waitFor(() => expect(f.result.current.session.isChanging).toBe(true));
+    act(() => { switching = f.result.current.session.folders!.switchTo(storedId('B')); });
+    await waitFor(() => expect(f.read).toHaveBeenLastCalledWith('vault', 'list', storedId('B')));
+    expect(f.result.current.session).toMatchObject({ vaultId: 'A', isChanging: true });
+    await expect(f.result.current.session.folders!.choose()).rejects.toThrow('already changing');
 
-    await expect(f.result.current.session.api!.localVault.getVaultSnapshot({ vaultId: 'vault-C' }))
-      .resolves.toEqual(snapshot('vault-C'));
-
-    pending.resolve({ settings: settings('/tmp/B'), snapshot: snapshot('B') });
-    await act(async () => { await switching; });
+    await act(async () => { pending.resolve(listing('B')); await switching; });
+    expect(f.result.current.session).toMatchObject({ vaultId: 'B', isChanging: false });
   });
 
-  it('opens another folder of the set without a transition, from the folder it already scanned', async () => {
+  it('stays in the folder that is open when the next one cannot be read', async () => {
+    const f = fixture();
+    await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
+    f.read.mockRejectedValueOnce(new Error('That local folder is no longer available.'));
+    await act(async () => {
+      await expect(f.result.current.session.folders!.switchTo(storedId('B'))).rejects.toThrow('no longer available');
+    });
+    expect(f.result.current.session).toMatchObject({ vaultId: 'A', isChanging: false });
+  });
+
+  it('opens another folder of the set without a transition, from what it already read', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
     const base = f.client.getQueryData<ElectronSafeSettings>(['electron', 'settings'])!;
@@ -171,25 +158,25 @@ describe('Local Vault session', () => {
           activeWorkspaceId: 'work',
         },
       });
-      f.client.setQueryData(getLocalVaultVaultSnapshotQueryKey('vault-/tmp/B'), snapshot('B'));
+      f.client.setQueryData(getVaultListsQueryKey(storedId('B')), listing('B'));
     });
     const scan = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['activate']>>>();
     vi.mocked(f.api.localVault.activate).mockReturnValueOnce(scan.promise);
-    const sessionApi = f.result.current.session.api!;
+    const { folders } = f.result.current.session;
     const changing: boolean[] = [];
     let focusing!: Promise<unknown>;
-    act(() => { focusing = sessionApi.localVault.focusVault('vault-/tmp/B'); });
+    act(() => { focusing = folders!.focus('vault-/tmp/B'); });
 
-    // B shows from its cached scan before the main process answers.
+    // B shows before the main process answers.
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('B'));
     changing.push(f.result.current.session.isChanging);
     const settled = f.client.getQueryData<ElectronSafeSettings>(['electron', 'settings'])!;
-    scan.resolve({ settings: settled, snapshot: snapshot('B') });
+    scan.resolve(settled);
     await act(async () => { await focusing; });
 
     expect(changing).toEqual([false]);
     expect(f.result.current.session.isChanging).toBe(false);
-    await expect(f.result.current.session.api!.localVault.focusVault('vault-elsewhere')).rejects.toThrow('not in the open workspace');
+    await expect(f.result.current.session.folders!.focus('vault-elsewhere')).rejects.toThrow('not in the open workspace');
   });
 
   function openWorkingSet(f: ReturnType<typeof fixture>) {
@@ -207,38 +194,31 @@ describe('Local Vault session', () => {
     return next;
   }
 
-  it('loads a folder whose scan reports its resolved path, not the stored one', async () => {
+  it('shows a folder it has not read yet only once it is read', async () => {
     const f = fixture();
-    // macOS resolves /tmp to /private/tmp; the main process reports the resolved root.
-    vi.mocked(f.api.localVault.getSnapshot).mockImplementation(async () => ({ ...snapshot('A'), rootPath: '/private/tmp/A' }));
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    expect(f.result.current.session.snapshotPath).toBe('/tmp/A');
+    const stored = openWorkingSet(f);
+    vi.mocked(f.api.localVault.activate).mockResolvedValueOnce({ ...stored, localVault: { ...stored.localVault, activeVaultId: storedId('B') } });
+    const pending = deferred<WorkspaceLists>();
+    f.read.mockReturnValue(pending.promise);
+    let focusing!: Promise<unknown>;
+    act(() => { focusing = f.result.current.session.folders!.focus(storedId('B')); });
+    await waitFor(() => expect(f.result.current.session.isLoading).toBe(true));
+    // Nothing of A shows as B's.
+    expect(f.result.current.session).toMatchObject({ vaultId: null, lists: null });
+    await act(async () => { pending.resolve(listing('B')); await focusing; });
+    await waitFor(() => expect(f.result.current.session.lists).toEqual(listing('B')));
   });
 
-  it('never files the folder the main process still has open under the folder being opened', async () => {
+  it('says nothing when another folder is chosen while one of the set opens', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
     openWorkingSet(f);
-    // The main process answers with A until the focus lands; B was never scanned in this window.
-    let mainFolder = 'A';
-    vi.mocked(f.api.localVault.getSnapshot).mockImplementation(async () => snapshot(mainFolder));
-    const scan = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['activate']>>>();
-    vi.mocked(f.api.localVault.activate).mockReturnValueOnce(scan.promise);
+    f.read.mockReturnValueOnce(new Promise(() => {}));
     let focusing!: Promise<unknown>;
-    act(() => { focusing = f.result.current.session.api!.localVault.focusVault('vault-/tmp/B'); });
-
-    // A read of B's key waits for the focus instead of taking A's answer.
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(f.client.getQueryData(getLocalVaultSnapshotQueryKey('/tmp/B'))).toBeUndefined();
-    // A watcher event from A during the focus refreshes A, never B's key.
-    act(() => { f.changed({ snapshot: snapshot('A') }); });
-    expect(f.client.getQueryData(getLocalVaultSnapshotQueryKey('/tmp/B'))).toBeUndefined();
-
-    mainFolder = 'B';
-    const opened = { ...f.client.getQueryData<ElectronSafeSettings>(['electron', 'settings'])! };
-    await act(async () => { scan.resolve({ settings: opened, snapshot: snapshot('B') }); await focusing; });
+    act(() => { focusing = f.result.current.session.folders!.focus(storedId('C')); });
+    await act(async () => { await Promise.all([f.result.current.session.folders!.choose(), focusing]); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('B'));
-    expect(f.client.getQueryData(getLocalVaultSnapshotQueryKey('/tmp/B'))).toEqual(snapshot('B'));
   });
 
   it('leaves the folder the main process has open after overlapping focuses both fail', async () => {
@@ -251,8 +231,8 @@ describe('Local Vault session', () => {
     vi.mocked(f.api.localVault.activate).mockReturnValueOnce(toB.promise).mockReturnValueOnce(toC.promise);
     let first!: Promise<unknown>;
     let second!: Promise<unknown>;
-    act(() => { first = f.result.current.session.api!.localVault.focusVault('vault-/tmp/B'); });
-    act(() => { second = f.result.current.session.api!.localVault.focusVault('vault-/tmp/C'); });
+    act(() => { first = f.result.current.session.folders!.focus('vault-/tmp/B'); });
+    act(() => { second = f.result.current.session.folders!.focus('vault-/tmp/C'); });
     const firstFailed = expect(first).rejects.toThrow('B failed');
     const secondFailed = expect(second).rejects.toThrow('C failed');
 
@@ -275,14 +255,14 @@ describe('Local Vault session', () => {
       .mockRejectedValueOnce(new Error('B failed'))
       .mockReturnValueOnce(toC.promise);
     await act(async () => {
-      await expect(f.result.current.session.api!.localVault.focusVault('vault-/tmp/B')).rejects.toThrow('B failed');
+      await expect(f.result.current.session.folders!.focus('vault-/tmp/B')).rejects.toThrow('B failed');
     });
     let focusing!: Promise<unknown>;
-    act(() => { focusing = f.result.current.session.api!.localVault.focusVault('vault-/tmp/C'); });
+    act(() => { focusing = f.result.current.session.folders!.focus('vault-/tmp/C'); });
 
     await act(async () => { staleRead.resolve(stored); await staleRead.promise; });
     const opened = { ...stored, localVault: { ...stored.localVault, activeVaultId: 'vault-/tmp/C' } };
-    await act(async () => { toC.resolve({ settings: opened, snapshot: { ...snapshot('C'), rootPath: '/tmp/C' } }); await focusing; });
+    await act(async () => { toC.resolve(opened); await focusing; });
 
     expect(f.client.getQueryData<ElectronSafeSettings>(['electron', 'settings'])!.localVault.activeVaultId).toBe('vault-/tmp/C');
   });
@@ -302,8 +282,9 @@ describe('Local Vault session', () => {
         },
       });
     });
-    const beforeReorder = f.result.current.session.api!;
-    const reorder = beforeReorder.localVault.reorderWorkspace('work', ['vault-/tmp/B', 'vault-/tmp/A']);
+    f.read.mockClear();
+    const folders = f.result.current.session.folders!;
+    const reorder = folders.reorderWorkspace('work', ['vault-/tmp/B', 'vault-/tmp/A']);
     // The new order shows before the write returns.
     expect(f.client.getQueryData<ElectronSafeSettings>(['electron', 'settings'])?.localVault.workspaces[0].vaultIds)
       .toEqual(['vault-/tmp/B', 'vault-/tmp/A']);
@@ -311,12 +292,11 @@ describe('Local Vault session', () => {
 
     expect(f.result.current.session.isChanging).toBe(false);
     expect(f.result.current.session.vaultId).toBe('A');
-    // Calls made before the reorder still apply: the open folder did not change.
-    await expect(beforeReorder.localVault.browse()).resolves.toEqual({ path: '/tmp' });
-    await expect(beforeReorder.localVault.reorderWorkspace('work', ['vault-/tmp/A'])).rejects.toThrow('no longer matches');
+    expect(f.read).not.toHaveBeenCalled();
+    await expect(folders.reorderWorkspace('work', ['vault-/tmp/A'])).rejects.toThrow('no longer matches');
   });
 
-  it('keeps the workspace on cancel; blocks Quick Hack-style submission while choosing', async () => {
+  it('keeps the workspace on cancel', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
     act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Keep A' }); });
@@ -324,10 +304,9 @@ describe('Local Vault session', () => {
     const pending = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['choose']>>>();
     vi.mocked(f.api.localVault.choose).mockReturnValueOnce(pending.promise);
     let choice!: Promise<unknown>;
-    act(() => { choice = f.result.current.session.api!.localVault.choose(); });
+    act(() => { choice = f.result.current.session.folders!.choose(); });
     await waitFor(() => expect(f.result.current.session.isChanging).toBe(true));
     expect(f.result.current.session.vaultId).toBe('A');
-    await expect(f.result.current.session.api!.localVault.revealNote({ noteId: 'note' })).rejects.toThrow('still loading');
     await act(async () => { pending.resolve({ canceled: true }); await choice; });
     expect(f.result.current.session.isChanging).toBe(false);
     expect(f.result.current.tabs.state).toEqual(state);
@@ -337,18 +316,18 @@ describe('Local Vault session', () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
     act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Return to A' }); });
-    await act(async () => { await f.result.current.session.api!.localVault.disconnect(); });
+    await act(async () => { await f.result.current.session.folders!.disconnect(); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBeNull());
-    vi.mocked(f.api.localVault.choose).mockResolvedValueOnce({ canceled: false, settings: settings('/tmp/A'), snapshot: snapshot('A') });
-    await act(async () => { await f.result.current.session.api!.localVault.choose(); });
+    vi.mocked(f.api.localVault.choose).mockResolvedValueOnce({ canceled: false, settings: settings('/tmp/A') });
+    await act(async () => { await f.result.current.session.folders!.choose(); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
     expect(Object.values(f.result.current.tabs.state.drafts)[0].content).toBe('Return to A');
   });
 
-  it('keeps the Local workspace unresolved after a snapshot failure', async () => {
+  it('keeps the Local workspace unresolved when its folder cannot be read', async () => {
     const f = fixture();
-    vi.mocked(f.api.localVault.getSnapshot).mockRejectedValue(new Error('Cannot scan vault'));
-    await waitFor(() => expect(f.result.current.session.snapshotQuery.isError).toBe(true));
+    f.read.mockRejectedValue(new Error('Cannot read the folder'));
+    await waitFor(() => expect(f.result.current.session.listsQuery.isError).toBe(true));
     expect(f.result.current.session.vaultId).toBeNull();
     expect(localStorage.getItem('hackdesk_note_workspace:local:A')).toBeNull();
   });
@@ -358,7 +337,7 @@ describe('Local Vault session', () => {
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
 
     await act(async () => {
-      await f.result.current.session.api!.localVault.choose();
+      await f.result.current.session.folders!.choose();
     });
 
     expect(f.api.localVault.choose).not.toHaveBeenCalled();
@@ -369,7 +348,9 @@ describe('Local Vault session', () => {
     }));
     expect(f.api.localVault.choosePath).toHaveBeenCalledWith({ path: '/tmp/C' });
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('C'));
-    expect(f.client.getQueryData(getLocalVaultSnapshotQueryKey('/tmp/C'))).toEqual(snapshot('C'));
+    expect(f.result.current.session.lists?.workspace).toBe('C');
+    // The main process read it to add it, so it isn't read again.
+    expect(f.read).not.toHaveBeenCalledWith('vault', 'list', 'vault-/tmp/C');
   });
 
   it('adds nothing when the folder is not confirmed', async () => {
@@ -378,7 +359,7 @@ describe('Local Vault session', () => {
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
 
     await act(async () => {
-      await f.result.current.session.api!.localVault.choose();
+      await f.result.current.session.folders!.choose();
     });
 
     expect(f.api.localVault.measure).toHaveBeenCalledWith({ path: '/tmp/C' });
@@ -391,7 +372,7 @@ describe('Local Vault session', () => {
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
 
     await act(async () => {
-      await f.result.current.session.api!.localVault.choose();
+      await f.result.current.session.folders!.choose();
     });
 
     expect(f.api.localVault.choose).not.toHaveBeenCalled();
@@ -399,19 +380,7 @@ describe('Local Vault session', () => {
     expect(f.result.current.session.vaultId).toBe('A');
   });
 
-  it('ignores an old snapshot that arrives after switching to another vault', async () => {    const f = fixture();
-    const oldScan = deferred<LocalVaultSnapshot>();
-    vi.mocked(f.api.localVault.getSnapshot).mockReturnValueOnce(oldScan.promise);
-    await waitFor(() => expect(f.api.localVault.getSnapshot).toHaveBeenCalledOnce());
-    expect(f.result.current.session.vaultId).toBeNull();
-    await act(async () => { await f.result.current.session.api!.localVault.choose(); });
-    await waitFor(() => expect(f.result.current.session.vaultId).toBe('B'));
-    await act(async () => { oldScan.resolve(snapshot('A')); await oldScan.promise; });
-    expect(f.result.current.session.vaultId).toBe('B');
-    expect(f.client.getQueryData(getLocalVaultSnapshotQueryKey('/tmp/B'))).toEqual(snapshot('B'));
-  });
-
-  it('retries migration after freeing storage and refreshing an unchanged snapshot', async () => {
+  it('retries migration after freeing storage and refreshing an unchanged folder', async () => {
     const write = Storage.prototype.setItem;
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
       if (key === 'hackdesk_local_workspace_backup_v1') throw new Error('Storage full');
@@ -421,73 +390,8 @@ describe('Local Vault session', () => {
     await waitFor(() => expect(f.result.current.session.error).toContain('Free storage space'));
     expect(f.result.current.session.vaultId).toBeNull();
     spy.mockRestore();
-    await act(async () => { await f.result.current.session.snapshotQuery.refetch(); });
+    await act(async () => { await f.result.current.session.listsQuery.refetch(); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
     expect(f.result.current.session.error).toBeNull();
   });
-
-  it('rejects an open-folder operation that completes after A → B → A, even with the same vault ID', async () => {
-    const pending = deferred<unknown>();
-    const api = { localVault: { getSnapshot: vi.fn(() => pending.promise) } } as unknown as HackDeskElectronAPI;
-    const access: VaultAccess = { vaultId: 'A', generation: 1, transitions: 0, changing: false };
-    const guarded = guardLocalVaultApi(api, () => access);
-    const operation = guarded.localVault.getSnapshot();
-    const rejection = expect(operation).rejects.toThrow('changed');
-    access.generation = 3;
-    pending.resolve({});
-    await rejection;
-  });
-
-  it("names this window's folder on folder calls, so another window's active folder is never used", async () => {
-    const api = { localVault: {
-      getSnapshot: vi.fn(async () => null),
-      revealFolder: vi.fn(async () => undefined),
-      revealRoot: vi.fn(async () => undefined),
-      revealNote: vi.fn(async () => undefined),
-    } } as unknown as HackDeskElectronAPI;
-    const access: VaultAccess = { vaultId: 'A', generation: 1, transitions: 0, changing: false };
-    const guarded = guardLocalVaultApi(api, () => access);
-
-    await guarded.localVault.getSnapshot();
-    await guarded.localVault.revealFolder({ relativePath: 'Projects' });
-    await guarded.localVault.revealRoot();
-    await guarded.localVault.revealNote({ noteId: 'note' });
-
-    expect(api.localVault.getSnapshot).toHaveBeenCalledWith({ vaultId: 'A' });
-    expect(api.localVault.revealFolder).toHaveBeenCalledWith({ relativePath: 'Projects', vaultId: 'A' });
-    expect(api.localVault.revealRoot).toHaveBeenCalledWith({ vaultId: 'A' });
-    // A note call finds its folder by the note itself.
-    expect(api.localVault.revealNote).toHaveBeenCalledWith({ noteId: 'note' });
-  });
-
-  it('refreshes the folder its key already holds, whichever folder is active now', async () => {
-    const f = fixture();
-    await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    vi.mocked(f.api.localVault.getSnapshot).mockClear();
-    await act(async () => { await f.result.current.session.snapshotQuery.refetch(); });
-    expect(f.api.localVault.getSnapshot).toHaveBeenCalledWith({ vaultId: 'A' });
-  });
-
-  it('keeps a note call across another folder of the set opening, but not across a transition', async () => {
-    const api = { localVault: { revealNote: vi.fn() } } as unknown as HackDeskElectronAPI;
-    const access: VaultAccess = { vaultId: 'A', generation: 1, transitions: 0, changing: false };
-    const guarded = guardLocalVaultApi(api, () => access);
-
-    const focused = deferred<void>();
-    vi.mocked(api.localVault.revealNote).mockReturnValueOnce(focused.promise);
-    const call = guarded.localVault.revealNote({ noteId: 'note' });
-    // Opening folder B of the set changes the open folder, not the note's own folder.
-    access.vaultId = 'B';
-    access.generation = 2;
-    focused.resolve();
-    await call;
-
-    const moved = deferred<void>();
-    vi.mocked(api.localVault.revealNote).mockReturnValueOnce(moved.promise);
-    const stale = guardLocalVaultApi(api, () => access).localVault.revealNote({ noteId: 'note' });
-    access.transitions = 1;
-    moved.resolve();
-    await expect(stale).rejects.toThrow('changed');
-  });
-
 });

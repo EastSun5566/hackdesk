@@ -1,24 +1,24 @@
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
+import type { LocalDocumentSummary } from '@/core/providers/vault-lists';
 import { useShowHiddenFiles } from './hidden-files-preference';
 
 import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
-import { getLocalVaultDocumentQueryKey, watchLocalVaultSnapshots } from './local-vault-query';
-export { getLocalVaultDocumentQueryKey, getLocalVaultSnapshotQueryKey, cacheLocalVaultSnapshot } from './local-vault-query';
+import { getLocalVaultDocumentQueryKey, watchVaultLists } from './local-vault-query';
 import { pickDocumentQueryStates } from './document-query-states';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
-import { adaptLocalVaultSnapshot, localDocumentRepositoryValue, readVaultDocument, type LocalDocumentSummary } from './local-vault-adapter';
+import { localDocumentRepositoryValue, readVaultDocument, toShownVaultLists } from './local-vault-adapter';
 
-/** Which folder's snapshot holds each note: the open folder first, then the rest of the set. */
+/** Which folder holds each note: the open folder first, then the rest of the set. */
 export function buildLocalNoteOwners(
-  snapshot: LocalVaultSnapshot | null,
-  workspaceSnapshots: LocalVaultSnapshot[] | undefined,
+  lists: WorkspaceLists | null,
+  otherLists: WorkspaceLists[] | undefined,
 ) {
-  const owners = new Map<string, LocalVaultSnapshot>();
-  for (const candidate of [snapshot, ...(workspaceSnapshots ?? [])]) {
+  const owners = new Map<string, WorkspaceLists>();
+  for (const candidate of [lists, ...(otherLists ?? [])]) {
     if (!candidate) continue;
     for (const note of candidate.notes) {
       if (!owners.has(note.id)) owners.set(note.id, candidate);
@@ -36,30 +36,27 @@ export function useElectronLocalVault({
   activeDocumentNotes,
   enabled,
   selectedNote,
-  snapshot,
-  workspaceSnapshots,
+  lists,
+  otherLists,
 }: {
   api?: HackDeskElectronAPI;
-  snapshot: LocalVaultSnapshot | null;
-  /** Every folder of the open named set; a tab may hold a note from any of them. */
-  workspaceSnapshots?: LocalVaultSnapshot[];
+  /** What the open folder holds, null until it is read. */
+  lists: WorkspaceLists | null;
+  /** The other folders of the open named set; a tab may hold a note from any of them. */
+  otherLists?: WorkspaceLists[];
   activeDocumentNotes?: NoteIdentity[];
   enabled: boolean;
   selectedNote: NoteIdentity | null;
 }) {
   const queryClient = useQueryClient();
   const showHidden = useShowHiddenFiles();
-  // Notes that moved or left a folder are read again where folder snapshots land, in the cache.
-  useEffect(() => watchLocalVaultSnapshots(queryClient), [queryClient]);
-  const snapshotByNoteId = useMemo(
-    () => buildLocalNoteOwners(snapshot, workspaceSnapshots),
-    [snapshot, workspaceSnapshots],
-  );
+  useEffect(() => watchVaultLists(queryClient), [queryClient]);
+  const listsByNoteId = useMemo(() => buildLocalNoteOwners(lists, otherLists), [lists, otherLists]);
   const ownerOf = useCallback(
-    (note: NoteIdentity) => snapshotByNoteId.get(note.id) ?? snapshot,
-    [snapshot, snapshotByNoteId],
+    (note: NoteIdentity) => listsByNoteId.get(note.id) ?? lists,
+    [lists, listsByNoteId],
   );
-  const { folders, notes } = useMemo(() => adaptLocalVaultSnapshot(snapshot, showHidden), [snapshot, showHidden]);
+  const { folders, notes } = useMemo(() => toShownVaultLists(lists, showHidden), [lists, showHidden]);
   const selectedDocumentNotes = useMemo(() => {
     const input = [...(activeDocumentNotes ?? [])];
     if (selectedNote && isLocalNoteIdentity(selectedNote)) {
@@ -91,14 +88,14 @@ export function useElectronLocalVault({
   const documentQueryResults = useQueries({
     queries: selectedDocumentNotes.map((note) => ({
       // Keyed by the folder that holds the note, so opening another folder of the set keeps it.
-      queryKey: getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.vaultId),
+      queryKey: getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.workspace),
       networkMode: 'always' as const,
       queryFn: async ({ signal }) => {
         const document = await read(note);
         signal.throwIfAborted();
         return document;
       },
-      enabled: !!api && enabled && !!snapshot,
+      enabled: !!api && enabled && !!lists,
     })),
     combine: pickDocumentQueryStates,
   });
@@ -132,13 +129,12 @@ export function useElectronLocalVault({
 
   // The cache as it is now, which can be ahead of documentsByKey until the next render.
   const readLatest = useCallback((note: NoteIdentity) => localDocumentRepositoryValue(
-    queryClient.getQueryData<LocalDocumentSummary>(getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.vaultId)),
+    queryClient.getQueryData<LocalDocumentSummary>(getLocalVaultDocumentQueryKey(note.id, ownerOf(note)?.workspace)),
     ownerOf(note),
   ), [ownerOf, queryClient]);
 
   return {
-    snapshot,
-    snapshotForNote: ownerOf,
+    listsForNote: ownerOf,
     currentFolders: folders,
     currentNotes: notes,
     documentsByKey,

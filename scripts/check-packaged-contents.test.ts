@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { checkPackagedContents, PACKAGED_APP_ICON_FILES, packagedCommandFiles } from './check-packaged-contents';
+import { checkPackagedContents, PACKAGED_APP_ICON_FILES, packagedCommandFiles, packagedDictationEngineFiles } from './check-packaged-contents';
 
 const packagerRequire = createRequire(createRequire(import.meta.resolve('electron-builder')).resolve('app-builder-lib'));
 const { createPackage, getRawHeader } = packagerRequire('@electron/asar') as {
@@ -27,6 +27,7 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
     'electron/dist/main.cjs': 'main', 'electron/dist/preload.cjs': 'preload',
     'electron/dist/quick-capture-preload.cjs': 'quick', 'electron/dist/presentation-preload.cjs': 'present',
     'electron/dist/plugin-host.cjs': 'host', 'electron/dist/plugin-thread.cjs': 'thread',
+    'electron/dist/dictation-engine.cjs': 'engine',
     'dist/index.html': '<html></html>',
     'electron/dist/third-party/packages.json': JSON.stringify([{ name: 'example', version: '1', files: ['example/LICENSE'] }]),
     'electron/dist/third-party/example/LICENSE': 'Original license', LICENSE: 'Project license', ...extra,
@@ -46,6 +47,10 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
     await mkdir(dirname(join(resources, name)), { recursive: true });
     await writeFile(join(resources, name), '', { mode: 0o755 });
   }
+  await mkdir(join(resources, 'native/dictation-engine'), { recursive: true });
+  for (const platform of ['win32', 'linux'] as const) {
+    for (const name of packagedDictationEngineFiles(platform)) await writeFile(join(resources, 'native/dictation-engine', name), '');
+  }
   const archive = join(resources, 'app.asar');
   await createPackage(source, archive);
   // createPackage resolves before its write stream flushes, so wait for the whole archive.
@@ -58,7 +63,7 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
 
 it('reads a real ASAR and verifies bundles, renderer, icon and licenses', async () => {
   const result = await checkPackagedContents(await fixture());
-  expect(result.files).toBe(10);
+  expect(result.files).toBe(11);
   expect(result.nodeModulesBytes).toBe(0);
   expect(result.asarBytes).toBeGreaterThan(result.payloadBytes);
 });
@@ -93,6 +98,16 @@ it('requires every executable native helper when asked to', async () => {
     await writeFile(join(resources, name), '#!/bin/sh\n', { mode: 0o755 });
   }
   await expect(checkPackagedContents(resources, { requireNativeHelpers: true })).resolves.toMatchObject({ files: expect.any(Number) });
+});
+it.each([['win32', 'vcruntime140.dll'], ['linux', 'libtranscribe.so']] as const)('requires the dictation engine on %s, and not on macOS', async (platform, name) => {
+  const resources = await fixture();
+  // What the other platforms need, so that only the engine is missing.
+  for (const file of ['bin/hackdesk.cmd', 'bin/hackdesk.ps1', 'bin/hackdesk', 'esbuild/esbuild.exe', 'typescript/tsc.exe', 'esbuild/esbuild', 'typescript/tsc']) {
+    await writeFile(join(resources, file), '', { mode: 0o755 });
+  }
+  await rm(join(resources, 'native/dictation-engine', name));
+  await expect(checkPackagedContents(resources, { platform })).rejects.toThrow(`Missing packaged dictation engine file: ${name}`);
+  await expect(checkPackagedContents(resources, { platform: 'darwin' })).resolves.toBeDefined();
 });
 
 it('rejects copied npm files even when all bundles exist', async () => {

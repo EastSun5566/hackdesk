@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary } from '@/lib/electron-api';
-import type { LocalDocument } from '@/lib/local-vault';
 
+import type { WorkspaceProvider } from '../plugin-main-api-proposed';
 import { createHackmdProvider, type HackmdNotes } from '../providers/hackmd-provider';
-import { createVaultProvider, type VaultNotes } from '../providers/vault-provider';
+import { createVaultProvider } from '../providers/vault-provider';
 import { createNoteOpener } from './open-notes';
 import type { SaveRequest, SaveResult } from './save-notes';
 import { createUnsavedNotes } from './unsaved-notes';
@@ -21,14 +21,14 @@ function setup(unsaved: { key: string; text: string }[] = []) {
   const places = {
     hackmd: { read: vi.fn<HackmdNotes['read']>(async () => ({ source: 'remote', data: { title: 'Note', content: saved.hackmd, etag: 'e1' } as DocumentSummary })) },
     vault: {
-      find: vi.fn<VaultNotes['find']>(async ({ relativePath }) => (relativePath === 'Plans/A.md' ? 'local-1' : null)),
-      read: vi.fn<VaultNotes['read']>(async () => ({ title: 'A', content: saved.file, revision }) as LocalDocument),
+      find: vi.fn<WorkspaceProvider['find']>(async (_workspace, path) => (path === 'Plans/A.md' ? 'local-1' : null)),
+      read: vi.fn<WorkspaceProvider['read']>(async () => ({ title: 'A', text: saved.file, revision })),
     },
   };
   const save = vi.fn(async (_request: SaveRequest): Promise<SaveResult> => ({ status: 'saved', saved: null }));
   const providers = new Map([
     ['hackmd', createHackmdProvider(places.hackmd as Partial<HackmdNotes> as HackmdNotes)],
-    ['vault', createVaultProvider(places.vault as Partial<VaultNotes> as VaultNotes)],
+    ['vault', createVaultProvider(places.vault as Partial<WorkspaceProvider> as WorkspaceProvider)],
   ]);
   return { ...createNoteOpener({ notes, providers, save }), notes, places, save, saved };
 }

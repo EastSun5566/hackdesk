@@ -4,20 +4,18 @@ import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { getDraftKey, type SavedOpenNoteTab } from './note-workspace';
-import { toNoteSummary } from '@/core/providers/vault-lists';
+import type { ListedNote } from '@/core/providers/note-provider';
+import { findVaultNote, toDocumentSummary } from '@/core/providers/vault-lists';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { toDocumentSummary } from './local-vault-adapter';
 import { useLocalDocumentRecovery } from './useLocalDocumentRecovery';
 
-function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
+function createLocalNote(overrides: Partial<ListedNote> = {}): ListedNote {
   return {
-    content: 'Disk body',
     createdAtMillis: 1,
     id: 'local-note-1',
-    parentPath: 'Projects',
-    relativePath: 'Projects/Note.md',
+    folder: 'local-folder:Projects',
+    path: 'Projects/Note.md',
     revision: 'new',
     title: 'Note',
     updatedAtMillis: 2,
@@ -25,19 +23,12 @@ function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocum
   };
 }
 
-function createSnapshot(document = createLocalDocument()): LocalVaultSnapshot {
+function createLists(note = createLocalNote()) {
   return {
-    vaultId: 'vault-1',
-    rootPath: '/tmp/vault',
-    folders: [{
-      createdAtMillis: 1,
-      id: 'local-folder:Projects',
-      name: 'Projects',
-      parentPath: null,
-      relativePath: 'Projects',
-      updatedAtMillis: 1,
-    }],
-    notes: [document],
+    workspace: 'vault-1',
+    folders: [{ id: 'local-folder:Projects', name: 'Projects', parent: null, createdAtMillis: 1, updatedAtMillis: 1 }],
+    notes: [note],
+    skippedFiles: [],
   };
 }
 
@@ -72,34 +63,38 @@ function createWrapper() {
   return { queryClient, Wrapper };
 }
 
-function createApi(snapshot = createSnapshot()) {
-  const document = createLocalDocument({
+function createApi(lists = createLists()) {
+  const copy = createLocalNote({
     id: 'copy-note',
-    relativePath: 'Projects/Note copy.md',
+    path: 'Projects/Note copy.md',
     title: 'Note copy',
   });
   return {
-    localVault: { getSnapshot: vi.fn(async () => snapshot) },
-    providers: { call: vi.fn(async () => ({ saved: { kind: 'vault', document, snapshot } })) },
+    providers: {
+      call: vi.fn(async (_scheme: string, method: string) => (
+        method === 'list' ? lists : { saved: { kind: 'vault', document: toDocumentSummary(copy, 'Disk body', lists) } }
+      )),
+    },
   } as unknown as HackDeskElectronAPI;
 }
 
 function createOptions(overrides: Partial<Parameters<typeof useLocalDocumentRecovery>[0]> = {}) {
-  const document = createLocalDocument();
-  const snapshot = createSnapshot(document);
+  const note = createLocalNote();
+  const lists = createLists(note);
   const tab = createTab();
-  const api = createApi(snapshot);
+  const api = createApi(lists);
 
   return {
     api,
     clearDraft: vi.fn(),
     documentQueries: {
-      refetchByIdentity: vi.fn(async () => toDocumentSummary(document, snapshot)),
+      refetchByIdentity: vi.fn(async () => toDocumentSummary(note, 'Disk body', lists)),
     },
     drafts: {},
     enabled: true,
     getTabsMatching: vi.fn(() => [tab]),
-    notes: [toNoteSummary(document, snapshot)],
+    listsForNote: () => lists,
+    notes: [findVaultNote(lists, note.id)!],
     openNote: vi.fn(),
     clearSaveFailure: vi.fn(),
     syncNoteSummary: vi.fn(),
@@ -122,10 +117,12 @@ describe('useLocalDocumentRecovery', () => {
         provider: 'vault', workspace: null,
       });
     });
-    expect(options.syncNoteSummary).toHaveBeenCalledWith(expect.objectContaining({
+    await waitFor(() => expect(options.syncNoteSummary).toHaveBeenCalledWith(expect.objectContaining({
       id: 'local-note-1',
       localRevision: 'new',
-    }));
+    })));
+    // From its own folder, whichever is open.
+    expect(options.api.providers.call).toHaveBeenCalledExactlyOnceWith('vault', 'list', 'vault-1');
   });
 
   it('does not silently reload dirty local tabs', async () => {
@@ -152,7 +149,7 @@ describe('useLocalDocumentRecovery', () => {
     const { Wrapper } = createWrapper();
     const options = createOptions();
     const { result } = renderHook(() => useLocalDocumentRecovery(options), { wrapper: Wrapper });
-    const document = toDocumentSummary(createLocalDocument(), createSnapshot());
+    const document = toDocumentSummary(createLocalNote(), 'Disk body', createLists());
 
     await act(async () => {
       result.current.reloadFromDisk(document);
@@ -168,7 +165,7 @@ describe('useLocalDocumentRecovery', () => {
     const { Wrapper } = createWrapper();
     const options = createOptions();
     const { result } = renderHook(() => useLocalDocumentRecovery(options), { wrapper: Wrapper });
-    const document = toDocumentSummary(createLocalDocument(), createSnapshot());
+    const document = toDocumentSummary(createLocalNote(), 'Disk body', createLists());
 
     await act(async () => {
       result.current.saveAsCopy(document, {
@@ -178,7 +175,7 @@ describe('useLocalDocumentRecovery', () => {
     });
 
     await waitFor(() => {
-      expect(options.api.providers.call).toHaveBeenCalledExactlyOnceWith(
+      expect(options.api.providers.call).toHaveBeenCalledWith(
         'vault', 'create', { workspace: 'vault-1', folder: 'local-folder:Projects' }, { title: 'Draft title copy', content: 'Draft body' },
       );
     });

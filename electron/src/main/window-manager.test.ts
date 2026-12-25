@@ -181,7 +181,7 @@ vi.mock('./logging', () => ({
 }));
 
 vi.mock('./renderer-url', () => ({
-  isTrustedRendererUrl: () => true,
+  isTrustedRendererUrl: (url: string) => url !== 'https://example.com',
 }));
 
 vi.mock('./unresponsive-sampler', () => ({
@@ -198,6 +198,7 @@ vi.mock('./window-state', () => ({
 
 import { app, dialog, type BrowserWindow } from 'electron';
 import { exportDebugLogs } from './logging';
+import { isDictating, setDictating } from './dictation/dictating-windows';
 import { isGrantedRendererPermission, isQuickCaptureOwnedShortcut, WindowManager } from './window-manager';
 
 function getMockWindow(window: unknown) {
@@ -224,6 +225,26 @@ describe('renderer permissions', () => {
     for (const permission of ['notifications', 'media', 'clipboard-read', 'geolocation']) {
       expect(isGrantedRendererPermission(permission, 'hackdesk://renderer')).toBe(false);
     }
+  });
+
+  it('grants the microphone only to a window that is dictating, and never the camera', () => {
+    const grant = (types: string[], isDictating = true, url = 'hackdesk://renderer') => isGrantedRendererPermission('media', url, { types, isDictating });
+    expect(grant(['audio'])).toBe(true);
+    expect(grant(['audio'], false)).toBe(false);
+    expect(grant(['audio'], true, 'https://example.com')).toBe(false);
+    for (const types of [['video'], ['audio', 'video'], ['unknown'], []]) expect(grant(types)).toBe(false);
+  });
+
+  it('knows which recording a window is dictating', () => {
+    const window = {} as Electron.WebContents;
+    expect(isDictating(window)).toBe(false);
+    setDictating(window, 'a');
+    // The first recording is cancelled by the second, and ends after it has started.
+    setDictating(window, 'b');
+    setDictating(window, null, 'a');
+    expect(isDictating(window)).toBe(true);
+    setDictating(window, null, 'b');
+    expect(isDictating(window)).toBe(false);
   });
 });
 
@@ -1581,7 +1602,7 @@ describe('WindowManager multi-window', () => {
     }
   });
 
-  it('broadcasts theme and vault events to every main window', () => {
+  it('broadcasts to every main window', () => {
     const manager = new WindowManager();
     const first = getMockWindow(manager.createMainWindow());
     const second = getMockWindow(manager.createMainWindow());
@@ -1589,9 +1610,9 @@ describe('WindowManager multi-window', () => {
     manager.setThemeSurface('#fff');
     expect(first.setBackgroundColor).toHaveBeenCalledWith('#fff');
     expect(second.setBackgroundColor).toHaveBeenCalledWith('#fff');
-    manager.sendToAllMainWindows(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: null });
-    expect(first.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: null });
-    expect(second.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: null });
+    manager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'vault', { workspace: 'A' });
+    expect(first.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.providersDidChange, 'vault', { workspace: 'A' });
+    expect(second.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.providersDidChange, 'vault', { workspace: 'A' });
   });
 
   describe('translucency', () => {

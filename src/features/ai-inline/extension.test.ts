@@ -63,6 +63,15 @@ afterEach(() => {
 });
 
 describe('inline AI editor extension', () => {
+  it('keeps the selected text when Enter accepts an answer without text', () => {
+    const { view, host } = createView('Helo', { anchor: 0, head: 4 });
+    openAiInlineMenu(view, host);
+    preview(view, '');
+    // An unhandled Enter would replace the selection with a new line.
+    expect(press(view, 'Enter')).toBe(true);
+    expect(view.state.doc.toString()).toBe('Helo');
+  });
+
   it('keeps editor keys from accepting or discarding while comparison takes focus', () => {
     const { view, host } = createView('Helo', { anchor: 0, head: 4 });
     openAiInlineMenu(view, host);

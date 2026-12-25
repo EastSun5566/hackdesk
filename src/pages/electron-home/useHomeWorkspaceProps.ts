@@ -209,7 +209,7 @@ export function useHomeWorkspaceProps({
     : null;
   const activeVaultId = settings?.localVault.activeVaultId ?? null;
   // Opening a row in another folder's tree opens that folder of the set (a focus change: tabs and
-  // search stay), then shows it once its snapshot is on screen (workspace-folder-switch). The steps
+  // search stay), then shows it once what it holds is on screen (workspace-folder-switch). The steps
   // live in a store that records them as they are taken, as startup's do in Home: the rename
   // command's own render can run the driver again before a step reaches React.
   const [folderSwitch] = useState(createFolderSwitchStore);
@@ -223,7 +223,7 @@ export function useHomeWorkspaceProps({
   useEffect(() => {
     const commands = folderSwitch.advance({
       activeVaultId,
-      snapshotId: localVaultId ?? null,
+      shownId: localVaultId ?? null,
       activeSetId,
       noteFolderIds: (noteId) => folderTree.allNotes
         .find((candidate) => candidate.note.id === noteId)?.folderPath.map((folder) => folder.id),
@@ -260,7 +260,7 @@ export function useHomeWorkspaceProps({
   const abandonFolderSwitch = () => folderSwitch.dispatch({ type: 'abandoned' });
 
   const requestWorkspaceFolder = (target: FolderSwitchTarget) => {
-    folderSwitch.dispatch({ type: 'requested', target, origin: { snapshotId: localVaultId ?? null, vaultId: activeVaultId, setId: activeSetId } });
+    folderSwitch.dispatch({ type: 'requested', target, origin: { shownId: localVaultId ?? null, vaultId: activeVaultId, setId: activeSetId } });
   };
 
   const openWorkspaceFolder = (vaultId: string, folderIds: string[]) => {

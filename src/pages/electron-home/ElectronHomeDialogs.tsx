@@ -10,7 +10,6 @@ import type {
   UpdateFolderInput,
   UserSummary,
 } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import type { FolderTreeNode } from '@/lib/hackmd-folders';
 
 import { CreateFolderDialog } from './CreateFolderDialog';
@@ -37,7 +36,7 @@ export type ElectronHomeDialogsProps = {
   workspaceProvider: string;
   settings?: ElectronSafeSettings;
   localVaultError?: string | null;
-  localVaultSnapshot?: LocalVaultSnapshot | null;
+  localVaultNoteCount?: number | null;
   status: {
     creatingFolder: boolean;
     creatingNote: boolean;
@@ -74,7 +73,7 @@ export function ElectronHomeDialogs({
   workspaceProvider,
   settings,
   localVaultError,
-  localVaultSnapshot,
+  localVaultNoteCount,
   status,
   onCreateFolder,
   onCreateNote,
@@ -130,7 +129,7 @@ export function ElectronHomeDialogs({
         settings={settings}
         platform={api?.platform ?? navigator.platform}
         localVaultError={localVaultError}
-        localVaultSnapshot={localVaultSnapshot}
+        localVaultNoteCount={localVaultNoteCount}
         isSaving={status.savingSettings}
         onChooseLocalVault={onChooseLocalVault}
         onDisconnectHackmd={onDisconnectHackmd}

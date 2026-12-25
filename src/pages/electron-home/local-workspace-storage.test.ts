@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { ListedNote } from '@/core/providers/note-provider';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY, readRecentNotes } from '@/lib/electron-recent-notes';
 import { createEmptyNoteWorkspaceState, openDraftNoteTab } from './note-workspace';
 import { readStoredWorkspace, storeWorkspace } from './note-workspace.test-utils';
 import { LOCAL_WORKSPACE_BACKUP_KEY, LOCAL_WORKSPACE_MIGRATION_KEY, migrateLocalWorkspaceStorage } from './local-workspace-storage';
 
-const snapshot = (vaultId = 'A'): LocalVaultSnapshot => ({ vaultId, rootPath: `/tmp/${vaultId}`, folders: [], notes: [] });
+const lists = (workspace = 'A', notes: ListedNote[] = []) => ({ workspace, notes });
 const layoutKey = (id: string) => `hackdesk_note_workspace:${id}`;
 
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); });
@@ -17,7 +17,7 @@ describe('legacy Local workspace migration', () => {
     localStorage.setItem('hackdesk_note_finder:local', '{"query":"old search"}');
     localStorage.setItem('hackdesk_folder_collapsed:local', '["folder-one"]');
     const original = localStorage.getItem(layoutKey('local'));
-    migrateLocalWorkspaceStorage(localStorage, snapshot());
+    migrateLocalWorkspaceStorage(localStorage, lists());
     const restored = readStoredWorkspace('local:A');
     expect(restored.tabs).toEqual(draft.tabs);
     expect(restored.drafts).toEqual(draft.drafts);
@@ -25,7 +25,7 @@ describe('legacy Local workspace migration', () => {
     expect(localStorage.getItem('hackdesk_folder_collapsed:local:A')).toBe('["folder-one"]');
     expect(JSON.parse(localStorage.getItem(LOCAL_WORKSPACE_BACKUP_KEY)!)[layoutKey('local')]).toBe(original);
     expect(localStorage.getItem(layoutKey('local'))).toBe(original);
-    migrateLocalWorkspaceStorage(localStorage, snapshot('B'));
+    migrateLocalWorkspaceStorage(localStorage, lists('B'));
     expect(localStorage.getItem(layoutKey('local:B'))).toBeNull();
     expect(localStorage.getItem(LOCAL_WORKSPACE_MIGRATION_KEY)).toBe('A');
   });
@@ -33,7 +33,7 @@ describe('legacy Local workspace migration', () => {
   it('does not overwrite existing destination data', () => {
     localStorage.setItem(layoutKey('local'), '{"version":2,"scopeKey":"local"}');
     localStorage.setItem(layoutKey('local:A'), 'existing data');
-    migrateLocalWorkspaceStorage(localStorage, snapshot());
+    migrateLocalWorkspaceStorage(localStorage, lists());
     expect(localStorage.getItem(layoutKey('local:A'))).toBe('existing data');
     expect(localStorage.getItem(LOCAL_WORKSPACE_MIGRATION_KEY)).toBe('A');
   });
@@ -46,23 +46,21 @@ describe('legacy Local workspace migration', () => {
       if (key === 'hackdesk_note_finder:local:A') throw new Error('Storage full');
       setItem.call(this, key, value);
     });
-    expect(() => migrateLocalWorkspaceStorage(localStorage, snapshot())).toThrow('Storage full');
+    expect(() => migrateLocalWorkspaceStorage(localStorage, lists())).toThrow('Storage full');
     const backup = localStorage.getItem(LOCAL_WORKSPACE_BACKUP_KEY);
     expect(backup).not.toBeNull();
     expect(localStorage.getItem(LOCAL_WORKSPACE_MIGRATION_KEY)).toBeNull();
     spy.mockRestore();
-    migrateLocalWorkspaceStorage(localStorage, snapshot());
+    migrateLocalWorkspaceStorage(localStorage, lists());
     expect(localStorage.getItem(LOCAL_WORKSPACE_BACKUP_KEY)).toBe(backup);
     expect(localStorage.getItem('hackdesk_note_finder:local:A')).toContain('saved');
     expect(localStorage.getItem(LOCAL_WORKSPACE_MIGRATION_KEY)).toBe('A');
   });
 
-  it('assigns only recent note IDs confirmed in the snapshot; keeps unknown records', () => {
+  it('assigns only recent note IDs confirmed in the lists; keeps unknown records', () => {
     const entries = ['known', 'unknown'].map((noteId) => ({ noteId, title: noteId, shortId: noteId, lastOpenedAtMillis: 1 }));
     localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(entries.map((entry) => ({ ...entry, teamPath: '__hackdesk_local_vault__' }))));
-    const current = snapshot();
-    current.notes = [{ id: 'known' } as LocalVaultSnapshot['notes'][number]];
-    migrateLocalWorkspaceStorage(localStorage, current);
+    migrateLocalWorkspaceStorage(localStorage, lists('A', [{ id: 'known' } as ListedNote]));
     expect(readRecentNotes(localStorage)).toEqual([{ ...entries[0], provider: 'vault', workspace: null, vaultId: 'A' }, { ...entries[1], provider: 'vault', workspace: null }]);
   });
 });

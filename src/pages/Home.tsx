@@ -47,7 +47,7 @@ import { useSplitStatusLine } from './electron-home/split-status-line-preference
 import { useStatusLineVisible } from './electron-home/status-line-preference';
 import { useElectronSettings } from './electron-home/useElectronSettings';
 import { useLocalVaultSession } from './electron-home/useLocalVaultSession';
-import { adaptLocalVaultSnapshot, readVaultDocument } from './electron-home/local-vault-adapter';
+import { readVaultDocument, toShownVaultLists } from './electron-home/local-vault-adapter';
 import type { WorkspaceScope } from './electron-home/types';
 import { useElectronHackmdQueries } from './electron-home/useElectronHackmdQueries';
 import { useElectronFocusZones } from './electron-home/useElectronFocusZones';
@@ -57,7 +57,7 @@ import { applyEditorTranslucency, applySidebarTranslucency, applyWindowVibrancy 
 import { useElectronHomeRecentNotes } from './electron-home/useElectronHomeRecentNotes';
 import { useElectronHomeRefresh } from './electron-home/useElectronHomeRefresh';
 import { useFolderPicker } from './electron-home/FolderPickerDialog';
-import { cacheLocalVaultSnapshot, useElectronLocalVault } from './electron-home/useElectronLocalVault';
+import { useElectronLocalVault } from './electron-home/useElectronLocalVault';
 import {
   useElectronHomeSelection,
   useElectronHomeSelectionRefs,
@@ -135,10 +135,10 @@ const noSubscription = () => () => undefined;
 function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | null }) {
   const { presets, presetId, resolvedMode, setPresetId, setTheme, theme } = useTheme();
   const queryClient = useQueryClient();
-  const rawApi = getDesktopAPI();
-  const settingsQuery = useElectronSettings(rawApi);
+  const api = getDesktopAPI();
+  const settingsQuery = useElectronSettings(api);
   const initialWorkspaceScope = useMemo(() => getInitialWorkspaceScope(), []);
-  const { pluginProviders, isLoadingPluginProviders } = usePluginProviders(rawApi);
+  const { pluginProviders, isLoadingPluginProviders } = usePluginProviders(api);
   // Launch to workspace: drafts before setup, the first save, the initial workspace (workbench-startup).
   // The steps live in a store that records them as they are taken, not in useReducer alone: a
   // command's own update can render first (TanStack Query's mutation state renders synchronously),
@@ -163,9 +163,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     hasLocalVault: settingsQuery.data.hasLocalVault,
   });
   const beforeVaultChange = useRef<() => void>(() => {});
-  const folderPicker = useFolderPicker(rawApi);
-  const vaultSession = useLocalVaultSession(rawApi, settingsQuery.data, beforeVaultChange, folderPicker.pickFolder);
-  const api = vaultSession.api;
+  const folderPicker = useFolderPicker(api);
+  const vaultSession = useLocalVaultSession(api, settingsQuery.data, beforeVaultChange, folderPicker.pickFolder);
   const hackmdAccountId = settingsQuery.data?.hackmdAccounts?.activeAccountId ?? null;
   const { recentNotes, removeRecentNoteEntry, trackRecentNote, syncLocalRecentNotes } = useElectronHomeRecentNotes(window.localStorage, vaultSession.vaultId, hackmdAccountId, pluginProviders);
   const selectionRefs = useElectronHomeSelectionRefs();
@@ -226,8 +225,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   }, [expandNavigator, hackMode, overlayControls, toggleNavigatorCollapsed]);
   const noteWorkspace = useNoteWorkspaceTabs(scopeStorageKey, usingInitialDrafts && settingsQuery.data?.shouldShowHackmdOnboarding === true, {
     notes: unsavedNotes,
-    onSaved: ({ scopeKey, note, snapshot, identity = note }) => {
-      if (snapshot) cacheLocalVaultSnapshot(queryClient, snapshot);
+    onSaved: ({ scopeKey, note, identity = note }) => {
       cacheSavedNote(queryClient, scopeKey === scopeStorageKey ? scope : null, note, identity);
       clearSaveFailure(identity);
     },
@@ -400,40 +398,42 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   // Every folder of the open set, each with its own tree; their notes open like the open folder's.
   const workspaceFolders = useWorkspaceFolderTrees({
     api,
-    activeSnapshot: vaultSession.snapshot,
+    openVaultId: vaultSession.vaultId,
     activeVaultId: settingsQuery.data?.localVault.activeVaultId ?? null,
     enabled: !!localWorkspaceId && scope.type === 'local',
     vaultIds: localWorkspaceId && scope.type === 'local' ? openLocalWorkspace?.vaultIds ?? [] : EMPTY_VAULT_IDS,
     vaults: settingsQuery.data?.localVault.vaults ?? EMPTY_LOCAL_VAULTS,
   });
-  const workspaceSnapshots = useMemo(
-    () => workspaceFolders.flatMap((folder) => (folder.snapshot ? [folder.snapshot] : [])),
+  const otherVaultLists = useMemo(
+    () => workspaceFolders.flatMap((folder) => (folder.lists ? [folder.lists] : [])),
     [workspaceFolders],
   );
   const localDocuments = useElectronLocalVault({
     api,
-    enabled: !!vaultSession.snapshot && !vaultSession.isChanging && scope.type === 'local',
-    snapshot: vaultSession.snapshot,
-    workspaceSnapshots,
+    enabled: !!vaultSession.lists && !vaultSession.isChanging && scope.type === 'local',
+    lists: vaultSession.lists,
+    otherLists: otherVaultLists,
     selectedNote,
     activeDocumentNotes,
   });
-  const localVault = { ...localDocuments, snapshotQuery: vaultSession.snapshotQuery };
-  const snapshotForLocalNote = localDocuments.snapshotForNote;
+  const localVault = { ...localDocuments, listsQuery: vaultSession.listsQuery };
+  const { listsForNote } = localDocuments;
   // A tab can hold a note from any folder of the set, so changes on disk are watched in all of them.
   const workspaceLocalNotes = useMemo(() => {
-    const others = workspaceSnapshots.filter((other) => other.vaultId !== vaultSession.snapshot?.vaultId);
+    const others = otherVaultLists.filter((other) => other.workspace !== vaultSession.vaultId);
     return others.length
-      ? [...localVault.currentNotes, ...others.flatMap((other) => adaptLocalVaultSnapshot(other).notes)]
+      ? [...localVault.currentNotes, ...others.flatMap((other) => toShownVaultLists(other).notes)]
       : localVault.currentNotes;
-  }, [localVault.currentNotes, vaultSession.snapshot?.vaultId, workspaceSnapshots]);
+  }, [localVault.currentNotes, otherVaultLists, vaultSession.vaultId]);
   const localVaultActions = useHomeLocalVaultActions({
     api,
+    folders: vaultSession.folders,
+    localVaultId: vaultSession.vaultId,
     queryClient,
     scopeType: scope.type,
     refetchLocalVault: async () => {
       if (vaultSession.isChanging) throw new Error('Local Vault is still loading. Try again when it is ready.');
-      await localVault.snapshotQuery.refetch();
+      await localVault.listsQuery.refetch();
     },
     setWorkspaceScope,
   });
@@ -446,14 +446,14 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const documentQueries = scope.type === 'local' ? localVault.documentQueries : remoteDocumentQueries;
   const queries = remoteQueries;
   const isWorkspaceFetching = scope.type === 'local'
-    ? localVault.snapshotQuery.isFetching
+    ? localVault.listsQuery.isFetching
     : queries.notesQuery.isFetching;
   const isWorkspaceLoading = scope.type === 'local'
-    ? vaultSession.isLoading || localVault.snapshotQuery.isError || !!vaultSession.error
+    ? vaultSession.isLoading || localVault.listsQuery.isError || !!vaultSession.error
     : queries.notesQuery.isLoading || (scope.type === 'plugin' && isLoadingPluginProviders);
   const hasConfiguredLocalVault = settings?.hasLocalVault === true;
   const canUseCurrentWorkspace = !usingInitialDrafts && (
-    scope.type === 'local' ? !!vaultSession.snapshot && !vaultSession.isChanging
+    scope.type === 'local' ? !!vaultSession.lists && !vaultSession.isChanging
       : scope.type === 'plugin' ? pluginProviders.some(({ scheme }) => scheme === scope.provider)
         : hasToken
   );
@@ -687,7 +687,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     getTabsMatching: noteWorkspace.getTabsMatching,
     notes: workspaceLocalNotes,
     openNote: noteWorkspace.openNote,
-    snapshotForNote: snapshotForLocalNote,
+    listsForNote,
     clearSaveFailure,
     syncNoteSummary: noteWorkspace.syncNoteSummary,
     tabs: noteWorkspace.state.tabs,
@@ -784,7 +784,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   } = workbenchDocuments;
 
   const refreshWorkspace = useElectronHomeRefresh({
-    localVaultQuery: localVault.snapshotQuery,
+    localVaultQuery: localVault.listsQuery,
     queries,
     scopeType: scope.type,
   });
@@ -820,20 +820,20 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   });
 
   const findLocalNote = useCallback((noteId: string) => {
-    const owner = snapshotForLocalNote({ provider: 'vault', workspace: null, id: noteId });
+    const owner = listsForNote({ provider: 'vault', workspace: null, id: noteId });
     const found = owner?.notes.find((candidate) => candidate.id === noteId);
-    return owner && found ? { vaultId: owner.vaultId, relativePath: found.relativePath } : null;
-  }, [snapshotForLocalNote]);
-  const localSnapshots = useMemo(
-    () => (vaultSession.snapshot ? [vaultSession.snapshot, ...workspaceSnapshots] : workspaceSnapshots),
-    [vaultSession.snapshot, workspaceSnapshots],
+    return owner && found ? { vaultId: owner.workspace, relativePath: found.path } : null;
+  }, [listsForNote]);
+  const vaultLists = useMemo(
+    () => (vaultSession.lists ? [vaultSession.lists, ...otherVaultLists] : otherVaultLists),
+    [otherVaultLists, vaultSession.lists],
   );
   const { getNoteUri, getTabUri, readNote } = usePluginDocuments({
     api,
     activeTab,
     tabs: noteWorkspace.state.tabs,
     findLocalNote,
-    localSnapshots,
+    vaultLists,
     workbenchDocuments,
   });
   const handleExportNoteMarkdown = useCallback((target: NoteSummary) => {
@@ -893,7 +893,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   usePluginNotes({
     api,
     listed: listedNotes,
-    localSnapshots,
+    vaultLists,
     workspace: noteWorkspace.state,
     getNoteUri,
     getTabUri,
@@ -1298,13 +1298,13 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     if (identity.provider === 'vault') {
       // Only a note of the scope on screen: any folder of an open set, read from the folder that
       // holds it. A tab left behind in another scope is never read here.
-      const owner = snapshotForLocalNote(identity);
+      const owner = listsForNote(identity);
       if (!owner || originScopeKey !== currentScopeKeyRef.current) return undefined;
       return readVaultDocument(api, identity, owner);
     }
     const result = await readRemoteNote(api, identity);
     return result.source === 'error' ? undefined : result.data;
-  }, [api, snapshotForLocalNote]);
+  }, [api, listsForNote]);
   const { attachImageToTab, cancelImageUpload, uploadingTabIds } = useTabImageUploads({
     scopeKey: noteWorkspace.state.scopeKey,
     getTabDocument: workbenchDocuments.getTabDocument,
@@ -1320,7 +1320,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   }, [documentQueries]);
   const homeStatus = useElectronHomeStatus({
     isLocalVaultLoading: vaultSession.isLoading,
-    isLocalVaultFetching: vaultSession.snapshotQuery.isFetching || vaultSession.isChanging,
+    isLocalVaultFetching: vaultSession.listsQuery.isFetching || vaultSession.isChanging,
     canCreate: usingInitialDrafts || canUseCurrentWorkspace,
     features: getWorkspaceFeatures(scope),
     isWorkspaceLoading,
@@ -1328,10 +1328,10 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     finderActive,
     hasLocalVault: hasConfiguredLocalVault,
     hasToken: canUseCurrentWorkspace,
-    localVaultError: vaultSession.error ?? (localVault.snapshotQuery.error instanceof Error
-      ? localVault.snapshotQuery.error.message
+    localVaultError: vaultSession.error ?? (localVault.listsQuery.error instanceof Error
+      ? localVault.listsQuery.error.message
       : null),
-    localVaultSkippedFiles: vaultSession.snapshot?.skippedFiles,
+    localVaultSkippedFiles: vaultSession.lists?.skippedFiles,
     mutations,
     queries,
     scope,
@@ -1460,10 +1460,10 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     overlayControls,
     displayScope,
     localVaultActions,
-    localVaultError: vaultSession.error ?? (localVault.snapshotQuery.error instanceof Error
-      ? localVault.snapshotQuery.error.message
+    localVaultError: vaultSession.error ?? (localVault.listsQuery.error instanceof Error
+      ? localVault.listsQuery.error.message
       : null),
-    localVaultSnapshot: localVault.snapshot,
+    localVaultNoteCount: vaultSession.lists?.notes.length,
     mutations,
     onHackmdDisconnected: handleHackmdDisconnected,
     onChooseNoteLocation: () => {

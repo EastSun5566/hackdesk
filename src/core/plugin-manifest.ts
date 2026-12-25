@@ -106,7 +106,7 @@ const fenceSchema = z.strictObject({
 /** A place with notes of its own. The plugin's `main.ts` reads and writes them (`hd.resources.registerProvider`). */
 const providerSchema = z.strictObject({
   /** What the addresses of its notes start with, as in `gist://note/<id>`. */
-  scheme: z.string().refine(isPluginScheme, 'Use 2 to 20 lowercase letters, and not a name that means something else, like https.'),
+  scheme: z.string(),
   /** What people see, such as "GitHub Gist". */
   title: z.string().trim().min(1).max(80),
 });
@@ -206,6 +206,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
       ids.add(id);
     });
   }
+
+  manifest.contributes.providers.forEach(({ scheme }, index) => {
+    if (builtIn || isPluginScheme(scheme)) return;
+    throw issue(['contributes', 'providers', index, 'scheme'], 'Use 2 to 20 lowercase letters, and not a name that means something else, like https.');
+  });
 
   const checkOnce = (kind: 'fences' | 'providers', field: string, names: string[]) => names.forEach((name, index) => {
     if (names.indexOf(name) < index) throw issue(['contributes', kind, index, field], `${name} is declared twice.`);

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { toast } from '@/components/ui/toast';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 import type { HackDeskOpenTarget } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
 /** A note to open once its folder shows: the folder's own id, as `shownVaultId` names it. */
 type NoteToOpen = { vaultId: string; noteId: string };
@@ -25,7 +25,7 @@ export type OpenPathRequestsOptions = {
   /** The title of a note in the shown folder, or undefined when it has no such note. */
   findNoteTitle: (noteId: string) => string | undefined;
   switchLocalVault: (vaultId: string) => Promise<void>;
-  addLocalVaultFolder: (path: string) => Promise<LocalVaultSnapshot | null>;
+  addLocalVaultFolder: (path: string) => Promise<WorkspaceLists | null>;
   openNote: (note: NoteToOpen & { title: string }) => void;
 };
 
@@ -104,10 +104,10 @@ export function useOpenPathRequests({
         return;
       }
       addLocalVaultFolder(target.path).then(
-        (snapshot) => {
-          const note = snapshot && target.notePath ? snapshot.notes.find(candidate => candidate.relativePath === target.notePath) : undefined;
-          settle(snapshot && note ? { step: 'note', note: { vaultId: snapshot.vaultId, noteId: note.id }, since: Date.now() } : null);
-          if (snapshot && target.notePath && !note) toast.error('HackDesk could not find that note in the folder.');
+        (added) => {
+          const note = added && target.notePath ? added.notes.find(({ path }) => path === target.notePath) : undefined;
+          settle(added && note ? { step: 'note', note: { vaultId: added.workspace, noteId: note.id }, since: Date.now() } : null);
+          if (added && target.notePath && !note) toast.error('HackDesk could not find that note in the folder.');
         },
         (error: unknown) => {
           settle(null);

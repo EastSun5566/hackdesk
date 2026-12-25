@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RestoreTrashResult } from '@/lib/electron-api';
+import { callFakeHackmd } from '@/test/fake-hackmd';
 
 import { trashListQueryKey, useRestoreNotes, useTrashList } from './useTrash';
 import type { WorkspaceScope } from './types';
@@ -16,12 +17,14 @@ function succeed(noteIds: string[]): RestoreTrashResult {
   return Object.fromEntries(noteIds.map((noteId) => [noteId, { status: 'success' as const }]));
 }
 
-function renderRestore(restoreNotes: (noteIds: string[]) => Promise<RestoreTrashResult>) {
-  window.hackdeskAPI = { hackmd: { restoreNotes: vi.fn(restoreNotes) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+function renderRestore(restoreNotes: (noteIds: string[]) => Promise<RestoreTrashResult>, scope = personalScope) {
+  const asked = vi.fn(restoreNotes);
+  const call = vi.fn(callFakeHackmd({ restoreNotes: asked }));
+  window.hackdeskAPI = { providers: { call } } as unknown as NonNullable<typeof window.hackdeskAPI>;
   const queryClient = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
-  const { result } = renderHook(() => useRestoreNotes(personalScope), { wrapper });
-  return { result, restoreNotes: window.hackdeskAPI.hackmd.restoreNotes };
+  const { result } = renderHook(() => useRestoreNotes(scope), { wrapper });
+  return { result, restoreNotes: asked, call };
 }
 
 describe('useTrashList', () => {
@@ -31,7 +34,7 @@ describe('useTrashList', () => {
 
   it('keeps personal and team trash in separate query keys', () => {
     window.hackdeskAPI = {
-      hackmd: { listTrash: vi.fn(async () => []) },
+      providers: { call: callFakeHackmd({ listTrash: async () => [] }) },
     } as unknown as NonNullable<typeof window.hackdeskAPI>;
     const queryClient = new QueryClient();
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -66,8 +69,14 @@ describe('useRestoreNotes', () => {
       outcome = await result.current.mutateAsync(ids);
     });
 
-    expect(vi.mocked(restoreNotes).mock.calls.map(([noteIds]) => noteIds.length)).toEqual([100, 100, 5]);
+    expect(restoreNotes.mock.calls.map(([noteIds]) => noteIds.length)).toEqual([100, 100, 5]);
     expect(Object.keys(outcome!)).toHaveLength(205);
+  });
+
+  it('restores into the workspace whose trash is open', async () => {
+    const { result, call } = renderRestore(async (noteIds) => succeed(noteIds), { type: 'team', label: 'Demo', teamPath: 'demo-team' });
+    await act(() => result.current.mutateAsync(['note-1']));
+    expect(call).toHaveBeenCalledExactlyOnceWith('hackmd', 'restoreNotes', 'demo-team', ['note-1']);
   });
 
   it('keeps earlier batches when a later one fails', async () => {

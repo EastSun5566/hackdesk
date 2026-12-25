@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 
-import type { LocalVaultSnapshot } from '../../../../src/lib/local-vault';
+import type { WorkspaceLists } from '../../../../src/core/providers/note-provider';
 import type {
   NoteBacklinksInput,
   NoteBacklinksResponse,
@@ -70,7 +70,7 @@ export function createNoteIndexService({ path, readNotes, keepHackmdNotes = true
     return next;
   };
 
-  /** The disk layer for the HackMD service's fallback cache. */
+  /** The disk layer for the fallback cache of `hackmd/cache.ts`. */
   const hackmdFallback: HackmdDurableFallback = {
     read: key => (keepHackmd ? open().hackmd?.read(key) : undefined),
     write: (key, value) => { if (keepHackmd) open().hackmd?.write(key, value); },
@@ -91,9 +91,9 @@ export function createNoteIndexService({ path, readNotes, keepHackmdNotes = true
      * Indexes one vault. A workspace keeps several folders open, so the others stay indexed; every
      * query names its vault, and forgetVaults clears them all when folders are forgotten.
      */
-    indexVault(snapshot: LocalVaultSnapshot) {
+    indexVault(lists: WorkspaceLists) {
       return enqueue(async (store) => {
-        await indexLocalVault(store, snapshot, readNotes);
+        await indexLocalVault(store, lists, readNotes);
       });
     },
 

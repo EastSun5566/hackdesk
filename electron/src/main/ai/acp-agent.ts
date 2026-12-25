@@ -14,13 +14,13 @@ import {
 } from '@agentclientprotocol/sdk';
 
 import type { AiModel } from '../../../../src/lib/ai';
+import type { AcpStart } from './acp-agents';
 import { createStderrTail, onCliGone, spawnCli, terminate } from './cli-process';
 import { AiTurnCancelledError, cliArgs, type AiProviderAdapter, type ProviderLaunch, type ProviderProbe, type ProviderTurn } from './provider-types';
 
 export type AcpAgentOptions = {
   title: string;
-  /** What makes the agent's command speak ACP, such as `acp` or `--acp`. */
-  args: readonly string[];
+  start: (launch: ProviderLaunch) => Promise<AcpStart>;
   signInCommand: string;
   appVersion: string;
 };
@@ -51,19 +51,19 @@ function delay(ms: number) {
   });
 }
 
-/** HackDesk offers agents no tools, so whatever one asks to do is turned down. */
+/** Agents run with their tools off, so whatever one still asks to do is turned down. */
 export function declinePermission(request: Pick<RequestPermissionRequest, 'options'>): RequestPermissionResponse {
   const reject = request.options.find(option => option.kind === 'reject_once');
   return { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
 }
 
-function modelOption(response: Pick<NewSessionResponse, 'configOptions'>) {
-  const option = response.configOptions?.find(item => item.category === 'model' && item.type === 'select');
+function selectOption(response: Pick<NewSessionResponse, 'configOptions'>, category: 'model' | 'mode') {
+  const option = response.configOptions?.find(item => item.category === category && item.type === 'select');
   return option?.type === 'select' ? option : null;
 }
 
 export function parseAcpModels(response: Pick<NewSessionResponse, 'configOptions'>): AiModel[] {
-  const option = modelOption(response);
+  const option = selectOption(response, 'model');
   if (!option) return [];
   return option.options
     .flatMap(item => ('options' in item ? item.options : [item]))
@@ -77,7 +77,7 @@ function sessionSystemPrompt(agent: InitializeResponse, system: string): SystemP
   return { mode: capability.mode?.override ? 'override' : 'append', content: [{ type: 'text', text: system }] };
 }
 
-export function createAcpProvider({ title, args, signInCommand, appVersion }: AcpAgentOptions): AiProviderAdapter {
+export function createAcpProvider({ title, start, signInCommand, appVersion }: AcpAgentOptions): AiProviderAdapter {
   const running = new Set<() => void>();
 
   function describeError(error: unknown) {
@@ -95,8 +95,9 @@ export function createAcpProvider({ title, args, signInCommand, appVersion }: Ac
     options: { system?: string; signal?: AbortSignal; stallTimeoutMs: number; onText?: (text: string) => void },
     work: (session: Session, request: ReturnType<typeof connect>['agent']) => Promise<T>,
   ): Promise<T> {
+    const { args, env, mode, minVersion } = await start(launch);
     if (options.signal?.aborted) throw new AiTurnCancelledError();
-    const child = spawnCli(launch.executable, cliArgs(launch, [...args]), launch);
+    const child = spawnCli(launch.executable, cliArgs(launch, args), { cwd: launch.cwd, env: { ...launch.env, ...env } });
     const stderr = createStderrTail();
     let session: Session | null = null;
     let settled = false;
@@ -115,8 +116,12 @@ export function createAcpProvider({ title, args, signInCommand, appVersion }: Ac
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk: string) => stderr.push(chunk));
 
-    const connection = connect(child, (sessionId, text) => {
-      if (!settled && sessionId === session?.id) options.onText?.(text);
+    const connection = connect(child, {
+      onText: (sessionId, text) => {
+        if (!settled && sessionId === session?.id) options.onText?.(text);
+      },
+      // What it says around a tool is not the answer, and a declined tool can end the turn as if it were complete.
+      onToolUse: () => fail(new Error(`${title} tried to use a tool, so HackDesk discarded its answer. Try again.`)),
     });
     const stop = () => {
       running.delete(stop);
@@ -146,6 +151,9 @@ export function createAcpProvider({ title, args, signInCommand, appVersion }: Ac
       if (agent.protocolVersion !== PROTOCOL_VERSION) {
         throw new Error(`${title} uses a version of the Agent Client Protocol that HackDesk does not support.`);
       }
+      if (minVersion && (agent.agentInfo?.version ?? '').localeCompare(minVersion, 'en', { numeric: true }) < 0) {
+        throw new Error(`HackDesk needs ${title} ${minVersion} or later. Update ${title}, then try again.`);
+      }
       const systemPrompt = options.system ? sessionSystemPrompt(agent, options.system) : null;
       const response = await connection.agent.request(methods.agent.session.new, {
         cwd: launch.cwd,
@@ -153,6 +161,9 @@ export function createAcpProvider({ title, args, signInCommand, appVersion }: Ac
         ...(systemPrompt ? { systemPrompt } : {}),
       });
       session = { id: response.sessionId, agent, response };
+      if (mode && selectOption(response, 'mode')?.currentValue !== mode) {
+        throw new Error(`HackDesk could not turn off ${title}'s tools. Update ${title}, then try again.`);
+      }
       const result = await work(session, connection.agent);
       finished = true;
       return result;
@@ -176,12 +187,19 @@ export function createAcpProvider({ title, args, signInCommand, appVersion }: Ac
     }
   }
 
-  function connect(child: ReturnType<typeof spawnCli>, onText: (sessionId: string, text: string) => void) {
+  function connect(
+    child: ReturnType<typeof spawnCli>,
+    { onText, onToolUse }: { onText: (sessionId: string, text: string) => void; onToolUse: () => void },
+  ) {
     return client({ name: 'hackdesk' })
-      .onRequest(methods.client.session.requestPermission, ({ params }) => declinePermission(params))
+      .onRequest(methods.client.session.requestPermission, ({ params }) => {
+        onToolUse();
+        return declinePermission(params);
+      })
       .onNotification(methods.client.session.update, ({ params }) => {
         const { update } = params;
         if (update.sessionUpdate === 'agent_message_chunk' && update.content.type === 'text') onText(params.sessionId, update.content.text);
+        else if (update.sessionUpdate === 'tool_call' || update.sessionUpdate === 'tool_call_update') onToolUse();
       })
       .connect(ndJsonStream(
         Writable.toWeb(child.stdin),
@@ -226,7 +244,7 @@ export function createAcpProvider({ title, args, signInCommand, appVersion }: Ac
       stallTimeoutMs: turn.stallTimeoutMs ?? STALL_TIMEOUT_MS,
       onText: turn.onDelta,
     }, async ({ id, agent, response }, connection) => {
-      const model = modelOption(response);
+      const model = selectOption(response, 'model');
       if (turn.model && model && model.currentValue !== turn.model) {
         await connection.request(methods.agent.session.setConfigOption, { sessionId: id, configId: model.id, value: turn.model });
       }

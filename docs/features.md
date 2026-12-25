@@ -86,6 +86,8 @@ Known notes open in tabs; other links open in your browser. Resolving an unknown
 
 For local images, use a path relative to the note, such as `![Diagram](./images/diagram.png)`. Paths must stay inside the vault. New drafts need to be saved before relative images can resolve.
 
+Images uploaded to private HackMD notes show when the connected account can view them.
+
 ### Insert Markdown syntax
 
 Start typing syntax to see suggestions. Use arrow keys and Enter to choose, or Escape to dismiss.
@@ -142,7 +144,7 @@ Arrow keys or Space advance, and **O** opens the overview. Press **F** for full 
 
 Install and sign in to the Codex or Claude CLI, then enable the provider in **Settings → AI**. AI is off by default.
 
-HackDesk also works with OpenCode, Gemini CLI, GitHub Copilot CLI and Cursor CLI through the [Agent Client Protocol](https://agentclientprotocol.com). They appear in **Settings → AI** once they are installed. HackDesk declines every permission these agents ask for, but cannot turn off their tools: an agent can still do what its own settings allow without asking. Check those settings before you enable one.
+HackDesk also works with OpenCode, Gemini CLI and GitHub Copilot CLI through the [Agent Client Protocol](https://agentclientprotocol.com). They appear in **Settings → AI** once they are installed. HackDesk starts each one with its tools turned off, including tools from MCP servers you set up there. This needs Copilot CLI 1.0.123 or later, and does not work with Gemini CLI on a computer that has system-wide policies.
 
 On a Mac with Apple silicon and macOS 26 or later, you can enable **Apple Intelligence** instead: it uses the model built into macOS, needs no account, and keeps the text on your Mac. Turn on Apple Intelligence in System Settings first. The model is small, so it suits short selections. HackDesk sends it only the selected text, instructions and note title, and asks you to select less when the text does not fit. **Ask Your Notes** needs one of the other providers.
 
@@ -162,12 +164,13 @@ Local agents can read notes, open drafts, and propose edits. Follow [Work with c
 
 ## Dictate
 
-On macOS 26 or later, enable **Settings → Dictation**, choose a language, and download its speech model.
+On macOS 26 or later, Windows (x64), and Linux, enable **Settings → Dictation**, choose a language, and download the speech model. On Windows and Linux, one 850 MB model recognizes every language in the list; it uses about 1 GB of memory while you dictate. You can delete it in the same place.
 
-1. Press **Cmd+Shift+D** in a note. Allow microphone access when prompted.
-2. Speak. Press **Cmd+Shift+D** again or **Enter** to insert the text, or **Escape** to cancel.
+1. Press **Cmd+Shift+D** (**Ctrl+Shift+D** on Windows and Linux) in a note. On macOS, allow microphone access when prompted.
+2. Speak. On Windows and Linux, the text appears each time you pause.
+3. Press the shortcut again or **Enter** to insert the text, or **Escape** to cancel.
 
-A recording stops after five minutes. Speech recognition runs on your Mac; HackDesk does not save the audio. With AI enabled, select **Clean up dictation** to review a revised version before replacing the text.
+A recording stops after five minutes. Speech recognition runs on your computer; HackDesk does not save the audio. With AI enabled, select **Clean up dictation** to review a revised version before replacing the text.
 
 ## Edit Note Details
 

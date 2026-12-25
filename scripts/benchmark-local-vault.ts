@@ -17,21 +17,19 @@ const require = createRequire(import.meta.url);
 const measuredRuns = 5;
 // The CJS bundle crosses a process boundary; describe only fields used by this harness.
 type Snapshot = { notes: { id: string; relativePath: string; revision: unknown }[] };
+type Folders = () => Promise<{ id: string; path: string }[]>;
 type BenchmarkService = {
-  scanLocalVault: (path: string) => Promise<Snapshot>;
-  writeLocalNote: (input: { noteId: string; content: string; expectedRevision: unknown }) => Promise<{
+  scanVault: (path: string) => Promise<Snapshot>;
+  writeNote: (folders: Folders, input: { noteId: string; content: string; expectedRevision: unknown }) => Promise<{
     document: { id: string; content: string }; snapshot: Snapshot;
   }>;
 };
 
 async function measureVault(bundle: string, count: number, bytes: number) {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-scan-fixture-'));
-  process.env.HACKDESK_BENCH_HOME = home;
   const vault = join(home, 'vault');
   try {
-    await mkdir(join(home, '.hackdesk'));
     await mkdir(join(vault, 'Folder'), { recursive: true });
-    await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({ localVault: { path: vault } }));
     for (let start = 0; start < count; start += 32) {
       await Promise.all(Array.from({ length: Math.min(32, count - start) }, (_, offset) => {
         const i = start + offset;
@@ -39,9 +37,10 @@ async function measureVault(bundle: string, count: number, bytes: number) {
       }));
     }
     const service = require(bundle) as BenchmarkService;
-    let snapshot = await service.scanLocalVault(vault); // Warm scanner, manifest and filesystem cache.
+    const folders: Folders = async () => [{ id: 'vault', path: vault }];
+    let snapshot = await service.scanVault(vault); // Warm scanner, manifest and filesystem cache.
     const noteId = snapshot.notes.find((note) => note.relativePath === 'Folder/Note-0.md')!.id;
-    await service.writeLocalNote({ noteId, content: '# Warm save', expectedRevision: snapshot.notes.find((note) => note.id === noteId)!.revision });
+    await service.writeNote(folders, { noteId, content: '# Warm save', expectedRevision: snapshot.notes.find((note) => note.id === noteId)!.revision });
     const rows = [];
     for (let run = 0; run < measuredRuns; run++) {
       let peakRss = process.memoryUsage().rss;
@@ -51,12 +50,12 @@ async function measureVault(bundle: string, count: number, bytes: number) {
       lag.enable();
       try {
         const scanStart = performance.now();
-        snapshot = await service.scanLocalVault(vault);
+        snapshot = await service.scanVault(vault);
         const scanMs = performance.now() - scanStart;
         assert.equal(snapshot.notes.length, count);
         const note = snapshot.notes.find((item) => item.id === noteId)!;
         const saveStart = performance.now();
-        const saved = await service.writeLocalNote({ noteId, content: `# Saved ${run}`, expectedRevision: note.revision });
+        const saved = await service.writeNote(folders, { noteId, content: `# Saved ${run}`, expectedRevision: note.revision });
         const saveSnapshotMs = performance.now() - saveStart;
         assert.equal(saved.snapshot.notes.length, count);
         assert.equal(saved.document.id, noteId);
@@ -93,26 +92,17 @@ async function main() {
     if (ref) {
       sourceRoot = join(work, 'source');
       await mkdir(sourceRoot);
-      const archive = execFileSync('git', ['archive', ref, 'electron/src', 'src'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
+      const archive = execFileSync('git', ['archive', ref, 'plugins', 'src'], { cwd: repoRoot, maxBuffer: 64 * 1024 * 1024 });
       execFileSync('tar', ['-x', '-C', sourceRoot], { input: archive });
     }
     const bundle = join(work, 'vault.cjs');
-    const serviceSource = await readFile(join(sourceRoot, 'electron/src/main/local-vault-service.ts'), 'utf8');
+    const service = join(sourceRoot, 'plugins/hackdesk.vault/files.ts');
+    const serviceSource = await readFile(service, 'utf8');
     await build({
-      entryPoints: [join(sourceRoot, 'electron/src/main/local-vault-service.ts')],
+      entryPoints: [service],
       outfile: bundle, bundle: true, platform: 'node', format: 'cjs',
       nodePaths: [join(repoRoot, 'node_modules')],
-      alias: { '@': join(sourceRoot, 'src') },
-      plugins: [{
-        name: 'isolated-electron',
-        setup(builder) {
-          builder.onResolve({ filter: /^electron$/ }, () => ({ path: 'electron', namespace: 'fixture' }));
-          builder.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
-            contents: 'export const app={getPath:()=>process.env.HACKDESK_BENCH_HOME}; export const safeStorage={isEncryptionAvailable:()=>false}; export const shell={}; export const crashReporter={};',
-            loader: 'js',
-          }));
-        },
-      }],
+      alias: { '@': join(sourceRoot, 'src'), '@hackdesk/plugin/main/proposed': join(sourceRoot, 'src/core/plugin-main-api-proposed.ts') },
     });
     const results = [];
     for (const count of [100, 1000, 10000]) {

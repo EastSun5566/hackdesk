@@ -32,7 +32,9 @@ Opening a Local Vault keeps its files on your computer.
   authentication. With a token configured, HackDesk can automatically fetch account
   and team information, including while a local vault is selected. Remote workspace
   browsing fetches notes and folders; saving remote notes and uploading images sends
-  the selected content to HackMD. Its [privacy policy](https://hackmd.io/s/privacy)
+  the selected content to HackMD. Showing an image uploaded to HackMD, in any note,
+  asks HackMD for a short-lived image token and sends it with the image request to
+  `hackmd.io`. Its [privacy policy](https://hackmd.io/s/privacy)
   applies. You can disconnect the account by forgetting the configured token.
 - **AI writing:** Providers are off by default. Enabling Codex or Claude lets
   HackDesk run that installed CLI with its existing sign-in. AI actions send
@@ -41,10 +43,9 @@ Opening a Local Vault keeps its files on your computer.
   its earlier questions and answers, and the matching passages and titles of up to
   eight notes from the current workspace's offline copies the same way. Provider checks can contact the
   service for account, model and usage information. HackDesk disables tool use
-  for these writing requests. OpenCode, Gemini CLI, GitHub Copilot and Cursor work the
-  same way, except that HackDesk cannot disable their tools: it runs them in an empty
-  folder and declines every permission they request, but they can still use what their
-  own settings allow without asking, and may keep a record of the request. Apple
+  for these writing requests. OpenCode, Gemini CLI and GitHub Copilot work the
+  same way. They may start the MCP servers you set up in them, though a request cannot
+  use those tools, and may keep a record of the request. Apple
   Intelligence is the exception: macOS runs its model on this Mac, so AI actions do not
   send the text to a service. HackDesk does not use it for **Ask Your Notes**. For the
   other providers, their account terms and data controls apply;
@@ -67,11 +68,14 @@ Opening a Local Vault keeps its files on your computer.
   the vault's own files. These copies and the search index stay on your computer. HackMD copies are removed when
   you disconnect HackMD, change the token, or sign in as another account, and you
   can turn them off or clear them in **Settings → General → Offline and search**.
-- **Dictation:** Off by default and available on macOS 26 or later. HackDesk
-  records the microphone only while you dictate, and macOS recognizes the speech
-  on this Mac. HackDesk keeps the audio in memory only; it does not save or send
-  it. Downloading a dictation language fetches its speech model from Apple through
-  macOS; see the [Apple privacy policy](https://www.apple.com/legal/privacy/).
+- **Dictation:** Off by default and available on macOS 26 or later, Windows, and
+  Linux. HackDesk records the microphone only while you dictate, and the speech is
+  recognized on your computer: by macOS, or on Windows and Linux by a model that
+  runs inside HackDesk. HackDesk keeps the audio in memory only; it does not save or
+  send it. On macOS, downloading a dictation language fetches its speech model from
+  Apple; see the [Apple privacy policy](https://www.apple.com/legal/privacy/). On
+  Windows and Linux, choosing **Download** fetches the model from Hugging Face; see
+  the [Hugging Face privacy policy](https://huggingface.co/privacy).
   Cleaning up dictated text with AI sends it like any other AI action.
 - **Remote images and links:** Rendering a note's HTTPS image or a workspace avatar
   or team logo can contact its host without a separate click. That host receives the

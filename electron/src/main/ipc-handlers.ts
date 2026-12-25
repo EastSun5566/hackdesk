@@ -1,82 +1,27 @@
-import { app, clipboard, dialog, ipcMain as electronIpcMain, shell } from 'electron';
+import { app, clipboard, dialog, ipcMain as electronIpcMain, net, shell, utilityProcess } from 'electron';
 import type { IpcMainInvokeEvent, MessageBoxOptions, WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 import type {
   ConfirmDialogOptions,
-  CreateNoteInput,
   OpenTextFileInput,
   PresentationDeck,
   QuickCaptureSubmissionAck,
   SaveTextFileInput,
-  UpdateNoteInput,
   FatalRendererError,
   ThemeSurfaceInput,
-  UploadNoteImageInput,
-  NoteVersionRef,
-  NoteCommentsQuery,
-  NoteVersionsQuery,
-  CreateNoteVersionInput,
-  UpdateNoteVersionInput,
-  HackmdChange,
-  HackmdRequestOptions,
+  RequestOptions,
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import { createHackmdProvider } from '../../../src/core/providers/hackmd-provider';
-import { callProvider, requireProvider, type NoteProviders } from '../../../src/core/providers/note-provider';
-import { createVaultProvider } from '../../../src/core/providers/vault-provider';
-import type {
-  LocalVaultRevealFolderInput,
-  LocalVaultRevealNoteInput,
-  LocalVaultSnapshot,
-} from '../../../src/lib/local-vault';
+import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceChange, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
+import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import type { DictationEvent } from '../../../src/lib/dictation';
 import { ELECTRON_CHANNELS } from '../shared/channels';
-import {
-  createFolder,
-  createNote,
-  createTeamFolder,
-  createTeamNote,
-  deleteFolder,
-  deleteNote,
-  deleteTeamFolder,
-  deleteTeamNote,
-  getCurrentUser,
-  getFolderOrder,
-  getNote,
-  getNoteIfChanged,
-  resolveNote,
-  getTeamFolderOrder,
-  listFolders,
-  listHistory,
-  listNotes,
-  listTeamFolders,
-  listTeamNotes,
-  listTeams,
-  restoreNote,
-  listTrash,
-  restoreNotes,
-  listNoteComments,
-  setNoteCommentResolved,
-  updateFolder,
-  updateFolderOrder,
-  updateNote,
-  updateTeamFolder,
-  updateTeamFolderOrder,
-  updateTeamNote,
-  uploadNoteImage,
-  listNoteVersions,
-  getNoteVersion,
-  compareNoteVersions,
-  createNoteVersion,
-  updateNoteVersion,
-  validateToken,
-  clearHackmdCache,
-  setHackmdDurableFallback,
-} from './hackmd-service';
+import type { Hackmd } from './hackmd/hackmd';
 import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateStoredSettings } from './settings';
-import { getActiveLocalVaultPath, type AppSettings } from '../../../src/lib/settings';
+import { getActiveLocalVault, type AppSettings, type LocalVaultEntry } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentCommands } from './agent-bridge/commands';
 import { createAgentBridgeNotes } from './agent-bridge/notes';
@@ -87,44 +32,19 @@ import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgen
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
 import { createAiService } from './ai/ai-service';
 import { locateAppleIntelligence } from './ai/apple-intelligence';
+import { setDictating } from './dictation/dictating-windows';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
+import { createEngineDictationService, locateDictationEngine } from './dictation/engine-dictation-service';
+import { createSpeechModel } from './dictation/speech-model';
 import { createNoteIndexService } from './note-index/note-index-service';
 import { getHackDeskRootPath } from './paths';
-import {
-  browseLocalDirectories,
-  createLocalDirectory,
-  createLocalFolder,
-  createLocalNote,
-  getActiveLocalVaultSnapshot,
-  getLocalVaultSnapshotFor,
-  scanLocalVaultFolder,
-  LOCAL_VAULT_SIZE_LIMIT,
-  measureLocalVaultFolder,
-  readLocalVaultIdentity,
-  importLocalVaultAttachment,
-  readLocalNote,
-  readLocalVaultNotesForIndex,
-  resolveLocalDirectory,
-  revealLocalVaultFolder,
-  revealLocalVaultNote,
-  revealLocalVaultRoot,
-  renameLocalFolder,
-  findLocalNoteId,
-  locateLocalNote,
-  moveLocalFolder,
-  moveLocalNote,
-  scanLocalVault,
-  trashLocalFolder,
-  trashLocalNote,
-  watchLocalVault,
-  writeLocalNote,
-  type LocalVaultWatcher,
-} from './local-vault-service';
+import { browseLocalDirectories, createLocalDirectory, resolveLocalDirectory } from './folder-picker';
 import { openExternalUrl, openHackmdEditor } from './url-policy';
 import { createHackmdRequests } from './hackmd-requests';
 import { createUnsavedNotesWindows } from './unsaved-notes-windows';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import { createPluginCommands } from './plugins/plugin-commands';
+import type { BuiltInPlugins } from './plugins/built-in-plugins';
 import type { PluginHost } from './plugins/plugin-host';
 import { createSaveEvents } from './plugins/save-events';
 import { createPluginQuestions } from './plugins/plugin-questions';
@@ -143,19 +63,15 @@ import {
   aiProviderIdInputSchema,
   aiTurnInputSchema,
   askNotesInputSchema,
+  dictationAudioInputSchema,
   dictationInstallInputSchema,
   dictationStartInputSchema,
   noteSearchInputSchema,
   notePassagesInputSchema,
   noteBacklinksInputSchema,
   resolveNoteLinkInputSchema,
-  hackmdNoteRefSchema,
   confirmDialogOptionsSchema,
-  createNoteInputSchema,
   fatalRendererErrorSchema,
-  localVaultFolderTargetInputSchema,
-  localVaultRevealFolderInputSchema,
-  localVaultRevealNoteInputSchema,
   localVaultVaultIdInputSchema,
   localVaultWorkspaceInputSchema,
   localVaultBrowseInputSchema,
@@ -169,7 +85,6 @@ import {
   pluginPermissionsSchema,
   presentationDeckSchema,
   providerCallSchema,
-  providerListSchema,
   quickCaptureContentSchema,
   quickCapturePinnedSchema,
   quickCaptureSubmissionAckSchema,
@@ -181,27 +96,21 @@ import {
   themeSurfaceInputSchema,
   windowControlSchema,
   windowTranslucencySchema,
-  updateNoteInputSchema,
-  uploadNoteImageInputSchema,
-  noteVersionRefSchema,
-  createNoteVersionInputSchema,
-  updateNoteVersionInputSchema,
-  noteVersionIdSchema,
-  restoreNotesInputSchema,
-  noteCommentsQuerySchema,
-  noteCommentIdSchema,
-  noteVersionsQuerySchema,
   newWindowInputSchema,
-  hackmdRequestOptionsSchema,
+  requestOptionsSchema,
   unsavedNotesRequestSchema,
   saveRequestSchema,
   validateIpcInput,
   validateBoolean,
   validateNonEmptyString,
-  listTrashTeamPathSchema,
-  validateOptionalNumber,
   validateString,
 } from './ipc-validation';
+
+/** What a window asks of a provider that changes nothing. */
+const READING_METHODS = new Set<WorkspaceMethod>([
+  'list', 'listNotes', 'listFolders', 'read', 'readDocument', 'resolveLink', 'listHistory', 'listTrash', 'listVersions', 'getVersion', 'compareVersions',
+  'listComments', 'revealNote', 'revealFolder',
+]);
 
 export function registerIpcHandlers(
   windowManager: Pick<WindowManager,
@@ -212,11 +121,13 @@ export function registerIpcHandlers(
     | 'submitQuickCapture' | 'getQuickCaptureState' | 'setQuickCapturePinned' | 'showPresentationWindow' | 'isMainWindowFocused' | 'showAndFocusMainWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
   >,
   options: {
+    hackmd: Omit<Hackmd, 'getImageToken'>;
+    builtInPlugins: Pick<BuiltInPlugins, 'vault' | 'onDidChange'>;
     onSettingsUpdated?: (settings: Awaited<ReturnType<typeof updateStoredSettings>>) => void;
     plugins?: UserPluginsService;
     pluginTools?: PluginTools;
     pluginHost?: PluginHost;
-  } = {},
+  },
 ) {
   const ipcMain = {
     handle<T extends unknown[]>(
@@ -234,17 +145,17 @@ export function registerIpcHandlers(
   const requests = createHackmdRequests();
   const runRequest = <const A extends unknown[], T>(
     event: IpcMainInvokeEvent,
-    options: HackmdRequestOptions | undefined,
+    options: RequestOptions | undefined,
     method: (...args: NoInfer<[...A, AbortSignal?]>) => Promise<T>,
     args: A,
   ) => {
-    const metadata = validateIpcInput('hackmd:request', hackmdRequestOptionsSchema, options);
+    const metadata = validateIpcInput('request', requestOptionsSchema, options);
     if (metadata) return requests.run(event.sender, metadata.requestId, signal => method(...args, signal));
     const parameters: [...A, AbortSignal?] = [...args];
     return method(...parameters);
   };
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCancelRequest, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.hackmdCancelRequest, hackmdRequestOptionsSchema, { requestId })!;
+  ipcMain.handle(ELECTRON_CHANNELS.providersCancelRequest, (event, requestId) => {
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.providersCancelRequest, requestOptionsSchema, { requestId })!;
     requests.cancel(event.sender, metadata.requestId);
   });
   const ai = createAiService({
@@ -277,10 +188,22 @@ export function registerIpcHandlers(
     }));
   });
   ipcMain.handle(ELECTRON_CHANNELS.aiCancelTurn, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.aiCancelTurn, hackmdRequestOptionsSchema, { requestId })!;
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.aiCancelTurn, requestOptionsSchema, { requestId })!;
     aiTurns.cancel(event.sender, metadata.requestId);
   });
-  const dictation = createDictationService(() => locateSpeechHelper(app));
+  const dictationEngine = locateDictationEngine(app);
+  const engineDictation = dictationEngine && createEngineDictationService({
+    isIncluded: dictationEngine.isIncluded,
+    fork: () => utilityProcess.fork(dictationEngine.script, [], { serviceName: 'HackDesk Dictation', env: dictationEngine.env }),
+    model: createSpeechModel({
+      folder: join(app.getPath('userData'), 'speech-models'),
+      override: dictationEngine.modelPath,
+      fetch: (url, init) => net.fetch(url, init),
+    }),
+    getPreferredLanguages: () => app.getPreferredSystemLanguages(),
+    log: message => writeLog('main', message, undefined, 'warn'),
+  });
+  const dictation = engineDictation ?? createDictationService(() => locateSpeechHelper(app));
   // Recordings and downloads belong to the window that started them, like AI turns.
   const dictationRequests = createHackmdRequests('Dictation');
   const sendDictationEvent = (sender: WebContents, requestId: string) => (event: DictationEvent) => {
@@ -296,24 +219,37 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.dictationStart, (event, input) => {
     const { requestId, locale } = validateIpcInput(ELECTRON_CHANNELS.dictationStart, dictationStartInputSchema, input);
-    return dictationRequests.run(event.sender, requestId, signal => (
-      dictation.start(requestId, locale, signal, sendDictationEvent(event.sender, requestId))
-    ));
+    const { sender } = event;
+    const send = sendDictationEvent(sender, requestId);
+    return dictationRequests.run(sender, requestId, signal => (
+      dictation.start(requestId, locale, signal, (dictationEvent) => {
+        // The window can use the microphone from here until the recording ends.
+        if (dictationEvent.type === 'capture') setDictating(sender, requestId);
+        send(dictationEvent);
+      })
+    )).finally(() => setDictating(sender, null, requestId));
   });
+  ipcMain.handle(ELECTRON_CHANNELS.dictationAudio, (event, input) => {
+    const { requestId, samples } = validateIpcInput(ELECTRON_CHANNELS.dictationAudio, dictationAudioInputSchema, input);
+    if (dictationRequests.owns(event.sender, requestId)) engineDictation?.receiveAudio(requestId, samples);
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.dictationRemoveModel, () => engineDictation?.removeModel());
   ipcMain.handle(ELECTRON_CHANNELS.dictationStop, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationStop, hackmdRequestOptionsSchema, { requestId })!;
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationStop, requestOptionsSchema, { requestId })!;
     if (dictationRequests.owns(event.sender, metadata.requestId)) dictation.stop(metadata.requestId);
   });
   ipcMain.handle(ELECTRON_CHANNELS.dictationCancel, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationCancel, hackmdRequestOptionsSchema, { requestId })!;
+    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationCancel, requestOptionsSchema, { requestId })!;
     dictationRequests.cancel(event.sender, metadata.requestId);
   });
+  const { hackmd } = options;
+  const { vault } = options.builtInPlugins;
   const noteIndex = createNoteIndexService({
     path: join(getHackDeskRootPath(), 'cache', 'notes.sqlite'),
-    readNotes: readLocalVaultNotesForIndex,
+    readNotes: vault.readMany,
     log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
   });
-  setHackmdDurableFallback(noteIndex.hackmdFallback);
+  hackmd.setDurableFallback(noteIndex.hackmdFallback);
   const agentProposals = createAgentProposals();
   const { plugins, pluginTools, pluginHost } = options;
   const pluginTypesFolder = join(getHackDeskRootPath(), 'plugin-types');
@@ -359,8 +295,7 @@ export function registerIpcHandlers(
     notes: createAgentBridgeNotes({
       noteIndex,
       readSettings: readStoredSettings,
-      readVaultIdentity: readLocalVaultIdentity,
-      readLocalNote,
+      vault,
     }),
     log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
   });
@@ -410,85 +345,30 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexBacklinks, (_event, input) => (
     noteIndex.backlinks(validateIpcInput(ELECTRON_CHANNELS.noteIndexBacklinks, noteBacklinksInputSchema, input))
   ));
-  // One HackMD API call; the renderer asks only when the user opens a link nothing local resolves.
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdResolveNote, (event, ref: unknown, options?: HackmdRequestOptions) => (
-    runRequest(event, options, resolveNote, [validateIpcInput(ELECTRON_CHANNELS.hackmdResolveNote, hackmdNoteRefSchema, ref)])
-  ));
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexClear, () => {
     // The in-memory fallback goes too, so nothing cached survives the request.
-    clearHackmdCache();
+    hackmd.clearCache();
     return noteIndex.status();
   });
 
-  // One watcher per folder a window reads: a workspace shows several folders at once, and each
-  // must refresh when its files change, not only the active one.
-  const localVaultWatchers = new Map<string, LocalVaultWatcher>();
-  let localVaultWatcherGeneration = 0;
-
-  const closeLocalVaultWatcher = () => {
-    for (const watcher of localVaultWatchers.values()) watcher.close();
-    localVaultWatchers.clear();
-    localVaultWatcherGeneration += 1;
+  /** Tells every window what a folder of the Local Vault holds now. */
+  const tellOfVaultChange = (lists: WorkspaceLists) => {
+    windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'vault', lists);
   };
-  const closeLocalVaultWatcherAt = (vaultPath: string) => {
-    localVaultWatchers.get(vaultPath)?.close();
-    localVaultWatchers.delete(vaultPath);
+  const onVaultLists: OnVaultLists = (lists, reason) => {
+    void noteIndex.indexVault(lists);
+    if (reason === 'change') tellOfVaultChange(lists);
+    // Windows hear that their text is saved first. Until then, a newer file is another program's change to them.
+    if (reason === 'save') setImmediate(tellOfVaultChange, lists);
   };
-  const ensureLocalVaultWatcher = (vaultPath: string) => {
-    if (localVaultWatchers.has(vaultPath)) {
-      return;
-    }
-
-    localVaultWatchers.set(vaultPath, watchLocalVault(vaultPath, (snapshot) => {
-      void noteIndex.indexVault(snapshot);
-      windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.localVaultDidChange, {
-        snapshot,
-      });
-    }));
-  };
-  const runLocalVaultMutation = async <T>(
-    operation: () => Promise<T>,
-    getSnapshot: (result: T) => LocalVaultSnapshot,
-  ) => {
-    // The mutated folder is only known afterwards, so every watcher holds its own events.
-    const watchers = [...localVaultWatchers.values()];
-    const watcherGeneration = localVaultWatcherGeneration;
-    let refreshOnResume = false;
-    for (const watcher of watchers) watcher.pause();
-    try {
-      const result = await operation();
-      if (localVaultWatcherGeneration !== watcherGeneration) {
-        throw new Error('The active local vault changed while the operation was running.');
-      }
-      const snapshot = getSnapshot(result);
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-      return result;
-    } catch (error) {
-      refreshOnResume = true;
-      throw error;
-    } finally {
-      for (const watcher of watchers) watcher.resume(refreshOnResume);
-    }
-  };
-
-  /**
-   * Tells every window of a change on HackMD once it is made. A failed one tells no one: without a
-   * connection, reading again would only empty the lists.
-   */
-  const tellOfChange = async <T>(request: Promise<T>, change: HackmdChange | ((result: T) => HackmdChange | null)) => {
-    const result = await request;
-    const made = typeof change === 'function' ? change(result) : change;
-    if (made) windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.hackmdDidChange, made);
-    return result;
-  };
+  options.builtInPlugins.onDidChange((_scheme, lists) => onVaultLists(lists, 'change'));
 
   ipcMain.handle(ELECTRON_CHANNELS.settingsGet, () => getSafeSettings());
   ipcMain.handle(ELECTRON_CHANNELS.settingsUpdate, async (_event, settings) => {
     const update = validateIpcInput(ELECTRON_CHANNELS.settingsUpdate, settingsUpdateSchema, settings);
     const nextSettings = await updateStoredSettings(update);
     // Another token may mean another account: nothing cached for the old one may remain.
-    if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) clearHackmdCache();
+    if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) hackmd.clearCache();
     if (update.offline) noteIndex.setKeepHackmdNotes(update.offline.keepHackmdNotes);
     if (update.agentBridge) void agentBridge.setEnabled(update.agentBridge.enabled);
     if (nextSettings.ai) ai.applySettings(nextSettings.ai);
@@ -497,20 +377,19 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.settingsImportHackmdCliToken, async () => {
     const token = await readHackmdCliAccessToken();
-    const user = await validateToken(token);
+    const user = await hackmd.account.validateToken(token);
     const settings = await updateStoredSettings({ hackmdApiToken: token, hackmdAccountLabel: `@${user.username}` });
-    clearHackmdCache();
+    hackmd.clearCache();
     options.onSettingsUpdated?.(settings);
     return { settings, user };
   });
-  /** Scans a vault folder, activates it and starts watching it. Shared by both pickers. */
-  const chooseScannedVaultPath = async (rootPath: string) => {
-    const snapshot = await scanLocalVault(rootPath);
-    const settings = await updateStoredSettings({ localVaultPath: rootPath });
+  /** Reads a folder, adds it to the settings and opens it. Shared by both pickers. */
+  const chooseFolder = async (path: string) => {
+    const lists = await vault.openFolder(path);
+    const settings = await updateStoredSettings({ localVaultPath: path });
     options.onSettingsUpdated?.(settings);
-    ensureLocalVaultWatcher(snapshot.rootPath);
-    void noteIndex.indexVault(snapshot);
-    return { canceled: false, settings, snapshot };
+    onVaultLists(lists, 'read');
+    return { canceled: false, settings, lists };
   };
   ipcMain.handle(ELECTRON_CHANNELS.localVaultChoose, async () => {
     const targetWindow = windowManager.getTargetWindow();
@@ -528,37 +407,19 @@ export function registerIpcHandlers(
       return { canceled: true };
     }
 
-    return chooseScannedVaultPath(result.filePaths[0]);
+    return chooseFolder(result.filePaths[0]);
   });
   // What choosing a folder would read, for the page's confirmation: read-only, and stops early on
   // a huge folder (a home folder, a drive).
   ipcMain.handle(ELECTRON_CHANNELS.localVaultMeasure, async (_event, input: unknown) => {
     const { path } = validateIpcInput(ELECTRON_CHANNELS.localVaultMeasure, localVaultChoosePathInputSchema, input);
     const rootPath = await resolveLocalDirectory(path);
-    const size = await measureLocalVaultFolder(rootPath);
-    return { path: rootPath, name: basename(rootPath) || rootPath, notes: size.notes, exceedsLimit: size.exceedsLimit, limit: LOCAL_VAULT_SIZE_LIMIT };
+    return { path: rootPath, name: basename(rootPath) || rootPath, ...await vault.measureFolder(rootPath) };
   });
   ipcMain.handle(ELECTRON_CHANNELS.localVaultChoosePath, async (_event, input: unknown) => {
     const { path } = validateIpcInput(ELECTRON_CHANNELS.localVaultChoosePath, localVaultChoosePathInputSchema, input);
     // The page asks the person to confirm the folder (see useLocalVaultSession) before calling this.
-    return chooseScannedVaultPath(await resolveLocalDirectory(path));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultGetVaultSnapshot, async (_event, input: unknown) => {
-    const { vaultId } = validateIpcInput(
-      ELECTRON_CHANNELS.localVaultGetVaultSnapshot,
-      localVaultVaultIdInputSchema,
-      input,
-    );
-    const settings = await readStoredSettings();
-    const vault = settings.localVault.vaults.find((candidate) => candidate.id === vaultId);
-    if (!vault) {
-      throw new Error('That local folder is no longer configured.');
-    }
-    // Listing a folder in the open workspace must not change which vault is active.
-    const snapshot = await scanLocalVault(vault.path);
-    ensureLocalVaultWatcher(snapshot.rootPath);
-    void noteIndex.indexVault(snapshot);
-    return snapshot;
+    return chooseFolder(await resolveLocalDirectory(path));
   });
   ipcMain.handle(ELECTRON_CHANNELS.localVaultBrowse, (_event, input: unknown) => {
     const { path } = validateIpcInput(ELECTRON_CHANNELS.localVaultBrowse, localVaultBrowseInputSchema, input);
@@ -572,54 +433,27 @@ export function registerIpcHandlers(
     );
     return createLocalDirectory(validated.parentPath, validated.name);
   });
-  /**
-   * Reads where a configured folder lives before it is removed, so that afterwards only it stops
-   * being watched and searched. Other folders keep both: another window may show them.
-   */
-  const prepareFolderRemoval = async (path: string | undefined) => {
-    const identity = path ? await readLocalVaultIdentity(path) : null;
-    return (settings: { localVault: { vaults: { path: string }[] } }) => {
-      // A mutation still running in the removed folder must not bring its watcher or index back.
-      localVaultWatcherGeneration += 1;
-      if (!identity || !path || settings.localVault.vaults.some((vault) => vault.path === path)) return;
-      closeLocalVaultWatcherAt(identity.rootPath);
-      void noteIndex.forgetVault(identity.vaultId);
-    };
-  };
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultDisconnect, async () => {
-    const stored = await readStoredSettings();
-    const finishRemoval = await prepareFolderRemoval(getActiveLocalVaultPath(stored) ?? undefined);
-    const settings = await updateStoredSettings({ localVaultPath: null });
+  /** Removes a folder from the settings. Only it stops being watched and searched: another window may show the others. */
+  const removeFolder = async (folder: LocalVaultEntry | null | undefined, update: Parameters<typeof updateStoredSettings>[0]) => {
+    const settings = await updateStoredSettings(update);
     options.onSettingsUpdated?.(settings);
-    finishRemoval(settings);
+    const workspace = folder ? await vault.closeFolder(folder.path) : null;
+    if (workspace !== null) void noteIndex.forgetVault(workspace);
     return settings;
-  });
+  };
+  ipcMain.handle(ELECTRON_CHANNELS.localVaultDisconnect, async () => (
+    removeFolder(getActiveLocalVault(await readStoredSettings()), { localVaultPath: null })
+  ));
   ipcMain.handle(ELECTRON_CHANNELS.localVaultActivate, async (_event, input: unknown) => {
     const { vaultId } = validateIpcInput(ELECTRON_CHANNELS.localVaultActivate, localVaultVaultIdInputSchema, input);
     const settings = await updateStoredSettings({ localVaultActivateId: vaultId });
     options.onSettingsUpdated?.(settings);
-    const snapshot = await getActiveLocalVaultSnapshot();
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-    return { settings, snapshot };
+    return settings;
   });
   ipcMain.handle(ELECTRON_CHANNELS.localVaultForget, async (_event, input: unknown) => {
     const { vaultId } = validateIpcInput(ELECTRON_CHANNELS.localVaultForget, localVaultVaultIdInputSchema, input);
-    const stored = await readStoredSettings();
-    const forgotten = stored.localVault.vaults.find((vault) => vault.id === vaultId);
-    const finishRemoval = await prepareFolderRemoval(forgotten?.path);
-    const settings = await updateStoredSettings({ localVaultRemoveId: vaultId });
-    options.onSettingsUpdated?.(settings);
-    // The forgotten folder stops being watched and searched, open or not, as the dialog promises.
-    finishRemoval(settings);
-    const snapshot = await getActiveLocalVaultSnapshot();
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-    return { settings, snapshot };
+    const { localVault: { vaults } } = await readStoredSettings();
+    return removeFolder(vaults.find(({ id }) => id === vaultId), { localVaultRemoveId: vaultId });
   });
   ipcMain.handle(ELECTRON_CHANNELS.localVaultWorkspace, async (_event, input: unknown) => {
     const mutation = validateIpcInput(ELECTRON_CHANNELS.localVaultWorkspace, localVaultWorkspaceInputSchema, input);
@@ -627,166 +461,13 @@ export function registerIpcHandlers(
     // another window may show the folder this one leaves.
     const settings = await updateStoredSettings({ localWorkspace: mutation });
     options.onSettingsUpdated?.(settings);
-    const snapshot = await getActiveLocalVaultSnapshot();
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-    return { settings, snapshot };
+    return settings;
   });
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultGetSnapshot, async (_event, input: unknown) => {
-    const { vaultId } = validateIpcInput(ELECTRON_CHANNELS.localVaultGetSnapshot, localVaultFolderTargetInputSchema, input);
-    const snapshot = await getLocalVaultSnapshotFor(vaultId);
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-
-    return snapshot;
-  });
-
-
-
-
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealNote, (_event, input: LocalVaultRevealNoteInput) => (
-    revealLocalVaultNote(
-      validateIpcInput(ELECTRON_CHANNELS.localVaultRevealNote, localVaultRevealNoteInputSchema, input),
-      (path) => shell.showItemInFolder(path),
-    )
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdValidateToken, (event, token: string, options?: RequestOptions) => (
+    runRequest(event, options, hackmd.account.validateToken, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdValidateToken, token)])
   ));
-
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealFolder, (_event, input: LocalVaultRevealFolderInput) => (
-    revealLocalVaultFolder(
-      validateIpcInput(ELECTRON_CHANNELS.localVaultRevealFolder, localVaultRevealFolderInputSchema, input),
-      (path) => shell.showItemInFolder(path),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealRoot, (_event, input: unknown) => (
-    revealLocalVaultRoot(
-      (path) => shell.openPath(path),
-      validateIpcInput(ELECTRON_CHANNELS.localVaultRevealRoot, localVaultFolderTargetInputSchema, input),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdValidateToken, (event, token: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, validateToken, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdValidateToken, token)])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetCurrentUser, (event, options?: HackmdRequestOptions) => runRequest(event, options, getCurrentUser, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeams, (event, options?: HackmdRequestOptions) => runRequest(event, options, listTeams, []));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListHistory, (event, limit?: number, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listHistory, [validateOptionalNumber(ELECTRON_CHANNELS.hackmdListHistory, limit)])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNote, (event, noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getNote, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNote, noteId),
-      teamPath == null ? teamPath : validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNote, teamPath),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, (event, noteId: string, teamPath: string | null, etag: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getNoteIfChanged, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, noteId),
-      teamPath == null ? null : validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, teamPath),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteIfChanged, etag),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateNote, (_event, input: CreateNoteInput) => (
-    tellOfChange(createNote(validateIpcInput(ELECTRON_CHANNELS.hackmdCreateNote, createNoteInputSchema, input)), (note) => ({ workspace: null, note }))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateTeamNote, (_event, teamPath: string, input: CreateNoteInput) => (
-    tellOfChange(
-      createTeamNote(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateTeamNote, teamPath),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdCreateTeamNote, createNoteInputSchema, input),
-      ),
-      (note) => ({ workspace: teamPath, note }),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateNote, (_event, noteId: string, input: UpdateNoteInput) => (
-    tellOfChange(
-      updateNote(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateNote, noteId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNote, updateNoteInputSchema, input),
-      ),
-      (note) => ({ workspace: null, note }),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateTeamNote, (_event, teamPath: string, noteId: string, input: UpdateNoteInput) => (
-    tellOfChange(
-      updateTeamNote(
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, teamPath),
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateTeamNote, noteId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateTeamNote, updateNoteInputSchema, input),
-      ),
-      (note) => ({ workspace: teamPath, note }),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNote, (_event, noteId: string) => (
-    tellOfChange(restoreNote(validateNonEmptyString(ELECTRON_CHANNELS.hackmdRestoreNote, noteId)), { workspace: null, lists: ['notes', 'trash'], noteIds: [noteId] })
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTrash, (event, teamPath: string | null, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listTrash, [
-      validateIpcInput(ELECTRON_CHANNELS.hackmdListTrash, listTrashTeamPathSchema, teamPath),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdRestoreNotes, (_event, noteIds: string[], teamPath: string | null) => (
-    tellOfChange(restoreNotes(validateIpcInput(ELECTRON_CHANNELS.hackmdRestoreNotes, restoreNotesInputSchema, noteIds)), (result) => {
-      const restored = Object.keys(result).filter((noteId) => result[noteId].status === 'success');
-      return restored.length > 0 ? { workspace: teamPath ?? null, lists: ['notes', 'trash'], noteIds: restored } : null;
-    })
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListNoteComments, (event, noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listNoteComments, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdListNoteComments, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdListNoteComments, noteCommentsQuerySchema, query),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, (_event, noteId: string, commentId: string, resolved: boolean) => (
-    setNoteCommentResolved(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteCommentIdSchema, commentId),
-      validateBoolean(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, resolved),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUploadNoteImage, (event, noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => (
-    runRequest(event, options, uploadNoteImage, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUploadNoteImage, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUploadNoteImage, uploadNoteImageInputSchema, input),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdListNoteVersions, (event, noteId: string, query: NoteVersionsQuery, options?: HackmdRequestOptions) => (
-    runRequest(event, options, listNoteVersions, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdListNoteVersions, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdListNoteVersions, noteVersionsQuerySchema, query),
-    ])
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetNoteVersion, (event, noteId: string, versionId: string, options?: HackmdRequestOptions) => (
-    runRequest(event, options, getNoteVersion, [
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteVersion, noteId),
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdGetNoteVersion, versionId),
-    ])
-  ));
-  ipcMain.handle(
-    ELECTRON_CHANNELS.hackmdCompareNoteVersions,
-    (event, noteId: string, base: NoteVersionRef, target: NoteVersionRef, options?: HackmdRequestOptions) => (
-      runRequest(event, options, compareNoteVersions, [
-        validateNonEmptyString(ELECTRON_CHANNELS.hackmdCompareNoteVersions, noteId),
-        validateIpcInput(ELECTRON_CHANNELS.hackmdCompareNoteVersions, noteVersionRefSchema, base) as NoteVersionRef,
-        validateIpcInput(ELECTRON_CHANNELS.hackmdCompareNoteVersions, noteVersionRefSchema, target) as NoteVersionRef,
-      ])
-    ),
-  );
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, (_event, noteId: string, versionId: string, input: UpdateNoteVersionInput) => (
-    updateNoteVersion(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, noteVersionIdSchema, versionId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdUpdateNoteVersion, updateNoteVersionInputSchema, input),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.hackmdCreateNoteVersion, (_event, noteId: string, input: CreateNoteVersionInput) => (
-    createNoteVersion(
-      validateNonEmptyString(ELECTRON_CHANNELS.hackmdCreateNoteVersion, noteId),
-      validateIpcInput(ELECTRON_CHANNELS.hackmdCreateNoteVersion, createNoteVersionInputSchema, input) as CreateNoteVersionInput,
-    )
-  ));
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdGetCurrentUser, (event, options?: RequestOptions) => runRequest(event, options, hackmd.account.getCurrentUser, []));
+  ipcMain.handle(ELECTRON_CHANNELS.hackmdListTeams, (event, options?: RequestOptions) => runRequest(event, options, hackmd.account.listTeams, []));
   ipcMain.handle(ELECTRON_CHANNELS.shellOpenExternal, (_event, url: string) => (
     openExternalUrl(validateNonEmptyString(ELECTRON_CHANNELS.shellOpenExternal, url))
   ));
@@ -925,77 +606,19 @@ export function registerIpcHandlers(
     return { confirmed: result.response === 0 };
   });
 
-  /** Tells every window what a folder of the Local Vault holds now. */
-  const changeLocalVault = async <T>(operation: () => Promise<T>, getSnapshot: (result: T) => LocalVaultSnapshot) => {
-    const result = await runLocalVaultMutation(operation, getSnapshot);
-    windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: getSnapshot(result) });
-    return result;
-  };
-  const isSnapshot = (snapshot: LocalVaultSnapshot) => snapshot;
+  const tellOfHackmdChange = (change: WorkspaceChange) => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'hackmd', change);
   const builtInProviders: NoteProviders = new Map([
-    ['hackmd', createHackmdProvider({
-      listNotes: (teamPath, signal) => (teamPath ? listTeamNotes(teamPath, signal) : listNotes(signal)),
-      listFolders: (teamPath, signal) => (teamPath ? listTeamFolders(teamPath, signal) : listFolders(signal)),
-      read: ({ id, workspace: teamPath }) => getNote(id, teamPath),
-      readIfChanged: ({ id, workspace: teamPath }, etag) => getNoteIfChanged(id, teamPath, etag),
-      write: ({ id, workspace: teamPath }, input) => (teamPath ? updateTeamNote(teamPath, id, input) : updateNote(id, input)),
-      create: (teamPath, input) => (teamPath ? createTeamNote(teamPath, input) : createNote(input)),
-      move: ({ id, workspace: teamPath }, parentFolderId) => tellOfChange(
-        teamPath ? updateTeamNote(teamPath, id, { parentFolderId }) : updateNote(id, { parentFolderId }),
-        (note) => ({ workspace: teamPath, note }),
-      ),
-      remove: ({ id, workspace: teamPath }) => tellOfChange(
-        teamPath ? deleteTeamNote(teamPath, id) : deleteNote(id),
-        { workspace: teamPath, lists: ['notes', 'trash'], noteIds: [id] },
-      ),
-      createFolder: (teamPath, input) => tellOfChange(
-        teamPath ? createTeamFolder(teamPath, input) : createFolder(input),
-        { workspace: teamPath, lists: ['folders'] },
-      ),
-      updateFolder: (teamPath, id, input) => tellOfChange(
-        teamPath ? updateTeamFolder(teamPath, id, input) : updateFolder(id, input),
-        { workspace: teamPath, lists: ['folders'] },
-      ),
-      // Its notes move out of it.
-      removeFolder: (teamPath, id) => tellOfChange(
-        teamPath ? deleteTeamFolder(teamPath, id) : deleteFolder(id),
-        { workspace: teamPath, lists: ['notes', 'folders'] },
-      ),
-      readFolderOrder: (teamPath, signal) => (teamPath ? getTeamFolderOrder(teamPath, signal) : getFolderOrder(signal)),
-      writeFolderOrder: (teamPath, order) => tellOfChange(
-        teamPath ? updateTeamFolderOrder(teamPath, order) : updateFolderOrder(order),
-        { workspace: teamPath, lists: ['folders'] },
-      ),
-    })],
-    ['vault', createVaultProvider({
-      scan: scanLocalVaultFolder,
-      find: findLocalNoteId,
-      locate: locateLocalNote,
-      read: readLocalNote,
-      write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
-      create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
-      move: (input) => changeLocalVault(() => moveLocalNote(input), ({ snapshot }) => snapshot),
-      addImage: async (input) => (await changeLocalVault(() => importLocalVaultAttachment(input), ({ snapshot }) => snapshot)).attachment,
-      remove: (noteId) => changeLocalVault(() => trashLocalNote({ noteId }, shell.trashItem), isSnapshot),
-      createFolder: async (input) => (await changeLocalVault(() => createLocalFolder(input), ({ snapshot }) => snapshot)).folder,
-      renameFolder: async (input) => (await changeLocalVault(() => renameLocalFolder(input), ({ snapshot }) => snapshot)).folder,
-      moveFolder: (input) => changeLocalVault(() => moveLocalFolder(input), isSnapshot),
-      removeFolder: (input) => changeLocalVault(() => trashLocalFolder(input, shell.trashItem), isSnapshot),
-    })],
+    ['hackmd', createHackmdProvider(hackmd.notes, tellOfHackmdChange)],
+    ['vault', createVaultProvider(vault, onVaultLists)],
   ]);
   const providers: NoteProviders = { get: (scheme) => builtInProviders.get(scheme) ?? pluginHost?.getProvider(scheme) };
-  ipcMain.handle(ELECTRON_CHANNELS.providersList, (event, ...input: unknown[]) => {
-    const [scheme, method, workspace, options] = validateIpcInput(ELECTRON_CHANNELS.providersList, providerListSchema, input);
-    const provider = requireProvider(providers, scheme);
-    return runRequest<[string | null], unknown>(event, options, provider[method], [workspace]);
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.providersCall, async (_event, scheme: unknown, method: unknown, ...args: unknown[]) => {
-    const call = validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, { scheme, method, args });
+  ipcMain.handle(ELECTRON_CHANNELS.providersCall, async (event, input: unknown, options?: RequestOptions) => {
+    const call = validateIpcInput(ELECTRON_CHANNELS.providersCall, providerCallSchema, input);
     try {
-      return await callProvider(providers, call);
+      return await runRequest(event, options, (asked: ProviderCall, signal?: AbortSignal) => callProvider(providers, asked, signal), [call]);
     } finally {
       // A change that failed may still have been made. HackMD and the Local Vault tell of theirs themselves.
-      if (call.method !== 'read' && !builtInProviders.get(call.scheme)) {
+      if (!READING_METHODS.has(call.method) && !builtInProviders.get(call.scheme)) {
         windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, call.scheme);
       }
     }
@@ -1090,9 +713,8 @@ export function registerIpcHandlers(
       ai.dispose();
       dictationRequests.dispose();
       dictation.dispose();
-      setHackmdDurableFallback(null);
+      hackmd.setDurableFallback(null);
       void noteIndex.close();
-      closeLocalVaultWatcher();
     },
   };
 }

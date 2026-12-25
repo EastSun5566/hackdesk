@@ -1,10 +1,10 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
 import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import {
+  getChanges,
   useHomeTestLifecycle,
   note,
   folder,
@@ -41,7 +41,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await cancelDeleteNoteDialog();
 
-    expect(api.providers.call).not.toHaveBeenCalled();
+    expect(getChanges(api)).toEqual([]);
   });
 
   it('deletes a note after confirmation succeeds', async () => {
@@ -375,10 +375,8 @@ describe('Home startup, onboarding and accounts', () => {
   });
 
   it('opens a local folder from HackMD onboarding as a secondary path', async () => {
-    const snapshot: LocalVaultSnapshot = { vaultId: 'first-vault', rootPath: '/Users/michael/Notes', notes: [], folders: [] };
     const choosePath = vi.fn(async () => ({
       canceled: false,
-      snapshot,
       settings: createSafeSettings({
         hasHackmdApiToken: false,
         hackmdAccounts: { accounts: [], activeAccountId: null },
@@ -401,7 +399,7 @@ describe('Home startup, onboarding and accounts', () => {
         choosePath,
         measure: vi.fn(async ({ path }: { path: string }) => ({ path, name: 'tmp', notes: 1, exceedsLimit: false, limit: 20_000 })),
       },
-    });
+    }, { list: async () => ({ workspace: 'first-vault', notes: [], folders: [], skippedFiles: [] }) });
 
     renderHome(api);
     const onboardingDialog = await openHackmdOnboardingDialog();

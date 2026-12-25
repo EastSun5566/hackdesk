@@ -2,9 +2,9 @@ import { MAX_NOTE_PANES } from '@/lib/electron-actions';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { DocumentSummary, HackDeskElectronAPI, HackmdRequestOptions, RepositoryValue } from '@/lib/electron-api';
+import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
 import type { PluginProvider } from '@/core/providers/features';
-import { runHackmdRequest } from '@/lib/hackmd-requests';
+import { callCancellable, runCancellable } from '@/lib/cancellable-requests';
 
 import { pickDocumentQueryStates } from './document-query-states';
 import { watchNoteChanges } from './note-changes';
@@ -24,8 +24,6 @@ import {
 import type { WorkspaceScope } from './types';
 import type { useElectronSettings } from './useElectronSettings';
 import { getWorkspacePlace } from './workspace-operations';
-
-type ListRequest<T> = (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => Promise<T>;
 
 const NO_PROVIDERS: readonly PluginProvider[] = [];
 
@@ -69,7 +67,7 @@ export function useElectronHackmdQueries({
     refetch: refetchUser,
   } = useQuery({
     queryKey: ['electron', 'hackmd', 'current-user'],
-    queryFn: ({ signal }) => api ? runHackmdRequest(api.hackmd, signal, api.hackmd.getCurrentUser, []) : Promise.resolve(undefined),
+    queryFn: ({ signal }) => api ? runCancellable(api, signal, api.hackmd.getCurrentUser) : Promise.resolve(undefined),
     enabled: !!api && hasToken,
   });
   const {
@@ -79,14 +77,17 @@ export function useElectronHackmdQueries({
     refetch: refetchTeams,
   } = useQuery({
     queryKey: ['electron', 'hackmd', 'teams'],
-    queryFn: ({ signal }) => api ? runHackmdRequest(api.hackmd, signal, api.hackmd.listTeams, []) : Promise.resolve(undefined),
+    queryFn: ({ signal }) => api ? runCancellable(api, signal, api.hackmd.listTeams) : Promise.resolve(undefined),
     enabled: !!api && hasToken,
   });
 
-  const list = async <T,>(request: ListRequest<RepositoryValue<T>> | undefined, { queryKey, signal }: { queryKey: readonly unknown[]; signal: AbortSignal }) => {
-    if (!api || !request) throw new Error('Electron API is unavailable.');
+  const list = async <T,>(
+    queryKey: readonly unknown[],
+    ask: (api: HackDeskElectronAPI, provider: string, workspace: string | null) => Promise<RepositoryValue<T>>,
+  ) => {
+    if (!api) throw new Error('Electron API is unavailable.');
     const { provider, workspace } = getWorkspacePlace(scope, null);
-    return withLastRead(await runHackmdRequest(api.hackmd, signal, request, [provider, workspace]), queryClient.getQueryData<RepositoryValue<T>>(queryKey));
+    return withLastRead(await ask(api, provider, workspace), queryClient.getQueryData<RepositoryValue<T>>(queryKey));
   };
   const {
     data: fetchedNotes,
@@ -95,7 +96,7 @@ export function useElectronHackmdQueries({
     refetch: refetchNotes,
   } = useQuery({
     queryKey: getWorkspaceQueryKey(scope),
-    queryFn: (context) => list(api?.providers.listNotes, context),
+    queryFn: ({ queryKey, signal }) => list(queryKey, (asked, provider, workspace) => callCancellable(asked, signal, provider, 'listNotes', workspace)),
     enabled: !!api && canList,
     // Changes made elsewhere, such as in HackMD's web app, arrive when you come back to the window.
     refetchOnWindowFocus: true,
@@ -108,7 +109,7 @@ export function useElectronHackmdQueries({
     refetch: refetchFolders,
   } = useQuery({
     queryKey: getFoldersQueryKey(scope),
-    queryFn: (context) => list(api?.providers.listFolders, context),
+    queryFn: ({ queryKey, signal }) => list(queryKey, (asked, provider, workspace) => callCancellable(asked, signal, provider, 'listFolders', workspace)),
     enabled: !!api && canList,
     refetchOnWindowFocus: true,
   });

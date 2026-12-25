@@ -68,6 +68,7 @@ describe('real Electron watch build', () => {
       ['electron/src/preload/presentation.ts', 'electron/dist/presentation-preload.cjs'],
       ['electron/src/plugin-host/host.ts', 'electron/dist/plugin-host.cjs'],
       ['electron/src/plugin-host/thread.ts', 'electron/dist/plugin-thread.cjs'],
+      ['electron/src/dictation-engine/engine.ts', 'electron/dist/dictation-engine.cjs'],
     ];
     for (const [source, output] of targets) {
       await mkdir(dirname(join(root, source)), { recursive: true });

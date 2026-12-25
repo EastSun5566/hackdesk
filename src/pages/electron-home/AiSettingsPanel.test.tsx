@@ -71,11 +71,11 @@ describe('AiSettingsPanel', () => {
     expect(screen.queryByRole('switch', { name: 'Gemini CLI' })).not.toBeInTheDocument();
   });
 
-  it('says that an ACP agent keeps its own tools before turning it on', async () => {
+  it('says where the text goes before turning an ACP agent on', async () => {
     const { update } = installApi({ installed: ['opencode'] });
     render(<><AiSettingsPanel active /><ConfirmDialogHost /></>);
     fireEvent.click(await screen.findByRole('switch', { name: 'OpenCode' }));
-    expect(await screen.findByText(/cannot turn off its tools/)).toBeInTheDocument();
+    expect(await screen.findByText(/goes to OpenCode and the model provider it is set up with.*turns off its tools/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Turn On' }));
     await waitFor(() => expect(update.mock.calls.at(-1)?.[0].ai.providers.opencode.enabled).toBe(true));
   });
@@ -98,6 +98,18 @@ describe('AiSettingsPanel', () => {
     render(<AiSettingsPanel active />);
     await screen.findByRole('switch', { name: 'OpenCode' });
     expect(screen.queryByRole('switch', { name: 'Apple Intelligence' })).not.toBeInTheDocument();
+  });
+
+  it('shows an agent that was found but cannot run, with its reason and command path', async () => {
+    installApi({ installed: [] });
+    vi.mocked(window.hackdeskAPI!.ai!.refreshProvider).mockImplementation(async id => id === 'gemini'
+      ? status(id, { phase: 'failed', message: 'Set the command path.', command: 'C:\\bin\\gemini.cmd' })
+      : status(id, { phase: 'not-installed', command: null }));
+    render(<AiSettingsPanel active />);
+    expect(await screen.findByRole('switch', { name: 'Gemini CLI' })).not.toBeChecked();
+    expect(screen.getByText('Set the command path.')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('C:\\bin\\gemini.cmd')).toBeEnabled();
+    expect(screen.queryByRole('switch', { name: 'GitHub Copilot' })).not.toBeInTheDocument();
   });
 
   it('offers the subscription switch only when an ANTHROPIC_API_KEY is exported', async () => {

@@ -3,7 +3,6 @@ import { useCallback, useLayoutEffect } from 'react';
 import { parseDocumentKey, toDocumentKey, toNoteIdentity } from '@/core/documents/document-key';
 import type { SavedText } from '@/core/documents/unsaved-notes';
 import type { NoteSummary } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { useLatest } from '@/lib/use-latest';
 
 import {
@@ -20,24 +19,20 @@ import {
   type NoteWorkspaceState,
   type OpenNoteTab,
 } from './note-workspace';
-import { toDocumentSummary } from './local-vault-adapter';
 import type { UnsavedNotesConnection } from './unsaved-notes-connection';
 
 /** A saved note, as a workspace knows it. `draftId` names the new note it was until then. */
 export type SavedInWorkspace = {
   scopeKey: string;
   note: NoteSummary;
-  /** The Local Vault the note is in, as it is now. */
-  snapshot?: LocalVaultSnapshot;
   submittedDraft: NoteDocumentDraft;
 } & ({ identity: NoteIdentity; draftId?: undefined } | { identity?: undefined; draftId: string });
 
-export function toSavedInWorkspace({ key, nextKey, title, text, note: saved }: SavedText): SavedInWorkspace {
+export function toSavedInWorkspace({ key, nextKey, title, text, note: { document: note } }: SavedText): SavedInWorkspace {
   const [scopeKey, draftKey] = parseDocumentKey(key);
-  const [note, snapshot] = saved.kind === 'vault' ? [toDocumentSummary(saved.document, saved.snapshot), saved.snapshot] : [saved.document];
   const submittedDraft = { title, content: text };
   return {
-    scopeKey, note, submittedDraft, ...(snapshot ? { snapshot } : {}),
+    scopeKey, note, submittedDraft,
     ...(key === nextKey ? { identity: toNoteIdentity(note) } : { draftId: draftKey.slice('draft:'.length) }),
   };
 }

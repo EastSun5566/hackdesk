@@ -28,6 +28,8 @@ export type FakeHackmdRequest = {
   body: unknown;
 };
 
+export type FakeHackmdNote = { id: string; title: string; content: string; folderId?: string; teamPath?: string; description?: string; tags?: string[] };
+
 export type LaunchOptions = {
   /** settings.json contents; `null` starts like a fresh install, with no settings file. */
   settings?: Record<string, unknown> | null;
@@ -36,7 +38,16 @@ export type LaunchOptions = {
   /** Runs the real main process against the in-memory HackMD in fake-hackmd.cjs. */
   fakeHackmd?: boolean;
   /** Notes the fake HackMD starts with, instead of its single default note. */
-  hackmdNotes?: Array<{ id: string; title: string; content: string; folderId?: string; teamPath?: string }>;
+  hackmdNotes?: FakeHackmdNote[];
+  /** The rest of what the fake HackMD starts with, in the shapes HackMD answers with. Needs `hackmdNotes`. */
+  hackmdState?: {
+    trash?: (FakeHackmdNote & { deletedAt: number; permanentDeletedAt?: number })[];
+    /** The ids of the notes opened last. */
+    history?: string[];
+    /** By the id of the note. The newest version is first. */
+    versions?: Record<string, { id: string; name: string; name_source: 'user' | 'system'; description: string | null; created_at: number; created_by: object | null; content: string }[]>;
+    comments?: Record<string, object[]>;
+  };
   /** Folders of My Workspace. Needs `hackmdNotes`. */
   hackmdFolders?: Array<{ id: string; name: string; parentId: string | null }>;
   /** Teams the user is in. Needs `hackmdNotes`. */
@@ -59,6 +70,10 @@ export type FakeHackmdFaults = {
   delayAnswerMs?: Record<string, number>;
   /** POST and PATCH requests in these workspaces, a team's path or `personal`, wait while they are named here. */
   holdWrites?: string[];
+  /** Uploads of images with these file names wait while they are named here. */
+  holdUploads?: string[];
+  /** These notes don't come back from the trash with others. */
+  failRestore?: string[];
 };
 
 export type HackDesk = {
@@ -123,6 +138,8 @@ function environment(home: string, more: LaunchOptions['env']) {
   return env;
 }
 
+const toState = <T extends FakeHackmdNote>(note: T) => ({ tags: [], ...note, revision: 1 });
+
 export const test = base.extend<{ hackdesk: Launch }>({
   // Playwright reads fixture dependencies from the destructured first argument; this one has none.
   // oxlint-disable-next-line no-empty-pattern
@@ -172,7 +189,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
       };
     };
 
-    const prepare = async ({ settings, vault: files, hackmdNotes, hackmdFolders = [], hackmdTeams = [] }: LaunchOptions) => {
+    const prepare = async ({ settings, vault: files, hackmdNotes, hackmdFolders = [], hackmdTeams = [], hackmdState }: LaunchOptions) => {
       const home = await mkdtemp(join(tmpdir(), 'hackdesk-e2e-'));
       const vault = join(home, 'vault');
       await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -199,10 +216,11 @@ export const test = base.extend<{ hackdesk: Launch }>({
           token: 'fake-hackmd-token',
           user: { id: 'fake-user', name: 'Fake User', userPath: 'fake-user', email: null, photo: null, upgraded: false },
           nextId: 1,
-          notes: hackmdNotes.map(note => ({ ...note, tags: [], revision: 1 })),
-          trash: [],
+          notes: hackmdNotes.map(toState),
           folders: hackmdFolders,
           teams: hackmdTeams,
+          ...hackmdState,
+          trash: hackmdState?.trash?.map(toState) ?? [],
         }));
       }
       return { home, vault };

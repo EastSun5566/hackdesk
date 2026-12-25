@@ -1,5 +1,6 @@
 import { build, context, type BuildContext, type BuildOptions } from 'esbuild';
 import { fileURLToPath } from 'node:url';
+import { copyDictationEngine, dictationEnginePlugin } from './dictation-engine-files.ts';
 import { electronBundleOptions } from './electron-bundle.ts';
 import { buildPluginTools } from './plugin-tools.ts';
 import { writeThirdPartyNotices } from './third-party-notices.ts';
@@ -9,7 +10,7 @@ const common = electronBundleOptions;
 
 export async function buildTargets(watch = false): Promise<void> {
   if (!watch) await writeThirdPartyNotices();
-  await buildPluginTools();
+  await Promise.all([buildPluginTools(), copyDictationEngine()]);
   const mainOptions: BuildOptions = {
     ...common,
     entryPoints: ['electron/src/main/index.ts'],
@@ -45,7 +46,17 @@ export async function buildTargets(watch = false): Promise<void> {
     outfile: 'electron/dist/plugin-thread.cjs',
   };
 
-  const targets = [mainOptions, preloadOptions, quickCapturePreloadOptions, presentationPreloadOptions, pluginHostOptions, pluginThreadOptions];
+  /** The process that turns speech into text on Windows and Linux. */
+  const dictationEngineOptions: BuildOptions = {
+    ...common,
+    entryPoints: ['electron/src/dictation-engine/engine.ts'],
+    outfile: 'electron/dist/dictation-engine.cjs',
+    plugins: [...common.plugins!, dictationEnginePlugin],
+    // Read only to look for libraries that HackDesk names itself.
+    define: { 'import.meta.url': '__filename' },
+  };
+
+  const targets = [mainOptions, preloadOptions, quickCapturePreloadOptions, presentationPreloadOptions, pluginHostOptions, pluginThreadOptions, dictationEngineOptions];
   if (watch) {
     const contexts: BuildContext[] = [];
     const initialBuilds: Promise<void>[] = [];
@@ -56,7 +67,7 @@ export async function buildTargets(watch = false): Promise<void> {
         initialBuilds.push(new Promise<void>((done, fail) => { resolve = done; reject = fail; }));
         contexts.push(await context({
           ...options,
-          plugins: [...common.plugins!, {
+          plugins: [...options.plugins!, {
             name: 'initial-build-ready',
             setup(api) {
               api.onEnd(result => {

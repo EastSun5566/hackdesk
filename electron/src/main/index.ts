@@ -1,10 +1,10 @@
 import type { ElectronSafeSettings } from '../../../src/lib/electron-api';
 import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
 import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
-import type { QuickCaptureSettings } from '../../../src/lib/settings';
+import { getActiveLocalVault, type QuickCaptureSettings } from '../../../src/lib/settings';
 import type { RunningPlugins } from '../../../src/lib/user-plugins';
 import { join } from 'node:path';
-import { app, dialog, shell, utilityProcess, type BrowserWindow } from 'electron';
+import { app, dialog, session, shell, utilityProcess, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -13,12 +13,13 @@ import { APP_ID } from './app-id';
 import { updateDockMenu } from './dock-menu';
 import { keepE2EWindowsInBackground } from './e2e-background-windows';
 import { registerQuickCaptureGlobalShortcut, unregisterQuickCaptureGlobalShortcut } from './global-shortcuts';
+import { authorizeHackmdImages } from './hackmd-images';
+import { createHackmd } from './hackmd/hackmd';
 import { registerIpcHandlers } from './ipc-handlers';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { refreshDesktopEntry } from './linux-desktop-entry';
 import { refreshLinuxAutostart, wasOpenedAtLogin } from './login-item';
 import { preferSecretService, allowSystemKeyringInE2E } from './linux-password-store';
-import { readLocalVaultIdentity, scanLocalVault } from './local-vault-service';
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
@@ -26,13 +27,14 @@ import { getHackDeskRootPath } from './paths';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import type { NoteOpener } from '../../../src/core/documents/open-notes';
 import { readTerminalPath } from './ai/executable-locator';
+import { startBuiltInPlugins } from './plugins/built-in-plugins';
 import { createPluginHost } from './plugins/plugin-host';
 import { locatePluginTools } from './plugins/plugin-tools';
 import { createTrayCommandRunner, listTrayCommands, type TrayCommand } from './plugins/tray-commands';
 import { createUserPlugins } from './plugins/user-plugins';
 import { createQuitWait } from './quit-wait';
 import { registerRendererProtocol } from './renderer-protocol';
-import { readStoredSettings, updateStoredSettings } from './settings';
+import { readHackmdApiToken, readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
 import { isTrayAvailable } from './tray-availability';
 import { shouldStartInBackground, waitForTray } from './startup-mode';
@@ -121,13 +123,31 @@ app.on('browser-window-created', (_event, window) => {
   });
 });
 
+const builtInPlugins = startBuiltInPlugins({
+  listFolders: async () => {
+    const settings = await readStoredSettings();
+    const open = getActiveLocalVault(settings);
+    return open ? [open, ...settings.localVault.vaults.filter(vault => vault.id !== open.id)] : [];
+  },
+  files: {
+    trash: path => shell.trashItem(path),
+    show: path => shell.showItemInFolder(path),
+    open: async (path) => {
+      const problem = await shell.openPath(path);
+      if (problem) throw new Error(problem);
+    },
+  },
+  log: (message, error) => writeLog('plugins', message, error, 'warn'),
+});
+const { vault } = builtInPlugins;
+
 const pathOpener = createPathOpener({
   readVaults: async () => (await readStoredSettings()).localVault.vaults,
-  readFolderId: async vaultRoot => (await readLocalVaultIdentity(vaultRoot))?.vaultId ?? null,
-  findNote: async (vaultRoot, relativePath) => {
-    const snapshot = await scanLocalVault(vaultRoot);
-    const note = snapshot.notes.find(candidate => candidate.relativePath === relativePath);
-    return note ? { vaultId: snapshot.vaultId, noteId: note.id } : null;
+  readFolderId: vault.getWorkspace,
+  findNote: async (folder, relativePath) => {
+    const { workspace, notes } = await vault.list(folder);
+    const note = notes.find(candidate => candidate.path === relativePath);
+    return note ? { vaultId: workspace, noteId: note.id } : null;
   },
   defaultApp: Boolean(process.defaultApp),
   // The window in front opens it; a folder that is no vault yet waits for the user to confirm it there.
@@ -280,8 +300,12 @@ function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
 }
 
 app.whenReady().then(async () => {
-  registerRendererProtocol({ getPluginFile: plugins.getBuildFile });
+  registerRendererProtocol({ getPluginFile: plugins.getBuildFile, readImage: vault.readImage });
+  const hackmd = createHackmd({ readToken: readHackmdApiToken });
+  authorizeHackmdImages(session.defaultSession, hackmd.getImageToken);
   const ipcHandlers = registerIpcHandlers(windowManager, {
+    hackmd,
+    builtInPlugins,
     plugins,
     pluginTools,
     pluginHost,
@@ -355,6 +379,7 @@ const waitForSaves = createQuitWait({ getWork: () => finishSaves(), quit: () => 
 app.on('will-quit', (event) => {
   if (waitForSaves(event)) return;
   pluginHost.dispose();
+  builtInPlugins.stop();
   plugins.dispose();
   disposeIpcHandlers?.();
   disposeIpcHandlers = null;

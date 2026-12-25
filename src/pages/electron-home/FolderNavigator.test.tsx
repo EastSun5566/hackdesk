@@ -11,6 +11,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import {
   expectMenuReturnsFocus,
 } from '@/test/accessibility-contracts';
+import { callFakeHackmd } from '@/test/fake-hackmd';
 
 import { FolderNavigator, type FolderNavigatorProps } from './FolderNavigator';
 import { NoteSummaryCard } from './FolderNavigatorRows';
@@ -277,8 +278,8 @@ describe('FolderNavigator', () => {
       localWorkspaceName: 'Work',
       vaultFolderName: 'A',
       workspaceFolders: [
-        { id: 'vault-a', label: 'A', path: '/tmp/A', active: true, snapshotVaultId: 'A', tree: buildHackmdFolderTree([]), isLoading: false, error: null },
-        { id: 'vault-b', label: 'B', path: '/tmp/B', active: false, snapshotVaultId: 'B', tree: bTree, isLoading: false, error: null },
+        { id: 'vault-a', label: 'A', path: '/tmp/A', active: true, vaultId: 'A', tree: buildHackmdFolderTree([]), isLoading: false, error: null },
+        { id: 'vault-b', label: 'B', path: '/tmp/B', active: false, vaultId: 'B', tree: bTree, isLoading: false, error: null },
       ],
       actions: { onOpenWorkspaceFolder, onOpenWorkspaceNote },
       navigation: { activeLocalVaultId: 'vault-a' },
@@ -310,8 +311,8 @@ describe('FolderNavigator', () => {
       localWorkspaceName: 'Work',
       vaultFolderName: 'A',
       workspaceFolders: [
-        { id: 'vault-a', label: 'A', path: '/tmp/A', active: true, snapshotVaultId: 'A', tree: buildHackmdFolderTree([]), isLoading: false, error: null },
-        { id: 'vault-b', label: 'B', path: '/tmp/B', active: false, snapshotVaultId: 'B', tree: bTree, isLoading: false, error: null },
+        { id: 'vault-a', label: 'A', path: '/tmp/A', active: true, vaultId: 'A', tree: buildHackmdFolderTree([]), isLoading: false, error: null },
+        { id: 'vault-b', label: 'B', path: '/tmp/B', active: false, vaultId: 'B', tree: bTree, isLoading: false, error: null },
       ],
       navigation: { activeLocalVaultId: 'vault-a' },
       actions: { onWorkspaceFolderAction },
@@ -341,8 +342,8 @@ describe('FolderNavigator', () => {
       localWorkspaceName: 'Work',
       vaultFolderName: 'A',
       workspaceFolders: [
-        { id: 'vault-a', label: 'A', path: '/tmp/A', active: true, snapshotVaultId: 'A', tree: buildHackmdFolderTree([]), isLoading: false, error: null },
-        { id: 'vault-b', label: 'B', path: '/tmp/B', active: false, snapshotVaultId: 'B', tree: buildHackmdFolderTree([note({ id: 'b-note', title: 'B note' })]), isLoading: false, error: null },
+        { id: 'vault-a', label: 'A', path: '/tmp/A', active: true, vaultId: 'A', tree: buildHackmdFolderTree([]), isLoading: false, error: null },
+        { id: 'vault-b', label: 'B', path: '/tmp/B', active: false, vaultId: 'B', tree: buildHackmdFolderTree([note({ id: 'b-note', title: 'B note' })]), isLoading: false, error: null },
       ],
       navigation: { activeLocalVaultId: 'vault-a' },
     });
@@ -361,7 +362,7 @@ describe('FolderNavigator', () => {
       label: id.slice(-1).toUpperCase(),
       path: `/tmp/${id}`,
       active: id === activeId,
-      snapshotVaultId: null,
+      vaultId: null,
       tree: buildHackmdFolderTree([]),
       isLoading: false,
       error: null,
@@ -402,7 +403,7 @@ describe('FolderNavigator', () => {
         label: id.slice(-1).toUpperCase(),
         path: `/tmp/${id}`,
         active: id === 'vault-a',
-        snapshotVaultId: null,
+        vaultId: null,
         tree: buildHackmdFolderTree([]),
         isLoading: false,
         error: null,
@@ -626,7 +627,7 @@ describe('FolderNavigator', () => {
 
   it('pins Trash above the account row, outside the tree', () => {
     window.hackdeskAPI = {
-      hackmd: { listTrash: vi.fn(async () => []) },
+      providers: { call: callFakeHackmd({ listTrash: async () => [] }) },
     } as unknown as NonNullable<typeof window.hackdeskAPI>;
     const { overlayStore } = renderFolderNavigator({
       trash: { onOpenNote: vi.fn(), scope: { type: 'personal', label: 'My Workspace' } },
@@ -660,7 +661,7 @@ describe('FolderNavigator', () => {
   });
 
   it('shows History as a sidebar view with Back while keeping the workspace', async () => {
-    window.hackdeskAPI = { hackmd: { listHistory: vi.fn(async () => ({ source: 'remote', data: [note({ id: 'recent', title: 'Recent note' }), note({ id: 'alpha', title: 'Alpha' })] })) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+    window.hackdeskAPI = { providers: { call: callFakeHackmd({ listHistory: async () => ({ source: 'remote', data: [note({ id: 'recent', title: 'Recent note' }), note({ id: 'alpha', title: 'Alpha' })] }) }) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
     const { navigation, overlayStore } = renderFolderNavigator({ overlays: { history: true } });
     expect(screen.getByRole('button', { name: 'Switch workspace, current: My Workspace' })).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Recent note' })).toBeVisible();

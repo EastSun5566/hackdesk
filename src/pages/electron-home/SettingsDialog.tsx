@@ -25,7 +25,6 @@ import { useThemeAppearanceDraft } from '@/components/useThemeAppearanceDraft';
 import type { AppIconId } from '@/lib/app-icons';
 import { DEFAULT_CODE_THEME, setCodeTheme } from '@/lib/code-themes';
 import type { ElectronSafeSettings, UserSummary } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { defaultSettings, type EditorMode } from '@/lib/settings';
 
 import { AdvancedSettingsPanel } from './AdvancedSettingsPanel';
@@ -115,7 +114,7 @@ type SettingsDialogProps = {
   settings?: ElectronSafeSettings;
   platform?: string;
   localVaultError?: string | null;
-  localVaultSnapshot?: LocalVaultSnapshot | null;
+  localVaultNoteCount?: number | null;
   isSaving: boolean;
   onDisconnectHackmd: () => void;
   onOpenChange: (open: boolean) => void;
@@ -147,7 +146,7 @@ function SettingsDialogContent({
   settings,
   platform = navigator.platform,
   localVaultError,
-  localVaultSnapshot,
+  localVaultNoteCount,
   isSaving,
   onDisconnectHackmd,
   onChooseLocalVault,
@@ -635,7 +634,7 @@ function SettingsDialogContent({
                   <VaultSettingsPanel
                     error={localVaultError}
                     settings={settings}
-                    snapshot={localVaultSnapshot}
+                    noteCount={localVaultNoteCount}
                     onAddVault={onChooseLocalVault}
                     onForgetLocalVault={onForgetLocalVault}
                     onSwitchLocalVault={onSwitchLocalVault}

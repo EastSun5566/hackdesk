@@ -39,9 +39,8 @@ function describeAiProviderAccess(id: AiProviderId) {
   if (id === 'apple') {
     return 'Text you send with AI actions stays on this Mac: the model built into macOS works on it, with no account and no usage fees. The model is small, so it suits short text and may make more mistakes. Ask Your Notes needs another provider.';
   }
-  // An ACP agent brings its own tools and settings, which HackDesk has no way to switch off.
   if (isAcpAgent(id)) {
-    return `Text you send with AI actions goes to ${title} and the model provider it is set up with, and counts toward your usage there. HackDesk runs it in a private empty folder and declines every permission it asks for, but cannot turn off its tools: anything your ${title} settings already allow, such as reading files or running commands, it can do without asking, and text in a note could prompt it to.`;
+    return `Text you send with AI actions goes to ${title} and the model provider it is set up with, and counts toward your usage there. HackDesk turns off its tools and runs it in a private folder.`;
   }
   return `Text you send with AI actions goes to ${PROVIDER_VENDORS[id]} through your own ${title} account and counts toward its usage limits. HackDesk turns off its tools, never reads or stores its keys, and runs it in a private empty folder.`;
 }
@@ -159,7 +158,7 @@ function ProviderCard({
         />
       </div>
 
-      {settings.enabled || status?.phase === 'not-installed' ? (
+      {settings.enabled || status?.phase === 'not-installed' || status?.phase === 'failed' ? (
         <div className="space-y-3 border-t border-border-subtle px-4 py-3">
           <div className="flex items-start justify-between gap-3 text-sm">
             <div className="min-w-0">

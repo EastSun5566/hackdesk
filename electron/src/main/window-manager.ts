@@ -23,16 +23,19 @@ import { openExternalUrl } from './url-policy';
 import { getAppIconPath } from './app-icon';
 import { isE2EBackgroundRun } from './e2e-background-windows';
 import { ELECTRON_CHANNELS } from '../shared/channels';
+import { isDictating } from './dictation/dictating-windows';
 import { exportDebugLogs, writeLog } from './logging';
 import { isTrustedRendererUrl } from './renderer-url';
 import { onceReadyToShow } from './show-when-ready';
 
 /**
- * The one permission the app's own renderer gets: reading installed font names for the Appearance
- * font picker. Every other permission, and every other origin, stays denied.
+ * What the app's own renderer may use: installed font names, for the Appearance font picker, and the
+ * microphone in a window that is dictating. Every other permission, and every other origin, stays denied.
  */
-export function isGrantedRendererPermission(permission: string, url: string | undefined) {
-  return permission === 'local-fonts' && Boolean(url) && isTrustedRendererUrl(url!);
+export function isGrantedRendererPermission(permission: string, url: string | undefined, media?: { types: readonly string[]; isDictating: boolean }) {
+  if (!url || !isTrustedRendererUrl(url)) return false;
+  if (permission === 'local-fonts') return true;
+  return permission === 'media' && Boolean(media?.isDictating) && media!.types.length > 0 && media!.types.every(type => type === 'audio');
 }
 import { createUnresponsiveSampler } from './unresponsive-sampler';
 import { centerInWorkArea, mainWindowMinimumSize, quickCaptureBounds } from './window-geometry';
@@ -227,10 +230,10 @@ export class WindowManager {
     return null;
   }
 
-  sendToAllMainWindows(channel: string, payload: unknown) {
+  sendToAllMainWindows(channel: string, ...payload: unknown[]) {
     for (const window of this.getMainWindows()) {
       if (!window.webContents.isDestroyed()) {
-        window.webContents.send(channel, payload);
+        window.webContents.send(channel, ...payload);
       }
     }
   }
@@ -1191,7 +1194,8 @@ export class WindowManager {
     const { session } = window.webContents;
 
     session.setPermissionRequestHandler((webContents, permission, callback, details) => {
-      if (isGrantedRendererPermission(permission, details.requestingUrl)) {
+      const types = 'mediaTypes' in details ? details.mediaTypes ?? [] : [];
+      if (isGrantedRendererPermission(permission, details.requestingUrl, { types, isDictating: isDictating(webContents) })) {
         callback(true);
         return;
       }
@@ -1203,8 +1207,9 @@ export class WindowManager {
       callback(false);
     });
 
-    session.setPermissionCheckHandler((webContents, permission, requestingOrigin) => {
-      if (isGrantedRendererPermission(permission, requestingOrigin)) {
+    session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+      const media = { types: details.mediaType ? [details.mediaType] : [], isDictating: isDictating(webContents) };
+      if (isGrantedRendererPermission(permission, requestingOrigin, media)) {
         return true;
       }
       writeLog('security', 'permission check denied', {

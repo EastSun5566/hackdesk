@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { PluginDocument } from '@/core/plugin-api';
 import { parseResourceUri, type ResourceRef } from '@/core/resource-uri';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 import { getNoNoteMessage } from '@/lib/note-errors';
 
 import { getNoteResourceUri, getTabResourceUri, type LocalNoteLocation } from './agent-editor-snapshot';
@@ -16,13 +16,13 @@ import type { useWorkbenchDocuments } from './useWorkbenchDocuments';
  * Gives plugins the window's notes as `hd.documents` (RFC 0001, API v1). Returns how they name a note
  * or a tab, or null when nothing says where it is, and how they read one.
  */
-export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localSnapshots, workbenchDocuments }: {
+export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, vaultLists, workbenchDocuments }: {
   api?: HackDeskElectronAPI;
   activeTab: OpenNoteTab | null;
   tabs: Record<string, OpenNoteTab>;
   findLocalNote: (noteId: string) => LocalNoteLocation | null;
   /** The Local Vault folders on screen. */
-  localSnapshots: readonly Pick<LocalVaultSnapshot, 'vaultId' | 'notes'>[];
+  vaultLists: readonly Pick<WorkspaceLists, 'workspace' | 'notes'>[];
   workbenchDocuments: Pick<ReturnType<typeof useWorkbenchDocuments>, 'getTabContent' | 'getTabDocument' | 'getTabTitle' | 'isTabDirty'>;
 }) {
   const { getTabContent, getTabDocument, getTabTitle, isTabDirty } = workbenchDocuments;
@@ -54,8 +54,8 @@ export function usePluginDocuments({ api, activeTab, tabs, findLocalNote, localS
   function findNote(ref: ResourceRef): NoteIdentity | null {
     if (ref.scheme === 'hackmd') return { provider: 'hackmd', workspace: ref.teamPath, id: ref.noteId };
     if (ref.scheme === 'plugin') return { provider: ref.provider, workspace: null, id: ref.noteId };
-    const file = ref.scheme === 'vault' && localSnapshots.find((snapshot) => snapshot.vaultId === ref.vaultId)?.notes
-      .find((candidate) => candidate.relativePath === ref.path);
+    const file = ref.scheme === 'vault' && vaultLists.find(({ workspace }) => workspace === ref.vaultId)?.notes
+      .find(({ path }) => path === ref.path);
     return file ? { provider: 'vault', workspace: null, id: file.id } : null;
   }
 

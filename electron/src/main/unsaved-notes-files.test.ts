@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { KeptNote } from '../../../src/core/documents/unsaved-notes';
-import { renameOver } from './rename-over';
+import { renameOver } from '../../../src/lib/rename-over';
 import { createUnsavedNotesFiles } from './unsaved-notes-files';
 
-vi.mock('./rename-over', { spy: true });
+vi.mock('../../../src/lib/rename-over', { spy: true });
 
 let folder: string;
 let notes: Map<string, Omit<KeptNote, 'id'>>;

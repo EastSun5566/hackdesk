@@ -1,18 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { getLocalRevision, type LocalNoteListSummary } from '@/core/providers/vault-lists';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
+import { getLocalRevision, type LocalDocumentSummary, type LocalNoteListSummary } from '@/core/providers/vault-lists';
 import { toast } from '@/components/ui/toast';
 
 import { toNoteIdentity } from '@/core/documents/document-key';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary, UpdateNoteInput } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
-import { toDocumentSummary, toVaultDocument, type LocalDocumentSummary } from './local-vault-adapter';
+import { toVaultDocument } from './local-vault-adapter';
 import { getTabDraft, isBlankNoteTab, isDraftNoteTab, toTabNoteIdentity, type NoteDocumentDraft, type NoteIdentity, type OpenNoteTab } from './note-workspace';
-import {
-  getLocalVaultDocumentQueryKey,
-  cacheLocalVaultSnapshot,
-} from './useElectronLocalVault';
+import { cacheVaultLists, getLocalVaultDocumentQueryKey } from './local-vault-query';
 
 type LocalDocumentQueries = {
   refetchByIdentity: (note: NoteIdentity) => Promise<LocalDocumentSummary | undefined>;
@@ -28,7 +25,7 @@ export function useLocalDocumentRecovery({
   notes,
   openNote,
   clearSaveFailure,
-  snapshotForNote,
+  listsForNote,
   syncNoteSummary,
   tabs,
   trackRecentNote,
@@ -41,8 +38,8 @@ export function useLocalDocumentRecovery({
   getTabsMatching: (note: NoteIdentity) => OpenNoteTab[];
   /** Every note a tab may hold: in a named set, the notes of all its folders. */
   notes: NoteSummary[];
-  /** The scan of the folder holding a note, when it is not the open folder. */
-  snapshotForNote?: (note: NoteIdentity) => LocalVaultSnapshot | null;
+  /** What the folder holding a note has. */
+  listsForNote: (note: NoteIdentity) => WorkspaceLists | null;
   openNote: (note: NoteSummary) => void;
   /** Clears a note's failed save once the person resolves it another way. */
   clearSaveFailure: (identity: NoteIdentity) => void;
@@ -65,23 +62,17 @@ export function useLocalDocumentRecovery({
 
   const refetchLocalDocument = useCallback(async (note: NoteIdentity) => {
     const document = await documentQueries.refetchByIdentity(note);
-    if (document) {
-      // A note from another folder of the set is described by that folder, not the open one.
-      const active = await api?.localVault.getSnapshot();
-      const owner = snapshotForNote?.(note);
-      const snapshot = owner && owner.vaultId !== active?.vaultId
-        && owner.notes.some((candidate) => candidate.id === document.id)
-        ? owner
-        : active;
-      if (snapshot) {
-        const summary = toVaultDocument(note, { ...document, revision: document.localRevision }, snapshot, document);
-        syncNoteSummary(summary);
-        cacheLocalVaultSnapshot(queryClient, snapshot);
-        queryClient.setQueryData(getLocalVaultDocumentQueryKey(document.id, snapshot.vaultId), summary);
-      }
+    const folder = listsForNote(note);
+    if (api && document && folder) {
+      // Its folder is read as well: a list that still has the old revision would have the note read again.
+      const lists = await api.providers.call('vault', 'list', folder.workspace);
+      const summary = toVaultDocument(note, { ...document, revision: document.localRevision }, lists, document);
+      syncNoteSummary(summary);
+      cacheVaultLists(queryClient, lists);
+      queryClient.setQueryData(getLocalVaultDocumentQueryKey(document.id, lists.workspace), summary);
     }
     return document;
-  }, [api, documentQueries, queryClient, snapshotForNote, syncNoteSummary]);
+  }, [api, documentQueries, queryClient, listsForNote, syncNoteSummary]);
 
   useEffect(() => {
     if (!enabled) {
@@ -139,21 +130,16 @@ export function useLocalDocumentRecovery({
     }
 
     void (async () => {
-      const { saved } = await api.providers.call('vault', 'create', {
+      const { saved: { document: created } } = await api.providers.call('vault', 'create', {
         workspace: (document as LocalDocumentSummary).localVaultId,
         folder: document.folderPaths.at(-1)?.id ?? null,
       }, {
         title: `${(input.title ?? document.title).trim() || 'Untitled'} copy`,
         content: input.content ?? document.content ?? '',
       });
-      if (saved.kind !== 'vault') return;
-
-      const { snapshot } = saved;
-      const createdSummary = toDocumentSummary(saved.document, snapshot);
-      cacheLocalVaultSnapshot(queryClient, snapshot);
-      queryClient.setQueryData(getLocalVaultDocumentQueryKey(createdSummary.id, snapshot.vaultId), createdSummary);
-      openNote(createdSummary);
-      trackRecentNote(createdSummary);
+      queryClient.setQueryData(getLocalVaultDocumentQueryKey(created.id, (created as LocalDocumentSummary).localVaultId), created);
+      openNote(created);
+      trackRecentNote(created);
       // The edits went to the copy, so the original's failed save is resolved.
       clearSaveFailure(toNoteIdentity(document));
       toast.success('Saved as a local copy.');

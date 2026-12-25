@@ -197,6 +197,15 @@ function SaveAsCommandButton({ run }: { run: AiInlineRun & { instruction: string
   );
 }
 
+/** Actions that keep the text's length or add to it. A translation can be much shorter and still be complete. */
+const LENGTH_KEEPING_ACTIONS: AiAction[] = ['fix', 'improve', 'longer'];
+
+/** Some agents report an answer that ran into the model's length limit as complete. */
+export function looksCutOff(action: AiAction | undefined, original: string, output: string) {
+  return action !== undefined && LENGTH_KEEPING_ACTIONS.includes(action)
+    && original.length >= 1_000 && output.trim().length < original.trim().length * 0.7;
+}
+
 function AiStatus({ view, session, controller }: { view: EditorView; session: AiInlineState; controller: AiInlineController }) {
   const run = controller.lastRun;
   const details = AI_ACTION_DETAILS[run?.action ?? 'custom'];
@@ -264,6 +273,12 @@ function AiStatus({ view, session, controller }: { view: EditorView; session: Ai
         Copy
       </Button>
       {savable ? <SaveAsCommandButton run={savable} /> : null}
+      {looksCutOff(run?.action, session.original, session.output) ? (
+        <p role="alert" className="flex basis-full items-center gap-1.5 px-1 py-0.5">
+          <AlertCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-destructive-default" />
+          Much shorter than the original. Check that the end is not missing.
+        </p>
+      ) : null}
       {session.comparison ? <AiComparisonDialog view={view} snapshot={session.comparison} /> : null}
     </div>
   );

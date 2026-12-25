@@ -2,10 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createAcpProvider, declinePermission } from './acp-agent';
+import { ACP_AGENT_STARTS } from './acp-agents';
 import { createFakeCli } from './fake-cli-fixtures';
 import { AiTurnCancelledError, type ProviderTurn } from './provider-types';
 
-const provider = createAcpProvider({ title: 'OpenCode', args: ['acp'], signInCommand: 'opencode auth login', appVersion: '1.0.0' });
+const provider = createAcpProvider({ title: 'OpenCode', start: ACP_AGENT_STARTS.opencode, signInCommand: 'opencode auth login', appVersion: '1.0.0' });
 
 type Received = { id?: number | string; method?: string; params?: Record<string, unknown>; result?: unknown };
 
@@ -78,13 +79,37 @@ describe('ACP agent provider', () => {
 
   it('declines what the agent asks permission for', async () => {
     const fake = await createFakeCli('opencode', { FAKE_MODE: 'ask' });
-    const { deltas, input } = turn();
-    await provider.stream(fake.launch, input);
-    expect(deltas.join('')).toBe('Hello');
-    const reply = (await received(fake.receivedFile)).find(message => message.id === 'ask-1');
-    expect(reply?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } });
+    await expect(provider.stream(fake.launch, turn().input)).rejects.toThrow('tried to use a tool');
+    await vi.waitFor(async () => {
+      const reply = (await received(fake.receivedFile)).find(message => message.id === 'ask-1');
+      expect(reply?.result).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } });
+    });
     // An agent that offers only ways to allow it gets no choice at all.
     expect(declinePermission({ options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }] })).toEqual({ outcome: { outcome: 'cancelled' } });
+  });
+
+  it('fails a turn that used a tool instead of returning what was said around it', async () => {
+    const fake = await createFakeCli('opencode', { FAKE_MODE: 'tool' });
+    await expect(provider.stream(fake.launch, turn().input)).rejects.toThrow('tried to use a tool');
+  });
+
+  it('sends nothing to an agent that kept its tools', async () => {
+    const fake = await createFakeCli('opencode', { FAKE_KEEPS_TOOLS: '1' });
+    await expect(provider.stream(fake.launch, turn().input)).rejects.toThrow('could not turn off OpenCode\'s tools');
+    expect(await provider.probe(fake.launch)).toMatchObject({ phase: 'failed', message: expect.stringContaining('could not turn off') });
+    expect(await sent(fake.receivedFile, 'session/prompt')).toBeUndefined();
+  });
+
+  it('sends nothing to a version that is too old', async () => {
+    const copilot = createAcpProvider({
+      title: 'Copilot', start: async () => ({ args: ['acp'], minVersion: '1.0.123' }), signInCommand: 'copilot login', appVersion: '1.0.0',
+    });
+    const old = await createFakeCli('opencode', { FAKE_VERSION: '1.0.99' });
+    await expect(copilot.stream(old.launch, turn().input)).rejects.toThrow('needs Copilot 1.0.123 or later');
+    expect(await sent(old.receivedFile, 'session/new')).toBeUndefined();
+    for (const version of ['1.0.123', '1.1.0']) {
+      expect(await copilot.probe((await createFakeCli('opencode', { FAKE_VERSION: version })).launch)).toMatchObject({ phase: 'ready', version });
+    }
   });
 
   it('cancels a running turn', async () => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, NoteSummary } from '@/lib/electron-api';
 import { useNoteLinkOpener } from '@/pages/electron-home/useNoteLinkOpener';
+import { callFakeHackmd, type FakeHackmd } from '@/test/fake-hackmd';
 
 import { getNoteLinkCandidates, getWorkspaceTags } from './useNoteLinks';
 
@@ -23,9 +24,10 @@ function vaultNote(relativePath: string) {
   } as unknown as DocumentSummary;
 }
 
-function installApi({ resolved = null, resolveNote }: { resolved?: unknown; resolveNote?: () => Promise<unknown> } = {}) {
+function installApi({ resolved = null, resolveNote = async () => { throw new Error('404'); } }: { resolved?: unknown; resolveNote?: FakeHackmd['resolveNote'] } = {}) {
   const resolveLink = vi.fn(async () => resolved);
-  const api = { getRuntimeEnvironment: () => 'electron', noteIndex: { resolveLink }, hackmd: { resolveNote: resolveNote && vi.fn(resolveNote) } };
+  const askHackmd = vi.fn(resolveNote);
+  const api = { getRuntimeEnvironment: () => 'electron', noteIndex: { resolveLink }, providers: { call: callFakeHackmd({ resolveNote: askHackmd }) }, askHackmd };
   window.hackdeskAPI = api as unknown as typeof window.hackdeskAPI;
   return api;
 }
@@ -68,12 +70,12 @@ describe('useNoteLinkOpener', () => {
   }
 
   it('opens a link the index knows in a tab, without calling HackMD', async () => {
-    const api = installApi({ resolved: { kind: 'local', vaultId: 'vault-1', noteId: 'notes/b.md', title: 'B', snippet: null }, resolveNote: async () => ({}) });
+    const api = installApi({ resolved: { kind: 'local', vaultId: 'vault-1', noteId: 'notes/b.md', title: 'B', snippet: null } });
     const { open, openNoteTarget, openExternal } = render(vaultNote('notes/a.md'));
     await act(() => open('./b.md'));
     expect(api.noteIndex.resolveLink).toHaveBeenCalledWith({ target: './b.md', kind: 'url', from: { source: 'local', vaultId: 'vault-1', noteId: 'notes/a.md' } });
     expect(openNoteTarget).toHaveBeenCalledWith(expect.objectContaining({ vaultId: 'vault-1', noteId: 'notes/b.md', provider: 'vault', workspace: null }));
-    expect(api.hackmd.resolveNote).not.toHaveBeenCalled();
+    expect(api.askHackmd).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
   });
 
@@ -82,7 +84,7 @@ describe('useNoteLinkOpener', () => {
     let api = installApi({ resolveNote: async () => found });
     let opener = render(note({ id: 'h1' }) as DocumentSummary);
     await act(() => opener.open('https://hackmd.io/@me/beta'));
-    expect(api.hackmd.resolveNote).toHaveBeenCalledOnce();
+    expect(api.askHackmd).toHaveBeenCalledOnce();
     expect(opener.openNoteTarget).toHaveBeenCalledWith({
       provider: 'hackmd', workspace: null, noteId: 'long-2', title: 'Beta', shortId: 'beta', lastOpenedAtMillis: expect.any(Number),
     });

@@ -12,6 +12,7 @@ import type { DictationSettings } from '@/lib/settings';
 import { useLatest } from '@/lib/use-latest';
 import { ActionShortcutContext, useActionShortcut } from '@/pages/electron-home/ActionShortcutContext';
 
+import { captureMicrophone, type MicrophoneCapture } from './capture';
 import { dictation, toggleDictation, type DictationHost } from './extension';
 
 export type Dictation = {
@@ -66,15 +67,37 @@ export function useDictation(): Dictation | null {
     }
     const requestId = crypto.randomUUID();
     activeRef.current = requestId;
-    void recorder.start({ requestId, locale: settings.locale }, callbacks.onEvent).then(callbacks.onDone, (error: unknown) => {
+    let microphone: MicrophoneCapture | null = null;
+    // Why the window could not record; the recorder only knows that it was cancelled.
+    let microphoneError: unknown = null;
+    // What the microphone still holds goes ahead of the request to stop.
+    const stop = () => void Promise.resolve(microphone?.stop()).then(() => recorder.stop(requestId)).catch(() => undefined);
+    const capture = () => {
+      microphone = captureMicrophone(samples => void recorder.sendAudio(requestId, samples).catch(() => undefined), () => {
+        toast.error('The microphone was disconnected, so dictation stopped.');
+        stop();
+      });
+      microphone.started.catch((error: unknown) => {
+        microphoneError = error;
+        void recorder.cancel(requestId).catch(() => undefined);
+      });
+    };
+    void recorder.start({ requestId, locale: settings.locale }, (event) => {
+      if (event.type === 'capture') capture();
+      else callbacks.onEvent(event);
+    }).then((text) => {
+      if (microphoneError) throw microphoneError;
+      callbacks.onDone(text);
+    }).catch((error: unknown) => {
       const message = getAiErrorMessage(error);
       toast.error(message);
       callbacks.onError(message);
     }).finally(() => {
+      void microphone?.stop();
       if (activeRef.current === requestId) activeRef.current = null;
     });
     return {
-      stop: () => void recorder.stop(requestId).catch(() => undefined),
+      stop,
       cancel: () => void recorder.cancel(requestId).catch(() => undefined),
     };
   }, [api, settings]);

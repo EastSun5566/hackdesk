@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 import type { DocumentSummary, NoteVersionSummary } from '@/lib/electron-api';
 import { HACKMD_NOTE_VERSION_NOT_NAMED_MESSAGE, HACKMD_NOTE_VERSIONS_UNAVAILABLE_MESSAGE } from '@/lib/note-errors';
+import { callFakeHackmd, type FakeHackmd } from '@/test/fake-hackmd';
 
 import { NoteVersionsDialog } from './NoteVersionsDialog';
 
@@ -19,7 +20,7 @@ vi.mock('@/components/ConfirmDialogHost', () => ({
 }));
 
 const note = {
-  id: 'note-1', title: 'Roadmap', content: 'Now', updatedAtMillis: Date.UTC(2026, 9, 15, 6), workspace: null,
+  provider: 'hackmd', id: 'note-1', title: 'Roadmap', content: 'Now', updatedAtMillis: Date.UTC(2026, 9, 15, 6), workspace: null,
   lastChangeUser: { name: 'Michael', username: 'michael', photo: null, biography: null },
 } as unknown as DocumentSummary;
 
@@ -33,7 +34,7 @@ function version(overrides: Partial<NoteVersionSummary>): NoteVersionSummary {
 const named = version({ id: 'v-2', name: 'Before launch', nameSource: 'user', createdBy: { userId: 'u', displayName: 'Ada', photo: null } });
 const automatic = version({ id: 'v-1' });
 
-function installApi(overrides: Partial<NonNullable<typeof window.hackdeskAPI>['hackmd']> = {}, confirmed = true) {
+function installApi(overrides: Partial<FakeHackmd> = {}, confirmed = true) {
   confirmDialogMock.mockResolvedValue({ confirmed });
   const hackmd = {
     listNoteVersions: vi.fn(async (_noteId: string, query: { page?: number; namedOnly?: boolean }) => (
@@ -45,7 +46,7 @@ function installApi(overrides: Partial<NonNullable<typeof window.hackdeskAPI>['h
     compareNoteVersions: vi.fn(async () => ({ unifiedDiff: '@@ -1 +1 @@\n-Old line\n+Now\n' })),
     ...overrides,
   };
-  window.hackdeskAPI = { hackmd, app: { confirm: vi.fn(async () => ({ confirmed })) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+  window.hackdeskAPI = { providers: { call: callFakeHackmd(hackmd) }, app: { confirm: vi.fn(async () => ({ confirmed })) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
   return { hackmd };
 }
 
