@@ -162,6 +162,7 @@ describe('AI service', () => {
       appVersion: '1.0.0',
       rootPath: '/unused',
       readSettings: async () => defaultSettings,
+      locateApple: noApple,
       locator: {
         env: { Path: 'C:\\bin' }, platform: 'win32', home: 'C:\\Users\\me', loginShellPath: async () => null,
         files: { isExecutable: async path => path === 'C:\\bin\\gemini.cmd', readText: async () => 'powershell -File gemini.ps1' },

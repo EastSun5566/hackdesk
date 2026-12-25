@@ -92,7 +92,6 @@ it.each(PLUGIN_TOOLS)('requires what plugins are built and checked with: %s', as
 });
 it('requires every executable native helper when asked to', async () => {
   const resources = await fixture();
-  await mkdir(join(resources, 'native'));
   for (const name of ['native/hackdesk-speech', 'native/hackdesk-foundation-models']) {
     await expect(checkPackagedContents(resources, { requireNativeHelpers: true })).rejects.toThrow(`Missing packaged native helper: ${name}`);
     await writeFile(join(resources, name), '#!/bin/sh\n', { mode: 0o755 });
