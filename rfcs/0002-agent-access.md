@@ -7,7 +7,7 @@
 ## Summary
 
 What a person can see or change in HackDesk, an agent can see or change with the `hackdesk` command. Agents edit notes
-directly; the change is unsaved and can be undone. What can't be undone, a person confirms in HackDesk.
+directly; the change is unsaved and can be undone. What can't be undone, or reaches outside HackDesk, a person confirms.
 
 HackDesk has one list of commands. The menus, keys, palette, plugins and agents all use it, so a new command reaches
 agents without anyone writing an API for it.
@@ -24,13 +24,16 @@ This replaces today's agent API. Nothing keeps the old shape.
 ## Why the API can change freely
 
 Its only documented users are agents, which learn it from the skill, and the `hackdesk` command. Both come with
-HackDesk, which rewrites an installed skill when it is out of date. Three things need care:
+HackDesk, which rewrites an installed skill when it is out of date. Four things need care:
 
 - **An agent session that is already open** still has the old skill in its context. A command that is gone answers
   with the one to use now, and any unknown command says to run `hackdesk help`.
 - **An AppImage's command is a copy**, not a link. After this change it says to choose **Update Command**. Later changes
   won't need that, as the command no longer knows what HackDesk can do.
 - **The plugin API is a separate promise.** `hd.*` and `plugin.json` keep RFC 0001's versioning.
+
+- **An agent that calls the API itself**, without the command, gets an answer for each old address that says what to run
+  now, instead of "not found".
 
 ## Principles
 
@@ -40,7 +43,7 @@ HackDesk, which rewrites an installed skill when it is out of date. Three things
    while an agent works never changes the wrong note.
 3. **HackDesk explains itself.** The list of commands, their arguments and what they need come from the running app.
 4. **Answer when it is done.** Exit status 0 means that it happened, not that it was sent.
-5. **What it can undo decides whether HackDesk asks**, not who runs it.
+5. **Ask when undo can't help.** HackDesk asks before what can't be undone and what reaches outside it, not before each edit.
 
 ## The command
 
@@ -53,6 +56,7 @@ hackdesk write <uri> --version <v>    replace all of it with standard input
 hackdesk new                          a new note from standard input
 hackdesk commands [<text>]            the other commands: arguments, effect, and why one can't run now
 hackdesk run <id> [--<argument> …]    run one
+hackdesk answer <id>                  what the user said to a question that was still waiting
 hackdesk watch                        a line of JSON for each change
 hackdesk help [<command>]             the guide
 ```
@@ -86,7 +90,11 @@ Today ⌘Z takes back only what was typed in that view, so it would skip an agen
   With the note in several panes, that is the one used last.
 - **It is not open:** the text is kept as unsaved, and the note opens in a tab in the background. RFC 0001 saves a
   plugin's edit of such a note at once; for an agent that would leave nothing to undo.
-- **Both:** the tab says that an agent edited it. From there the user sees the changes and can undo them all.
+- **Both:** the tab says that an agent edited it, in every pane. From there the user sees the changes and can undo them
+  all. That keeps what the user typed since. Where the user changed the agent's own words, those stay, and HackDesk says
+  so. The mark goes away when the note is saved, the changes are undone, or the user dismisses it.
+- **At most 10 notes** that the user didn't have open can wait with an agent's edits. The next edit of another one fails
+  until the user saves or undoes some, so a note that tells an agent to change every note can't fill the window with tabs.
 
 ## What each command may do
 
@@ -99,9 +107,11 @@ and a test lists those.
 | `view` | open a note, split a pane, show the sidebar | Runs |
 | `edit` | change text, new note | Runs. Unsaved, can be undone |
 | `save` | save, rename, move, new folder | Runs when **Let agents save** is on. It is off at first |
-| `confirm` | delete, share, close a tab with unsaved text | The user confirms in HackDesk, each time |
+| `confirm` | delete, share, dictate, ask AI, copy to the clipboard | The user confirms in HackDesk, each time |
 | `never` | read a token, change agent access, answer a confirmation | Refused |
 
+- `confirm` is for what can't be undone and for what reaches outside HackDesk: the microphone, an AI provider, the clipboard,
+  the browser or another app. An agent seldom needs those, as it has its own ways.
 - A command whose effect depends on what it is given counts as the strongest one.
 - A command that opens a dialog for people takes the answers as arguments: `run rename-note --note <uri> --title "Plan"`.
 - Plugins' commands say their effect in `plugin.json`. One that doesn't is `edit`. HackDesk can't check it: a plugin is
@@ -109,6 +119,13 @@ and a test lists those.
 
 **What this protects against:** an agent's mistake, and a note whose text tells an agent to do something. **What it
 doesn't:** a program that means harm. It runs as the user, and can change the files of a vault without HackDesk.
+
+### Waiting for the user
+
+An agent's shell may give up before the user answers. So a command that asks waits 50 seconds, then prints that the
+question is still open, with its id, and exits with a status of its own. The question stays in HackDesk, and
+`hackdesk answer <id>` waits for it in the same way. The guide says never to run the first command again. `--review`
+works like this too.
 
 ### Which notes agents can read
 
@@ -144,7 +161,8 @@ app, so it always fits it.
 
 **Knowing what the user looks at.** An agent has to ask with `hackdesk state`. As an option, HackDesk installs a hook for
 Claude Code and Codex that adds the active note's URI and the selection, up to 2,000 characters, to each message. It is off
-at first, as it sends the selection to the agent's provider every time.
+at first, as it sends the selection to the agent's provider every time. Codex runs a new or changed hook only
+after the user allows it with `/hooks`, so Settings says that when it installs one.
 
 **MCP** can be another way in to the same list, for agents without a shell. We add it when someone needs it.
 
