@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { LocalNoteSummary } from '../../../../src/lib/local-vault';
+import type { ListedNote } from '../../../../src/core/providers/note-provider';
 import { createNoteIndexService } from './note-index-service';
 
 const directories: string[] = [];
@@ -15,14 +15,12 @@ async function service(keepHackmdNotes = true, files: Record<string, string> = {
   const directory = await mkdtemp(join(tmpdir(), 'hackdesk-note-index-'));
   directories.push(directory);
   const path = join(directory, 'cache', 'notes.sqlite');
-  const readNotes = vi.fn(async (_snapshot: unknown, notes: readonly LocalNoteSummary[]) => notes.map(note => ({
-    note, content: files[note.relativePath] ?? '', contentHash: note.revision,
-  })));
+  const readNotes = vi.fn(async (_workspace: string, notes: readonly ListedNote[]) => notes.map(({ id, path: file, revision }) => ({ id, text: files[file] ?? '', revision })));
   return { path, index: createNoteIndexService({ path, keepHackmdNotes, readNotes, log: vi.fn() }) };
 }
 
-function vaultNote(relativePath: string): LocalNoteSummary {
-  return { id: relativePath, title: relativePath, relativePath, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: 'h' };
+function vaultNote(path: string): ListedNote {
+  return { id: path, title: path, path, folder: null, createdAtMillis: null, updatedAtMillis: null, revision: 'h' };
 }
 
 const exists = (path: string) => access(path).then(() => true, () => false);
@@ -51,7 +49,7 @@ describe('note index service', () => {
 
   it('returns one kept note by workspace and counts the notes of each workspace', async () => {
     const { index } = await service(true, { 'a.md': 'vault text', 'b.md': 'more' });
-    await index.indexVault({ vaultId: 'vault-1', rootPath: '/vault', notes: [vaultNote('a.md'), vaultNote('b.md')], folders: [] });
+    await index.indexVault({ workspace: 'vault-1', notes: [vaultNote('a.md'), vaultNote('b.md')], folders: [], skippedFiles: [] });
     index.hackmdFallback.write('note:n1', { id: 'n1', title: 'Mine', content: 'mine text', etag: null });
     index.hackmdFallback.write('team:atlas:note:n2', { id: 'n2', title: 'Team', content: 'team text', etag: null });
 
@@ -73,7 +71,7 @@ describe('note index service', () => {
 
   it('resolves vault links by path and lists the notes linking back', async () => {
     const { index } = await service(true, { 'notes/a.md': 'See [B](./b.md).', 'notes/b.md': 'B body' });
-    await index.indexVault({ vaultId: 'vault-1', rootPath: '/vault', notes: [vaultNote('notes/a.md'), vaultNote('notes/b.md')], folders: [] });
+    await index.indexVault({ workspace: 'vault-1', notes: [vaultNote('notes/a.md'), vaultNote('notes/b.md')], folders: [], skippedFiles: [] });
     const from = { source: 'local', vaultId: 'vault-1', noteId: 'notes/a.md' } as const;
 
     expect(index.resolveLink({ target: './b.md', kind: 'url', from })).toMatchObject({ kind: 'local', vaultId: 'vault-1', noteId: 'notes/b.md', snippet: 'B body' });
@@ -87,8 +85,8 @@ describe('note index service', () => {
 
   it("forgets one folder's notes and keeps the others", async () => {
     const { index } = await service(true, { 'a.md': 'apple', 'b.md': 'banana' });
-    await index.indexVault({ vaultId: 'vault-a', rootPath: '/a', notes: [vaultNote('a.md')], folders: [] });
-    await index.indexVault({ vaultId: 'vault-b', rootPath: '/b', notes: [vaultNote('b.md')], folders: [] });
+    await index.indexVault({ workspace: 'vault-a', notes: [vaultNote('a.md')], folders: [], skippedFiles: [] });
+    await index.indexVault({ workspace: 'vault-b', notes: [vaultNote('b.md')], folders: [], skippedFiles: [] });
 
     await index.forgetVault('vault-b');
 

@@ -1,0 +1,10 @@
+{
+  "id": "hackdesk.vault",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Local Vault",
+  "description": "Keeps notes as Markdown files in folders on this computer.",
+  "contributes": {
+    "providers": [{ "scheme": "vault", "title": "Local Vault" }]
+  }
+}

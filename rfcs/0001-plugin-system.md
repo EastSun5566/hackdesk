@@ -464,6 +464,15 @@ operations on notes, folders and teams, not `request`.
 | `hd.proposed.commands` | ui | `list()` returns everything the window can do now: HackDesk's commands and the plugins', each with its title, keys and, when it can't run, why. |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
 
+`hackdesk.vault` needs these. Which folders there are is a setting, so that stays in the core:
+
+| Proposed API | Where | What |
+| --- | --- | --- |
+| `hd.proposed.resources` | main | `registerProvider(scheme, provider)` for a provider with several workspaces. Every change it makes returns what the workspace holds then, so the core reads nothing twice, and it returns `changed(lists)` to tell of changes other programs made. It also gives many notes at once for search, a note's images, and shows a note in the file manager. |
+| `hd.proposed.folders` | main | `list()` returns the folders in Settings, the open one first. |
+| `hd.proposed.files` | main | `trash(path)`, `show(path)` and `open(path)`: the system's trash and file manager. |
+| `hd.proposed.log` | main | Writes to HackDesk's log. |
+
 ## Loading and reloading
 
 - **Where plugins come from:** built-in plugins, then the user's folder, `~/.hackdesk/plugins/<id>/` (beside the agent

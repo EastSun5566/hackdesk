@@ -398,7 +398,7 @@ describe('Home startup, onboarding and accounts', () => {
         choosePath,
         measure: vi.fn(async ({ path }: { path: string }) => ({ path, name: 'tmp', notes: 1, exceedsLimit: false, limit: 20_000 })),
       },
-    }, { open: async () => ({ vaultId: 'first-vault', rootPath: '/Users/michael/Notes', notes: [], folders: [] }) });
+    }, { list: async () => ({ workspace: 'first-vault', notes: [], folders: [], skippedFiles: [] }) });
 
     renderHome(api);
     const onboardingDialog = await openHackmdOnboardingDialog();

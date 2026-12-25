@@ -10,6 +10,7 @@ plugins/
     plugin.json   what the plugin declares: its commands, their keys, its slots, its views, its fences, its editor
     ui.tsx        optional (or ui.ts): runs in each window when something the plugin declares is first used,
                   or as the window opens with "activation": ["startup"] in plugin.json
+    main.ts       optional: runs in HackDesk's own process, as it starts
 ```
 
 Add a new plugin to `src/core/built-in-manifests.ts`, too; that is how its commands and views reach the palette and the
@@ -26,8 +27,14 @@ imports the types of another one from its folder, such as `../hackdesk.editor/ap
 place. This is proposed API, like all of `hd.proposed`: it may still change, so only built-in plugins can use it, from
 `@hackdesk/plugin/proposed`.
 
-`@hackdesk/plugin` and `@hackdesk/plugin/proposed` are the only parts of HackDesk a built-in plugin may import; a lint
-rule refuses the rest. The first is `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a
+`hackdesk.vault` is the Local Vault: it reads, writes and watches the files. It is the only built-in plugin with a
+`main.ts`, which `electron/src/main/plugins/built-in-plugins.ts` runs, and which uses
+`@hackdesk/plugin/main/proposed` (`src/core/plugin-main-api-proposed.ts`). HackDesk asks it for notes through the
+`WorkspaceProvider` there, also for search, agents and images. Which folders there are is a setting, so that stays in
+HackDesk.
+
+`@hackdesk/plugin`, `@hackdesk/plugin/proposed` and `@hackdesk/plugin/main/proposed` are the only parts of HackDesk a
+built-in plugin may import; a lint rule refuses the rest. The first is `src/core/plugin-api.ts`, which describes everything on `hd`. `hackdesk.export` (a
 command) and `hackdesk.backlinks` (a section) are small examples to copy; `hackdesk.slides` is a view,
 `hackdesk.outline` a view that edits, `hackdesk.palette` a list, `hackdesk.markdown` has fences and `hackdesk.editor` is
 the editor.

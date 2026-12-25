@@ -5,6 +5,7 @@
     "src/routes.tsx",
     "src/pages/index.ts",
     "plugins/*/ui.{ts,tsx}",
+    "src/core/plugin-main-api-proposed.ts",
     "src/components/ui/select.tsx",
     "electron/src/main/index.ts",
     "electron/src/preload/index.ts",

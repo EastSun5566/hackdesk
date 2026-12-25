@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
-import { toDocumentSummary, toVaultLists } from '@/core/providers/vault-lists';
+import type { ListedNote } from '@/core/providers/note-provider';
+import { toDocumentSummary } from '@/core/providers/vault-lists';
 import type { DocumentSummary, ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument } from '@/lib/local-vault';
 
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
@@ -52,13 +52,12 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
   };
 }
 
-function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocument {
+function createLocalNote(overrides: Partial<ListedNote> = {}): ListedNote {
   return {
-    content: '# Local draft',
     createdAtMillis: 1,
     id: 'local-note-1',
-    parentPath: null,
-    relativePath: 'Local draft.md',
+    folder: null,
+    path: 'Local draft.md',
     revision: 'hash-1',
     title: 'Local draft',
     updatedAtMillis: 1,
@@ -66,9 +65,7 @@ function createLocalDocument(overrides: Partial<LocalDocument> = {}): LocalDocum
   };
 }
 
-const createLists = (document = createLocalDocument()) => (
-  toVaultLists({ vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] })
-);
+const createLists = (note = createLocalNote()) => ({ workspace: 'vault-1', folders: [], notes: [note], skippedFiles: [] });
 
 function createWrapper() {
   const queryClient = new QueryClient({
@@ -280,7 +277,7 @@ describe('useElectronNoteMutations folders', () => {
   });
 
   it('moves a file without taking what is on disk as the text its tab is based on', async () => {
-    const document = toDocumentSummary(createLocalDocument(), createLists());
+    const document = toDocumentSummary(createLocalNote(), '# Local draft', createLists());
     const saved = { kind: 'vault', document };
     const api = { providers: { call: vi.fn(async () => saved) } } as unknown as HackDeskElectronAPI;
     const options = createOptions({ api, scope: { type: 'local', label: 'Local Vault' } });

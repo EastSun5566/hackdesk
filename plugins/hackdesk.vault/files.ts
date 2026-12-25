@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, watch, type BigIntStats, type FSWatcher } from 'node:fs';
+import { constants, type BigIntStats } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -23,39 +23,16 @@ import {
   sep,
 } from 'node:path';
 
-import type {
-  LocalDocument,
-  LocalFolder,
-  LocalVaultAttachmentMutationResult,
-  LocalVaultDocumentMutationResult,
-  LocalVaultFolderMutationResult,
-  LocalVaultImportAttachmentInput,
-  LocalNoteSummary,
-  LocalVaultCreateFolderInput,
-  LocalVaultCreateNoteInput,
-  LocalVaultMoveFolderInput,
-  LocalVaultMoveNoteInput,
-  LocalVaultRenameFolderInput,
-  LocalVaultSnapshot,
-  LocalVaultTrashFolderInput,
-  LocalVaultTrashNoteInput,
-  LocalVaultWriteInput,
-} from '../../../src/lib/local-vault';
-import { LOCAL_NOTE_CHANGED_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../src/lib/note-errors';
-import type { LocalImageRequest } from '../../../src/lib/local-image';
-import { getActiveLocalVaultPath as getActiveVaultPathFromSettings } from '../../../src/lib/settings';
-import { readStoredSettings } from './settings';
-import { writeLog } from './logging';
-import { renameOver } from '../../../src/lib/rename-over';
+import { LOCAL_NOTE_CHANGED_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE, renameOver, type ListedNote, type SettingsFolder } from '@hackdesk/plugin/main/proposed';
 
+import { toFolderId } from './lists';
+import type { DocumentChange, FolderChange, VaultDocument, VaultFolder, VaultNote, VaultSnapshot } from './types';
+
+/** The folders in Settings, the open one first. */
+type Folders = () => Promise<SettingsFolder[]>;
 type TrashItem = (path: string) => Promise<void>;
-type OpenPath = (path: string) => Promise<string>;
+type OpenPath = (path: string) => Promise<void>;
 type ShowItemInFolder = (path: string) => void;
-type WatchFileSystem = (
-  path: string,
-  options: { recursive: boolean },
-  listener: (eventType: string, filename: string | Buffer | null) => void,
-) => FSWatcher;
 
 type FileIdentity = { dev: string; ino: string; birthtimeNs: string };
 type ManifestNote = { id: string; contentHash?: string; fileIdentity?: FileIdentity };
@@ -72,7 +49,7 @@ type ScanEntry = {
 
 const MANIFEST_DIR = '.hackdesk';
 const MANIFEST_FILE = 'manifest.json';
-const IGNORED_DIRS = new Set([MANIFEST_DIR, '.git', 'node_modules']);
+export const IGNORED_DIRS = new Set([MANIFEST_DIR, '.git', 'node_modules']);
 const MARKDOWN_EXTENSION = '.md';
 const ATTACHMENTS_DIR = 'attachments';
 const MAX_MARKDOWN_BYTES = 10 * 1024 * 1024;
@@ -373,7 +350,7 @@ function createLimiter(concurrency: number) {
   };
 }
 
-type VaultTree = { files: ScanEntry[]; folders: LocalFolder[] };
+type VaultTree = { files: ScanEntry[]; folders: VaultFolder[] };
 
 const EMPTY_TREE: VaultTree = { files: [], folders: [] };
 
@@ -400,8 +377,8 @@ async function scanVaultTree(vaultRoot: string): Promise<VaultTree> {
       // Replaced (by a symlink, say) since it was listed.
       if (!itemStat.isDirectory()) return EMPTY_TREE;
       const relativePath = toVaultRelativePath(vaultRoot, absolutePath);
-      const folder: LocalFolder = {
-        id: `local-folder:${relativePath}`,
+      const folder: VaultFolder = {
+        id: toFolderId(relativePath),
         name: entry.name,
         relativePath,
         parentPath: dirname(relativePath) === '.' ? null : dirname(relativePath).split(sep).join('/'),
@@ -419,13 +396,13 @@ async function scanVaultTree(vaultRoot: string): Promise<VaultTree> {
 }
 
 /** How many entries a folder is measured up to before HackDesk asks whether it is meant. */
-export const LOCAL_VAULT_SIZE_LIMIT = 20_000;
+export const VAULT_SIZE_LIMIT = 20_000;
 
 /**
  * Counts what choosing a folder would scan, by the scan's own rules, and stops at `limit` entries
  * so measuring a huge folder (a home folder, a drive) stays quick.
  */
-export async function measureLocalVaultFolder(root: string, limit = LOCAL_VAULT_SIZE_LIMIT) {
+export async function measureVault(root: string, limit = VAULT_SIZE_LIMIT) {
   let entries = 0;
   let notes = 0;
   const pending = [root];
@@ -453,7 +430,7 @@ function createNoteSummary(
   entry: ScanEntry,
   contentHash: string,
   fileStat: BigIntStats,
-): LocalNoteSummary {
+): VaultNote {
   const manifestEntry = manifest.notes[entry.relativePath] ?? { id: randomUUID() };
   const fileIdentity = getFileIdentity(fileStat);
   manifest.notes[entry.relativePath] = {
@@ -471,11 +448,6 @@ function createNoteSummary(
     updatedAtMillis: Number(fileStat.mtimeNs) / 1e6,
     revision: contentHash,
   };
-}
-
-export async function getActiveLocalVaultPath() {
-  const settings = await readStoredSettings();
-  return getActiveVaultPathFromSettings(settings);
 }
 
 async function assertVaultRootExists(vaultRoot: string) {
@@ -518,28 +490,16 @@ async function assertCanonicalInsideVault(vaultRoot: string, targetPath: string)
   }
 }
 
-async function requireActiveLocalVaultPath() {
-  const vaultPath = await getActiveLocalVaultPath();
-  if (!vaultPath) {
-    throw new Error('No local vault is configured.');
-  }
-
-  await assertVaultRootExists(vaultPath);
-  return realpath(vaultPath);
+async function requireOpenVaultRoot(folders: Folders) {
+  const [open] = await folders();
+  if (!open) throw new Error('No local vault is configured.');
+  await assertVaultRootExists(open.path);
+  return realpath(open.path);
 }
 
-/** Every configured folder, the active one first, so it wins when two folders share an id. */
-async function configuredVaultRoots() {
-  const settings = await readStoredSettings();
-  const active = getActiveVaultPathFromSettings(settings);
-  return [...new Set([active, ...settings.localVault.vaults.map((vault) => vault.path)].filter(
-    (path): path is string => Boolean(path),
-  ))];
-}
-
-/** The first configured folder whose manifest matches, resolved like the active folder is. */
-async function findConfiguredVaultRoot(matches: (manifest: VaultManifest) => boolean) {
-  for (const root of await configuredVaultRoots()) {
+/** The first folder whose manifest matches. The open one goes first, so it wins when two have the same id. */
+async function findVaultRoot(folders: Folders, matches: (manifest: VaultManifest) => boolean) {
+  for (const { path: root } of await folders()) {
     try {
       await assertVaultRootExists(root);
       const canonicalRoot = await realpath(root);
@@ -556,16 +516,16 @@ async function findConfiguredVaultRoot(matches: (manifest: VaultManifest) => boo
  * workspace can read and save a note from any of its folders without making that folder active.
  * Without a match it falls back to the active folder, which then reports the note as missing.
  */
-async function requireNoteVaultRoot(noteId: string) {
-  return await findConfiguredVaultRoot((manifest) => (
+async function requireNoteVaultRoot(folders: Folders, noteId: string) {
+  return await findVaultRoot(folders, (manifest) => (
     Object.values(manifest.notes).some((entry) => entry.id === noteId)
-  )) ?? requireActiveLocalVaultPath();
+  )) ?? requireOpenVaultRoot(folders);
 }
 
 /** Where a note is, by its id. Null when no folder has it. */
-export async function locateLocalNote(noteId: string): Promise<{ vaultId: string; relativePath: string } | null> {
+export async function locateNote(folders: Folders, noteId: string): Promise<{ vaultId: string; relativePath: string } | null> {
   let location: { vaultId: string; relativePath: string } | null = null;
-  await findConfiguredVaultRoot(({ vaultId, notes }) => {
+  await findVaultRoot(folders, ({ vaultId, notes }) => {
     const relativePath = Object.keys(notes).find((path) => notes[path].id === noteId);
     if (relativePath !== undefined) location = { vaultId, relativePath };
     return relativePath !== undefined;
@@ -574,38 +534,29 @@ export async function locateLocalNote(noteId: string): Promise<{ vaultId: string
 }
 
 /** The id of the note in a file, or null when its folder has no such note. */
-export async function findLocalNoteId({ vaultId, relativePath }: { vaultId: string; relativePath: string }): Promise<string | null> {
+export async function findNoteId(folders: Folders, { vaultId, relativePath }: { vaultId: string; relativePath: string }): Promise<string | null> {
   let noteId: string | undefined;
-  const root = await findConfiguredVaultRoot((manifest) => {
+  const root = await findVaultRoot(folders, (manifest) => {
     if (manifest.vaultId !== vaultId) return false;
     noteId = Object.hasOwn(manifest.notes, relativePath) ? manifest.notes[relativePath].id : undefined;
     return true;
   });
   if (!root || noteId !== undefined) return noteId ?? null;
   // The file may be newer than the last scan.
-  return (await scanLocalVault(root)).notes.find((note) => note.relativePath === relativePath)?.id ?? null;
-}
-
-/** The configured folder whose manifest has `vaultId`, the id every snapshot and note carries. */
-async function requireVaultRootByManifestId(vaultId: string) {
-  const root = await findConfiguredVaultRoot((manifest) => manifest.vaultId === vaultId);
-  if (!root) throw new Error('Local image context is no longer available.');
-  return root;
+  return (await scanVault(root)).notes.find((note) => note.relativePath === relativePath)?.id ?? null;
 }
 
 /**
- * The folder a folder-addressed call is for. Each window shows its own folder, and the app-wide
- * active folder follows whichever window last opened one, so a call that names its folder must
- * never fall back to another: it fails instead. Without a name, the active folder is used.
+ * The folder a call names. Each window shows its own folder, so a call never falls back to the open one: it
+ * fails instead.
  */
-async function requireTargetVaultRoot(vaultId: string | undefined) {
-  if (!vaultId) return requireActiveLocalVaultPath();
-  const root = await findConfiguredVaultRoot((manifest) => manifest.vaultId === vaultId);
+async function requireVaultRoot(folders: Folders, vaultId: string) {
+  const root = await findVaultRoot(folders, (manifest) => manifest.vaultId === vaultId);
   if (!root) throw new Error('That local folder is no longer available. Reopen it and try again.');
   return root;
 }
 
-async function scanLocalVaultOnce(vaultRoot: string): Promise<LocalVaultSnapshot> {
+async function scanVaultOnce(vaultRoot: string): Promise<VaultSnapshot> {
   const manifest = await readManifest(vaultRoot);
   const { files, folders } = await scanVaultTree(vaultRoot);
   const checkFolder = createScanFolderCheck(vaultRoot);
@@ -661,7 +612,6 @@ async function scanLocalVaultOnce(vaultRoot: string): Promise<LocalVaultSnapshot
   return {
     vaultId: manifest.vaultId,
     rootPath: vaultRoot,
-    scannedAtMillis: Date.now(),
     notes: notes.sort((left, right) => (
       (right.updatedAtMillis ?? 0) - (left.updatedAtMillis ?? 0)
       || left.title.localeCompare(right.title, undefined, { sensitivity: 'base' })
@@ -673,10 +623,10 @@ async function scanLocalVaultOnce(vaultRoot: string): Promise<LocalVaultSnapshot
   };
 }
 
-async function scanLocalVaultUnlocked(vaultRoot: string): Promise<LocalVaultSnapshot> {
+async function scanVaultUnlocked(vaultRoot: string): Promise<VaultSnapshot> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await scanLocalVaultOnce(vaultRoot);
+      return await scanVaultOnce(vaultRoot);
     } catch (error) {
       const missing = error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT';
       if (attempt !== 0 || (!missing && !(error instanceof UnstableVaultScanError))) throw error;
@@ -684,38 +634,34 @@ async function scanLocalVaultUnlocked(vaultRoot: string): Promise<LocalVaultSnap
   }
 }
 
-export async function scanLocalVault(vaultRoot: string): Promise<LocalVaultSnapshot> {
+export async function scanVault(vaultRoot: string): Promise<VaultSnapshot> {
   const configuredRoot = resolve(vaultRoot);
   await assertVaultRootExists(configuredRoot);
   const resolvedRoot = await realpath(configuredRoot);
-  return enqueueVaultOperation(resolvedRoot, () => scanLocalVaultUnlocked(resolvedRoot));
+  return enqueueVaultOperation(resolvedRoot, () => scanVaultUnlocked(resolvedRoot));
 }
 
-export async function revealLocalVaultRoot(vaultId: string, openPath: OpenPath) {
-  const vaultRoot = await requireTargetVaultRoot(vaultId);
-  const error = await openPath(vaultRoot);
-  if (error) {
-    throw new Error(error);
-  }
+export async function revealVault(folders: Folders, vaultId: string, openPath: OpenPath) {
+  await openPath(await requireVaultRoot(folders, vaultId));
 }
 
-export async function revealLocalVaultNote(noteId: string, showItemInFolder: ShowItemInFolder) {
-  const vaultRoot = await requireNoteVaultRoot(noteId);
+export async function revealNote(folders: Folders, noteId: string, showItemInFolder: ShowItemInFolder) {
+  const vaultRoot = await requireNoteVaultRoot(folders, noteId);
   await enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, noteId);
     showItemInFolder(resolveInsideVault(vaultRoot, note.relativePath));
   });
 }
 
-export async function revealLocalVaultFolder({ vaultId, relativePath }: { vaultId: string; relativePath: string }, showItemInFolder: ShowItemInFolder) {
-  showItemInFolder(resolveInsideVault(await requireTargetVaultRoot(vaultId), relativePath));
+export async function revealFolder(folders: Folders, { vaultId, relativePath }: { vaultId: string; relativePath: string }, showItemInFolder: ShowItemInFolder) {
+  showItemInFolder(resolveInsideVault(await requireVaultRoot(folders, vaultId), relativePath));
 }
 
 /**
  * Where a configured folder lives and the id its notes are indexed under, read without scanning it.
  * Null for a folder that is gone or has no manifest yet: nothing of it is watched or indexed.
  */
-export async function readLocalVaultIdentity(path: string): Promise<{ rootPath: string; vaultId: string } | null> {
+export async function readVaultIdentity(path: string): Promise<{ rootPath: string; vaultId: string } | null> {
   try {
     await assertVaultRootExists(path);
     const rootPath = await realpath(path);
@@ -726,10 +672,10 @@ export async function readLocalVaultIdentity(path: string): Promise<{ rootPath: 
   }
 }
 
-/** Scans a configured folder, by the id it has in the settings or its own. */
-export async function scanLocalVaultFolder(id: string) {
-  const configured = (await readStoredSettings()).localVault.vaults.find((vault) => vault.id === id);
-  return scanLocalVault(configured?.path ?? await requireTargetVaultRoot(id));
+/** Scans a folder, by the id it has in Settings or its own. */
+export async function scanVaultById(folders: Folders, id: string) {
+  const folder = (await folders()).find((candidate) => candidate.id === id);
+  return scanVault(folder?.path ?? await requireVaultRoot(folders, id));
 }
 
 async function findNoteByIdOnce(vaultRoot: string, noteId: string) {
@@ -752,7 +698,7 @@ async function findNoteById(vaultRoot: string, noteId: string) {
     return await findNoteByIdOnce(vaultRoot, noteId);
   } catch (error) {
     if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error;
-    await scanLocalVaultUnlocked(vaultRoot);
+    await scanVaultUnlocked(vaultRoot);
     return findNoteByIdOnce(vaultRoot, noteId);
   }
 }
@@ -779,26 +725,25 @@ async function moveManifestNotePath(vaultRoot: string, fromRelativePath: string,
   }
 }
 
-async function readLocalNoteUnlocked(vaultRoot: string, noteId: string): Promise<LocalDocument> {
+async function readNoteUnlocked(vaultRoot: string, noteId: string): Promise<VaultDocument> {
   const note = await findNoteById(vaultRoot, noteId);
   const content = await readFile(resolveInsideVault(vaultRoot, note.relativePath), 'utf8');
   return { ...note, content };
 }
 
 /**
- * Reads the text of `notes` for the search index, by the paths a scan of `snapshot` reported.
+ * Reads the text of `notes` for the search index, where a scan of `vaultRoot` found them.
  * A file that vanished, grew too large or moved outside the vault since is left out.
  */
-export async function readLocalVaultNotesForIndex(snapshot: LocalVaultSnapshot, notes: readonly LocalNoteSummary[]) {
-  const vaultRoot = await realpath(snapshot.rootPath);
+export async function readNotesForIndex(vaultRoot: string, notes: readonly Pick<ListedNote, 'id' | 'path'>[]) {
   return enqueueVaultOperation(vaultRoot, async () => {
-    const read = await mapScanItems(notes, async (note) => {
+    const read = await mapScanItems(notes, async ({ id, path }) => {
       try {
-        const absolutePath = resolveInsideVault(vaultRoot, note.relativePath);
+        const absolutePath = resolveInsideVault(vaultRoot, path);
         await assertCanonicalInsideVault(vaultRoot, absolutePath);
         if ((await stat(absolutePath)).size > MAX_MARKDOWN_BYTES) return null;
-        const content = await readFile(absolutePath, 'utf8');
-        return { note, content, contentHash: hashContent(content) };
+        const text = await readFile(absolutePath, 'utf8');
+        return { id, text, revision: hashContent(text) };
       } catch {
         return null;
       }
@@ -807,14 +752,14 @@ export async function readLocalVaultNotesForIndex(snapshot: LocalVaultSnapshot, 
   });
 }
 
-export async function readLocalNote(noteId: string): Promise<LocalDocument> {
-  const vaultRoot = await requireNoteVaultRoot(noteId);
-  return enqueueVaultOperation(vaultRoot, () => readLocalNoteUnlocked(vaultRoot, noteId));
+export async function readNote(folders: Folders, noteId: string): Promise<VaultDocument> {
+  const vaultRoot = await requireNoteVaultRoot(folders, noteId);
+  return enqueueVaultOperation(vaultRoot, () => readNoteUnlocked(vaultRoot, noteId));
 }
 
 /** Resolves only images belonging to a saved note in a configured folder. */
-export async function readLocalVaultImage(input: LocalImageRequest): Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string }> {
-  const vaultRoot = await requireVaultRootByManifestId(input.vaultId);
+export async function readImage(folders: Folders, input: { vaultId: string; noteId: string; relativePath: string; link: string }): Promise<{ bytes: Uint8Array<ArrayBuffer>; mimeType: string }> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const manifest = await readManifest(vaultRoot);
     if (manifest.vaultId !== input.vaultId || manifest.notes[input.relativePath]?.id !== input.noteId) {
@@ -825,7 +770,7 @@ export async function readLocalVaultImage(input: LocalImageRequest): Promise<{ b
     if (!(await stat(notePath)).isFile()) throw new Error('Local note is unavailable.');
 
     // URL delimiters are removed before decoding: %23 is a filename character, not a fragment.
-    const imagePath = decodeURIComponent(input.src.split(/[?#]/, 1)[0]);
+    const imagePath = decodeURIComponent(input.link.split(/[?#]/, 1)[0]);
     if (!imagePath || /[\\\0]/.test(imagePath) || imagePath.startsWith('/') || /^[a-z][a-z\d+.-]*:/i.test(imagePath)) {
       throw new Error('Invalid relative image path.');
     }
@@ -856,7 +801,7 @@ export async function readLocalVaultImage(input: LocalImageRequest): Promise<{ b
         throw new Error('Image changed while being read.');
       }
       // The folder may have been forgotten or replaced while the image was read.
-      if (await findConfiguredVaultRoot((manifest) => manifest.vaultId === input.vaultId) !== vaultRoot) {
+      if (await findVaultRoot(folders, (manifest) => manifest.vaultId === input.vaultId) !== vaultRoot) {
         throw new Error('Local image context is no longer available.');
       }
       return { bytes: new Uint8Array(buffer.subarray(0, length)), mimeType };
@@ -917,13 +862,13 @@ async function createUniqueAttachmentPath(vaultRoot: string, parentPath: string 
   throw new Error('Could not create a unique attachment file name.');
 }
 
-export async function createLocalNote(input: LocalVaultCreateNoteInput): Promise<LocalVaultDocumentMutationResult> {
-  const vaultRoot = await requireTargetVaultRoot(input.vaultId);
+export async function createNote(folders: Folders, input: { vaultId: string; title: string; content: string; parentPath: string | null }): Promise<DocumentChange> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const parentPath = normalizeRelativePath(input.parentPath);
-    const absolutePath = await createUniqueMarkdownPath(vaultRoot, parentPath, input.title ?? 'Untitled');
+    const absolutePath = await createUniqueMarkdownPath(vaultRoot, parentPath, input.title);
     await assertCanonicalInsideVault(vaultRoot, absolutePath);
-    const content = input.content ?? '';
+    const { content } = input;
     if (Buffer.byteLength(content, 'utf8') > MAX_MARKDOWN_BYTES) throw new Error('Markdown files cannot exceed 10 MiB.');
     await writeFile(absolutePath, content, { encoding: 'utf8', flag: 'wx' });
     const relativePath = toVaultRelativePath(vaultRoot, absolutePath);
@@ -931,16 +876,15 @@ export async function createLocalNote(input: LocalVaultCreateNoteInput): Promise
     const id = randomUUID();
     manifest.notes[relativePath] = { id, contentHash: hashContent(content) };
     await writeManifest(vaultRoot, manifest);
-    const document = await readLocalNoteUnlocked(vaultRoot, id);
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
+    const document = await readNoteUnlocked(vaultRoot, id);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
     return { document, snapshot };
   });
 }
 
-export async function importLocalVaultAttachment(
-  input: LocalVaultImportAttachmentInput,
-): Promise<LocalVaultAttachmentMutationResult> {
-  const vaultRoot = await requireNoteVaultRoot(input.noteId);
+/** Keeps an image beside a note, and gives the link to it from there. */
+export async function addImage(folders: Folders, input: { noteId: string; fileName: string; bytes: ArrayBuffer }): Promise<{ link: string; snapshot: VaultSnapshot }> {
+  const vaultRoot = await requireNoteVaultRoot(folders, input.noteId);
   return enqueueVaultOperation(vaultRoot, async () => {
     if (input.bytes.byteLength > MAX_ATTACHMENT_BYTES) throw new Error('Attachments cannot exceed 25 MiB.');
     const note = await findNoteById(vaultRoot, input.noteId);
@@ -953,15 +897,9 @@ export async function importLocalVaultAttachment(
     const link = relativePath.startsWith(noteFolderPath)
       ? relativePath.slice(noteFolderPath.length)
       : relativePath;
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
 
-    return {
-      attachment: {
-        link: encodeMarkdownLinkPath(link),
-        relativePath,
-      },
-      snapshot,
-    };
+    return { link: encodeMarkdownLinkPath(link), snapshot };
   });
 }
 
@@ -991,9 +929,9 @@ function assertRevisionMatches(current: string, expected: string) {
   }
 }
 
-export async function writeLocalNote(input: LocalVaultWriteInput): Promise<LocalVaultDocumentMutationResult> {
+export async function writeNote(folders: Folders, input: { noteId: string; title?: string; content: string; expectedRevision: string }): Promise<DocumentChange> {
   if (Buffer.byteLength(input.content, 'utf8') > MAX_MARKDOWN_BYTES) throw new Error('Markdown files cannot exceed 10 MiB.');
-  const vaultRoot = await requireNoteVaultRoot(input.noteId);
+  const vaultRoot = await requireNoteVaultRoot(folders, input.noteId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, input.noteId);
     const filePath = resolveInsideVault(vaultRoot, note.relativePath);
@@ -1020,40 +958,36 @@ export async function writeLocalNote(input: LocalVaultWriteInput): Promise<Local
       }
     }
 
-    const document = await readLocalNoteUnlocked(vaultRoot, input.noteId);
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
+    const document = await readNoteUnlocked(vaultRoot, input.noteId);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
     return { document, snapshot };
   });
 }
 
-export async function moveLocalNote(input: LocalVaultMoveNoteInput): Promise<LocalVaultDocumentMutationResult> {
-  const vaultRoot = await requireNoteVaultRoot(input.noteId);
+export async function moveNote(folders: Folders, input: { noteId: string; parentPath: string | null }): Promise<DocumentChange> {
+  const vaultRoot = await requireNoteVaultRoot(folders, input.noteId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, input.noteId);
-    if (input.expectedRevision) {
-      assertRevisionMatches(note.revision, input.expectedRevision);
-    }
-
     const source = resolveInsideVault(vaultRoot, note.relativePath);
     const target = await createUniqueMarkdownPath(vaultRoot, normalizeRelativePath(input.parentPath), note.title);
     await rename(source, target);
     await moveManifestNotePath(vaultRoot, note.relativePath, toVaultRelativePath(vaultRoot, target));
-    const document = await readLocalNoteUnlocked(vaultRoot, input.noteId);
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
+    const document = await readNoteUnlocked(vaultRoot, input.noteId);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
     return { document, snapshot };
   });
 }
 
-export async function trashLocalNote(input: LocalVaultTrashNoteInput, trashItem: TrashItem): Promise<LocalVaultSnapshot> {
-  const vaultRoot = await requireNoteVaultRoot(input.noteId);
+export async function trashNote(folders: Folders, input: { noteId: string }, trashItem: TrashItem): Promise<{ snapshot: VaultSnapshot }> {
+  const vaultRoot = await requireNoteVaultRoot(folders, input.noteId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, input.noteId);
     await trashItem(resolveInsideVault(vaultRoot, note.relativePath));
-    return scanLocalVaultUnlocked(vaultRoot);
+    return { snapshot: await scanVaultUnlocked(vaultRoot) };
   });
 }
 
-function getMutatedFolder(snapshot: LocalVaultSnapshot, relativePath: string) {
+function getMutatedFolder(snapshot: VaultSnapshot, relativePath: string) {
   const folder = snapshot.folders.find((candidate) => candidate.relativePath === relativePath);
   if (!folder) {
     throw new Error('Local folder was changed but could not be indexed.');
@@ -1062,21 +996,21 @@ function getMutatedFolder(snapshot: LocalVaultSnapshot, relativePath: string) {
   return folder;
 }
 
-export async function createLocalFolder(input: LocalVaultCreateFolderInput): Promise<LocalVaultFolderMutationResult> {
-  const vaultRoot = await requireTargetVaultRoot(input.vaultId);
+export async function createFolder(folders: Folders, input: { vaultId: string; name: string; parentPath: string | null }): Promise<FolderChange> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const parentPath = normalizeRelativePath(input.parentPath);
     const folderName = sanitizeFolderName(input.name);
     const folderPath = await resolveVaultChild(vaultRoot, parentPath ? `${parentPath}/${folderName}` : folderName);
     await mkdir(folderPath, { recursive: false });
     const relativePath = toVaultRelativePath(vaultRoot, folderPath);
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
     return { folder: getMutatedFolder(snapshot, relativePath), snapshot };
   });
 }
 
-export async function renameLocalFolder(input: LocalVaultRenameFolderInput): Promise<LocalVaultFolderMutationResult> {
-  const vaultRoot = await requireTargetVaultRoot(input.vaultId);
+export async function renameFolder(folders: Folders, input: { vaultId: string; relativePath: string; name: string }): Promise<FolderChange> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const source = await resolveVaultChild(vaultRoot, input.relativePath);
     const targetPath = toVaultRelativePath(vaultRoot, join(dirname(source), sanitizeFolderName(input.name)));
@@ -1084,13 +1018,13 @@ export async function renameLocalFolder(input: LocalVaultRenameFolderInput): Pro
     await rename(source, target);
     const relativePath = toVaultRelativePath(vaultRoot, target);
     await remapManifestFolder(vaultRoot, normalizeRelativePath(input.relativePath)!, relativePath);
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
     return { folder: getMutatedFolder(snapshot, relativePath), snapshot };
   });
 }
 
-export async function moveLocalFolder(input: LocalVaultMoveFolderInput): Promise<LocalVaultSnapshot> {
-  const vaultRoot = await requireTargetVaultRoot(input.vaultId);
+export async function moveFolder(folders: Folders, input: { vaultId: string; relativePath: string; parentPath: string | null }): Promise<{ snapshot: VaultSnapshot }> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const source = await resolveVaultChild(vaultRoot, input.relativePath);
     const targetDirectory = resolveInsideVault(vaultRoot, input.parentPath);
@@ -1100,124 +1034,15 @@ export async function moveLocalFolder(input: LocalVaultMoveFolderInput): Promise
     await assertCanonicalInsideVault(vaultRoot, target);
     await rename(source, target);
     await remapManifestFolder(vaultRoot, normalizeRelativePath(input.relativePath)!, toVaultRelativePath(vaultRoot, target));
-    return scanLocalVaultUnlocked(vaultRoot);
+    return { snapshot: await scanVaultUnlocked(vaultRoot) };
   });
 }
 
-export async function trashLocalFolder(input: LocalVaultTrashFolderInput, trashItem: TrashItem): Promise<LocalVaultSnapshot> {
-  const vaultRoot = await requireTargetVaultRoot(input.vaultId);
+export async function trashFolder(folders: Folders, input: { vaultId: string; relativePath: string }, trashItem: TrashItem): Promise<{ snapshot: VaultSnapshot }> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const folderPath = await resolveVaultChild(vaultRoot, input.relativePath);
     await trashItem(folderPath);
-    return scanLocalVaultUnlocked(vaultRoot);
+    return { snapshot: await scanVaultUnlocked(vaultRoot) };
   });
-}
-
-export type LocalVaultWatcher = {
-  close: () => void;
-  pause: () => void;
-  resume: (refresh?: boolean) => void;
-};
-
-export function watchLocalVault(
-  vaultRoot: string,
-  onChange: (snapshot: LocalVaultSnapshot) => void,
-  watchFileSystem: WatchFileSystem = watch,
-): LocalVaultWatcher {
-  let watcher: FSWatcher | null = null;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  let scanning = false;
-  let scanAgain = false;
-  let closed = false;
-  let pauseDepth = 0;
-  let dirtyWhilePaused = false;
-
-  const runScan = async () => {
-    if (closed) {
-      return;
-    }
-    if (scanning) {
-      scanAgain = true;
-      return;
-    }
-    scanning = true;
-    try {
-      const snapshot = await scanLocalVault(vaultRoot);
-      if (!closed) {
-        onChange(snapshot);
-      }
-    } catch (error) {
-      writeLog('local-vault', 'Failed to rescan local vault after filesystem event.', {
-        message: error instanceof Error ? error.message : String(error),
-      }, 'warn');
-    } finally {
-      scanning = false;
-      if (!closed && scanAgain) {
-        scanAgain = false;
-        void runScan();
-      }
-    }
-  };
-
-  const notify = (_eventType?: string, filename?: string | Buffer | null) => {
-    if (closed) {
-      return;
-    }
-    if (filename && filename.toString().split(/[\\/]/).some((segment) => IGNORED_DIRS.has(segment))) {
-      return;
-    }
-    if (pauseDepth > 0) {
-      dirtyWhilePaused = true;
-      return;
-    }
-    if (timer) {
-      clearTimeout(timer);
-    }
-
-    timer = setTimeout(() => {
-      timer = null;
-      void runScan();
-    }, 150);
-  };
-
-  try {
-    watcher = watchFileSystem(vaultRoot, { recursive: true }, notify);
-    watcher.on('error', (error) => {
-      writeLog('local-vault', 'Local vault watcher failed.', { message: error.message }, 'warn');
-    });
-  } catch (error) {
-    writeLog('local-vault', 'Failed to watch local vault.', {
-      message: error instanceof Error ? error.message : String(error),
-    }, 'warn');
-  }
-
-  return {
-    close: () => {
-      closed = true;
-      scanAgain = false;
-      if (timer) {
-        clearTimeout(timer);
-      }
-      watcher?.close();
-    },
-    pause: () => {
-      pauseDepth += 1;
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-        dirtyWhilePaused = true;
-      }
-    },
-    resume: (refresh = false) => {
-      if (closed) {
-        return;
-      }
-
-      pauseDepth = Math.max(0, pauseDepth - 1);
-      if (pauseDepth === 0 && (refresh || dirtyWhilePaused)) {
-        dirtyWhilePaused = false;
-        void runScan();
-      }
-    },
-  };
 }

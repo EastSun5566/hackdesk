@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
 import {
   useHomeTestLifecycle,
@@ -333,24 +333,15 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const localNote = {
       id: 'local-note',
       title: 'Local Recent',
-      relativePath: 'Local Recent.md',
-      parentPath: null,
+      path: 'Local Recent.md',
+      folder: null,
       createdAtMillis: 1,
       updatedAtMillis: 2,
       revision: 'local-hash',
     };
-    const snapshot: LocalVaultSnapshot = {
-      vaultId: 'vault-1',
-      rootPath: '/tmp/vault',
-      folders: [],
-      notes: [localNote],
-    };
-    let resolveSnapshot!: (snapshot: LocalVaultSnapshot) => void;
-    const snapshotPromise = new Promise<LocalVaultSnapshot>((resolve) => {
-      resolveSnapshot = resolve;
-    });
-    const openFolder = vi.fn(() => snapshotPromise);
-    const readNote = vi.fn(async () => ({ ...localNote, content: '# Local Recent' }));
+    const listed = Promise.withResolvers<WorkspaceLists>();
+    const listFolder = vi.fn(() => listed.promise);
+    const readNote = vi.fn(async () => ({ title: 'Local Recent', text: '# Local Recent', revision: 'local-hash' }));
     const api = createApi({
       settings: {
         get: vi.fn(async () => createSafeSettings({
@@ -358,10 +349,10 @@ describe('Home quick open, recent notes and workspace switching', () => {
           localVault: { vaults: [{ id: 'vault-tmp', path: '/tmp/vault' }], activeVaultId: 'vault-tmp', workspaces: [], activeWorkspaceId: null },
         })),
       },
-    }, { open: openFolder, read: readNote });
+    }, { list: listFolder, read: readNote });
 
     renderHome(api);
-    await waitFor(() => expect(openFolder).toHaveBeenCalledOnce());
+    await waitFor(() => expect(listFolder).toHaveBeenCalledOnce());
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
     const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     expect(within(palette).queryByText('Local Recent')).not.toBeInTheDocument();
@@ -372,8 +363,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(readNote).not.toHaveBeenCalled();
 
     await act(async () => {
-      resolveSnapshot(snapshot);
-      await snapshotPromise;
+      listed.resolve({ workspace: 'vault-1', folders: [], notes: [localNote], skippedFiles: [] });
+      await listed.promise;
     });
 
     fireEvent.click(await within(palette).findByText('Local Recent'));
