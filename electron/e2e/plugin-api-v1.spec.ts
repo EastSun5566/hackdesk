@@ -96,6 +96,9 @@ test('a plugin written for v1 works in a window', async ({ hackdesk }) => {
   await expect(page.getByText('Hello guest, 1 greeted, hi 2')).toBeVisible();
 
   // A view edits the note, keeps its state and goes to the editor.
+  // In a narrow window Note Details covers a part of the view.
+  await page.getByRole('button', { name: 'Collapse note details' }).click();
+  await expect(page.getByText(/^About vault:/)).toHaveCount(0);
   await runCommand(page, 'Show Sample View');
   await page.getByRole('button', { name: 'Clicked 0 times' }).click();
   await expect(page.getByRole('button', { name: 'Clicked 1 times' })).toBeVisible();
