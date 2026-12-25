@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { onAiSettingsChanged, type AiProviderId } from '@/lib/ai';
+import { AI_PROVIDER_IDS, onAiSettingsChanged, type AiProviderId } from '@/lib/ai';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import type { AppSettings } from '@/lib/settings';
 
@@ -21,14 +21,13 @@ export function useAiProviders(isUsable: (id: AiProviderId) => boolean = isAnyPr
   const [providerId, setProviderId] = useState<AiProviderId | null>(null);
 
   useEffect(() => {
-    if (!api?.ai) return undefined;
-    const ai = api.ai;
+    if (!api) return undefined;
     let generation = 0;
     const load = () => {
       const current = ++generation;
-      void Promise.all([ai.listProviders(), api.settings.get()]).then(([statuses, settings]) => {
+      void api.settings.get().then((settings) => {
         if (current !== generation) return;
-        const allEnabled = statuses.filter(status => status.enabled).map(status => status.id);
+        const allEnabled = AI_PROVIDER_IDS.filter(id => settings.ai?.providers[id].enabled);
         const enabled = allEnabled.filter(isUsable);
         const preferred = settings.ai?.defaultProvider;
         setState({ providers: enabled, onlyUnusable: allEnabled.length > 0 && enabled.length === 0, settings: settings.ai });

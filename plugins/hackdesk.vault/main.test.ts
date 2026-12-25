@@ -31,6 +31,8 @@ beforeEach(async () => {
     onStop: (callback) => { stop = callback as () => void; },
     proposed: {
       commands: { handle: vi.fn() },
+      aiSettings: null as never,
+      app: null as never,
       hackmd: null as never,
       files,
       folders: { list: async () => settings },

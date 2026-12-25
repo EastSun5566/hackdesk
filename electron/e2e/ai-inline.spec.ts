@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import { createFakeAppleHelper } from '../src/main/ai/fake-apple-helper';
-import { createFakeCli } from '../src/main/ai/fake-cli-fixtures';
+import { createFakeAppleHelper } from '../../plugins/hackdesk.ai/fake-apple-helper';
+import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
 import { defaultSettings, type AiCustomCommand } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 

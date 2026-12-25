@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AI_PROVIDER_IDS, forEachAiProvider, MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
+import { AI_PROVIDER_IDS, forEachAiProvider } from '../../../src/lib/ai';
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
 import type { NoteVersionRef } from '../../../src/lib/electron-api';
 import type { WorkspaceMethod, WorkspaceMethodArgs } from '../../../src/core/providers/note-provider';
@@ -157,8 +157,6 @@ export const settingsUpdateSchema = z.strictObject({
   appIcon: z.enum(APP_ICON_IDS).optional(),
 });
 
-export const aiProviderIdInputSchema = aiProviderIdSchema;
-
 const noteLinkSourceSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('local'), vaultId: z.string().min(1).max(200), noteId: z.string().min(1).max(200) }),
   z.strictObject({ source: z.literal('hackmd'), teamPath: z.string().min(1).max(200).nullable(), noteId: z.string().min(1).max(200) }),
@@ -211,32 +209,6 @@ export const dictationAudioInputSchema = z.strictObject({
 export const dictationInstallInputSchema = z.strictObject({
   requestId: z.uuid(),
   locale: dictationLocaleSchema,
-});
-
-export const aiTurnInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  providerId: aiProviderIdSchema,
-  action: z.enum(['fix', 'improve', 'shorter', 'longer', 'translate', 'summarize', 'continue', 'cleanup', 'custom']),
-  text: z.string().min(1).max(200_000),
-  noteTitle: z.string().max(500).optional(),
-  targetLanguage: z.string().trim().max(64).optional(),
-  instruction: z.string().trim().min(1).max(2_000).optional(),
-  delivery: aiDeliverySchema.optional(),
-  context: z.strictObject({ before: z.string().max(2_000), after: z.string().max(2_000) }).optional(),
-}).refine(input => input.action !== 'custom' || Boolean(input.instruction), 'A custom AI request needs an instruction.');
-
-export const askNotesInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  providerId: aiProviderIdSchema,
-  question: z.string().trim().min(1).max(MAX_NOTE_QUESTION_LENGTH),
-  sources: z.array(z.strictObject({
-    title: z.string().max(500),
-    text: z.string().max(MAX_ASK_NOTES_SOURCE_CHARACTERS),
-  })).min(1).max(MAX_ASK_NOTES_SOURCES),
-  history: z.array(z.strictObject({
-    question: z.string().max(MAX_NOTE_QUESTION_LENGTH),
-    answer: z.string().max(MAX_ASK_NOTES_SOURCE_CHARACTERS),
-  })).max(MAX_ASK_NOTES_HISTORY),
 });
 
 const absolutePathSchema = z.string().trim().min(1).max(4096);

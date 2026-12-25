@@ -1,16 +1,11 @@
 import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { AiProviderStatus, AskNotesInput } from '@/lib/ai';
 import type { NotePassage, NotePassagesInput, NoteSearchScope } from '@/lib/note-index';
-import { defaultSettings } from '@/lib/settings';
+import { aiSettingsWith, createFakeAi } from '@/test/fake-ai';
 
 import { AskNotesDialog } from './AskNotesDialog';
 import { useAskNotes } from './useAskNotes';
-
-function status(id: AiProviderStatus['id'], enabled: boolean): AiProviderStatus {
-  return { id, enabled, phase: 'ready', message: null, version: '1', command: null, plan: null, models: [], usage: null, apiKeyInEnvironment: false };
-}
 
 const passage = (noteId: string, title: string, text: string): NotePassage => ({
   note: { kind: 'local', vaultId: 'vault-1', noteId, title, snippet: null },
@@ -19,20 +14,17 @@ const passage = (noteId: string, title: string, text: string): NotePassage => ({
 
 function installApi({ passages, askNotes }: {
   passages: NotePassage[];
-  askNotes: (input: AskNotesInput, onDelta: (text: string) => void) => Promise<string>;
+  askNotes: NonNullable<Parameters<typeof createFakeAi>[0]>['ask'];
 }) {
+  const { plugins, ...ai } = createFakeAi({ ask: askNotes });
   const api = {
     getRuntimeEnvironment: () => 'electron',
-    settings: { get: vi.fn(async () => ({ ai: defaultSettings.ai })) },
-    ai: {
-      listProviders: vi.fn(async () => [status('codex', false), status('claude', true)]),
-      askNotes: vi.fn(askNotes),
-      cancelTurn: vi.fn(async () => undefined),
-    },
+    settings: { get: vi.fn(async () => ({ ai: aiSettingsWith(['claude']) })) },
+    plugins,
     noteIndex: { findPassages: vi.fn(async (_input: NotePassagesInput) => ({ passages, indexedCount: 3 })) },
   };
   window.hackdeskAPI = api as unknown as typeof window.hackdeskAPI;
-  return api;
+  return { ...api, ai };
 }
 
 const SCOPE: NoteSearchScope = { type: 'local', vaultId: 'vault-1' };
@@ -61,13 +53,12 @@ afterEach(() => {
 describe('useAskNotes', () => {
   it('leaves out Apple Intelligence, even as the default, and says so when nothing else is on', async () => {
     const api = installApi({ passages: [], askNotes: async () => '' });
-    api.settings.get.mockResolvedValue({ ai: { ...defaultSettings.ai, defaultProvider: 'apple' } });
-    api.ai.listProviders.mockResolvedValue([status('claude', true), status('apple', true)]);
+    api.settings.get.mockResolvedValue({ ai: aiSettingsWith(['claude', 'apple'], { defaultProvider: 'apple' }) });
     const both = renderHook(() => useAskNotes(SCOPE));
     await waitFor(() => expect(both.result.current.providerId).toBe('claude'));
     expect(both.result.current).toMatchObject({ providers: ['claude'], available: true, needsAnotherProvider: false });
 
-    api.ai.listProviders.mockResolvedValue([status('claude', false), status('apple', true)]);
+    api.settings.get.mockResolvedValue({ ai: aiSettingsWith(['apple'], { defaultProvider: 'apple' }) });
     const onlyApple = renderHook(() => useAskNotes(SCOPE));
     await waitFor(() => expect(onlyApple.result.current.needsAnotherProvider).toBe(true));
     expect(onlyApple.result.current.available).toBe(false);
@@ -76,27 +67,32 @@ describe('useAskNotes', () => {
 
 describe('AskNotesDialog', () => {
   it('shows the sources, streams a cited answer, and opens a cited note', async () => {
+    let answered = () => {};
+    const finish = new Promise<void>((resolve) => { answered = resolve; });
     const api = installApi({
       passages: [passage('weekly', '產品週會', '結論：先做離線閱讀。'), passage('plan', 'Plan', 'Offline first.')],
       askNotes: async (_input, onDelta) => {
         onDelta('先做離線閱讀 [1]');
         onDelta('，計畫也這麼寫 [2]。[9]');
+        await finish;
         return '先做離線閱讀 [1]，計畫也這麼寫 [2]。[9]';
       },
     });
     const onOpenNote = vi.fn();
     render(<Harness onOpenNote={onOpenNote} />);
-    await waitFor(() => expect(api.ai.listProviders).toHaveBeenCalled());
+    await waitFor(() => expect(api.settings.get).toHaveBeenCalled());
     await ask('離線閱讀的結論？');
 
+    // Before the whole answer is there.
     await screen.findByText(/計畫也這麼寫/);
+    answered();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
     expect(api.noteIndex.findPassages).toHaveBeenCalledWith({ question: '離線閱讀的結論？', scope: SCOPE });
-    expect(api.ai.askNotes.mock.calls[0]![0]).toMatchObject({
-      providerId: 'claude',
-      question: '離線閱讀的結論？',
-      sources: [{ title: '產品週會', text: '結論：先做離線閱讀。' }, { title: 'Plan', text: 'Offline first.' }],
-      history: [],
-    });
+    const [question] = api.ai.ask.mock.calls[0]!;
+    expect(question.provider).toBe('claude');
+    expect(question.instructions).toContain('Answer only from the text inside <source> tags');
+    expect(question.prompt).toMatch(/^<source id="1" title="產品週會">\n結論：先做離線閱讀。\n<\/source>\n<source id="2" title="Plan">\nOffline first\.\n<\/source>\n/);
+    expect(question.prompt).toMatch(/Question: 離線閱讀的結論？$/);
     expect(screen.getByRole('list', { name: 'Sources' }).textContent).toContain('產品週會');
     // A number that names no source stays text.
     expect(screen.queryByRole('button', { name: /^Source 9/ })).toBeNull();
@@ -111,11 +107,11 @@ describe('AskNotesDialog', () => {
     const api = installApi({ passages, askNotes: async () => 'Offline reading ships first [1].' });
     api.noteIndex.findPassages.mockImplementation(async () => ({ passages, indexedCount: 3 }));
     render(<Harness onOpenNote={vi.fn()} />);
-    await waitFor(() => expect(api.ai.listProviders).toHaveBeenCalled());
+    await waitFor(() => expect(api.settings.get).toHaveBeenCalled());
 
     await ask('Anything about llamas?');
     await screen.findByText('No notes match. HackDesk searched 3 notes in this workspace.');
-    expect(api.ai.askNotes).not.toHaveBeenCalled();
+    expect(api.ai.ask).not.toHaveBeenCalled();
 
     passages = [passage('plan', 'Plan', 'Offline first.')];
     fireEvent.change(screen.getByRole('textbox', { name: 'Question' }), { target: { value: 'What ships first?' } });
@@ -123,20 +119,19 @@ describe('AskNotesDialog', () => {
     await screen.findByRole('button', { name: 'Source 1: Plan' });
     fireEvent.change(screen.getByRole('textbox', { name: 'Question' }), { target: { value: 'And after that?' } });
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Question' }), { key: 'Enter' });
-    await waitFor(() => expect(api.ai.askNotes).toHaveBeenCalledTimes(2));
-    expect(api.ai.askNotes.mock.calls[1]![0].history).toEqual([{ question: 'What ships first?', answer: 'Offline reading ships first [1].' }]);
+    await waitFor(() => expect(api.ai.ask).toHaveBeenCalledTimes(2));
+    expect(api.ai.ask.mock.calls[1]![0].prompt).toMatch(/^<earlier_question>\nWhat ships first\?\n<\/earlier_question>\n<earlier_answer>\nOffline reading ships first \[1\]\.\n/);
   });
 
   it('stops a running answer', async () => {
     const api = installApi({ passages: [passage('plan', 'Plan', 'Offline first.')], askNotes: () => new Promise<string>(() => undefined) });
     render(<Harness onOpenNote={vi.fn()} />);
-    await waitFor(() => expect(api.ai.listProviders).toHaveBeenCalled());
+    await waitFor(() => expect(api.settings.get).toHaveBeenCalled());
     await ask('What ships first?');
     await act(async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
     });
-    const requestId = api.ai.askNotes.mock.calls[0]![0].requestId;
-    expect(api.ai.cancelTurn).toHaveBeenCalledWith(requestId);
+    expect(api.ai.cancel).toHaveBeenCalledOnce();
     expect(await screen.findByText('Stopped.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
   });

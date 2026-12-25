@@ -34,7 +34,6 @@ import type {
   LocalVaultVaultIdInput,
 } from '../../../src/lib/local-vault';
 import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins } from '../../../src/lib/user-plugins';
-import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
 import type { NoteBacklinksInput, NotePassagesInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
@@ -89,30 +88,6 @@ const api: HackDeskElectronAPI = {
     validateToken: (token: string, options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdValidateToken, token, options),
     getCurrentUser: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetCurrentUser, options),
     listTeams: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeams, options),
-  },
-  ai: {
-    listProviders: () => ipcRenderer.invoke(ELECTRON_CHANNELS.aiListProviders),
-    refreshProvider: (providerId: AiProviderId) => ipcRenderer.invoke(ELECTRON_CHANNELS.aiRefreshProvider, providerId),
-    runTurn: (input: AiTurnInput, onDelta: (text: string) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, delta: AiTurnDelta) => {
-        if (delta.requestId === input.requestId) onDelta(delta.text);
-      };
-      ipcRenderer.on(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      return ipcRenderer.invoke(ELECTRON_CHANNELS.aiRunTurn, input).finally(() => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      });
-    },
-    askNotes: (input: AskNotesInput, onDelta: (text: string) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, delta: AiTurnDelta) => {
-        if (delta.requestId === input.requestId) onDelta(delta.text);
-      };
-      ipcRenderer.on(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      return ipcRenderer.invoke(ELECTRON_CHANNELS.aiAskNotes, input).finally(() => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      });
-    },
-    cancelTurn: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.aiCancelTurn, requestId),
-    prewarm: (providerId: AiProviderId) => ipcRenderer.invoke(ELECTRON_CHANNELS.aiPrewarm, providerId),
   },
   dictation: {
     status: () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStatus),

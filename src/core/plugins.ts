@@ -369,7 +369,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     await start(run);
     checkRunning(run);
     const handler = run.handlers.get(commandId);
-    // Its errors are in the plugin's log already.
+    // The errors of a user's plugin are in its log already.
     if (!handler && run.source.runInBackground) return run.source.runInBackground(commandId, args, options);
     try {
       if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
@@ -412,6 +412,8 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     manifests: () => [...runs.values()].map(({ manifest }) => manifest),
     runCommand,
     runAnyCommand,
+    /** `runAnyCommand` for a command that takes a while: it can report before it is done, and be cancelled. */
+    runAndFollow,
     slots: () => [...runs.values()].flatMap((run) => run.slots),
     views: () => [...runs.values()].flatMap((run) => run.views),
     fences: () => [...runs.values()].flatMap((run) => run.fences),

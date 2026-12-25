@@ -4,9 +4,11 @@ import { EditorView } from '@codemirror/view';
 import { describe, expect, it, vi } from 'vitest';
 
 import { toast } from '@/components/ui/toast';
+import type { AiProviderId } from '@/lib/ai';
 import type { DictationEvent } from '@/lib/dictation';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI } from '@/lib/electron-api';
 import { defaultSettings } from '@/lib/settings';
+import { aiSettingsWith, createFakeAi } from '@/test/fake-ai';
 
 import {
   createApi,
@@ -21,6 +23,8 @@ import {
 } from './Home.test-utils';
 
 vi.setConfig({ testTimeout: 15_000 });
+
+type UserPluginsAPI = NonNullable<HackDeskElectronAPI['plugins']>;
 
 /** Opens the note in the real editor, with a way to run HackDesk's commands as its menus do. */
 async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
@@ -44,12 +48,10 @@ async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
   };
 }
 
-function aiApi(enabled: boolean) {
+function withAi(providers: AiProviderId[], { plugins } = createFakeAi()): HackDeskElectronAPIOverrides {
   return {
-    listProviders: vi.fn(async () => [{ id: 'claude' as const, enabled, phase: 'ready' as const, message: null, version: '1', command: null, plan: null, models: [], usage: null, apiKeyInEnvironment: false }]),
-    refreshProvider: vi.fn(),
-    runTurn: vi.fn(() => new Promise<string>(() => undefined)),
-    cancelTurn: vi.fn(async () => undefined),
+    settings: { get: vi.fn(async () => createSafeSettings({ ai: aiSettingsWith(providers) })) },
+    plugins: { ...plugins, open: async () => ({ plugins: [], safeMode: null }), onDidChange: () => () => undefined } as Partial<UserPluginsAPI> as UserPluginsAPI,
   };
 }
 
@@ -57,28 +59,28 @@ describe('AI in the open note', () => {
   useHomeTestLifecycle();
 
   it('asks about the whole note from the command, and stops when the note is edited under it', async () => {
-    const ai = aiApi(true);
-    const { view, run } = await openNote({ ai });
-    await waitFor(() => expect(ai.listProviders).toHaveBeenCalled());
+    const ai = createFakeAi();
+    const { view, run } = await openNote(withAi(['claude'], ai));
     run('ai-assist');
 
     const menu = await screen.findByRole('dialog', { name: 'Ask AI' });
     fireEvent.click(within(menu).getByText('Fix spelling & grammar'));
-    expect(ai.runTurn).toHaveBeenCalledWith(expect.objectContaining({ action: 'fix', text: view().state.doc.toString(), noteTitle: document.title }), expect.any(Function));
+    await waitFor(() => expect(ai.ask).toHaveBeenCalledOnce());
+    const { prompt } = ai.ask.mock.calls[0]![0];
+    expect(prompt).toContain(`<selection>\n${view().state.doc.toString()}\n</selection>`);
+    expect(prompt).toContain(`Note title: ${document.title}\n`);
     expect(screen.queryByRole('dialog', { name: 'Ask AI' })).toBeNull();
     // Its status is drawn in the note.
     expect(await within(view().dom).findByRole('button', { name: /Stop|Cancel|Discard/ })).toBeInTheDocument();
 
     act(() => view().dispatch({ changes: { from: 1, insert: 'x' } }));
-    await waitFor(() => expect(ai.cancelTurn).toHaveBeenCalledOnce());
+    await waitFor(() => expect(ai.cancel).toHaveBeenCalledOnce());
     expect(within(view().dom).queryByRole('button', { name: /Stop|Cancel|Discard/ })).toBeNull();
   });
 
   it('says how to turn AI on when no provider is', async () => {
     const error = vi.spyOn(toast, 'error');
-    const ai = aiApi(false);
-    const { run } = await openNote({ ai });
-    await waitFor(() => expect(ai.listProviders).toHaveBeenCalled());
+    const { run } = await openNote(withAi([]));
     run('ai-assist');
     await waitFor(() => expect(error).toHaveBeenCalledWith('Turn on an AI provider in Settings › AI to use AI in the editor.'));
     expect(screen.queryByRole('dialog', { name: 'Ask AI' })).toBeNull();

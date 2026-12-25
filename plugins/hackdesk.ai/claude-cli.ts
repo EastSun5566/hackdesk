@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 
-import type { AiModel, AiUsageWindow } from '../../../../src/lib/ai';
+import type { AiModel, AiUsageWindow } from './ai';
 import {
   cleanCliMessage,
   createLineSplitter,
@@ -11,7 +11,7 @@ import {
   runCli,
   spawnCli,
   terminate,
-} from './cli-process';
+} from '@hackdesk/plugin/main/proposed';
 import { AiTurnCancelledError, cliArgs, type AiProviderAdapter, type ProviderLaunch, type ProviderProbe, type ProviderTurn } from './provider-types';
 
 const MAX_LINE_CHARACTERS = 8 * 1024 * 1024;
