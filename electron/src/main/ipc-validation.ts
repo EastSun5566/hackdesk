@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { AI_PROVIDER_IDS, forEachAiProvider, MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
+import { AI_PROVIDER_IDS, forEachAiProvider } from '../../../src/lib/ai';
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
 import type { NoteVersionRef } from '../../../src/lib/electron-api';
 import type { WorkspaceMethod, WorkspaceMethodArgs } from '../../../src/core/providers/note-provider';
@@ -11,7 +11,7 @@ import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
 import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
-import { MAX_NOTE_QUESTION_LENGTH, MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
+import { MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
 import { isValidQuickCapturePinShortcut, isValidQuickCaptureToggleShortcut } from '../../../src/lib/quick-capture-shortcuts';
 
 import { writeLog } from './logging';
@@ -193,11 +193,6 @@ export const noteSearchInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
-export const notePassagesInputSchema = z.strictObject({
-  question: z.string().trim().min(1).max(MAX_NOTE_QUESTION_LENGTH),
-  scope: noteSearchInputSchema.shape.scope,
-});
-
 export const dictationStartInputSchema = z.strictObject({
   requestId: z.uuid(),
   locale: dictationLocaleSchema.nullable(),
@@ -224,20 +219,6 @@ export const aiTurnInputSchema = z.strictObject({
   delivery: aiDeliverySchema.optional(),
   context: z.strictObject({ before: z.string().max(2_000), after: z.string().max(2_000) }).optional(),
 }).refine(input => input.action !== 'custom' || Boolean(input.instruction), 'A custom AI request needs an instruction.');
-
-export const askNotesInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  providerId: aiProviderIdSchema,
-  question: z.string().trim().min(1).max(MAX_NOTE_QUESTION_LENGTH),
-  sources: z.array(z.strictObject({
-    title: z.string().max(500),
-    text: z.string().max(MAX_ASK_NOTES_SOURCE_CHARACTERS),
-  })).min(1).max(MAX_ASK_NOTES_SOURCES),
-  history: z.array(z.strictObject({
-    question: z.string().max(MAX_NOTE_QUESTION_LENGTH),
-    answer: z.string().max(MAX_ASK_NOTES_SOURCE_CHARACTERS),
-  })).max(MAX_ASK_NOTES_HISTORY),
-});
 
 const absolutePathSchema = z.string().trim().min(1).max(4096);
 

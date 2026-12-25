@@ -11,7 +11,6 @@ import {
   type AiProviderId,
   type AiProviderStatus,
   type AiTurnInput,
-  type AskNotesInput,
 } from '../../../../src/lib/ai';
 import type { AppSettings } from '../../../../src/lib/settings';
 import { createAcpProvider } from './acp-agent';
@@ -20,7 +19,7 @@ import { appleIntelligenceProvider, type locateAppleIntelligence } from './apple
 import { claudeProvider } from './claude-cli';
 import { createCodexProvider } from './codex-app-server';
 import { resolveCommand, type LocatorOptions } from './executable-locator';
-import { AI_SYSTEM_PROMPT, ASK_NOTES_SYSTEM_PROMPT, buildAiPrompt, buildAskNotesPrompt } from './prompts';
+import { AI_SYSTEM_PROMPT, buildAiPrompt } from './prompts';
 import type { AiProviderAdapter, ProviderLaunch } from './provider-types';
 
 export type AiServiceOptions = {
@@ -170,10 +169,6 @@ export function createAiService(options: AiServiceOptions) {
     return streamTurn(input.providerId, { system: AI_SYSTEM_PROMPT, prompt: buildAiPrompt(sent) }, signal, onDelta);
   }
 
-  function askNotes(input: AskNotesInput, signal: AbortSignal, onDelta: (text: string) => void) {
-    return streamTurn(input.providerId, { system: ASK_NOTES_SYSTEM_PROMPT, prompt: buildAskNotesPrompt(input) }, signal, onDelta);
-  }
-
   /** Best effort: a menu opening starts the provider so the first words arrive sooner. */
   async function prewarm(id: AiProviderId) {
     const adapter = adapters[id];
@@ -196,5 +191,5 @@ export function createAiService(options: AiServiceOptions) {
     for (const adapter of Object.values(adapters)) adapter.dispose?.();
   }
 
-  return { listProviders, refresh, runTurn, askNotes, prewarm, applySettings, dispose };
+  return { listProviders, refresh, runTurn, prewarm, applySettings, dispose };
 }

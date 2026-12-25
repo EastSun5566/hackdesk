@@ -61,12 +61,10 @@ import { exportDebugLogs, recordFatalRendererError, writeLog } from './logging';
 import {
   aiProviderIdInputSchema,
   aiTurnInputSchema,
-  askNotesInputSchema,
   dictationAudioInputSchema,
   dictationInstallInputSchema,
   dictationStartInputSchema,
   noteSearchInputSchema,
-  notePassagesInputSchema,
   noteBacklinksInputSchema,
   resolveNoteLinkInputSchema,
   confirmDialogOptionsSchema,
@@ -178,13 +176,6 @@ export function registerIpcHandlers(
     const turn = validateIpcInput(ELECTRON_CHANNELS.aiRunTurn, aiTurnInputSchema, input);
     const sender = event.sender;
     return aiTurns.run(sender, turn.requestId, signal => ai.runTurn(turn, signal, (text) => {
-      if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.aiTurnDelta, { requestId: turn.requestId, text });
-    }));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.aiAskNotes, (event, input) => {
-    const turn = validateIpcInput(ELECTRON_CHANNELS.aiAskNotes, askNotesInputSchema, input);
-    const sender = event.sender;
-    return aiTurns.run(sender, turn.requestId, signal => ai.askNotes(turn, signal, (text) => {
       if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.aiTurnDelta, { requestId: turn.requestId, text });
     }));
   });
@@ -335,9 +326,6 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexSearch, (_event, input) => (
     noteIndex.search(validateIpcInput(ELECTRON_CHANNELS.noteIndexSearch, noteSearchInputSchema, input))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.noteIndexFindPassages, (_event, input) => (
-    noteIndex.findPassages(validateIpcInput(ELECTRON_CHANNELS.noteIndexFindPassages, notePassagesInputSchema, input))
   ));
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexStatus, () => noteIndex.status());
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexResolveLink, (_event, input) => (

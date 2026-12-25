@@ -63,7 +63,7 @@ function handle(message) {
   if (mode === 'error') { out({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in' }); return; }
   if (mode === 'ask') { out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: {} } }); return; }
   // A question about notes gets an answer citing its first source.
-  const reply = String(message.message.content).includes('<source id=') ? ['Offline reading ships first ', '[1].'] : ['Hel', 'lo'];
+  const reply = ['Hel', 'lo'];
   for (const text of reply) out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
   out({ type: 'result', subtype: 'success', is_error: false, result: reply.join('') });
 }
