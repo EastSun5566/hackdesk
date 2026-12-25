@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { FILE_MANAGER } from '@/lib/file-manager';
 import { defaultSettings } from '@/lib/settings';
 
 import {
@@ -415,12 +416,12 @@ describe('SettingsDialog: HackMD accounts and local vaults', () => {
     expect(screen.getByText('Open')).toBeInTheDocument();
     expect(screen.getByText('· 2 notes')).toBeInTheDocument();
     expect(screen.queryByText('Currently open')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open in Finder' })).toBeVisible();
+    expect(screen.getByRole('button', { name: `Open in ${FILE_MANAGER}` })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Refresh Vault' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Add Folder' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Forget' })).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open in Finder' }));
+    fireEvent.click(screen.getByRole('button', { name: `Open in ${FILE_MANAGER}` }));
     await waitFor(() => expect(onOpenLocalVault).toHaveBeenCalledOnce());
     fireEvent.click(screen.getByRole('button', { name: 'Refresh Vault' }));
     await waitFor(() => expect(onRefreshLocalVault).toHaveBeenCalledOnce());

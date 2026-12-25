@@ -1429,7 +1429,7 @@ test('pane promotion and workspace restore do not replay editor commands', async
         this.dataset.pickerRequests = String(Number(this.dataset.pickerRequests ?? 0) + 1);
       };
     });
-    const attachViaMenu = () => clickNativeMenuItem(app, 'File', 'Attach Image...');
+    const attachViaMenu = () => clickNativeMenuItem(app, 'File', 'Attach Image…');
     await left.locator('.cm-content').focus();
     await page.keyboard.press(`${primary}+f`);
     await expect(left.locator('.cm-search')).toBeVisible();

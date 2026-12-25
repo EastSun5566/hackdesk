@@ -58,6 +58,7 @@ import type {
 import type { FolderTree } from '@/lib/hackmd-folders';
 import { hasSlideType } from '@/lib/slides';
 import type { EditorMode } from '@/lib/settings';
+import { FILE_MANAGER } from '@/lib/file-manager';
 import { cn } from '@/lib/utils';
 import { createImageUploadPlaceholder } from '@/lib/markdown-image';
 
@@ -1140,7 +1141,7 @@ function DocumentActionsMenu({
         {isFile ? (
           <DropdownMenuItem onSelect={() => actions.onRevealInFinder(documentState.document)}>
             <FolderOpen aria-hidden="true" className="h-4 w-4" />
-            Reveal in Finder
+            Reveal in {FILE_MANAGER}
           </DropdownMenuItem>
         ) : null}
         {features.includes('images') ? <DropdownMenuItem

@@ -36,6 +36,7 @@ import { createDictationService, locateSpeechHelper } from './dictation/dictatio
 import { createEngineDictationService, locateDictationEngine } from './dictation/engine-dictation-service';
 import { createSpeechModel } from './dictation/speech-model';
 import { createNoteIndexService } from './note-index/note-index-service';
+import { showMessageBox } from './message-box';
 import { getHackDeskRootPath } from './paths';
 import { browseLocalDirectories, createLocalDirectory, resolveLocalDirectory } from './folder-picker';
 import { openExternalUrl, openHackmdEditor } from './url-policy';
@@ -599,12 +600,9 @@ export function registerIpcHandlers(
       cancelId: 1,
       noLink: true,
     };
-    const targetWindow = windowManager.getTargetWindow();
-    const result = targetWindow
-      ? await dialog.showMessageBox(targetWindow, messageBoxOptions)
-      : await dialog.showMessageBox(messageBoxOptions);
+    const { response } = await showMessageBox(windowManager.getTargetWindow(), messageBoxOptions);
 
-    return { confirmed: result.response === 0 };
+    return { confirmed: response === 0 };
   });
 
   options.builtInPlugins.onDidChangeNotes((scheme, change) => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, scheme, change));

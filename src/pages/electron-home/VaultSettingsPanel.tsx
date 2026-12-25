@@ -3,6 +3,7 @@ import { AlertCircle, ArrowLeftRight, Check, FolderOpen, FolderPlus, HardDrive, 
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
+import { FILE_MANAGER } from '@/lib/file-manager';
 import { cn } from '@/lib/utils';
 
 import type { ElectronSafeSettings } from '@/lib/electron-api';
@@ -137,7 +138,7 @@ export function VaultSettingsPanel({
                   <div className="flex shrink-0 items-center gap-0.5">
                     {active ? (
                       <>
-                        <IconAction label="Open in Finder" disabled={busyAction !== null} onClick={() => runVaultAction('open', onOpenLocalVault)}>
+                        <IconAction label={`Open in ${FILE_MANAGER}`} disabled={busyAction !== null} onClick={() => runVaultAction('open', onOpenLocalVault)}>
                           <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
                         </IconAction>
                         <IconAction label="Refresh Vault" disabled={busyAction !== null} onClick={() => runVaultAction('refresh', onRefreshLocalVault)}>
