@@ -17,10 +17,11 @@ export async function runInBackground(commandId: string, args: unknown, follow?:
   };
   ipcRenderer.on(ELECTRON_CHANNELS.pluginsRunProgress, listener);
   try {
-    return await ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRunInBackground, commandId, args, { requestId });
-  } finally {
-    // The answer can overtake the last reports.
+    const answer: unknown = await ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRunInBackground, commandId, args, { requestId });
+    // It can overtake the last reports. One that fails may never have started, and then nothing tells of its end.
     await ended;
+    return answer;
+  } finally {
     ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsRunProgress, listener);
   }
 }
