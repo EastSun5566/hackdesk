@@ -32,6 +32,7 @@ async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
   const api = createApi({
     ...overrides,
     app: {
+      ...overrides.app,
       onCommand: vi.fn((handler) => {
         runCommand = handler;
         return () => undefined;
@@ -75,6 +76,32 @@ describe('AI in the open note', () => {
     act(() => view().dispatch({ changes: { from: 1, insert: 'x' } }));
     await waitFor(() => expect(ai.cancel).toHaveBeenCalledOnce());
     expect(within(view().dom).queryByRole('button', { name: /Stop|Cancel|Discard/ })).toBeNull();
+  });
+
+  it('retries, copies and discards an answer, and stops the one still coming when the note closes', async () => {
+    const answers = ['One', 'Two'];
+    const ai = createFakeAi({ ask: async () => answers.shift() ?? await new Promise<string>(() => undefined) });
+    const writeClipboardText = vi.fn(async () => undefined);
+    const { view, run } = await openNote({ ...withAi(['claude'], ai), app: { writeClipboardText } });
+    const text = view().state.doc.toString();
+    run('ai-assist');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Ask AI' })).getByText('Fix spelling & grammar'));
+    const result = async () => within(await within(view().dom).findByRole('toolbar', { name: 'AI result' }));
+    await result();
+    expect(view().dom.querySelector('.cm-ai-inserted')).toHaveTextContent('One');
+
+    fireEvent.click((await result()).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(view().dom.querySelector('.cm-ai-inserted')).toHaveTextContent('Two'));
+    expect(ai.ask.mock.calls[1]![0]).toEqual(ai.ask.mock.calls[0]![0]);
+    fireEvent.click((await result()).getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith('Two'));
+
+    fireEvent.click((await result()).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(ai.ask).toHaveBeenCalledTimes(3));
+    expect(view().state.doc.toString()).toBe(text);
+    expect(ai.cancel).not.toHaveBeenCalled();
+    run('close-tab');
+    await waitFor(() => expect(ai.cancel).toHaveBeenCalledOnce());
   });
 
   it('says how to turn AI on when no provider is', async () => {
