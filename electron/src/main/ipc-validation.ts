@@ -236,22 +236,6 @@ export const askNotesInputSchema = z.strictObject({
   })).max(MAX_ASK_NOTES_HISTORY),
 });
 
-/** A folder's manifest id: which configured folder a folder-addressed call is for. */
-const optionalVaultIdSchema = z.string().trim().min(1).max(200).optional();
-
-export const localVaultFolderTargetInputSchema = z.strictObject({
-  vaultId: optionalVaultIdSchema,
-}).default({});
-
-export const localVaultRevealNoteInputSchema = z.strictObject({
-  noteId: nonEmptyStringSchema,
-});
-
-export const localVaultRevealFolderInputSchema = z.strictObject({
-  relativePath: nonEmptyStringSchema,
-  vaultId: optionalVaultIdSchema,
-});
-
 const absolutePathSchema = z.string().trim().min(1).max(4096);
 
 export const localVaultBrowseInputSchema = z.strictObject({
@@ -494,6 +478,9 @@ export const uploadNoteImageInputSchema = z.strictObject({
 const idSchema = z.string().min(1);
 const providerNoteSchema = z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: idSchema });
 const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<Parameters<Required<NoteProvider>[Method]>> } = {
+  list: z.tuple([nonEmptyStringSchema]),
+  revealNote: z.tuple([providerNoteSchema]),
+  revealFolder: z.tuple([nonEmptyStringSchema, idSchema.nullable()]),
   read: z.tuple([providerNoteSchema]),
   write: z.tuple([providerNoteSchema, z.strictObject({
     title: z.string(),

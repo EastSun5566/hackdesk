@@ -24,11 +24,10 @@ import type {
 } from '../../../src/lib/electron-api';
 import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
 import { createHackmdProvider } from '../../../src/core/providers/hackmd-provider';
-import { callProvider, requireProvider, type NoteProviders } from '../../../src/core/providers/note-provider';
+import { callProvider, requireProvider, type NoteProviders, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
+import { toVaultLists } from '../../../src/core/providers/vault-lists';
 import { createVaultProvider } from '../../../src/core/providers/vault-provider';
 import type {
-  LocalVaultRevealFolderInput,
-  LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
 } from '../../../src/lib/local-vault';
 import type { DictationEvent } from '../../../src/lib/dictation';
@@ -94,8 +93,6 @@ import {
   createLocalDirectory,
   createLocalFolder,
   createLocalNote,
-  getActiveLocalVaultSnapshot,
-  getLocalVaultSnapshotFor,
   scanLocalVaultFolder,
   LOCAL_VAULT_SIZE_LIMIT,
   measureLocalVaultFolder,
@@ -152,9 +149,6 @@ import {
   confirmDialogOptionsSchema,
   createNoteInputSchema,
   fatalRendererErrorSchema,
-  localVaultFolderTargetInputSchema,
-  localVaultRevealFolderInputSchema,
-  localVaultRevealNoteInputSchema,
   localVaultVaultIdInputSchema,
   localVaultWorkspaceInputSchema,
   localVaultBrowseInputSchema,
@@ -201,6 +195,9 @@ import {
   validateOptionalNumber,
   validateString,
 } from './ipc-validation';
+
+/** What a window asks of a provider that changes nothing. */
+const READING_METHODS = new Set<WorkspaceMethod>(['list', 'read', 'revealNote', 'revealFolder']);
 
 export function registerIpcHandlers(
   windowManager: Pick<WindowManager,
@@ -432,6 +429,10 @@ export function registerIpcHandlers(
     localVaultWatchers.get(vaultPath)?.close();
     localVaultWatchers.delete(vaultPath);
   };
+  /** Tells every window what a folder of the Local Vault holds now. */
+  const tellOfVaultChange = (snapshot: LocalVaultSnapshot) => {
+    windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'vault', toVaultLists(snapshot));
+  };
   const ensureLocalVaultWatcher = (vaultPath: string) => {
     if (localVaultWatchers.has(vaultPath)) {
       return;
@@ -439,14 +440,20 @@ export function registerIpcHandlers(
 
     localVaultWatchers.set(vaultPath, watchLocalVault(vaultPath, (snapshot) => {
       void noteIndex.indexVault(snapshot);
-      windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.localVaultDidChange, {
-        snapshot,
-      });
+      tellOfVaultChange(snapshot);
     }));
   };
-  const runLocalVaultMutation = async <T>(
+  /** Reads a folder that a window or a plugin asks for, and watches it from then on. */
+  const openLocalVault = async (folder: string) => {
+    const snapshot = await scanLocalVaultFolder(folder);
+    ensureLocalVaultWatcher(snapshot.rootPath);
+    void noteIndex.indexVault(snapshot);
+    return snapshot;
+  };
+  const changeLocalVault = async <T>(
     operation: () => Promise<T>,
     getSnapshot: (result: T) => LocalVaultSnapshot,
+    tell: (snapshot: LocalVaultSnapshot) => void = tellOfVaultChange,
   ) => {
     // The mutated folder is only known afterwards, so every watcher holds its own events.
     const watchers = [...localVaultWatchers.values()];
@@ -461,6 +468,7 @@ export function registerIpcHandlers(
       const snapshot = getSnapshot(result);
       ensureLocalVaultWatcher(snapshot.rootPath);
       void noteIndex.indexVault(snapshot);
+      tell(snapshot);
       return result;
     } catch (error) {
       refreshOnResume = true;
@@ -508,7 +516,7 @@ export function registerIpcHandlers(
     options.onSettingsUpdated?.(settings);
     ensureLocalVaultWatcher(snapshot.rootPath);
     void noteIndex.indexVault(snapshot);
-    return { canceled: false, settings, snapshot };
+    return { canceled: false, settings };
   };
   ipcMain.handle(ELECTRON_CHANNELS.localVaultChoose, async () => {
     const targetWindow = windowManager.getTargetWindow();
@@ -540,23 +548,6 @@ export function registerIpcHandlers(
     const { path } = validateIpcInput(ELECTRON_CHANNELS.localVaultChoosePath, localVaultChoosePathInputSchema, input);
     // The page asks the person to confirm the folder (see useLocalVaultSession) before calling this.
     return chooseScannedVaultPath(await resolveLocalDirectory(path));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultGetVaultSnapshot, async (_event, input: unknown) => {
-    const { vaultId } = validateIpcInput(
-      ELECTRON_CHANNELS.localVaultGetVaultSnapshot,
-      localVaultVaultIdInputSchema,
-      input,
-    );
-    const settings = await readStoredSettings();
-    const vault = settings.localVault.vaults.find((candidate) => candidate.id === vaultId);
-    if (!vault) {
-      throw new Error('That local folder is no longer configured.');
-    }
-    // Listing a folder in the open workspace must not change which vault is active.
-    const snapshot = await scanLocalVault(vault.path);
-    ensureLocalVaultWatcher(snapshot.rootPath);
-    void noteIndex.indexVault(snapshot);
-    return snapshot;
   });
   ipcMain.handle(ELECTRON_CHANNELS.localVaultBrowse, (_event, input: unknown) => {
     const { path } = validateIpcInput(ELECTRON_CHANNELS.localVaultBrowse, localVaultBrowseInputSchema, input);
@@ -596,12 +587,7 @@ export function registerIpcHandlers(
     const { vaultId } = validateIpcInput(ELECTRON_CHANNELS.localVaultActivate, localVaultVaultIdInputSchema, input);
     const settings = await updateStoredSettings({ localVaultActivateId: vaultId });
     options.onSettingsUpdated?.(settings);
-    const snapshot = await getActiveLocalVaultSnapshot();
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-    return { settings, snapshot };
+    return settings;
   });
   ipcMain.handle(ELECTRON_CHANNELS.localVaultForget, async (_event, input: unknown) => {
     const { vaultId } = validateIpcInput(ELECTRON_CHANNELS.localVaultForget, localVaultVaultIdInputSchema, input);
@@ -612,12 +598,7 @@ export function registerIpcHandlers(
     options.onSettingsUpdated?.(settings);
     // The forgotten folder stops being watched and searched, open or not, as the dialog promises.
     finishRemoval(settings);
-    const snapshot = await getActiveLocalVaultSnapshot();
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-    return { settings, snapshot };
+    return settings;
   });
   ipcMain.handle(ELECTRON_CHANNELS.localVaultWorkspace, async (_event, input: unknown) => {
     const mutation = validateIpcInput(ELECTRON_CHANNELS.localVaultWorkspace, localVaultWorkspaceInputSchema, input);
@@ -625,46 +606,8 @@ export function registerIpcHandlers(
     // another window may show the folder this one leaves.
     const settings = await updateStoredSettings({ localWorkspace: mutation });
     options.onSettingsUpdated?.(settings);
-    const snapshot = await getActiveLocalVaultSnapshot();
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-    return { settings, snapshot };
+    return settings;
   });
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultGetSnapshot, async (_event, input: unknown) => {
-    const { vaultId } = validateIpcInput(ELECTRON_CHANNELS.localVaultGetSnapshot, localVaultFolderTargetInputSchema, input);
-    const snapshot = await getLocalVaultSnapshotFor(vaultId);
-    if (snapshot) {
-      ensureLocalVaultWatcher(snapshot.rootPath);
-      void noteIndex.indexVault(snapshot);
-    }
-
-    return snapshot;
-  });
-
-
-
-
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealNote, (_event, input: LocalVaultRevealNoteInput) => (
-    revealLocalVaultNote(
-      validateIpcInput(ELECTRON_CHANNELS.localVaultRevealNote, localVaultRevealNoteInputSchema, input),
-      (path) => shell.showItemInFolder(path),
-    )
-  ));
-
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealFolder, (_event, input: LocalVaultRevealFolderInput) => (
-    revealLocalVaultFolder(
-      validateIpcInput(ELECTRON_CHANNELS.localVaultRevealFolder, localVaultRevealFolderInputSchema, input),
-      (path) => shell.showItemInFolder(path),
-    )
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.localVaultRevealRoot, (_event, input: unknown) => (
-    revealLocalVaultRoot(
-      (path) => shell.openPath(path),
-      validateIpcInput(ELECTRON_CHANNELS.localVaultRevealRoot, localVaultFolderTargetInputSchema, input),
-    )
-  ));
   ipcMain.handle(ELECTRON_CHANNELS.hackmdValidateToken, (event, token: string, options?: HackmdRequestOptions) => (
     runRequest(event, options, validateToken, [validateNonEmptyString(ELECTRON_CHANNELS.hackmdValidateToken, token)])
   ));
@@ -923,12 +866,6 @@ export function registerIpcHandlers(
     return { confirmed: result.response === 0 };
   });
 
-  /** Tells every window what a folder of the Local Vault holds now. */
-  const changeLocalVault = async <T>(operation: () => Promise<T>, getSnapshot: (result: T) => LocalVaultSnapshot) => {
-    const result = await runLocalVaultMutation(operation, getSnapshot);
-    windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.localVaultDidChange, { snapshot: getSnapshot(result) });
-    return result;
-  };
   const isSnapshot = (snapshot: LocalVaultSnapshot) => snapshot;
   const builtInProviders: NoteProviders = new Map([
     ['hackmd', createHackmdProvider({
@@ -966,12 +903,15 @@ export function registerIpcHandlers(
       ),
     })],
     ['vault', createVaultProvider({
-      scan: scanLocalVaultFolder,
+      open: openLocalVault,
       find: findLocalNoteId,
       locate: locateLocalNote,
       read: readLocalNote,
-      write: (input) => runLocalVaultMutation(() => writeLocalNote(input), ({ snapshot }) => snapshot),
-      create: (input) => runLocalVaultMutation(() => createLocalNote(input), ({ snapshot }) => snapshot),
+      // Windows hear that their text is saved first. Until then, a newer file is another program's change to them.
+      write: (input) => changeLocalVault(() => writeLocalNote(input), ({ snapshot }) => snapshot, (snapshot) => {
+        setImmediate(tellOfVaultChange, snapshot);
+      }),
+      create: (input) => changeLocalVault(() => createLocalNote(input), ({ snapshot }) => snapshot),
       move: (input) => changeLocalVault(() => moveLocalNote(input), ({ snapshot }) => snapshot),
       addImage: async (input) => (await changeLocalVault(() => importLocalVaultAttachment(input), ({ snapshot }) => snapshot)).attachment,
       remove: (noteId) => changeLocalVault(() => trashLocalNote({ noteId }, shell.trashItem), isSnapshot),
@@ -979,6 +919,10 @@ export function registerIpcHandlers(
       renameFolder: async (input) => (await changeLocalVault(() => renameLocalFolder(input), ({ snapshot }) => snapshot)).folder,
       moveFolder: (input) => changeLocalVault(() => moveLocalFolder(input), isSnapshot),
       removeFolder: (input) => changeLocalVault(() => trashLocalFolder(input, shell.trashItem), isSnapshot),
+      revealNote: (noteId) => revealLocalVaultNote(noteId, (path) => shell.showItemInFolder(path)),
+      revealFolder: ({ vaultId, relativePath }) => (relativePath === null
+        ? revealLocalVaultRoot(vaultId, (path) => shell.openPath(path))
+        : revealLocalVaultFolder({ vaultId, relativePath }, (path) => shell.showItemInFolder(path))),
     })],
   ]);
   const providers: NoteProviders = { get: (scheme) => builtInProviders.get(scheme) ?? pluginHost?.getProvider(scheme) };
@@ -993,7 +937,7 @@ export function registerIpcHandlers(
       return await callProvider(providers, call);
     } finally {
       // A change that failed may still have been made. HackMD and the Local Vault tell of theirs themselves.
-      if (call.method !== 'read' && !builtInProviders.get(call.scheme)) {
+      if (!READING_METHODS.has(call.method) && !builtInProviders.get(call.scheme)) {
         windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, call.scheme);
       }
     }

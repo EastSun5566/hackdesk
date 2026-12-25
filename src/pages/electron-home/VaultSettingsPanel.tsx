@@ -7,7 +7,6 @@ import { cn } from '@/lib/utils';
 
 import type { ElectronSafeSettings } from '@/lib/electron-api';
 import { getActiveLocalVaultPath, getLocalWorkspaces, type LocalVaultEntry, type LocalWorkspaceEntry } from '@/lib/settings';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 
 import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 import { localVaultFolderName } from './workspace-root-labels';
@@ -58,7 +57,7 @@ export type LocalWorkspaceSettingsActions = {
 export function VaultSettingsPanel({
   error,
   settings,
-  snapshot,
+  noteCount: activeNoteCount = null,
   onAddVault,
   onForgetLocalVault,
   onOpenLocalVault,
@@ -68,7 +67,8 @@ export function VaultSettingsPanel({
 }: {
   error?: string | null;
   settings?: ElectronSafeSettings;
-  snapshot?: LocalVaultSnapshot | null;
+  /** Of the open folder, null until it is read. */
+  noteCount?: number | null;
   onAddVault: () => Promise<void | boolean>;
   onForgetLocalVault: (vaultId?: string) => Promise<void>;
   onOpenLocalVault: () => Promise<void>;
@@ -81,7 +81,7 @@ export function VaultSettingsPanel({
   const workspaces: LocalWorkspaceEntry[] = getLocalWorkspaces(settings);
   const activeWorkspaceId = settings?.localVault.activeWorkspaceId ?? null;
   const activeVaultId = settings?.localVault.activeVaultId ?? null;
-  const activePath = getActiveLocalVaultPath(settings) ?? snapshot?.rootPath ?? null;
+  const activePath = getActiveLocalVaultPath(settings);
   const isConfigured = vaults.length > 0 || Boolean(activePath);
   const workspaceNamesByVaultId = new Map<string, string[]>();
   for (const workspace of workspaces) {
@@ -119,7 +119,7 @@ export function VaultSettingsPanel({
             {vaults.map((vault) => {
               const active = vault.id === activeVaultId;
               const memberships = workspaceNamesByVaultId.get(vault.id) ?? [];
-              const noteCount = active && snapshot ? snapshot.notes.length : null;
+              const noteCount = active ? activeNoteCount : null;
               return (
                 <li key={vault.id} className="flex items-center gap-3 py-2.5 pl-4 pr-2.5">
                   <HardDrive aria-hidden="true" className={cn('size-4 shrink-0', active ? 'text-primary-default' : 'text-icon-subtle')} />

@@ -2,6 +2,7 @@ import type { Mutation, QueryClient } from '@tanstack/react-query';
 
 import type { HackDeskElectronAPI, HackmdChange, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 
+import { cacheVaultLists } from './local-vault-query';
 import { getFoldersQueryKey, getNoteQueryKey, getPluginNotesQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 import { cacheSavedNote } from './useElectronNoteMutations';
@@ -31,7 +32,7 @@ function applyChange(queryClient: QueryClient, { workspace, note, lists = [], no
 }
 
 /**
- * Shows what this window or another one changed on HackMD or in a plugin's notes. The main process tells every window, so nothing
+ * Shows what this window, another one or another program changed in HackMD, a Local Vault or a plugin's notes. The main process tells every window, so nothing
  * that makes a change needs to know which lists show it. Returns the unsubscribe.
  */
 export function watchNoteChanges(queryClient: QueryClient, { hackmd, providers }: Pick<HackDeskElectronAPI, 'hackmd' | 'providers'>): () => void {
@@ -47,14 +48,18 @@ export function watchNoteChanges(queryClient: QueryClient, { hackmd, providers }
     waiting.push(() => applyChange(queryClient, change));
     apply();
   });
-  const stopPluginChanges = providers?.onDidChange?.((scheme) => {
+  const stopProviderChanges = providers?.onDidChange?.((scheme, lists) => {
+    if (lists) {
+      cacheVaultLists(queryClient, lists);
+      return;
+    }
     waiting.push(() => [getPluginNotesQueryKey(scheme)]);
     apply();
   });
   const stopMutations = queryClient.getMutationCache().subscribe(apply);
   return () => {
     stopChanges?.();
-    stopPluginChanges?.();
+    stopProviderChanges?.();
     stopMutations();
   };
 }

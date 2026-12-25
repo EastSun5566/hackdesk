@@ -665,10 +665,7 @@ describe('Home window close, import, export and saving', () => {
           localVault: { vaults: [{ id: 'vault-tmp', path: '/tmp/vault' }], activeVaultId: 'vault-tmp', workspaces: [], activeWorkspaceId: null },
         })),
       },
-      localVault: {
-        getSnapshot: vi.fn(async () => snapshot),
-      },
-    }, { read: async () => localDocument, write: writeNote });
+    }, { open: async () => snapshot, read: async () => localDocument, write: writeNote });
 
     renderHome(api);
     await findRenderedNoteTitle();

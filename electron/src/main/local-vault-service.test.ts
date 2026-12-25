@@ -64,7 +64,6 @@ import {
   createLocalNote,
   findLocalNoteId,
   locateLocalNote,
-  getLocalVaultSnapshotFor,
   measureLocalVaultFolder,
   importLocalVaultAttachment,
   moveLocalNote,
@@ -76,6 +75,7 @@ import {
   revealLocalVaultRoot,
   renameLocalFolder,
   scanLocalVault,
+  scanLocalVaultFolder,
   trashLocalNote,
   trashLocalFolder,
   watchLocalVault,
@@ -318,18 +318,19 @@ describe('LocalVaultService', () => {
           activeVaultId,
         },
       }));
-      await writeVaults('vault-a');
-      const folderA = await getLocalVaultSnapshotFor(undefined);
       await writeVaults('vault-b');
+      const folderA = await scanLocalVaultFolder('vault-a');
 
-      const { snapshot } = await createLocalNote({ title: 'Written in A', vaultId: folderA!.vaultId });
-      expect(snapshot.vaultId).toBe(folderA!.vaultId);
+      const { snapshot } = await createLocalNote({ title: 'Written in A', vaultId: folderA.vaultId });
+      expect(snapshot.vaultId).toBe(folderA.vaultId);
       expect(await readFile(join(vaultPath, 'Written in A.md'), 'utf8')).toBe('');
-      await createLocalFolder({ name: 'Folder in A', vaultId: folderA!.vaultId });
-      expect((await getLocalVaultSnapshotFor(folderA!.vaultId))!.folders.map((folder) => folder.relativePath)).toContain('Folder in A');
+      await createLocalFolder({ name: 'Folder in A', vaultId: folderA.vaultId });
+      // A folder answers to its own id as well as the one in the settings.
+      expect((await scanLocalVaultFolder(folderA.vaultId)).folders.map((folder) => folder.relativePath)).toContain('Folder in A');
       expect(await readdir(otherPath)).not.toContain('Written in A.md');
       // A folder that is no longer configured is never replaced by the active one.
       await expect(createLocalNote({ title: 'Lost', vaultId: 'gone' })).rejects.toThrow('no longer available');
+      await expect(scanLocalVaultFolder('gone')).rejects.toThrow('no longer available');
     } finally {
       await rm(otherPath, { force: true, recursive: true });
     }
@@ -629,21 +630,21 @@ describe('LocalVaultService', () => {
     expect(snapshot.notes).toHaveLength(0);
   });
 
-  it('reveals only paths inside the active local vault', async () => {
+  it('reveals only paths inside a local vault', async () => {
     await mkdir(join(vaultPath, 'Projects'), { recursive: true });
-    const { document: note } = await createLocalNote({ title: 'Reveal me', parentPath: 'Projects', content: 'hello' });
+    const { document: note, snapshot: { vaultId } } = await createLocalNote({ title: 'Reveal me', parentPath: 'Projects', content: 'hello' });
     const openPath = vi.fn(async () => '');
     const showItemInFolder = vi.fn();
 
-    await revealLocalVaultRoot(openPath);
-    await revealLocalVaultNote({ noteId: note.id }, showItemInFolder);
-    await revealLocalVaultFolder({ relativePath: 'Projects' }, showItemInFolder);
+    await revealLocalVaultRoot(vaultId, openPath);
+    await revealLocalVaultNote(note.id, showItemInFolder);
+    await revealLocalVaultFolder({ vaultId, relativePath: 'Projects' }, showItemInFolder);
     const canonicalVaultPath = await realpath(vaultPath);
 
     expect(openPath).toHaveBeenCalledWith(canonicalVaultPath);
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, note.relativePath));
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, 'Projects'));
-    await expect(revealLocalVaultFolder({ relativePath: '../outside' }, showItemInFolder)).rejects.toThrow('outside the local vault');
+    await expect(revealLocalVaultFolder({ vaultId, relativePath: '../outside' }, showItemInFolder)).rejects.toThrow('outside the local vault');
   });
 
   it('imports attachments beside the note and returns an encoded relative link', async () => {

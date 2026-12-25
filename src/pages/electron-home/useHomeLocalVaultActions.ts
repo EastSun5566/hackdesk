@@ -3,15 +3,15 @@ import { confirmDialog } from '@/components/ConfirmDialogHost';
 import type { QueryClient } from '@tanstack/react-query';
 
 import { toast } from '@/components/ui/toast';
-import type { NoteIdentity } from '@/core/documents/document-key';
-import type { ElectronSafeSettings } from '@/lib/electron-api';
-import type { LocalVaultSessionApi } from './useLocalVaultSession';
+import { toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
+import type { ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
+import type { LocalWorkspaceMutation } from '@/lib/local-vault';
 import { getActiveLocalVaultPath, getActiveLocalWorkspace } from '@/lib/settings';
-import type { LocalVaultSnapshot, LocalWorkspaceMutationResult } from '@/lib/local-vault';
 
 import type { WorkspaceScope } from './types';
 import { localVaultFolderName } from './workspace-root-labels';
-import { getLocalVaultSnapshotQueryKey } from './useElectronLocalVault';
+import type { LocalVaultFolders, OpenedLocalVault } from './useLocalVaultSession';
 
 function vaultLabel(settings: ElectronSafeSettings | undefined, vaultId: string) {
   const vault = settings?.localVault.vaults.find((candidate) => candidate.id === vaultId);
@@ -31,10 +31,10 @@ function localScopeLabel(settings: ElectronSafeSettings | undefined, vaultId?: s
 export type HomeLocalVaultActions = {
   chooseLocalVault: () => Promise<boolean>;
   /**
-   * Adds and opens a folder asked for from outside, once the user confirms it; resolves with its
-   * snapshot, or null when the user declined.
+   * Adds and opens a folder asked for from outside, once the user confirms it; resolves with what
+   * it holds, or null when the user declined.
    */
-  addLocalVaultFolder: (path: string) => Promise<LocalVaultSnapshot | null>;
+  addLocalVaultFolder: (path: string) => Promise<WorkspaceLists | null>;
   switchLocalVault: (vaultId: string) => Promise<void>;
   openStandaloneLocalVault: (vaultId: string) => Promise<void>;
   forgetLocalVault: (vaultId?: string) => Promise<void>;
@@ -55,48 +55,49 @@ export type HomeLocalVaultActions = {
 
 export function useHomeLocalVaultActions({
   api,
+  folders,
+  localVaultId,
   queryClient,
   refetchLocalVault,
   scopeType,
   setWorkspaceScope,
 }: {
-  api: LocalVaultSessionApi | undefined;
+  api: HackDeskElectronAPI | undefined;
+  folders: LocalVaultFolders | undefined;
+  /** The folder this window shows, null while it is read. */
+  localVaultId: string | null;
   queryClient: QueryClient;
   refetchLocalVault: () => Promise<unknown>;
   /** The scope on screen, so edits to a set never pull the user out of another workspace. */
   scopeType?: WorkspaceScope['type'];
   setWorkspaceScope: (scope: WorkspaceScope) => void;
 }): HomeLocalVaultActions {
+  const showOpened = useCallback(({ settings, lists }: OpenedLocalVault) => {
+    setWorkspaceScope({ type: 'local', label: localScopeLabel(settings, lists?.workspace), vaultId: lists?.workspace });
+  }, [setWorkspaceScope]);
+
   const chooseLocalVault = useCallback(async () => {
-    if (!api) {
+    if (!folders) {
       throw new Error('Electron API is unavailable.');
     }
 
-    const result = await api.localVault.choose();
-    if (result.canceled) {
+    const opened = await folders.choose();
+    if (!opened) {
       return false;
     }
-
-    if (result.settings) {
-      queryClient.setQueryData(['electron', 'settings'], result.settings);
-    }
-    if (result.snapshot) {
-      queryClient.setQueryData(getLocalVaultSnapshotQueryKey(getActiveLocalVaultPath(result.settings)), result.snapshot);
-    }
-    setWorkspaceScope({ type: 'local', label: localScopeLabel(result.settings, result.snapshot?.vaultId), vaultId: result.snapshot?.vaultId });
+    showOpened(opened);
     return true;
-  }, [api, queryClient, setWorkspaceScope]);
+  }, [folders, showOpened]);
 
   const addLocalVaultFolder = useCallback(async (path: string) => {
-    if (!api) throw new Error('Electron API is unavailable.');
-    const result = await api.localVault.addFolder(path);
-    if (result.canceled) return null;
-    setWorkspaceScope({ type: 'local', label: localScopeLabel(result.settings, result.snapshot?.vaultId), vaultId: result.snapshot?.vaultId });
-    return result.snapshot ?? null;
-  }, [api, setWorkspaceScope]);
+    if (!folders) throw new Error('Electron API is unavailable.');
+    const opened = await folders.add(path);
+    if (opened) showOpened(opened);
+    return opened?.lists ?? null;
+  }, [folders, showOpened]);
 
   const switchLocalVault = useCallback(async (vaultId: string) => {
-    if (!api) {
+    if (!folders) {
       throw new Error('Electron API is unavailable.');
     }
 
@@ -106,50 +107,46 @@ export function useHomeLocalVaultActions({
     if ((scopeType === undefined || scopeType === 'local') && workspace
       && settings?.localVault.activeVaultId && workspace.vaultIds.includes(settings.localVault.activeVaultId)
       && workspace.vaultIds.includes(vaultId)) {
-      if (vaultId !== settings.localVault.activeVaultId) await api.localVault.focusVault(vaultId);
+      if (vaultId !== settings.localVault.activeVaultId) await folders.focus(vaultId);
       return;
     }
-    const result = await api.localVault.switchVault(vaultId);
-    setWorkspaceScope({ type: 'local', label: localScopeLabel(result.settings, result.snapshot?.vaultId), vaultId: result.snapshot?.vaultId });
-  }, [api, queryClient, scopeType, setWorkspaceScope]);
+    showOpened(await folders.switchTo(vaultId));
+  }, [folders, queryClient, scopeType, showOpened]);
 
   const openStandaloneLocalVault = useCallback(async (vaultId: string) => {
-    if (!api) throw new Error('Electron API is unavailable.');
-    const result = await api.localVault.openStandaloneVault(vaultId);
-    setWorkspaceScope({ type: 'local', label: localScopeLabel(result.settings, result.snapshot?.vaultId), vaultId: result.snapshot?.vaultId });
-  }, [api, setWorkspaceScope]);
+    if (!folders) throw new Error('Electron API is unavailable.');
+    showOpened(await folders.openAlone(vaultId));
+  }, [folders, showOpened]);
 
-  const openLocalVault = useCallback(async () => {
+  const revealFolder = useCallback(async (folderId: string | null) => {
     if (!api) {
       throw new Error('Electron API is unavailable.');
     }
+    // By its id: the folder opened last may be another window's.
+    if (!localVaultId) throw new Error('Local Vault is still loading. Try again when it is ready.');
+    await api.providers.call('vault', 'revealFolder', localVaultId, folderId);
+  }, [api, localVaultId]);
 
-    await api.localVault.revealRoot();
-  }, [api]);
+  const openLocalVault = useCallback(() => revealFolder(null), [revealFolder]);
 
   const revealLocalNote = useCallback((note: NoteIdentity) => {
     if (!api || note.provider !== 'vault') {
       return;
     }
 
-    void api.localVault.revealNote({ noteId: note.id }).catch((error) => {
+    void api.providers.call('vault', 'revealNote', toNoteIdentity(note)).catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to reveal local note.');
     });
   }, [api]);
 
   const revealLocalFolder = useCallback((folderId: string) => {
-    const prefix = 'local-folder:';
-    if (!api || !folderId.startsWith(prefix)) {
-      return;
-    }
-
-    void api.localVault.revealFolder({ relativePath: folderId.slice(prefix.length) }).catch((error) => {
+    void revealFolder(folderId).catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to reveal local folder.');
     });
-  }, [api]);
+  }, [revealFolder]);
 
   const forgetLocalVault = useCallback(async (vaultId?: string) => {
-    if (!api) {
+    if (!folders) {
       throw new Error('Electron API is unavailable.');
     }
 
@@ -172,21 +169,15 @@ export function useHomeLocalVaultActions({
       const before = queryClient.getQueryData<ElectronSafeSettings>(['electron', 'settings']);
       const wasActive = (before ? getActiveLocalVaultPath(before) : null) !== null
         && before?.localVault.activeVaultId === vaultId;
-      const result = await api.localVault.forgetVault(vaultId);
+      const opened = await folders.forget(vaultId);
       // A forgotten active vault leaves the scope pointing at a vault that no
       // longer exists; move it onto the fallback so tabs and folders reload.
       if (wasActive) {
-        setWorkspaceScope({
-          type: 'local',
-          label: localScopeLabel(result.settings, result.snapshot?.vaultId),
-          vaultId: result.snapshot?.vaultId,
-        });
+        showOpened(opened);
       }
     } else {
       const before = queryClient.getQueryData<ElectronSafeSettings>(['electron', 'settings']);
-      const nextSettings = await api.localVault.disconnect();
-      queryClient.setQueryData(['electron', 'settings'], nextSettings);
-      queryClient.setQueryData(getLocalVaultSnapshotQueryKey(), null);
+      const nextSettings = await folders.disconnect();
       if (before?.localVault.activeVaultId) {
         setWorkspaceScope({
           type: 'local',
@@ -196,33 +187,25 @@ export function useHomeLocalVaultActions({
       }
     }
     toast.success('Local vault forgotten.', { description: 'Markdown files were not deleted.' });
-  }, [api, queryClient, setWorkspaceScope]);
+  }, [folders, queryClient, setWorkspaceScope, showOpened]);
 
   const refreshLocalVault = useCallback(async () => {
     await refetchLocalVault();
   }, [refetchLocalVault]);
 
   const applyWorkspaceMutation = useCallback(async (
-    mutation: Parameters<LocalVaultSessionApi['localVault']['updateWorkspace']>[0],
+    mutation: LocalWorkspaceMutation,
     options: { opensWorkspace?: boolean } = {},
-  ): Promise<LocalWorkspaceMutationResult> => {
-    if (!api) {
+  ) => {
+    if (!folders) {
       throw new Error('Electron API is unavailable.');
     }
-    const result = await api.localVault.updateWorkspace(mutation);
+    const opened = await folders.updateWorkspace(mutation);
     // Creating or opening a set shows it; renaming or re-scoping one leaves a user who is
     // reading another workspace where they are.
     const shown = options.opensWorkspace || scopeType === undefined || scopeType === 'local';
-    if (shown) {
-      const nextVaultId = result.snapshot?.vaultId ?? null;
-      setWorkspaceScope({
-        type: 'local',
-        label: localScopeLabel(result.settings, nextVaultId),
-        vaultId: nextVaultId ?? undefined,
-      });
-    }
-    return result;
-  }, [api, scopeType, setWorkspaceScope]);
+    if (shown) showOpened(opened);
+  }, [folders, scopeType, showOpened]);
 
   const createLocalWorkspaceAction = useCallback(async (name: string, vaultIds: string[]) => {
     // The main process opens the new set as it creates it.
@@ -257,11 +240,11 @@ export function useHomeLocalVaultActions({
   }, [applyWorkspaceMutation]);
 
   const reorderLocalWorkspaceFolders = useCallback(async (id: string, vaultIds: string[]) => {
-    if (!api) {
+    if (!folders) {
       throw new Error('Electron API is unavailable.');
     }
-    await api.localVault.reorderWorkspace(id, vaultIds);
-  }, [api]);
+    await folders.reorderWorkspace(id, vaultIds);
+  }, [folders]);
 
   return {
     chooseLocalVault,

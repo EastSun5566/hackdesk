@@ -1,7 +1,6 @@
 import { toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
 import type { SaveTarget } from '@/core/documents/save-notes';
 import { getWorkspaceProvider } from '@/core/providers/features';
-import type { WrittenNote } from '@/core/providers/note-provider';
 import type { LocalNoteListSummary } from '@/core/providers/vault-lists';
 import type {
   CreateNoteInput,
@@ -13,11 +12,9 @@ import type {
   UploadNoteImageResult,
 } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 
-import { toDocumentSummary } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
 
 /**
@@ -45,9 +42,6 @@ export type NoteOperations = {
 };
 
 export type NewNoteInput = Omit<CreateNoteInput, 'parentFolderId'> & { parentFolderId?: string | null };
-
-/** Called with each snapshot a Local Vault change returns, so the sidebar shows it at once. */
-export type LocalSnapshotSink = (snapshot: LocalVaultSnapshot) => void;
 
 type Backend = Omit<WorkspaceOperations, 'importNote' | 'saveTemplate'>;
 
@@ -87,15 +81,9 @@ function hackmdBackend(hackmd: HackDeskElectronAPI['hackmd'], teamPath: string |
 }
 
 /** The Local Vault and plugins, whose notes have a title and text, and nothing else to copy or change. */
-function providerBackend(api: HackDeskElectronAPI, provider: string, getWorkspace: () => string | null, cacheSnapshot: LocalSnapshotSink): Backend & NoteOperations {
-  const toDocument = ({ saved }: WrittenNote) => {
-    // A plugin's note comes back whole, as HackMD's does.
-    if (saved.kind !== 'vault') return saved.document as DocumentSummary;
-    cacheSnapshot(saved.snapshot);
-    return toDocumentSummary(saved.document, saved.snapshot);
-  };
+function providerBackend(api: HackDeskElectronAPI, provider: string, getWorkspace: () => string | null): Backend & NoteOperations {
   const create = async (workspace: string | null, folder: string | null | undefined, { title, content }: { title: string; content: string }) => (
-    toDocument(await api.providers.call(provider, 'create', { workspace, folder: folder || null }, { title, content }))
+    (await api.providers.call(provider, 'create', { workspace, folder: folder || null }, { title, content })).saved.document
   );
   return {
     restoresFromTrash: false,
@@ -112,7 +100,7 @@ function providerBackend(api: HackDeskElectronAPI, provider: string, getWorkspac
       const base = await api.providers.call(provider, 'read', identity);
       const written = await api.providers.call(provider, 'write', identity, { title, content: base.content, base });
       if ('changed' in written) throw new Error(REMOTE_NOTE_CHANGED_MESSAGE);
-      return toDocument(written);
+      return written.saved.document;
     },
     uploadImage: (note, image) => api.providers.call(provider, 'addImage', toNoteIdentity(note), image),
   };
@@ -132,15 +120,15 @@ function withComposedOperations(backend: Backend, createFolder: () => Promise<{ 
 /** What a workspace has, for the cache and UI work around its operations. */
 export type WorkspaceCapabilities = {
   /**
-   * Its notes and folders come from the Local Vault snapshot each change returns, which is cached
-   * as it arrives. Otherwise they come from queries that a change seeds and refreshes.
+   * The main process tells what it holds after each change. Otherwise its lists come from queries
+   * that a change seeds and refreshes.
    */
-  readonly listsFromSnapshot: boolean;
+  readonly isToldLists: boolean;
 };
 
 export function getWorkspaceCapabilities(scope: WorkspaceScope): WorkspaceCapabilities {
   return {
-    listsFromSnapshot: scope.type === 'local',
+    isToldLists: scope.type === 'local',
   };
 }
 
@@ -148,10 +136,9 @@ export function getWorkspaceOperations(
   api: HackDeskElectronAPI,
   scope: WorkspaceScope,
   localVaultId: string | null,
-  cacheSnapshot: LocalSnapshotSink,
 ): WorkspaceOperations {
   const backend = scope.type === 'local' || scope.type === 'plugin'
-    ? providerBackend(api, getWorkspaceProvider(scope), () => getWorkspacePlace(scope, localVaultId).workspace, cacheSnapshot)
+    ? providerBackend(api, getWorkspaceProvider(scope), () => getWorkspacePlace(scope, localVaultId).workspace)
     : hackmdBackend(api.hackmd, scope.type === 'team' ? scope.teamPath : null);
   return withComposedOperations(backend, () => {
     const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
@@ -176,7 +163,6 @@ export function getNewNoteTarget(scope: WorkspaceScope, parentFolderId: string |
 export function getNoteOperations(
   api: HackDeskElectronAPI,
   note: Pick<NoteIdentity, 'provider' | 'workspace'>,
-  cacheSnapshot: LocalSnapshotSink,
 ): NoteOperations {
-  return note.provider === 'hackmd' ? hackmdBackend(api.hackmd, note.workspace) : providerBackend(api, note.provider, () => note.workspace, cacheSnapshot);
+  return note.provider === 'hackmd' ? hackmdBackend(api.hackmd, note.workspace) : providerBackend(api, note.provider, () => note.workspace);
 }

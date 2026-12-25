@@ -27,6 +27,7 @@ import type {
   NoteCommentsQuery,
   NoteVersionsQuery,
   CreateNoteVersionInput,
+  ElectronSafeSettings,
   UpdateNoteVersionInput,
   PopupMenuInput,
   WindowControlAction,
@@ -34,19 +35,11 @@ import type {
 } from '../../../src/lib/electron-api';
 import type {
   LocalDirectoryBrowseResult,
-  LocalVaultActivateResult,
-  LocalVaultChangeEvent,
   LocalVaultChoosePathInput,
   LocalVaultFolderMeasure,
   LocalVaultCreateDirectoryInput,
   LocalVaultCreateDirectoryResult,
-  LocalVaultFolderTargetInput,
-  LocalVaultForgetResult,
   LocalWorkspaceMutation,
-  LocalWorkspaceMutationResult,
-  LocalVaultRevealFolderInput,
-  LocalVaultRevealNoteInput,
-  LocalVaultSnapshot,
   LocalVaultVaultIdInput,
 } from '../../../src/lib/local-vault';
 import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
@@ -55,6 +48,7 @@ import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
 import type { NoteBacklinksInput, NotePassagesInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
 import type { PluginProvider } from '../../../src/core/providers/features';
+import type { WorkspaceLists } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 
 /** Passes a request's streamed dictation events to `onEvent` until the request settles. */
@@ -220,35 +214,18 @@ const api: HackDeskElectronAPI = {
     ),
     choosePath: (input: LocalVaultChoosePathInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultChoosePath, input),
     activate: (input: LocalVaultVaultIdInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultActivate, input) as Promise<LocalVaultActivateResult>
+      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultActivate, input) as Promise<ElectronSafeSettings>
     ),
     forget: (input: LocalVaultVaultIdInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultForget, input) as Promise<LocalVaultForgetResult>
+      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultForget, input) as Promise<ElectronSafeSettings>
     ),
     updateWorkspace: (mutation: LocalWorkspaceMutation) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultWorkspace, mutation) as Promise<LocalWorkspaceMutationResult>
+      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultWorkspace, mutation) as Promise<ElectronSafeSettings>
     ),
     createDirectory: (input: LocalVaultCreateDirectoryInput) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultCreateDirectory, input) as Promise<LocalVaultCreateDirectoryResult>
     ),
     disconnect: () => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultDisconnect),
-    getSnapshot: (input?: LocalVaultFolderTargetInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultGetSnapshot, input),
-    getVaultSnapshot: (input: LocalVaultVaultIdInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultGetVaultSnapshot, input) as Promise<LocalVaultSnapshot>
-    ),
-    revealNote: (input: LocalVaultRevealNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealNote, input),
-    revealFolder: (input: LocalVaultRevealFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealFolder, input),
-    revealRoot: (input?: LocalVaultFolderTargetInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealRoot, input),
-    onDidChange: (callback: (event: LocalVaultChangeEvent) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, event: LocalVaultChangeEvent) => {
-        callback(event);
-      };
-
-      ipcRenderer.on(ELECTRON_CHANNELS.localVaultDidChange, listener);
-      return () => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.localVaultDidChange, listener);
-      };
-    },
   },
   shell: {
     openExternal: (url: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.shellOpenExternal, url),
@@ -307,8 +284,8 @@ const api: HackDeskElectronAPI = {
     listFolders: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listFolders', workspace, options),
     call: (scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, scheme, method, ...args) as never,
     onDidChange: (callback) => {
-      const listener = (_event: Electron.IpcRendererEvent, scheme: string) => {
-        callback(scheme);
+      const listener = (_event: Electron.IpcRendererEvent, scheme: string, lists?: WorkspaceLists) => {
+        callback(scheme, lists);
       };
       ipcRenderer.on(ELECTRON_CHANNELS.providersDidChange, listener);
       return () => {

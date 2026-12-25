@@ -389,19 +389,13 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
     localVault: {
       choose: vi.fn(async () => ({ canceled: true })),
       measure: vi.fn(async () => { throw new Error('Unexpected folder measure.'); }),
-      activate: vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null })),
-      forget: vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null })),
-      updateWorkspace: vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null })),
+      activate: vi.fn(async () => createSafeSettings()),
+      forget: vi.fn(async () => createSafeSettings()),
+      updateWorkspace: vi.fn(async () => createSafeSettings()),
       disconnect: vi.fn(async () => createSafeSettings()),
-      getSnapshot: vi.fn(async () => null),
-      getVaultSnapshot: vi.fn(async () => { throw new Error('No vault'); }),
-      revealNote: vi.fn(async () => undefined),
-      revealFolder: vi.fn(async () => undefined),
-      revealRoot: vi.fn(async () => undefined),
       browse: vi.fn(async () => ({ path: '/tmp', parent: '/', home: '/tmp', entries: [] })),
       choosePath: vi.fn(async () => ({ canceled: true })),
       createDirectory: vi.fn(async () => ({ path: '/tmp/new' })),
-      onDidChange: vi.fn(() => () => undefined),
     },
     shell: {
       openExternal: vi.fn(),
@@ -429,10 +423,6 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
       newWindow: vi.fn(async () => undefined),
     },
   };
-
-  const sessionLocalVault = base.localVault as unknown as Record<string, unknown>;
-  sessionLocalVault.switchVault ??= vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null }));
-  sessionLocalVault.forgetVault ??= vi.fn(async () => ({ settings: createSafeSettings(), snapshot: null }));
 
   const main = createMainProcess([], () => ({ hackmd: api.hackmd, vault }));
   const api: HackDeskElectronAPI = {

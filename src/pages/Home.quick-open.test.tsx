@@ -349,7 +349,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const snapshotPromise = new Promise<LocalVaultSnapshot>((resolve) => {
       resolveSnapshot = resolve;
     });
-    const getSnapshot = vi.fn(() => snapshotPromise);
+    const openFolder = vi.fn(() => snapshotPromise);
     const readNote = vi.fn(async () => ({ ...localNote, content: '# Local Recent' }));
     const api = createApi({
       settings: {
@@ -358,11 +358,10 @@ describe('Home quick open, recent notes and workspace switching', () => {
           localVault: { vaults: [{ id: 'vault-tmp', path: '/tmp/vault' }], activeVaultId: 'vault-tmp', workspaces: [], activeWorkspaceId: null },
         })),
       },
-      localVault: { getSnapshot },
-    }, { read: readNote });
+    }, { open: openFolder, read: readNote });
 
     renderHome(api);
-    await waitFor(() => expect(getSnapshot).toHaveBeenCalledOnce());
+    await waitFor(() => expect(openFolder).toHaveBeenCalledOnce());
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
     const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     expect(within(palette).queryByText('Local Recent')).not.toBeInTheDocument();

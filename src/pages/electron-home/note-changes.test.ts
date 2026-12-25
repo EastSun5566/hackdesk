@@ -1,8 +1,10 @@
 import { MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 import type { DocumentSummary, HackDeskElectronAPI, HackmdChange, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 
+import { getVaultListsQueryKey } from './local-vault-query';
 import { watchNoteChanges } from './note-changes';
 import { cacheSavedNote } from './useElectronNoteMutations';
 import { getFoldersQueryKey, getNoteQueryKey, getWorkspaceQueryKey, historyQueryKey } from './repository';
@@ -17,7 +19,7 @@ const note = (id: string, title = id, teamPath: string | null = null) => ({ prov
 
 let queryClient: QueryClient;
 let tell: (change: HackmdChange) => void;
-let tellScheme: (scheme: string) => void;
+let tellScheme: (scheme: string, lists?: WorkspaceLists) => void;
 let stop: () => void;
 const unsubscribe = vi.fn();
 const unsubscribePlugins = vi.fn();
@@ -75,6 +77,18 @@ describe('watchNoteChanges', () => {
     expect(stale()).toEqual([]);
     await move.end();
     expect(stale()).toEqual(['box notes', 'box folders', 'box note a']);
+  });
+
+  it('shows what a folder of the Local Vault holds now, and reads nothing again', () => {
+    readAll();
+    const lists = { workspace: 'A', notes: [], folders: [], skippedFiles: [] };
+    const key = getVaultListsQueryKey('stored-a');
+    queryClient.setQueryData(key, lists);
+    const changed = { ...lists, skippedFiles: [{ relativePath: 'Big.md', reason: 'Too large' }] };
+    begin('move-folder');
+    tellScheme('vault', changed);
+    expect(queryClient.getQueryData(key)).toEqual(changed);
+    expect(stale()).toEqual([]);
   });
 
   it('shows a changed note without asking HackMD', () => {

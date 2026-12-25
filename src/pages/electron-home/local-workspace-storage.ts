@@ -1,5 +1,5 @@
 import { readStoredLayout } from '@/core/documents/earlier-note-names';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY, normalizeRecentNotes } from '@/lib/electron-recent-notes';
 import type { UnsavedNotesConnection } from './unsaved-notes-connection';
 import { withKeptDrafts } from './workspace-storage';
@@ -8,9 +8,9 @@ export const LOCAL_WORKSPACE_MIGRATION_KEY = 'hackdesk_local_workspace_migration
 export const LOCAL_WORKSPACE_BACKUP_KEY = 'hackdesk_local_workspace_backup_v1';
 const prefixes = ['hackdesk_note_workspace:', 'hackdesk_note_finder:', 'hackdesk_folder_collapsed:', 'hackdesk_folder_expanded:'];
 
-export function migrateLocalWorkspaceStorage(storage: Storage, snapshot: LocalVaultSnapshot) {
+export function migrateLocalWorkspaceStorage(storage: Storage, { workspace, notes }: Pick<WorkspaceLists, 'workspace' | 'notes'>) {
   if (storage.getItem(LOCAL_WORKSPACE_MIGRATION_KEY)) return;
-  const scopeKey = `local:${snapshot.vaultId}`;
+  const scopeKey = `local:${workspace}`;
   // Keep the original bytes, including malformed or unidentifiable old records.
   if (!storage.getItem(LOCAL_WORKSPACE_BACKUP_KEY)) {
     storage.setItem(LOCAL_WORKSPACE_BACKUP_KEY, JSON.stringify(Object.fromEntries(
@@ -38,14 +38,14 @@ export function migrateLocalWorkspaceStorage(storage: Storage, snapshot: LocalVa
   if (recent !== null) {
     let parsed: unknown;
     try { parsed = JSON.parse(recent); } catch { parsed = []; }
-    const ids = new Set(snapshot.notes.map((note) => note.id));
+    const ids = new Set(notes.map((note) => note.id));
     storage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(normalizeRecentNotes(parsed).map((note) => (
       note.provider === 'vault' && !note.vaultId && ids.has(note.noteId)
-        ? { ...note, vaultId: snapshot.vaultId }
+        ? { ...note, vaultId: workspace }
         : note
     ))));
   }
-  storage.setItem(LOCAL_WORKSPACE_MIGRATION_KEY, snapshot.vaultId);
+  storage.setItem(LOCAL_WORKSPACE_MIGRATION_KEY, workspace);
 }
 
 /**

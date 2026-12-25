@@ -35,13 +35,10 @@ import type {
   LocalVaultImportAttachmentInput,
   LocalNoteSummary,
   LocalVaultCreateFolderInput,
-  LocalVaultFolderTargetInput,
   LocalVaultCreateNoteInput,
   LocalVaultMoveFolderInput,
   LocalVaultMoveNoteInput,
   LocalVaultRenameFolderInput,
-  LocalVaultRevealFolderInput,
-  LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
   LocalVaultTrashFolderInput,
   LocalVaultTrashNoteInput,
@@ -817,25 +814,24 @@ export async function createLocalDirectory(parentPath: string, name: string): Pr
   return { path };
 }
 
-export async function revealLocalVaultRoot(openPath: OpenPath, input: LocalVaultFolderTargetInput = {}) {
-  const vaultRoot = await requireTargetVaultRoot(input.vaultId);
+export async function revealLocalVaultRoot(vaultId: string, openPath: OpenPath) {
+  const vaultRoot = await requireTargetVaultRoot(vaultId);
   const error = await openPath(vaultRoot);
   if (error) {
     throw new Error(error);
   }
 }
 
-export async function revealLocalVaultNote(input: LocalVaultRevealNoteInput, showItemInFolder: ShowItemInFolder) {
-  const vaultRoot = await requireNoteVaultRoot(input.noteId);
+export async function revealLocalVaultNote(noteId: string, showItemInFolder: ShowItemInFolder) {
+  const vaultRoot = await requireNoteVaultRoot(noteId);
   await enqueueVaultOperation(vaultRoot, async () => {
-    const note = await findNoteById(vaultRoot, input.noteId);
+    const note = await findNoteById(vaultRoot, noteId);
     showItemInFolder(resolveInsideVault(vaultRoot, note.relativePath));
   });
 }
 
-export async function revealLocalVaultFolder(input: LocalVaultRevealFolderInput, showItemInFolder: ShowItemInFolder) {
-  const vaultRoot = await requireTargetVaultRoot(input.vaultId);
-  showItemInFolder(resolveInsideVault(vaultRoot, input.relativePath));
+export async function revealLocalVaultFolder({ vaultId, relativePath }: { vaultId: string; relativePath: string }, showItemInFolder: ShowItemInFolder) {
+  showItemInFolder(resolveInsideVault(await requireTargetVaultRoot(vaultId), relativePath));
 }
 
 /**
@@ -853,18 +849,10 @@ export async function readLocalVaultIdentity(path: string): Promise<{ rootPath: 
   }
 }
 
-/** The snapshot of the folder a window shows, by its manifest id; without one, the active folder's. */
-export async function getLocalVaultSnapshotFor(vaultId: string | undefined) {
-  return vaultId ? scanLocalVaultFolder(vaultId) : getActiveLocalVaultSnapshot();
-}
-
-export async function scanLocalVaultFolder(vaultId: string) {
-  return scanLocalVault(await requireTargetVaultRoot(vaultId));
-}
-
-export async function getActiveLocalVaultSnapshot() {
-  const vaultRoot = await getActiveLocalVaultPath();
-  return vaultRoot ? scanLocalVault(vaultRoot) : null;
+/** Scans a configured folder, by the id it has in the settings or its own. */
+export async function scanLocalVaultFolder(id: string) {
+  const configured = (await readStoredSettings()).localVault.vaults.find((vault) => vault.id === id);
+  return scanLocalVault(configured?.path ?? await requireTargetVaultRoot(id));
 }
 
 async function findNoteByIdOnce(vaultRoot: string, noteId: string) {

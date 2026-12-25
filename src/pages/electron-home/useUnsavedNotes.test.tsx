@@ -132,12 +132,11 @@ describe('unsaved notes shared with other windows', () => {
   });
 
   it('knows a file by its vault', () => {
-    const document = { id: 'n1', title: 'Note', content: 'New', relativePath: 'Note.md', parentPath: null, revision: 'h', createdAtMillis: 1, updatedAtMillis: 2 };
-    const snapshot = { vaultId: 'vault', rootPath: '/', folders: [], notes: [document] };
+    const document = Object.assign({ ...note, provider: 'vault', content: 'New' }, { localVaultId: 'vault', localRevision: 'h' });
     const vaultKey = key('home', 'note:["vault",null,"n1"]');
     expect(toSavedInWorkspace({
-      key: vaultKey, nextKey: vaultKey, title: 'Note', text: 'New', details: { title: 'Note' }, note: { kind: 'vault', document, snapshot },
-    })).toMatchObject({ snapshot, identity: { provider: 'vault', workspace: null, id: 'n1' }, note: { localVaultId: 'vault', localRevision: document.revision } });
+      key: vaultKey, nextKey: vaultKey, title: 'Note', text: 'New', details: { title: 'Note' }, note: { kind: 'vault', document },
+    })).toMatchObject({ identity: { provider: 'vault', workspace: null, id: 'n1' }, note: document });
   });
 
   it('keeps the drafts from before HackDesk is set up, and moves them to the first workspace', () => {

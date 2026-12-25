@@ -2,7 +2,7 @@ import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import type { WorkspaceLists } from '@/core/providers/note-provider';
 
 import type { OpenNoteTab } from './note-workspace';
 import { usePluginDocuments } from './usePluginDocuments';
@@ -35,10 +35,10 @@ function setup({ activeTab = active, dirty = [], loaded = ['active', 'background
     activeTab,
     tabs: Object.fromEntries([active, background, draft, blank, local].map((tab) => [tab.tabId, tab])),
     findLocalNote: (noteId) => (listed && noteId === 'l1' ? { vaultId: 'v2', relativePath: 'Plans/A b.md' } : null),
-    localSnapshots: [
-      { vaultId: 'v1', notes: [{ id: 'wrong', relativePath: 'Plans/A b.md' }] },
-      { vaultId: 'v2', notes: [{ id: 'l1', relativePath: 'Plans/A b.md' }] },
-    ] as unknown as LocalVaultSnapshot[],
+    vaultLists: [
+      { workspace: 'v1', notes: [{ id: 'wrong', path: 'Plans/A b.md' }] },
+      { workspace: 'v2', notes: [{ id: 'l1', path: 'Plans/A b.md' }] },
+    ] as unknown as WorkspaceLists[],
     workbenchDocuments: {
       getTabContent: (tab) => `shown in ${tab.tabId}`,
       getTabDocument: (tab) => (loaded.includes(tab.tabId) ? {} as DocumentSummary : undefined),
@@ -107,7 +107,7 @@ describe('plugin documents', () => {
       activeTab,
       tabs: { active, background },
       findLocalNote: () => null,
-      localSnapshots: [],
+      vaultLists: [],
       workbenchDocuments: {
         getTabContent: () => text.current,
         getTabDocument: () => ({} as DocumentSummary),
