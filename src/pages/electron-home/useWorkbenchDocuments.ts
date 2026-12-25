@@ -1,18 +1,14 @@
 import { useCallback, useEffect } from 'react';
 
+import { getLocalRevision } from '@/core/providers/vault-lists';
 import type {
   DocumentSummary,
   RepositoryValue,
 } from '@/lib/electron-api';
-import type { LocalRevision } from '@/lib/local-vault';
-import { isNoteNotFoundError, isRemoteNoteChangedError } from '@/lib/note-errors';
+import { isNoteNotFoundError, isRemoteNoteChangedError, LOCAL_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
 import type { DocumentSyncState } from './DocumentDetail';
 import type { DocumentPaneView } from './DocumentWorkspace';
-import {
-  getLocalRevision,
-  localRevisionsEqual,
-} from './local-vault-adapter';
 import {
   getSavedTabNoteIdentity,
   getNoteIdentityKey,
@@ -25,6 +21,7 @@ import {
   type NoteIdentity,
   type NotePane,
   type OpenNoteTab,
+  type SelectedNote,
 } from './note-workspace';
 import {
   draftSyncKey,
@@ -52,7 +49,7 @@ export type WorkbenchDocumentsOptions = {
   documentQueriesByKey: Map<string, WorkbenchDocumentQueryState | undefined>;
   documentsByKey: Map<string, RepositoryValue<DocumentSummary> | undefined>;
   drafts: Record<string, NoteDocumentDraft>;
-  latestLocalRevisionByNoteId?: Map<string, LocalRevision>;
+  latestLocalRevisionByNoteId?: Map<string, string>;
   /** Reads a note from the query cache as it is now, which can be ahead of documentsByKey. */
   readLatestDocument?: (note: NoteIdentity) => RepositoryValue<DocumentSummary> | undefined;
   /** Each note's own save, delete and upload progress. */
@@ -64,6 +61,14 @@ export type WorkbenchDocumentsOptions = {
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error ?? '');
 }
+
+function toSelectedNote(tab: OpenNoteTab, title: string): SelectedNote {
+  const note = getSavedTabNoteIdentity(tab);
+  return note ? { ...note, title } : { title };
+}
+
+/** What a tab without a saved note has. No note is named this. */
+const NO_NOTE: NoteIdentity = { provider: '', workspace: null, id: '' };
 
 export function useWorkbenchDocuments({
   activeTab,
@@ -77,10 +82,7 @@ export function useWorkbenchDocuments({
   tabs,
   updateDraft,
 }: WorkbenchDocumentsOptions) {
-  const getTabIdentity = useCallback((tab: OpenNoteTab): NoteIdentity => ({
-    id: getSavedTabNoteIdentity(tab)?.id ?? '',
-    teamPath: getSavedTabNoteIdentity(tab)?.teamPath ?? null,
-  }), []);
+  const getTabIdentity = useCallback((tab: OpenNoteTab) => getSavedTabNoteIdentity(tab) ?? NO_NOTE, []);
 
   // A draft has no note yet, so its progress is kept under the draft; a saved note's under the note.
   const getTabSyncKey = useCallback((tab: OpenNoteTab) => (
@@ -112,7 +114,7 @@ export function useWorkbenchDocuments({
   const editedDraft = useCallback((tab: OpenNoteTab, fallback: DocumentSummary, change: { title?: string; content?: string }) => (
     (current: NoteDocumentDraft | undefined): NoteDocumentDraft => {
       const document = (current ? undefined : documentFromResult(tab, readLatestDocument?.(getTabIdentity(tab)))) ?? fallback;
-      const baseRevision = current?.baseRevision ?? getLocalRevision(document) ?? undefined;
+      const baseRevision = current?.baseRevision ?? getLocalRevision(document);
       const baseContent = current?.baseContent ?? document.content;
       const content = change.content ?? current?.content ?? document.content;
       return {
@@ -139,7 +141,7 @@ export function useWorkbenchDocuments({
       // Cached or pending reads cannot confirm that a recovered draft is saved.
       if (query?.isLoading || query?.isFetching || documentResult?.source !== 'remote') continue;
       const latestRevision = latestLocalRevisionByNoteId?.get(tab.noteId);
-      if (latestRevision && !localRevisionsEqual(getLocalRevision(document), latestRevision)) continue;
+      if (latestRevision && getLocalRevision(document) !== latestRevision) continue;
       if (document && draft.title === document.title && draft.content === document.content) {
         clearDraft(tab.tabId);
       }
@@ -209,7 +211,7 @@ export function useWorkbenchDocuments({
     const draft = getTabDraft(tab);
     const documentResult = getTabDocument(tab);
     const baseRevision = draft?.baseRevision ?? getLocalRevision(documentResult) ?? tab.localRevision ?? null;
-    return Boolean(baseRevision && !localRevisionsEqual(baseRevision, latestRevision));
+    return Boolean(baseRevision && baseRevision !== latestRevision);
   }, [getTabDocument, getTabDraft, latestLocalRevisionByNoteId]);
 
   const getTabSyncState = useCallback((tab: OpenNoteTab): DocumentSyncState => {
@@ -320,7 +322,7 @@ export function useWorkbenchDocuments({
       return { kind: 'remote_changed', message };
     }
 
-    if (failure && message.toLowerCase().includes('file changed on disk')) {
+    if (failure && message.includes(LOCAL_NOTE_CHANGED_MESSAGE)) {
       return {
         kind: 'disk_changed',
         message,
@@ -330,7 +332,7 @@ export function useWorkbenchDocuments({
     if (isTabDirty(tab) && getTabDiskChanged(tab)) {
       return {
         kind: 'disk_changed',
-        message: 'File changed on disk. Reload it or save a copy before writing.',
+        message: LOCAL_NOTE_CHANGED_MESSAGE,
       };
     }
 
@@ -373,7 +375,7 @@ export function useWorkbenchDocuments({
     return {
       pane,
       activeTab: tab,
-      selectedNote: tab ? { id: identity?.id, teamPath: identity?.teamPath, title: getTabTitle(tab) } : null,
+      selectedNote: tab ? toSelectedNote(tab, getTabTitle(tab)) : null,
       document: documentValue,
       isBlank: Boolean(tab && isBlankNoteTab(tab)),
       isDraft: Boolean(tab && isDraftNoteTab(tab)),

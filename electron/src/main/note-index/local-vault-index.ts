@@ -17,7 +17,7 @@ export type ReadNotesForIndex = (snapshot: LocalVaultSnapshot, notes: readonly L
  */
 export async function indexLocalVault(store: NoteStore, snapshot: LocalVaultSnapshot, readNotes: ReadNotesForIndex) {
   const known = store.revisions('local', snapshot.vaultId);
-  const changed = snapshot.notes.filter(note => known.get(note.id) !== note.revision.contentHash);
+  const changed = snapshot.notes.filter(note => known.get(note.id) !== note.revision);
   for (let start = 0; start < changed.length; start += BATCH_SIZE) {
     const read = await readNotes(snapshot, changed.slice(start, start + BATCH_SIZE));
     store.putNotes(read.map(({ note, content, contentHash }) => ({

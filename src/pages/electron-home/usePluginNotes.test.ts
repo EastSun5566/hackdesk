@@ -5,7 +5,6 @@ import type { PluginApi } from '@/core/plugin-api';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 import type { NoteLinkTarget } from '@/lib/note-index';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { OpenNoteTab } from './note-workspace';
 import { usePluginNotes } from './usePluginNotes';
 
@@ -18,14 +17,14 @@ vi.mock('./plugins', () => ({
   tellPluginsNotesChanged: provided.tell,
 }));
 
-const local = (id: string, path: string) => ({ id, shortId: path, title: id, teamPath: LOCAL_VAULT_TEAM_PATH, localVaultId: 'vault-1', localRelativePath: path }) as Partial<DocumentSummary>;
+const local = (id: string, path: string) => ({ id, shortId: path, title: id, provider: 'vault', workspace: null, localVaultId: 'vault-1', localRelativePath: path }) as Partial<DocumentSummary>;
 const documents: Record<string, Partial<DocumentSummary>> = {
-  remote: { id: 'long-1', shortId: 'short', permalink: 'hello', userPath: 'me', teamPath: 'team-a' },
+  remote: { id: 'long-1', shortId: 'short', permalink: 'hello', userPath: 'me', provider: 'hackmd', workspace: 'team-a' },
   vault: local('v1', 'Notes/a b.md'),
 };
 const listed = [
-  { id: 'mine', shortId: 'short-mine', permalink: null, userPath: 'me', teamPath: null, title: 'Mine' },
-  { id: 'theirs', shortId: 'short-theirs', permalink: null, userPath: null, teamPath: 'team-a', title: 'Theirs' },
+  { id: 'mine', shortId: 'short-mine', permalink: null, userPath: 'me', provider: 'hackmd', workspace: null, title: 'Mine' },
+  { id: 'theirs', shortId: 'short-theirs', permalink: null, userPath: null, provider: 'hackmd', workspace: 'team-a', title: 'Theirs' },
   local('v2', 'c.md'),
 ] as NoteSummary[];
 const linking: NoteLinkTarget[] = [
@@ -46,7 +45,7 @@ function setup() {
   const tabs = Object.fromEntries([...Object.keys(documents), 'draft', 'loading'].map((tabId) => [tabId, { tabId } as OpenNoteTab]));
   const api = { noteIndex: { backlinks } } as unknown as HackDeskElectronAPI;
   const paths: Record<string, string> = { v2: 'c.md', v3: 'Not listed.md' };
-  const hook = renderHook(({ notes }) => usePluginNotes({
+  const hook = renderHook(({ notes }: { notes: NoteSummary[] }) => usePluginNotes({
     api,
     listed: notes,
     localSnapshots: [{ vaultId: 'vault-1', notes: [{ id: 'v3', relativePath: 'Not listed.md' }] }] as never,
@@ -58,7 +57,7 @@ function setup() {
         { paneId: 'right', tabIds: ['vault', 'draft'], activeTabId: 'vault' },
       ],
     },
-    getNoteUri: ({ id, teamPath }) => (teamPath === LOCAL_VAULT_TEAM_PATH
+    getNoteUri: ({ id, provider, workspace: teamPath }) => (provider === 'box' ? `box://note/${id}` : provider === 'vault'
       ? (paths[id] ? `vault://vault-1/${paths[id]}` : null)
       : teamPath ? `hackmd://team/${teamPath}/note/${id}` : `hackmd://note/${id}`),
     getTabUri: (tab) => ({ draft: 'draft://d1', remote: 'hackmd://team/team-a/note/long-1' })[tab.tabId] ?? null,
@@ -124,14 +123,28 @@ describe('backlinks', () => {
   });
 });
 
+describe('a note of another plugin', () => {
+  it('is listed, has no backlinks, and opens listed or not', async () => {
+    const { rerender } = setup();
+    rerender({ notes: [{ id: 'a', shortId: 'a', title: 'A', provider: 'box', workspace: null } as NoteSummary] });
+    expect(provided.notes!.list()).toEqual([{ uri: 'box://note/a', title: 'A', workspace: 'box' }]);
+    expect(await provided.notes!.backlinks('box://note/a')).toEqual([]);
+    expect(backlinks).not.toHaveBeenCalled();
+    await provided.notes!.show('box://note/a');
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'box', workspace: null, noteId: 'a', title: 'A' }));
+    await provided.notes!.show('box://note/b');
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'box', workspace: null, noteId: 'b', title: 'Read' }));
+  });
+});
+
 describe('showing a note', () => {
   beforeEach(() => { setup(); });
 
   it('opens a listed one without reading it first', async () => {
     await provided.notes!.show('vault://vault-1/c.md');
-    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'v2', vaultId: 'vault-1', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'v2' }));
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'v2', vaultId: 'vault-1', provider: 'vault', workspace: null, title: 'v2' }));
     await provided.notes!.show('hackmd://note/mine');
-    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'mine', teamPath: null, shortId: 'short-mine', title: 'Mine' }));
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'mine', provider: 'hackmd', workspace: null, shortId: 'short-mine', title: 'Mine' }));
     expect(readNote).not.toHaveBeenCalled();
   });
 
@@ -145,9 +158,9 @@ describe('showing a note', () => {
 
   it('opens any other note HackDesk can read, and fails when there is none', async () => {
     await provided.notes!.show('hackmd://team/team-b/note/far');
-    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'far', teamPath: 'team-b', title: 'Read' }));
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'far', provider: 'hackmd', workspace: 'team-b', title: 'Read' }));
     await provided.notes!.show('vault://vault-1/Not%20listed.md');
-    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'v3', vaultId: 'vault-1', teamPath: LOCAL_VAULT_TEAM_PATH }));
+    expect(openNoteTarget).toHaveBeenLastCalledWith(expect.objectContaining({ noteId: 'v3', vaultId: 'vault-1', provider: 'vault', workspace: null }));
 
     openNoteTarget.mockClear();
     await expect(provided.notes!.show('hackmd://note/missing')).rejects.toThrow('Note not found.');

@@ -18,8 +18,7 @@ import {
 } from '@/lib/electron-note-portability';
 
 import { noteIdentityMatches, type NoteIdentity } from './note-workspace';
-import type { WorkspaceScope } from './types';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { readNote } from './read-note';
 import type { OverlayControls } from './workbench-overlays';
 
 /** Puts a note's Markdown on the clipboard and says so. */
@@ -36,13 +35,11 @@ function createDeleteNoteTarget(note: NoteSummary): DocumentSummary {
   };
 }
 
-
 export type DocumentCommandOptions = {
   api?: HackDeskElectronAPI;
   documentContent: string;
   duplicateNote: (note: NoteSummary) => void;
   importMarkdownNote: (input: CreateNoteInput) => void;
-  scopeType: WorkspaceScope['type'];
   selectedDocument?: DocumentSummary;
   selectedNote: NoteIdentity | null;
   selectedParentFolderId?: string;
@@ -55,7 +52,6 @@ export function useDocumentCommands({
   documentContent,
   duplicateNote,
   importMarkdownNote,
-  scopeType,
   selectedDocument,
   selectedNote,
   selectedParentFolderId,
@@ -64,11 +60,6 @@ export function useDocumentCommands({
 }: DocumentCommandOptions) {
   const handleImportMarkdownNote = useCallback(() => {
     if (!api) {
-      return;
-    }
-
-    if (scopeType === 'history') {
-      toast.info('Choose My Workspace or a team before importing notes.');
       return;
     }
 
@@ -86,7 +77,7 @@ export function useDocumentCommands({
     }).catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to import markdown note.');
     });
-  }, [api, importMarkdownNote, scopeType, selectedParentFolderId]);
+  }, [api, importMarkdownNote, selectedParentFolderId]);
 
   const handleDeleteRequest = useCallback((note: NoteSummary) => {
     const deleteTarget = createDeleteNoteTarget(note);
@@ -97,11 +88,6 @@ export function useDocumentCommands({
 
   const handleOpenEditor = useCallback((note: NoteSummary) => {
     if (!api) {
-      return;
-    }
-
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
-      toast.info('Local notes are already open in HackDesk.');
       return;
     }
 
@@ -122,22 +108,12 @@ export function useDocumentCommands({
   }, [api]);
 
   const handleCopyNoteLink = useCallback((note: NoteSummary) => {
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
-      toast.info('Local notes do not have a HackMD link yet.');
-      return;
-    }
-
     void writeClipboardText(api, getHackmdNoteUrl(note))
       .then(() => toast.success('Link copied.'))
       .catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to copy link.'));
   }, [api]);
 
   const handleCopyNoteMarkdownLink = useCallback((note: NoteSummary) => {
-    if (note.teamPath === LOCAL_VAULT_TEAM_PATH) {
-      toast.info('Local notes do not have a HackMD link yet.');
-      return;
-    }
-
     void writeClipboardText(api, getMarkdownNoteLink(note))
       .then(() => toast.success('Markdown link copied.'))
       .catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to copy markdown link.'));
@@ -150,15 +126,12 @@ export function useDocumentCommands({
       return;
     }
 
-    const read = note.teamPath === LOCAL_VAULT_TEAM_PATH
-      ? api?.localVault.readNote(note.id).then((document) => document.content)
-      : api?.hackmd.getNote(note.id, note.teamPath ?? null).then((result) => {
+    if (!api) return;
+    void readNote(api, note)
+      .then((result) => {
         if (result.source === 'error') throw new Error(result.error);
-        return result.data.content;
-      });
-    if (!read) return;
-    void read
-      .then((content) => copyNoteContentText(api, content))
+        return copyNoteContentText(api, result.data.content);
+      })
       .catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to copy note content.'));
   }, [api, documentContent, selectedDocument, selectedNote]);
 

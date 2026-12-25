@@ -1,12 +1,19 @@
 import { pathToFileURL } from 'node:url';
 
+import type { NoteOpener } from '../../../../src/core/documents/open-notes';
+import type { PluginDocument } from '../../../../src/core/plugin-api';
+import { getMethodFeatures, type PluginProvider } from '../../../../src/core/providers/features';
+import type { NoteProvider } from '../../../../src/core/providers/note-provider';
+import { createPluginProvider, type ResourceProviderMethod } from '../../../../src/core/providers/plugin-provider';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, RunningPlugin } from '../../../../src/lib/user-plugins';
-import type { FromPluginHost, FromPluginThread, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
+import type { FromPluginHost, FromPluginThread, NoteEvent, ToPluginHost, ToPluginThread } from '../../shared/plugin-host';
 
 /** How long a `main.ts` has to start. */
 const START_WITHIN_MS = 30_000;
 /** How long a plugin that is turned off has to clean up. */
 const STOP_WITHIN_MS = 2_000;
+/** How long a provider has to answer, such as to save a note. */
+const PROVIDER_WITHIN_MS = 30_000;
 /** A host that stops again this soon stays stopped. */
 const STOPPED_AGAIN_MS = 60_000;
 
@@ -22,13 +29,17 @@ type PluginHostOptions = {
   /** The file with the plugin's built `main.ts`. */
   getMainPath: (plugin: RunningPlugin) => string;
   readData: () => Promise<Record<string, PluginData>>;
+  /** The `PATH` for a plugin that runs other programs, or null for HackDesk's own. */
+  readPath: () => Promise<string | null>;
   setData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
   notify: (message: string, description?: string) => void;
+  getNoteOpener: () => NoteOpener;
   /** Runs a command in a window. Fails when none is open. */
   runInWindow: (commandId: string, args: unknown) => Promise<unknown>;
   addToLog: (entry: PluginLogEntry) => void;
   /** Called when a plugin that ran has a problem, or no longer has one. */
   onDidChange: () => void;
+  onDidChangeProviders: (providers: PluginProvider[]) => void;
   log: (message: string, error?: unknown) => void;
 };
 
@@ -43,12 +54,29 @@ function deferred<T>() {
 
 type Answer = { handled: boolean; value?: unknown };
 
+/** A plugin that wants to hear of notes being saved. */
+export type NoteEventListener = {
+  /** Names this start of the plugin: a reloaded one has another. */
+  key: number;
+  pluginId: string;
+  /** Gives what the plugin answers. Fails when the plugin does, or ends. */
+  tell: (note: PluginDocument) => Promise<unknown>;
+  log: (problem: string) => void;
+  /** Tells it no more, and shows the user why. */
+  stopListening: (problem: string) => void;
+};
+
 /** One start of a plugin's `main.ts`. */
 type Run = {
   key: number;
   plugin: RunningPlugin;
   ready: ReturnType<typeof deferred<void>>;
-  commands: Map<number, ReturnType<typeof deferred<Answer>>>;
+  /** What it was asked to do: to run a command, or to hear of a note. */
+  asked: Map<number, ReturnType<typeof deferred<Answer>>>;
+  /** What it listens to. */
+  events: Set<NoteEvent>;
+  /** What it is told no more, whatever it listens to. */
+  muted: Set<NoteEvent>;
   /** Changes to its data from before it got the data. */
   early: PluginDataChange[] | null;
   starting: NodeJS.Timeout | null;
@@ -70,6 +98,10 @@ export function createPluginHost(options: PluginHostOptions) {
   const runsByKey = new Map<number, Run>();
   /** Why a plugin's `main.ts` doesn't run, by id. */
   const problems = new Map<string, string>();
+  /** The plugins with a scheme that an earlier one has already. */
+  let conflicts = new Map<string, string>();
+  /** By scheme. */
+  let providers = new Map<string, { provider: NoteProvider; info: PluginProvider; plugin: RunningPlugin }>();
   let host: HostProcess | null = null;
   let crashedAt = -Infinity;
   let lastKey = 0;
@@ -104,8 +136,8 @@ export function createPluginHost(options: PluginHostOptions) {
     if (run.starting) clearTimeout(run.starting);
     if (run.stopping) clearTimeout(run.stopping);
     run.ready.reject(new Error(reason));
-    for (const command of run.commands.values()) command.reject(new Error(reason));
-    run.commands.clear();
+    for (const waiting of run.asked.values()) waiting.reject(new Error(reason));
+    run.asked.clear();
     run.gone.resolve();
   }
 
@@ -143,14 +175,15 @@ export function createPluginHost(options: PluginHostOptions) {
     const { id, manifest } = plugin;
     if (problems.delete(id)) options.onDidChange();
     lastKey += 1;
-    const run: Run = { key: lastKey, plugin, ready: deferred(), commands: new Map(), early: [], starting: null, stopping: null, gone: deferred() };
+    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), muted: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
     runs.set(id, run);
     runsByKey.set(run.key, run);
-    void Promise.resolve(last?.gone.promise).then(options.readData).then((all) => {
+    const readPath = manifest.permissions.includes('shell') ? options.readPath : () => null;
+    void Promise.resolve(last?.gone.promise).then(() => Promise.all([options.readData(), readPath()])).then(([all, path]) => {
       if (runsByKey.get(run.key) !== run) return;
       getHost().postMessage({
         key: run.key,
-        start: { id, manifest, url: pathToFileURL(options.getMainPath(plugin)).href, data: all[id] ?? { settings: {}, storage: {} } },
+        start: { id, manifest, url: pathToFileURL(options.getMainPath(plugin)).href, data: all[id] ?? { settings: {}, storage: {} }, path },
       });
       run.starting = setTimeout(() => failToStart(run, `It did not start within ${START_WITHIN_MS / 1000} seconds.`), START_WITHIN_MS);
       const early = run.early ?? [];
@@ -205,12 +238,22 @@ export function createPluginHost(options: PluginHostOptions) {
         failToStart(run, message.error, message.log);
         return;
       case 'done': {
-        const waiting = run.commands.get(message.request);
-        run.commands.delete(message.request);
+        const waiting = run.asked.get(message.request);
+        run.asked.delete(message.request);
         if (message.error === undefined) waiting?.resolve(message);
         else waiting?.reject(new Error(message.error));
         return;
       }
+      case 'provides': {
+        const provided = providers.get(message.scheme);
+        if (!provided || provided.plugin.id !== id || run.stopping) return;
+        provided.info = { ...provided.info, features: getMethodFeatures(message.methods) };
+        options.onDidChangeProviders(listProviders());
+        return;
+      }
+      case 'listen':
+        run.events = new Set(message.events);
+        return;
       case 'log':
         options.addToLog({ id, level: message.level, text: message.text });
         return;
@@ -221,7 +264,13 @@ export function createPluginHost(options: PluginHostOptions) {
         // The thread has looked for its own handler.
         answer(run, message.request, ownerOf(message.commandId)?.id === id
           ? options.runInWindow(message.commandId, message.args)
-          : runCommand(message.commandId, message.args));
+          : runAnywhere(message.commandId, message.args));
+        return;
+      case 'open-note':
+        answer(run, message.request, options.getNoteOpener().open(message.uri));
+        return;
+      case 'edit-note':
+        answer(run, message.request, options.getNoteOpener().edit(message.uri, message.opened, message.edits, id));
         return;
       case 'set-data':
         // Its own data, whatever it says.
@@ -239,23 +288,64 @@ export function createPluginHost(options: PluginHostOptions) {
     [...plugins.values()].find(({ manifest }) => manifest.contributes.commands.some(({ id }) => id === commandId))
   );
 
+  function ask(run: Run, make: (request: number) => ToPluginThread) {
+    lastRequest += 1;
+    const waiting = deferred<Answer>();
+    run.asked.set(lastRequest, waiting);
+    post(run, make(lastRequest));
+    return waiting.promise;
+  }
+
   /** Runs a command in the `main.ts` of its plugin, which starts for it. Null when it has none, or doesn't handle it. */
   async function runInBackground(commandId: string, args: unknown): Promise<Answer | null> {
     const plugin = ownerOf(commandId);
     if (!plugin) return null;
     const run = runs.get(plugin.id) ?? start(plugin);
     await run.ready.promise;
-    lastRequest += 1;
-    const request = lastRequest;
-    const waiting = deferred<Answer>();
-    run.commands.set(request, waiting);
-    post(run, { type: 'command', request, commandId, args });
-    const done = await waiting.promise;
+    const done = await ask(run, (request) => ({ type: 'command', request, commandId, args }));
     return done.handled ? done : null;
   }
 
+  async function callProvider(plugin: RunningPlugin, scheme: string, method: ResourceProviderMethod, args: unknown[]) {
+    if (plugins.get(plugin.id)?.build !== plugin.build) throw new Error(`${plugin.manifest.title} was turned off or reloaded.`);
+    const run = runs.get(plugin.id) ?? start(plugin);
+    await run.ready.promise;
+    const answer = ask(run, (request) => ({ type: 'provider', request, scheme, method, args }));
+    const late = deferred<never>();
+    const timer = setTimeout(() => late.reject(new Error(`${plugin.manifest.title} did not answer within ${PROVIDER_WITHIN_MS / 1000} seconds.`)), PROVIDER_WITHIN_MS);
+    try {
+      return (await Promise.race([answer, late.promise])).value;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  const listProviders = () => [...providers.values()].map(({ info }) => info);
+
+  function findProviders() {
+    const before = providers;
+    providers = new Map();
+    conflicts = new Map();
+    for (const plugin of plugins.values()) {
+      for (const { scheme, title } of plugin.manifest.contributes.providers) {
+        const owner = providers.get(scheme)?.plugin.id;
+        if (owner !== undefined) {
+          conflicts.set(plugin.id, `${owner} already has the notes at ${scheme}://.`);
+          continue;
+        }
+        const known = before.get(scheme);
+        providers.set(scheme, known?.plugin.id === plugin.id && known.plugin.build === plugin.build ? known : {
+          plugin,
+          info: { scheme, title, features: null },
+          provider: createPluginProvider(scheme, (method, args) => callProvider(plugin, scheme, method, args)),
+        });
+      }
+    }
+    if (before.size !== providers.size || [...providers].some(([scheme, provided]) => before.get(scheme) !== provided)) options.onDidChangeProviders(listProviders());
+  }
+
   /** Runs any command: one a `main.ts` handles, or else in a window. */
-  async function runCommand(commandId: string, args: unknown) {
+  async function runAnywhere(commandId: string, args: unknown) {
     const done = await runInBackground(commandId, args);
     return done ? done.value : options.runInWindow(commandId, args);
   }
@@ -266,6 +356,7 @@ export function createPluginHost(options: PluginHostOptions) {
       const next = new Map(running.filter(({ hasMain }) => hasMain).map((plugin) => [plugin.id, plugin]));
       const before = plugins;
       plugins = next;
+      findProviders();
       for (const [id, { build }] of before) {
         if (next.get(id)?.build === build) continue;
         problems.delete(id);
@@ -286,15 +377,35 @@ export function createPluginHost(options: PluginHostOptions) {
       const known = problems.get(id);
       if (known !== undefined && !runs.has(id)) return { problem: known };
       const run = runs.get(id) ?? start(plugin);
-      return run.ready.promise.then(() => ({ problem: null }), (error: Error) => ({ problem: error.message }));
+      return run.ready.promise.then(() => ({ problem: conflicts.get(id) ?? null }), (error: Error) => ({ problem: error.message }));
     },
+    runAnywhere,
+    runInBackground,
     /** Runs a command for a window whose plugin doesn't handle it. */
     async runCommand(commandId: string, args: unknown) {
       const done = await runInBackground(commandId, args);
       if (!done) throw new Error(`No plugin handles ${commandId}.`);
       return done.value;
     },
-    getProblem: (id: string) => problems.get(id) ?? null,
+    /** The plugins that want to hear of `event`, always in the same order. */
+    listenersOf: (event: NoteEvent): NoteEventListener[] => [...plugins.keys()].flatMap((pluginId) => {
+      const run = runs.get(pluginId);
+      if (!run?.events.has(event) || run.muted.has(event)) return [];
+      return [{
+        key: run.key,
+        pluginId,
+        tell: async (note: PluginDocument) => (await ask(run, (request) => ({ type: 'note-event', request, event, note }))).value,
+        log: (text: string) => options.addToLog({ id: pluginId, level: 'error' as const, text }),
+        stopListening: (problem: string) => {
+          run.muted.add(event);
+          fail(run, problem);
+        },
+      }];
+    }),
+    getProblem: (id: string) => problems.get(id) ?? conflicts.get(id) ?? null,
+    /** What gives the notes of a scheme, if a plugin that is on does. */
+    getProvider: (scheme: string) => providers.get(scheme)?.provider,
+    listProviders,
     /** Follows a change to what a plugin keeps. */
     receiveData(change: PluginDataChange) {
       const run = runs.get(change.id);

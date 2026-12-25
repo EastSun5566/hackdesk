@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 
-import { isBlankNoteTab, isDraftNoteTab, isPreviewNoteTab, type OpenNoteTab } from './note-workspace';
+import { isBlankNoteTab, isDraftNoteTab, isPreviewNoteTab, toTabNoteIdentity, type OpenNoteTab } from './note-workspace';
 import { ToolbarDropdownIconTrigger, ToolbarIconButton } from './interaction-primitives';
 import { DOCUMENT_SYNC_STATE_LABELS, type DocumentSyncState } from './document-sync-state';
 import { documentPaneId, documentTabId } from './document-tab-ids';
@@ -103,7 +103,7 @@ function DocumentTab({
   const bookSession = useBookSessionContext();
   const book = bookSession?.book;
   const bookPosition = book && !isDraftNoteTab(tab) && !isBlankNoteTab(tab)
-    ? bookSession.positionOfNote({ id: tab.noteId, teamPath: tab.teamPath }, tab.tabId)
+    ? bookSession.positionOfNote(toTabNoteIdentity(tab), tab.tabId)
     : null;
   const { isDragging, listeners, setNodeRef, setActivatorNodeRef, transform, transition } = useSortable({
     id: tab.tabId,

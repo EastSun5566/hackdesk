@@ -65,8 +65,7 @@ describe('Home inspector, folders, tags and filters', () => {
 
   it('starts folders collapsed and exposes expanded state as they open and close', async () => {
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder, childFolder] })),
       },
@@ -169,9 +168,11 @@ describe('Home inspector, folders, tags and filters', () => {
 
   it('moves a note to a selected folder from Note Settings', async () => {
     const api = createApi({
+      providers: {
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
         updateNote: vi.fn(async (_noteId, input) => ({
           ...document,
           folderPaths: input.parentFolderId ? [folder] : document.folderPaths,
@@ -195,10 +196,12 @@ describe('Home inspector, folders, tags and filters', () => {
     const folderNote = { ...note, folderPaths: [folder] };
     const folderDocument = { ...document, folderPaths: [folder] };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [folderNote] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         getNote: vi.fn(async () => ({ source: 'remote' as const, data: folderDocument })),
         updateNote: vi.fn(async () => ({ ...folderDocument, folderPaths: [] })),
       },
@@ -257,19 +260,7 @@ describe('Home inspector, folders, tags and filters', () => {
   });
 
   it('creates folders with optional metadata fields', async () => {
-    const createdFolder = {
-      ...folder,
-      name: 'Design',
-      description: 'Design notes',
-      icon: '1F4C1',
-      color: '#2F80ED',
-    };
-    const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
-        createFolder: vi.fn(async () => createdFolder),
-      },
-    });
+    const api = createApi();
 
     renderHome(api);
     await findRenderedNoteTitle();
@@ -282,11 +273,12 @@ describe('Home inspector, folders, tags and filters', () => {
     fireEvent.click(dialog.getByRole('radio', { name: 'Use folder color #2F80ED' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Create' }));
 
-    await waitFor(() => expect(api.hackmd.createFolder).toHaveBeenCalledWith({
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'createFolder', null, {
       name: 'Design',
       description: 'Design notes',
       icon: '1F4C1',
       color: '#2F80ED',
+      parent: null,
     }));
   });
 
@@ -297,8 +289,7 @@ describe('Home inspector, folders, tags and filters', () => {
       color: '#2F80ED',
     };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folderWithMetadata] })),
       },
     });
@@ -316,10 +307,12 @@ describe('Home inspector, folders, tags and filters', () => {
     const firstNote = { ...note, id: 'note-first', title: 'First note', shortId: 'first', updatedAtMillis: 3000 };
     const secondNote = { ...note, id: 'note-second', title: 'Second note', shortId: 'second', updatedAtMillis: 2000 };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [firstNote, secondNote] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -349,9 +342,11 @@ describe('Home inspector, folders, tags and filters', () => {
     const firstNote = { ...note, id: 'note-first', title: 'First note', shortId: 'first', updatedAtMillis: 3000 };
     const secondNote = { ...note, id: 'note-second', title: 'Second note', shortId: 'second', updatedAtMillis: 2000 };
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [firstNote, secondNote] })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [firstNote, secondNote] })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -393,8 +388,7 @@ describe('Home inspector, folders, tags and filters', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', tags: ['design'], updatedAtMillis: 2000 },
     ];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
       },
     });
@@ -420,8 +414,7 @@ describe('Home inspector, folders, tags and filters', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', tags: ['design'], updatedAtMillis: 2000 },
     ];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
       },
     });
@@ -449,8 +442,7 @@ describe('Home inspector, folders, tags and filters', () => {
       { ...note, id: 'note-ops', title: 'Ops Runbook', shortId: 'ops', tags: ['ops'], updatedAtMillis: 1000 },
     ];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
       },
     });
@@ -479,8 +471,7 @@ describe('Home inspector, folders, tags and filters', () => {
       updatedAtMillis: 3000 - index,
     }));
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
       },
     });
@@ -539,7 +530,7 @@ describe('Home inspector, folders, tags and filters', () => {
 
     await waitFor(() => expect(queryNoteRow('History Removed')).not.toBeInTheDocument());
     expect(getNoteRow('History Kept')).toBeInTheDocument();
-    expect(api.hackmd.deleteNote).not.toHaveBeenCalled();
+    expect(api.providers.call).not.toHaveBeenCalled();
   });
 
   it('sorts the tree\'s notes by title without leaving the tree', async () => {
@@ -548,8 +539,7 @@ describe('Home inspector, folders, tags and filters', () => {
       { ...note, id: 'note-a', title: 'Alpha', shortId: 'alpha', updatedAtMillis: 1000 },
     ];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
       },
     });
@@ -580,8 +570,7 @@ describe('Home inspector, folders, tags and filters', () => {
     };
     const rootNote = { ...note, id: 'root-note', title: 'Root Note', shortId: 'root-note', folderPaths: [] };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [folderNote, childNote, rootNote] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder, childFolder] })),
       },
@@ -611,9 +600,11 @@ describe('Home inspector, folders, tags and filters', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', tags: ['design'], updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {

@@ -16,13 +16,13 @@ async function service(keepHackmdNotes = true, files: Record<string, string> = {
   directories.push(directory);
   const path = join(directory, 'cache', 'notes.sqlite');
   const readNotes = vi.fn(async (_snapshot: unknown, notes: readonly LocalNoteSummary[]) => notes.map(note => ({
-    note, content: files[note.relativePath] ?? '', contentHash: note.revision.contentHash,
+    note, content: files[note.relativePath] ?? '', contentHash: note.revision,
   })));
   return { path, index: createNoteIndexService({ path, keepHackmdNotes, readNotes, log: vi.fn() }) };
 }
 
 function vaultNote(relativePath: string): LocalNoteSummary {
-  return { id: relativePath, title: relativePath, relativePath, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: { contentHash: 'h', mtimeMs: 0 } };
+  return { id: relativePath, title: relativePath, relativePath, parentPath: null, createdAtMillis: null, updatedAtMillis: null, revision: 'h' };
 }
 
 const exists = (path: string) => access(path).then(() => true, () => false);
@@ -99,7 +99,7 @@ describe('note index service', () => {
 
   it('resolves HackMD embeds from local data only, and only while HackMD notes are kept', async () => {
     const { index } = await service();
-    index.hackmdFallback.write('notes', [{ id: 'n2', shortId: 'plan2', permalink: 'plan', userPath: 'me', teamPath: null, title: 'Plan' }]);
+    index.hackmdFallback.write('notes', [{ id: 'n2', shortId: 'plan2', permalink: 'plan', userPath: 'me', workspace: null, title: 'Plan' }]);
     index.hackmdFallback.write('note:n1', { id: 'n1', shortId: 's1', title: 'Embedding', content: '{%hackmd @me/plan %}', etag: null });
     const from = { source: 'hackmd', teamPath: null, noteId: 'n1' } as const;
 

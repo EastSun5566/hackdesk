@@ -1,7 +1,6 @@
 import {
   AlertCircle,
   FileText,
-  History,
   Loader2,
   Search,
 } from 'lucide-react';
@@ -28,6 +27,7 @@ import {
   type SortingStrategy,
 } from '@dnd-kit/sortable';
 
+import type { ProviderFeature } from '@/core/providers/features';
 import { Button } from '@/components/ui/button';
 import { getHackDeskAPI, type NoteSummary } from '@/lib/electron-api';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
@@ -104,7 +104,7 @@ import { LazyTreeChildren, PendingTreeChildrenContext } from './LazyTreeChildren
 import { RepositoryNotice } from './RepositoryNotice';
 import { SkippedFilesNotice } from './SkippedFilesNotice';
 import { WORKSPACE_ROOT_FOCUS_ID } from './folder-tree-focus';
-import { getScopeStorageKey } from './repository';
+import { getScopeStorageKey, historyQueryKey } from './repository';
 import { readRootSectionExpanded, writeRootSectionExpanded } from './workspace-root-section-preference';
 import { trashNavigatorRowLabel, workspaceRootLabel } from './workspace-root-labels';
 import { FolderTreeFocusContext } from './FolderTreeFocusContext';
@@ -237,8 +237,14 @@ export type FolderNavigatorLayout = {
 export type FolderNavigatorStatus = {
   activeError: string | null;
   canCreate: boolean;
+  /** What the open workspace has: the sidebar offers only that. */
+  features: readonly ProviderFeature[];
   hasLocalVault: boolean;
   hasToken: boolean;
+  /** The plugin with the workspace's notes is. */
+  isTurnedOff?: boolean;
+  /** Its notes could not be read, so there may be some. */
+  couldNotLoad?: boolean;
   isCreating: boolean;
   isFetching: boolean;
   isLoading: boolean;
@@ -283,7 +289,7 @@ export type FolderNavigatorActions = {
   onOpenNote: (note: NoteSummary) => void;
   /** Moves the selection into another folder in the open working set, switching it in first. */
   onOpenWorkspaceFolder?: (vaultId: string, folderIds: string[]) => void;
-  onWorkspaceFolderAction?: (vaultId: string, folderIds: string[], action: 'create-note' | 'create-folder' | 'rename' | 'move' | 'edit' | 'delete' | 'reveal', name?: string) => void;
+  onWorkspaceFolderAction?: (vaultId: string, folderIds: string[], action: 'create-note' | 'create-folder' | 'rename' | 'move' | 'delete' | 'reveal', name?: string) => void;
   /** Opens a note that lives in another folder of the open working set. */
   onOpenWorkspaceNote?: (vaultId: string, note: NoteSummary) => void;
   /** Saves a new order for the folders of the open working set. */
@@ -336,8 +342,6 @@ export type FolderNavigatorProps = {
   tree: FolderTree;
   /** The Trash panel's notes, where this workspace has a trash. Whether it is open is a workbench overlay. */
   trash?: TrashPanelSource;
-  /** Whether the History panel is offered; without it the History row switches to the History workspace. */
-  history?: boolean;
   /** How the tree's root notes group by first tag while the view option is on. */
   tagGrouping?: FolderTagGrouping | null;
 };
@@ -360,7 +364,7 @@ export function FolderNavigator(props: FolderNavigatorProps) {
     [props.workspaceFolders, sortMode],
   );
   // Read in the top component: the memoized panels below would miss a preference change.
-  const tagGrouping = useFolderTagGrouping(tree.unfiled.notes, props.scope.type !== 'local');
+  const tagGrouping = useFolderTagGrouping(tree.unfiled.notes, props.status.features.includes('noteSettings'));
   return <MemoFolderNavigator {...props} tree={tree} workspaceFolders={workspaceFolders} actions={actions} trash={props.trash ? trash as TrashPanelSource : undefined} tagGrouping={tagGrouping} />;
 }
 
@@ -373,7 +377,7 @@ type HistoryPanel = { open: boolean; onOpenChange: (open: boolean) => void };
  * Trash and History open in place of the tree. Whether they are open lives in the workbench
  * overlays; reading just those two keeps the sidebar from re-rendering for other overlays.
  */
-function useSidebarPanels(trashSource: TrashPanelSource | undefined, historyOffered: boolean | undefined) {
+function useSidebarPanels(trashSource: TrashPanelSource | undefined) {
   const overlayControls = useOverlayControls();
   const trashOpen = useOverlay((overlays) => overlays.trash);
   const historyOpen = useOverlay((overlays) => overlays.history);
@@ -382,10 +386,10 @@ function useSidebarPanels(trashSource: TrashPanelSource | undefined, historyOffe
     open: trashOpen,
     onOpenChange: (open) => overlayControls.set('trash', open),
   } : undefined), [overlayControls, trashOpen, trashSource]);
-  const history = useMemo<HistoryPanel | undefined>(() => (historyOffered ? {
+  const history = useMemo<HistoryPanel>(() => ({
     open: historyOpen,
     onOpenChange: (open) => overlayControls.set('history', open),
-  } : undefined), [historyOffered, historyOpen, overlayControls]);
+  }), [historyOpen, overlayControls]);
   return { trash, history };
 }
 
@@ -407,11 +411,9 @@ function FolderNavigatorPanel({
   textSearch,
   tree,
   trash: trashSource,
-  history: historyOffered,
   tagGrouping,
 }: FolderNavigatorProps) {
-  const { trash, history } = useSidebarPanels(trashSource, historyOffered);
-  const { onScopeChange } = useWorkspaceNavigation();
+  const { trash, history } = useSidebarPanels(trashSource);
   return (
     <PanelShell
       id={id}
@@ -430,7 +432,7 @@ function FolderNavigatorPanel({
           to the left with that edge rather than sitting still under the note card. The width queries
           (note-navigator) read this full width, so rows never change mid-animation. */}
       <div className="note-navigator scroll-edges flex min-h-0 w-(--sidebar-content-width) flex-1 shrink-0 flex-col self-end">
-        <RowOperationsContext.Provider value={{ renameNote: actions.onRenameNoteInline, renameFolder: actions.onRenameFolderInline, moveNote: actions.onMoveNoteRequest, moveFolder: actions.onMoveFolderRequest, copyNoteContent: actions.onCopyNoteContent }}><ExpandedNavigator
+        <RowOperationsContext.Provider value={{ features: status.features, renameNote: actions.onRenameNoteInline, renameFolder: actions.onRenameFolderInline, moveNote: actions.onMoveNoteRequest, moveFolder: actions.onMoveFolderRequest, copyNoteContent: actions.onCopyNoteContent }}><ExpandedNavigator
           actions={actions}
           emptyState={emptyState}
           entries={entries}
@@ -450,11 +452,11 @@ function FolderNavigatorPanel({
         /></RowOperationsContext.Provider>
         {/* Pinned above the account row rather than at the end of the tree, so a long workspace
             never pushes it out of reach. Search hides it with the tree. */}
-        {!isNoteFinderActive(finderState) && scope.type !== 'local' ? (
+        {!isNoteFinderActive(finderState) && (status.features.includes('history') || trash) ? (
           // No rule: the list above fades out at its edge while it scrolls, which separates enough.
           <div data-testid="sidebar-destinations" className="mx-2 shrink-0 pt-1">
-            <SidebarHistoryRow selected={Boolean(history?.open) || scope.type === 'history'} onOpen={() => history ? history.onOpenChange(true) : onScopeChange({ type: 'history', label: 'History' })} />
-            {trash && (scope.type === 'personal' || scope.type === 'team') ? <SidebarTrashRow
+            {status.features.includes('history') ? <SidebarHistoryRow selected={history.open} onOpen={() => history.onOpenChange(true)} /> : null}
+            {trash ? <SidebarTrashRow
               label={trashNavigatorRowLabel(scope)}
               selected={Boolean(trash.open)}
               onOpen={() => trash.onOpenChange(true)}
@@ -484,16 +486,16 @@ function ExpandedNavigator({
   trash,
   history,
   tagGrouping,
-}: Omit<FolderNavigatorProps, 'id' | 'trash' | 'history'> & { trash?: TrashNavigatorViewProps; history?: HistoryPanel }) {
+}: Omit<FolderNavigatorProps, 'id' | 'trash'> & { trash?: TrashNavigatorViewProps; history: HistoryPanel }) {
   const [historyFinder, setHistoryFinder] = useState(DEFAULT_NOTE_FINDER_STATE);
   const historyQuery = useQuery({
-    queryKey: ['electron', 'hackmd', 'history'],
+    queryKey: historyQueryKey,
     queryFn: ({ signal }) => {
       const api = getHackDeskAPI();
       if (!api) throw new Error('The HackDesk desktop app is unavailable.');
       return runHackmdRequest(api.hackmd, signal, api.hackmd.listHistory, [40]);
     },
-    enabled: Boolean(history?.open),
+    enabled: history.open,
   });
   const historyDismissals = useHistoryDismissals(useActiveHackmdAccountId());
   const historyTree = useMemo(
@@ -544,18 +546,18 @@ function ExpandedNavigator({
         )}
       />
       <NavigatorFilterBar actions={actions} scope={scope} status={status} />
-      {trash?.open ? <TrashNavigatorTitleBar trash={trash} /> : history?.open ? <TrashNavigatorHeader title="History" count={undefined} onBack={() => history.onOpenChange(false)} trailing={<NoteViewOptionsMenu state={historyFinder} selectedFolderId={null} options={getNoteFinderOptions(historyTree.allNotes)} onChange={setHistoryFinder} tags={buildNoteTagIndex(historyTree.allNotes)} />} /> : null}
-      {/* A flat list (results, a changed view, or History) has no root row to hold View options,
+      {trash?.open ? <TrashNavigatorTitleBar trash={trash} /> : history.open ? <TrashNavigatorHeader title="History" count={undefined} onBack={() => history.onOpenChange(false)} trailing={<NoteViewOptionsMenu state={historyFinder} selectedFolderId={null} options={getNoteFinderOptions(historyTree.allNotes)} onChange={setHistoryFinder} tags={buildNoteTagIndex(historyTree.allNotes)} features={status.features} />} /> : null}
+      {/* A flat list (results or a changed view) has no root row to hold View options,
           so it gets a header row of its own in the same place. */}
-      {!trash?.open && !history?.open && (isFinderMode || scope.type === 'history' || (scope.type === 'local' && tree.roots.length === 0 && tree.unfiled.notes.length === 0 && !workspaceFolders?.some((folder) => folder.tree.roots.length || folder.tree.allNotes.length))) ? (
+      {!trash?.open && !history.open && (isFinderMode || (scope.type === 'local' && tree.roots.length === 0 && tree.unfiled.notes.length === 0 && !workspaceFolders?.some((folder) => folder.tree.roots.length || folder.tree.allNotes.length))) ? (
         <>
           {/* Icon and label on the same columns as the root row it stands in for. */}
           <div className="flex h-8 shrink-0 items-center gap-1.5 px-4 text-sm text-text-subtle">
             <span aria-hidden="true" className="flex w-3.5 shrink-0 justify-center text-icon-subtle">
-              {finderState.query.trim() ? <Search className="h-3.5 w-3.5" /> : scope.type === 'history' ? <History className="h-3.5 w-3.5" /> : <WorkspaceRootScopeIcon scope={scope} />}
+              {finderState.query.trim() ? <Search className="h-3.5 w-3.5" /> : <WorkspaceRootScopeIcon scope={scope} />}
             </span>
             <span className="min-w-0 flex-1 truncate">
-              {finderState.query.trim() ? 'Results' : scope.type === 'history' ? 'Recent notes' : (workspaceRootLabel(scope, vaultFolderName) ?? 'Notes')}
+              {finderState.query.trim() ? 'Results' : workspaceRootLabel(scope, vaultFolderName)}
             </span>
             {results ? (
               <span className="shrink-0 text-xs tabular-nums">{`${results.count} ${results.count === 1 ? 'result' : 'results'}`}</span>
@@ -566,7 +568,7 @@ function ExpandedNavigator({
               options={finderOptions}
               onChange={actions.onFinderStateChange}
               tags={tagIndex}
-              showLocalOptions={scope.type === 'local'}
+              features={status.features}
               className="-mr-1.5"
             />
           </div>
@@ -656,7 +658,7 @@ function NavigatorFilterBar({
   return (
     // Only notices live here now; with none, it takes no space.
     <div className="space-y-1 px-2 pb-2 empty:hidden">
-      {scope.type !== 'local' && !status.hasToken ? (
+      {!status.hasToken ? (
         <Button
           size="sm"
           variant="secondary-subtle"
@@ -722,7 +724,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
   textSearch?: NoteTextSearch;
   tree: FolderTree;
   trash?: TrashNavigatorViewProps;
-  history?: { open: boolean; onOpenChange: (open: boolean) => void };
+  history: HistoryPanel;
   historyEntries: FolderTreeNote[];
   historyLoading: boolean;
   historyError: string | null;
@@ -732,9 +734,9 @@ const MemoNavigatorContent = memo(function NavigatorContent({
   const { activeLocalVaultId, activeLocalWorkspaceId } = useWorkspaceNavigation();
   const hasTreeContent = tree.roots.length > 0 || tree.unfiled.notes.length > 0
     || Boolean(workspaceFolders?.some((folder) => folder.tree.roots.length || folder.tree.allNotes.length));
-  const trashActive = Boolean(trash?.open || history?.open);
+  const trashActive = Boolean(trash?.open || history.open);
   // The pinned workspace row (36px, 2.25rem) stays on top; rows fade under it.
-  const pinnedRootShown = !trashActive && !isFinderMode && !status.isLoading && scope.type !== 'history' && hasTreeContent;
+  const pinnedRootShown = !trashActive && !isFinderMode && !status.isLoading && hasTreeContent;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const overflow = useScrollOverflow(scroller, 'y');
 
@@ -766,7 +768,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
         <div aria-hidden="true" className={cn('edge-fade-top pointer-events-none sticky z-10 -mx-2 h-0', pinnedRootShown ? 'sidebar-pinned-fade top-9' : 'top-0')}>
           <div className="h-8 bg-linear-to-b from-background-muted to-transparent" />
         </div>
-        {history?.open ? (
+        {history.open ? (
           historyLoading ? <NoteListSkeleton /> : historyError ? <EmptyState title="Could not load history" description={historyError} /> : historyEntries.length ? <HistoryList actions={actions} entries={historyEntries} selectedNoteId={selection.selectedNoteId} selectedFolderForNoteMove={null} /> : <EmptyState title="No matching recent notes" />
         ) : trash?.open ? (
           <TrashNavigatorList
@@ -801,17 +803,10 @@ const MemoNavigatorContent = memo(function NavigatorContent({
             selectedNoteId={selection.selectedNoteId}
             textSearch={finderState.query.trim() ? textSearch : undefined}
           />
-        ) : scope.type === 'history' ? (
-          <HistoryList
-            actions={actions}
-            entries={tree.allNotes}
-            selectedFolderForNoteMove={selectedFolderForNoteMove}
-            selectedNoteId={selection.selectedNoteId}
-          />
         ) : null}
         {/* The tree stays mounted (hidden) while search results show: rebuilding hundreds of rows
             when the search clears was the slowest keystroke. */}
-        {!trashActive && !status.isLoading && scope.type !== 'history' && hasTreeContent ? (
+        {!trashActive && !status.isLoading && hasTreeContent ? (
           <div hidden={isFinderMode}>
             <TreeViewOptionsContext.Provider value={{
               state: finderState,
@@ -819,7 +814,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
               options: finderOptions,
               onChange: actions.onFinderStateChange,
               tags: tagIndex,
-              showLocalOptions: scope.type === 'local',
+              features: status.features,
             }}>
               <MemoNavigatorTree
                 actions={actions}
@@ -872,16 +867,19 @@ function NavigatorEmptyAction({
     );
   }
 
-  if (!status.hasToken) {
+  if (!status.hasToken || status.isTurnedOff) {
     return (
       <Button
         variant="primary"
         onClick={actions.onOpenSettings}
       >
-        Configure Token
+        {status.isTurnedOff ? 'Open Settings' : 'Configure Token'}
       </Button>
     );
   }
+
+  const refresh = <Button onClick={actions.onRefresh}>Refresh</Button>;
+  if (status.couldNotLoad) return refresh;
 
   if (isFinderMode) {
     return (
@@ -894,7 +892,7 @@ function NavigatorEmptyAction({
     );
   }
 
-  if (status.canCreate) {
+  if (status.canCreate && status.features.includes('newNotes')) {
     return (
       <Button
         variant="primary"
@@ -906,11 +904,7 @@ function NavigatorEmptyAction({
     );
   }
 
-  return (
-    <Button onClick={actions.onRefresh}>
-      Refresh
-    </Button>
-  );
+  return refresh;
 }
 
 function finderResultId(entry: FolderTreeNote) {
@@ -1110,8 +1104,7 @@ function NavigatorTree({
     : null;
   const treeId = useId();
   const workspaceChildrenGroupId = `${treeId}-workspace-children`;
-  const rootLabel = scope.type === 'local' ? 'Files' : workspaceRootLabel(scope, vaultFolderName, localWorkspaceName) ?? 'My Notes';
-  const showRootRow = scope.type !== 'history';
+  const rootLabel = scope.type === 'local' ? 'Files' : workspaceRootLabel(scope, vaultFolderName, localWorkspaceName);
   const scopeStorageKey = getScopeStorageKey(scope);
   const [rootSectionExpanded, setRootSectionExpanded] = useState(() => (
     scopeStorageKey ? readRootSectionExpanded(scopeStorageKey) : true
@@ -1194,17 +1187,15 @@ function NavigatorTree({
       ? `note:${selection.selectedNoteId}`
       : selection.selectedFolderId && selection.selectedFolderId !== UNFILED_FOLDER_ID
         ? `folder:${selection.selectedFolderId}`
-        : showRootRow
-          ? WORKSPACE_ROOT_FOCUS_ID
-          : null;
+        : WORKSPACE_ROOT_FOCUS_ID;
   const { focusContext, pendingChildren, withTreeRow } = useFolderTreeKeyboardNavigation({
     treeId,
     selectedRowId,
+    features: status.features,
     actions,
     collapsedFolderIds: layout.collapsedFolderIds,
     tree,
     treeRef,
-    showRoot: showRootRow,
     rootSectionExpanded,
     rootLabel,
     onRootSectionToggle: toggleRootSection,
@@ -1390,7 +1381,7 @@ function NavigatorTree({
 
     const noteOperation = buildNoteDropOperation({ tree, activeId, overId });
     if (noteOperation) {
-      if (!status.isMovingNote) {
+      if (!status.isMovingNote && status.features.includes('moveNotes')) {
         actions.onNoteMove(noteOperation);
       }
       return;
@@ -1428,7 +1419,7 @@ function NavigatorTree({
       projection,
       placement,
     });
-    if (operation?.changed) {
+    if (operation) {
       actions.onFolderDrop(operation);
     }
   };
@@ -1473,8 +1464,8 @@ function NavigatorTree({
     onNoteMoveToSelectedFolder={(entry) => moveNoteToSelectedFolder(entry, selectedFolderForNoteMove, actions.onNoteMove)}
     selectedFolderForNoteMove={selectedFolderForNoteMove}
     isMovingNote={status.isMovingNote}
-    isMovingFolder={status.isMovingFolder}
-    topLevelGuides={showRootRow}
+    isMovingFolder={status.isMovingFolder || !status.features.includes('moveFolders')}
+    topLevelGuides
   />
   {tagGrouping ? tagGrouping.groups.map((group, groupIndex) => {
     const groupId = createTagGroupFocusId(group.tag);
@@ -1484,8 +1475,8 @@ function NavigatorTree({
     const isLastGroup = groupIndex === tagGrouping.groups.length - 1;
     return (
       // A group row opens and closes like a folder — but owns no selection, drops or actions.
-      <li role="presentation" key={groupId} className={treeItemClassName(showRootRow, true)}>
-        {showRootRow ? <span aria-hidden="true" data-tree-guide={isLastGroup ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} /> : null}
+      <li role="presentation" key={groupId} className={treeItemClassName(true, true)}>
+        <span aria-hidden="true" data-tree-guide={isLastGroup ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} />
         <div className="relative min-w-0">
           <TagGroupRow
             tag={group.tag}
@@ -1500,7 +1491,7 @@ function NavigatorTree({
           <ul id={childrenGroupId} role="group" data-tree-children="true" className={cn('relative m-0 mt-0.5 grid min-w-0 list-none gap-0.5 p-0', TREE_CHILDREN_INDENT_CLASS)}>
           {group.entries.map((entry, noteIndex) => (
             <li role="presentation" key={entry.note.id} className={treeItemClassName(true, true)}>
-              {showRootRow ? <span aria-hidden="true" data-tree-guide={noteIndex === group.entries.length - 1 ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} /> : null}
+              <span aria-hidden="true" data-tree-guide={noteIndex === group.entries.length - 1 ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} />
               <NoteRow
                 entry={entry}
                 selected={entry.note.id === selection.selectedNoteId && (!selection.selectedFolderId || selection.selectedFolderId === UNFILED_FOLDER_ID)}
@@ -1516,7 +1507,7 @@ function NavigatorTree({
                 onRevealInFinder={actions.onNoteRevealInFinder}
                 onMoveToSelectedFolder={(noteEntry) => moveNoteToSelectedFolder(noteEntry, selectedFolderForNoteMove, actions.onNoteMove)}
                 selectedFolder={selectedFolderForNoteMove}
-                draggable
+                draggable={status.features.includes('moveNotes')}
                 disabledDrag={status.isMovingNote}
                 active={activeNoteId === entry.note.id}
                 compact
@@ -1528,8 +1519,8 @@ function NavigatorTree({
       </li>
     );
   }) : tree.unfiled.notes.map((entry, index) => (
-    <li role="presentation" key={`root:${entry.note.id}`} className={treeItemClassName(showRootRow, true)}>
-      {showRootRow ? <span aria-hidden="true" data-tree-guide={index === tree.unfiled.notes.length - 1 ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} /> : null}
+    <li role="presentation" key={`root:${entry.note.id}`} className={treeItemClassName(true, true)}>
+      <span aria-hidden="true" data-tree-guide={index === tree.unfiled.notes.length - 1 ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} />
       <NoteRow
         entry={entry}
         selected={entry.note.id === selection.selectedNoteId && (!selection.selectedFolderId || selection.selectedFolderId === UNFILED_FOLDER_ID)}
@@ -1545,7 +1536,7 @@ function NavigatorTree({
         onRevealInFinder={actions.onNoteRevealInFinder}
         onMoveToSelectedFolder={(noteEntry) => moveNoteToSelectedFolder(noteEntry, selectedFolderForNoteMove, actions.onNoteMove)}
         selectedFolder={selectedFolderForNoteMove}
-        draggable
+        draggable={status.features.includes('moveNotes')}
         disabledDrag={status.isMovingNote}
         active={activeNoteId === entry.note.id}
         compact
@@ -1555,7 +1546,7 @@ function NavigatorTree({
     </>
   ), [
     actions, activeFolderId, activeNoteId, layout.collapsedFolderIds, selectedFolderForNoteMove,
-    selection.selectedFolderId, selection.selectedNoteId, showRootRow, status.isMovingFolder,
+    selection.selectedFolderId, selection.selectedNoteId, status.features, status.isMovingFolder,
     status.isMovingNote, tagGrouping, tree, treeId,
   ]);
 
@@ -1585,38 +1576,36 @@ function NavigatorTree({
           <TreeRootDropHighlight treeRef={treeRef} />
           <FolderTreeFocusContext.Provider value={focusContext}>
           <PendingTreeChildrenContext.Provider value={pendingChildren}>
-            {showRootRow ? (
-              <WorkspaceRootTreeRow
-                scope={scope}
-                label={rootLabel}
-                selected={rootSelected}
-                sectionExpanded={rootSectionExpanded}
-                dragActive={Boolean(activeFolderId || activeNoteId)}
-                onSelectTopLevel={() => actions.onFolderSelect(UNFILED_FOLDER_ID)}
-                onSectionToggle={toggleRootSection}
-                onToggleAll={actions.onExpandAllFolders && actions.onCollapseAllFolders ? toggleAll : undefined}
-                allExpanded={allExpanded}
-                onCreateFolder={() => actions.onCreateFolderInside(null)}
-                onCreateNote={() => actions.onCreateNoteInside(null)}
-                canCreate={status.canCreate && !status.isCreating}
-                onCreateFromTemplate={actions.onCreateFromTemplate}
-                onImportMarkdown={actions.onImportMarkdown}
-                // Sort and filters describe how this workspace's notes are listed, so they live on
-                // its row. Changing one lists the notes flat, under a header that carries them on.
-                viewOptions={({ tabIndex }) => (
-                  <TreeViewOptions tabIndex={tabIndex} />
-                )}
-              />
-            ) : null}
+            <WorkspaceRootTreeRow
+              scope={scope}
+              label={rootLabel}
+              selected={rootSelected}
+              sectionExpanded={rootSectionExpanded}
+              dragActive={Boolean(activeFolderId || (activeNoteId && status.features.includes('moveNotes')))}
+              onSelectTopLevel={() => actions.onFolderSelect(UNFILED_FOLDER_ID)}
+              onSectionToggle={toggleRootSection}
+              onToggleAll={actions.onExpandAllFolders && actions.onCollapseAllFolders ? toggleAll : undefined}
+              allExpanded={allExpanded}
+              onCreateFolder={() => actions.onCreateFolderInside(null)}
+              onCreateNote={() => actions.onCreateNoteInside(null)}
+              canCreate={status.canCreate && !status.isCreating}
+              onCreateFromTemplate={actions.onCreateFromTemplate}
+              onImportMarkdown={actions.onImportMarkdown}
+              // Sort and filters describe how this workspace's notes are listed, so they live on
+              // its row. Changing one lists the notes flat, under a header that carries them on.
+              viewOptions={({ tabIndex }) => (
+                <TreeViewOptions tabIndex={tabIndex} />
+              )}
+            />
             {/* Under the workspace root, folders and notes sit one level in, like any folder's children.
                 Collapsing the root hides them rather than unmounting them: remounting every row on
                 expand took ~300ms in a large workspace, while hiding is a single style change. */}
             <ul
                 id={workspaceChildrenGroupId}
                 role="group"
-                hidden={showRootRow && !rootSectionExpanded}
+                hidden={!rootSectionExpanded}
                 // sidebar-pinned-rows: masked out under the pinned root row with translucency on (styles.css).
-                className={cn('m-0 grid min-w-0 list-none gap-0.5 p-0', showRootRow && cn('sidebar-pinned-rows relative mt-0.5', TREE_CHILDREN_INDENT_CLASS))}
+                className={cn('sidebar-pinned-rows relative m-0 mt-0.5 grid min-w-0 list-none gap-0.5 p-0', TREE_CHILDREN_INDENT_CLASS)}
               >
                 {showWorkspaceFolders ? (
                   workspaceFolderSections.map((section, index) => (

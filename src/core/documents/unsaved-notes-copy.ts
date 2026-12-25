@@ -15,7 +15,7 @@ export type UnsavedNotesHost = {
   show: (key: string, draft: Draft) => void;
   /** Another window discarded the text. */
   clear: (key: string, content: string) => void;
-  /** Another window saved the note. */
+  /** The note was saved, here or in another window. */
   saved: (saved: SavedText) => void;
 };
 
@@ -48,7 +48,7 @@ const difference = (before: Text, after: Text) => (
 const splitDraft = ({ content, ...details }: Draft) => ({ content, details });
 const sameDetails = (one: UnsavedNoteDetails, other: UnsavedNoteDetails) => (
   one.title === other.title && one.baseTitle === other.baseTitle && one.baseContent === other.baseContent
-  && one.baseRevision?.contentHash === other.baseRevision?.contentHash && one.baseRevision?.mtimeMs === other.baseRevision?.mtimeMs
+  && one.baseRevision === other.baseRevision
 );
 
 /**
@@ -70,6 +70,8 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   const settled = new Map<string, { title: string; text: string }>();
   /** `starting` until the main process has answered with all the notes, and `off` when nothing is shared. */
   let state: 'off' | 'starting' | 'on' = 'off';
+  /** Who waits until everything typed in a note has been sent. `draft` is the text of one that is not open yet. */
+  const waiters: { key: string; draft: Draft | null; ready: () => void }[] = [];
   let restarts: number[] = [];
   /** The unsaved text each note first had here, from before the first answer. What differs from it was typed since. */
   const first = new Map<string, string | undefined>();
@@ -78,6 +80,19 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   const textOf = (entry: Entry) => entry.shared.document.text.toString();
   const isShown = (entry: Entry) => shown.has(entry.key) || (entry.formerKey !== null && shown.has(entry.formerKey));
   const show = (entry: Entry) => host.show(entry.key, { ...entry.details, content: textOf(entry) });
+
+  function release() {
+    if (state === 'starting') return;
+    for (const waiter of waiters.splice(0)) {
+      const { key, draft, ready } = waiter;
+      if (state === 'on' && draft && !find(key) && !isSettled(key, draft)) {
+        open(key, draft, shown.has(key));
+        show(find(key)!);
+      }
+      if (find(key)?.replica.isWaiting) waiters.push(waiter);
+      else ready();
+    }
+  }
 
   function forget(entry: Entry) {
     entries.delete(entry.id);
@@ -109,9 +124,14 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
       start();
       return;
     }
-    // Starting over doesn't help, so this window goes on alone.
+    // Starting over doesn't help.
+    stop();
+  }
+
+  function stop() {
     state = 'off';
     for (const entry of [...entries.values()]) forget(entry);
+    release();
   }
 
   /** Follows the note's text in the main process from `version` on. */
@@ -126,6 +146,7 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
         // While starting over, the edits wait for the answer, which gives the text they go on.
         if (state !== 'on') return;
         send({ type: 'edit', id, replicaId, version: edit.version, changes: edit.changes.toJSON() as unknown, origin: edit.origin });
+        release();
       },
       apply: (changes) => document.edit(changes, OTHER_WINDOW),
     });
@@ -169,10 +190,10 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   }
 
   /** The note got unsaved text here. */
-  function open(key: string, draft: Draft) {
+  function open(key: string, draft: Draft, held = true) {
     const { content, details } = splitDraft(draft);
     const id = crypto.randomUUID();
-    const entry = add({ id, key, text: content, version: 0, details, windows: 1 }, true);
+    const entry = add({ id, key, text: content, version: 0, details, windows: 1 }, held);
     // An editor here can be ahead of the workspace.
     entry.theirs = entry.shared.document.text;
     send({ type: 'open', id, key, text: textOf(entry), details });
@@ -203,6 +224,17 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
     settled.set(key, { title, text: toDocumentText(text).toString() });
   }
 
+  function setDetails(entry: Entry, details: UnsavedNoteDetails) {
+    entry.details = details;
+    entry.detailsOnTheWay += 1;
+    send({ type: 'details', id: entry.id, details });
+  }
+
+  function isSettled(key: string, { title, content }: Draft) {
+    const last = settled.get(key);
+    return last !== undefined && title === last.title && toDocumentText(content).toString() === last.text;
+  }
+
   /** Follows what the workspace has now. */
   function follow() {
     if (state === 'off') return;
@@ -212,9 +244,7 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
         // The answer may have the note.
         if (!first.has(key)) first.set(key, draft?.content);
       } else if (!entry) {
-        const last = settled.get(key);
-        const isSettled = last && draft?.title === last.title && toDocumentText(draft.content).toString() === last.text;
-        if (draft && !isSettled) open(key, draft);
+        if (draft && !isSettled(key, draft)) open(key, draft);
       } else if (!entry.held) {
         hold(entry, draft);
       } else if (draft) {
@@ -222,10 +252,7 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
         entry.shared.takeContent(content);
         if (sameDetails(details, entry.seen)) continue;
         entry.seen = details;
-        if (sameDetails(details, entry.details)) continue;
-        entry.details = details;
-        entry.detailsOnTheWay += 1;
-        send({ type: 'details', id: entry.id, details });
+        if (!sameDetails(details, entry.details)) setDetails(entry, details);
       }
     }
     for (const entry of [...entries.values()]) {
@@ -245,6 +272,9 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
 
   function handle(message: UnsavedNotesMessage) {
     switch (message.type) {
+      case 'not-kept':
+        // For whoever shows it. The text here stays as it is.
+        return;
       case 'all':
         if (state === 'on') return;
         state = 'on';
@@ -320,15 +350,14 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
         settle(saved.key, saved.title, saved.text);
         settle(saved.nextKey, saved.details.title, saved.text);
         if (entry) rename(entry, saved.nextKey);
-        if (message.windowId !== windowId) host.saved(saved);
+        host.saved(saved);
         if (!entry) return;
         if (rest) {
           entry.details = rest;
           if (entry.held) show(entry);
         } else {
-          forget(entry);
           // What was typed here meanwhile gets a new start, once the workspace has based it on the saved text.
-          if (message.windowId === windowId) follow();
+          forget(entry);
         }
         return;
       }
@@ -338,18 +367,30 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   return {
     start,
 
-    stop() {
-      state = 'off';
-      for (const entry of [...entries.values()]) {
-        if (entry.held) send({ type: 'leave', id: entry.id });
-        forget(entry);
-      }
+    /** The window goes on alone. */
+    stop,
+
+    /** Whether the main process has the unsaved text of this window. */
+    get isSharing() {
+      return state !== 'off';
     },
+
+    /** Whether it has it now. Not so while starting over after something went wrong. */
+    get isInSync() {
+      return state === 'on';
+    },
+
+    /** The notes with unsaved text, and how many windows have each one open. */
+    list: () => [...entries.values()].map((entry) => ({ key: entry.key, draft: { ...entry.details, content: textOf(entry) }, windows: entry.windows })),
+
+    /** Takes in a new note before a tab shows it. */
+    open: (key: string, draft: Draft) => open(key, draft, false),
 
     receive(message: UnsavedNotesMessage) {
       if (state === 'off') return;
       try {
         handle(message);
+        release();
       } catch (error) {
         // While starting over, the answer puts it right.
         if (state === 'starting') return;
@@ -375,14 +416,20 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
       drop(entry);
     },
 
-    /** This window saved the note. */
-    saved(saved: SavedText) {
-      if (state === 'off') return;
-      const entry = find(saved.key);
-      settle(saved.key, saved.title, saved.text);
-      settle(saved.nextKey, saved.details.title, saved.text);
-      if (entry) rename(entry, saved.nextKey);
-      send({ type: 'saved', id: entry?.id ?? null, saved });
+    /**
+     * Sees to it that the main process has everything typed so far, and then calls `ready`. Asks for a save only
+     * then: edits wait for each other on their way. `draft` is what a tab has of the note, for one that is not
+     * open yet. Of one that is, a tab can be a moment behind. `newTitle` is one the note is to be saved with.
+     */
+    sendAll(key: string, draft: Draft, newTitle: string | undefined, ready: () => void) {
+      const entry = find(key);
+      if (entry && newTitle !== undefined && newTitle !== entry.details.title) {
+        setDetails(entry, { ...entry.details, title: newTitle });
+        // One that can't be saved stays in the tab.
+        show(entry);
+      }
+      waiters.push({ key, draft: entry ? null : draft, ready });
+      release();
     },
 
     /** Whether another window has the note open too, so closing it here loses nothing. */

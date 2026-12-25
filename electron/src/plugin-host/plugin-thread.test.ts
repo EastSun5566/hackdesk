@@ -10,13 +10,14 @@ const manifest = parsePluginManifest({
   id: ID, version: '1.0.0', api: '1', title: 'Timer', permissions: ['background'],
   contributes: {
     commands: [{ id: `${ID}.start`, title: 'Start' }, { id: `${ID}.other`, title: 'Other' }],
+    providers: [{ scheme: 'timers', title: 'Timers' }],
     settings: { minutes: { type: 'number', title: 'Minutes', default: 25, min: 1 } },
   },
 }, { builtIn: false });
 
 async function start(main: (hd: PluginMainApi) => unknown, data = { settings: {}, storage: {} }) {
   const sent: FromPluginThread[] = [];
-  const thread = createPluginThread({ id: ID, url: 'file:///main.mjs', manifest, data }, {
+  const thread = createPluginThread({ id: ID, url: 'file:///main.mjs', manifest, data, path: null }, {
     send: (message) => sent.push(structuredClone(message)),
     importCode: async () => ({ default: main }),
   });
@@ -117,5 +118,95 @@ describe('the thread of a plugin\'s main.ts', () => {
     await receive({ type: 'stop' });
     expect(order).toEqual(['last', 'first']);
     expect(take()).toEqual([{ type: 'pong' }, { type: 'log', level: 'error', text: 'Stuck' }, { type: 'stopped' }]);
+  });
+
+  it('hears of notes being saved while it wants to, and says what to change', async () => {
+    const stops: (() => void)[] = [];
+    const saved: unknown[] = [];
+    const { receive, take } = await start((hd) => {
+      stops.push(hd.documents.onWillSave(async (note) => ({ from: note.text.length, insert: '!' })));
+      stops.push(hd.documents.onWillSave(() => undefined), hd.documents.onWillSave(() => [{ from: 0, to: 1 }]));
+      hd.documents.onDidSave((note) => { saved.push(note); });
+    });
+    const note = { uri: 'hackmd://note/1', title: 'Note', text: 'Text' };
+    expect(take().slice(-2)).toEqual([{ type: 'listen', events: ['will-save', 'did-save'] }, { type: 'started' }]);
+    await receive({ type: 'note-event', request: 1, event: 'will-save', note });
+    expect(take()).toEqual([{ type: 'done', request: 1, handled: true, value: [{ from: 4, to: 4, insert: '!' }, { from: 0, to: 1 }] }]);
+    expect(saved).toEqual([]);
+    await receive({ type: 'note-event', request: 2, event: 'did-save', note });
+    expect(take()).toEqual([{ type: 'done', request: 2, handled: true, value: [] }]);
+    expect(saved).toEqual([note]);
+    for (const stop of stops) { stop(); stop(); }
+    expect(take().at(-1)).toEqual({ type: 'listen', events: ['did-save'] });
+  });
+
+  it('logs what goes wrong with a note, and lets its other listeners hear of it', async () => {
+    const heard = vi.fn();
+    const { receive, take } = await start((hd) => {
+      hd.documents.onWillSave(() => { throw new Error('No date'); });
+      hd.documents.onWillSave(() => 'a new text' as never);
+      hd.documents.onWillSave(heard);
+    });
+    take();
+    await receive({ type: 'note-event', request: 1, event: 'will-save', note: { uri: 'hackmd://note/1', title: 'Note', text: 'Text' } });
+    expect(take()).toMatchObject([
+      { type: 'log', level: 'error', text: expect.stringContaining('No date') },
+      { type: 'log', level: 'error', text: expect.stringContaining('An edit looks like') },
+      { type: 'done', request: 1, error: 'No date' },
+    ]);
+    expect(heard).toHaveBeenCalledOnce();
+  });
+
+  it('opens a note and edits it, as it was each time', async () => {
+    let hd!: PluginMainApi;
+    const { receive, take } = await start((given) => { hd = given; });
+    take();
+    const first = { title: 'Note', text: 'Text', unsaved: { id: 'a', version: 1 } };
+    const second = { title: 'Note', text: 'Text!', unsaved: { id: 'a', version: 2 } };
+    const opening = hd.documents.open('hackmd://note/1');
+    expect(take()).toEqual([{ type: 'open-note', request: 1, uri: 'hackmd://note/1' }]);
+    await receive({ type: 'answer', request: 1, value: first });
+    const note = await opening;
+    expect(note).toMatchObject({ uri: 'hackmd://note/1', title: 'Note', text: 'Text' });
+
+    await expect(note.edit({ from: 9 })).rejects.toThrow('outside the note');
+    expect(take()).toEqual([]);
+    const editing = note.edit({ from: 4, insert: '!' });
+    expect(take()).toEqual([{ type: 'edit-note', request: 2, uri: 'hackmd://note/1', opened: first, edits: [{ from: 4, to: 4, insert: '!' }] }]);
+    await receive({ type: 'answer', request: 2, value: second });
+    const edited = await editing;
+    expect([note.text, edited.text]).toEqual(['Text', 'Text!']);
+    void edited.edit([]);
+    expect(take()).toEqual([{ type: 'edit-note', request: 3, uri: 'hackmd://note/1', opened: second, edits: [] }]);
+  });
+
+  it('gives the notes of a provider that plugin.json declares', async () => {
+    const provider = {
+      notes: { a: 'Text' } as Record<string, string>,
+      list: () => ({ notes: [] }),
+      read(id: string) { return Promise.resolve(this.notes[id] ? { title: id, text: this.notes[id] } : null); },
+      write: () => { throw new Error('Disk full'); },
+    };
+    const { receive, take } = await start((hd) => {
+      expect(() => hd.resources.registerProvider('gist', provider)).toThrow("gist is not a provider in acme.timer's plugin.json.");
+      expect(() => hd.resources.registerProvider('timers', { ...provider, write: undefined as never })).toThrow('The provider of timers needs write.');
+      hd.resources.registerProvider('timers', provider);
+    });
+    expect(take()).toEqual([{ type: 'provides', scheme: 'timers', methods: ['list', 'read', 'write'] }, { type: 'started' }]);
+    const ask = async (request: number, method: 'read' | 'write' | 'create', ...args: unknown[]) => {
+      await receive({ type: 'provider', request, scheme: 'timers', method, args });
+      return take();
+    };
+    expect(await ask(1, 'read', 'a')).toEqual([{ type: 'done', request: 1, handled: true, value: { title: 'a', text: 'Text' } }]);
+    expect(await ask(2, 'read', 'b')).toEqual([{ type: 'done', request: 2, handled: true, value: null }]);
+    expect(await ask(3, 'write', 'a', {})).toEqual([{ type: 'log', level: 'error', text: expect.stringContaining('Disk full') }, { type: 'done', request: 3, handled: true, error: 'Disk full' }]);
+    expect((await ask(4, 'create', {})).at(-1)).toMatchObject({ request: 4, error: 'acme.timer has no create for timers.' });
+  });
+
+  it('says when the plugin did not register what it declares', async () => {
+    const { receive, take } = await start(() => undefined);
+    take();
+    await receive({ type: 'provider', request: 1, scheme: 'timers', method: 'list', args: [] });
+    expect(take().at(-1)).toMatchObject({ request: 1, error: 'acme.timer did not register timers as it started.' });
   });
 });

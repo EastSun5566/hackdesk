@@ -29,7 +29,9 @@ export type StoredNote = {
 
 export type LinkingNote = { source: NoteSource; workspace: string; noteId: string; title: string; meta: string | null };
 
-/** A HackMD note found from a link, from an opened copy or a cached workspace list. */
+/** A HackMD note as it is on disk, where its workspace has HackMD's own name. */
+export type StoredHackmdNote<T extends NoteSummary = NoteSummary> = Omit<T, 'provider' | 'workspace'> & { teamPath: string | null };
+
 export type ResolvedHackmdNote = { noteId: string; teamPath: string | null; title: string; shortId: string; snippet: string | null };
 
 const SCHEMA = `
@@ -152,14 +154,14 @@ export function openNoteStore(path: string, { log = () => undefined }: { log?: (
   }
 
   /** Every HackMD note this cache knows: opened copies first, then the workspace lists shown. */
-  function* knownHackmdNotes(): Generator<{ note: NoteSummary; snippet: string | null }> {
+  function* knownHackmdNotes(): Generator<{ note: StoredHackmdNote; snippet: string | null }> {
     const opened = db.prepare("select content, meta from notes where source = 'hackmd' and meta is not null")
       .all() as { content: string; meta: string }[];
-    for (const row of opened) yield { note: JSON.parse(row.meta) as NoteSummary, snippet: row.content.slice(0, 160) };
+    for (const row of opened) yield { note: JSON.parse(row.meta) as StoredHackmdNote, snippet: row.content.slice(0, 160) };
     const lists = db.prepare("select json from responses where key = 'notes' or key like 'team:%:notes' or key like 'history:%'")
       .all() as { json: string }[];
     for (const row of lists) {
-      for (const note of JSON.parse(row.json) as NoteSummary[]) yield { note, snippet: null };
+      for (const note of JSON.parse(row.json) as StoredHackmdNote[]) yield { note, snippet: null };
     }
   }
 

@@ -26,7 +26,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: input.tagsUpdatedAtMillis ?? null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     title: input.title,
     titleUpdatedAtMillis: input.titleUpdatedAtMillis ?? null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -40,7 +41,8 @@ function tab(input: Partial<SavedOpenNoteTab> & Pick<SavedOpenNoteTab, 'noteId' 
     noteId: input.noteId,
     shortId: input.shortId ?? input.noteId,
     tabId: input.tabId ?? `tab-${input.noteId}`,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     title: input.title,
     updatedAtMillis: input.updatedAtMillis ?? null,
   };
@@ -79,14 +81,14 @@ describe('useElectronHomeSelection', () => {
       return useElectronHomeSelection({
         activePaneId: 'pane-a',
         requestEditorFocusOn: vi.fn(),
-        activeTab: tab({ noteId: 'note-a', teamPath: 'team-a', title: 'Alpha' }),
+        activeTab: tab({ noteId: 'note-a', workspace: 'team-a', title: 'Alpha' }),
         openNoteInWorkspace,
         selectionRefs,
         trackRecentNote,
       });
     });
 
-    expect(result.current.selectedNote).toEqual({ id: 'note-a', teamPath: 'team-a' });
+    expect(result.current.selectedNote).toEqual({ provider: 'hackmd', workspace: 'team-a', id: 'note-a' });
   });
 
   it('opens notes, tracks recent entries, and can skip recent tracking', async () => {

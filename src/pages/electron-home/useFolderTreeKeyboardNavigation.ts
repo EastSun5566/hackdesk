@@ -2,6 +2,7 @@ import { ActionShortcutContext } from './ActionShortcutContext';
 import { matchesCharacterShortcut } from './workbench-keyboard-context';
 import { useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
+import type { ProviderFeature } from '@/core/providers/features';
 import type { NoteSummary } from '@/lib/electron-api';
 import type { FolderTree } from '@/lib/hackmd-folders';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
@@ -40,13 +41,14 @@ export type FolderTreeKeyboardTagGrouping = {
 } | null;
 
 export type UseFolderTreeKeyboardNavigationOptions = {
+  /** What the open workspace has: keys for anything else do nothing. */
+  features: readonly ProviderFeature[];
   treeId: string;
   selectedRowId: string | null;
   actions: FolderTreeKeyboardActions;
   collapsedFolderIds: Set<string>;
   tree: FolderTree;
   treeRef: RefObject<HTMLDivElement | null>;
-  showRoot: boolean;
   rootSectionExpanded: boolean;
   rootLabel: string;
   onRootSectionToggle?: () => void;
@@ -58,13 +60,13 @@ const NO_COLLAPSED_FOLDERS = new Set<string>();
 const NO_COLLAPSED_TAG_GROUPS = new Set<string>();
 
 export function useFolderTreeKeyboardNavigation({
+  features,
   treeId,
   selectedRowId,
   actions,
   collapsedFolderIds,
   tree,
   treeRef,
-  showRoot,
   rootSectionExpanded,
   rootLabel,
   onRootSectionToggle,
@@ -82,12 +84,11 @@ export function useFolderTreeKeyboardNavigation({
     () => buildFolderNavigatorFocusItems({
       tree,
       collapsedFolderIds,
-      showRoot,
       rootSectionExpanded,
       rootLabel,
       grouping: groupingOption,
     }),
-    [collapsedFolderIds, groupingOption, rootLabel, rootSectionExpanded, showRoot, tree],
+    [collapsedFolderIds, groupingOption, rootLabel, rootSectionExpanded, tree],
   );
   const [focusedId, setFocusedId] = useState(selectedRowId);
   // The tree's tab stop follows the selection: opening a note elsewhere (a tab, the palette) makes
@@ -104,13 +105,12 @@ export function useFolderTreeKeyboardNavigation({
     () => buildFolderNavigatorFocusItems({
       tree,
       collapsedFolderIds: NO_COLLAPSED_FOLDERS,
-      showRoot,
       rootSectionExpanded: true,
       rootLabel,
       // Row data assumes every group open, like every folder open: collapsing hides rows.
       grouping: groupingOption ? { collapsed: NO_COLLAPSED_TAG_GROUPS, groups: groupingOption.groups } : null,
     }),
-    [groupingOption, rootLabel, showRoot, tree],
+    [groupingOption, rootLabel, tree],
   );
   const itemsById = useMemo(() => new Map(rowItems.map(item => [item.id, item])), [rowItems]);
   // What the keyboard can reach: rows under a collapsed root are skipped.
@@ -268,6 +268,7 @@ export function useFolderTreeKeyboardNavigation({
 
     if (isPrimaryModifier && event.shiftKey && event.key.toLowerCase() === 'n' && currentItem) {
       event.preventDefault();
+      if (!features.includes('newNotes')) return;
       if (currentItem.kind === 'folder') {
         actions.onCreateNoteInside(normalizeCreateNoteFolderId(currentItem.folderId ?? null));
         return;
@@ -287,7 +288,7 @@ export function useFolderTreeKeyboardNavigation({
 
     if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key === 'F2' && currentItem?.kind === 'folder') {
       event.preventDefault();
-      if (currentItem.folderId && currentItem.folderId !== UNFILED_FOLDER_ID) {
+      if (currentItem.folderId && currentItem.folderId !== UNFILED_FOLDER_ID && features.includes('renameFolders')) {
         actions.onRenameFolder(currentItem.folderId);
       }
       return;
@@ -296,11 +297,11 @@ export function useFolderTreeKeyboardNavigation({
     if (isPrimaryModifier && event.key === 'Backspace' && currentItem) {
       event.preventDefault();
       if (currentItem.kind === 'folder' && currentItem.folderId && currentItem.folderId !== UNFILED_FOLDER_ID) {
-        actions.onDeleteFolder(currentItem.folderId);
+        if (features.includes('deleteFolders')) actions.onDeleteFolder(currentItem.folderId);
         return;
       }
 
-      if (currentItem.kind === 'note' && currentItem.note) {
+      if (currentItem.kind === 'note' && currentItem.note && features.includes('deleteNotes')) {
         actions.onDeleteNote(currentItem.note.note);
       }
       return;
@@ -405,7 +406,7 @@ export function useFolderTreeKeyboardNavigation({
         return;
       }
 
-      if (showRoot && currentItem.depth === 1) {
+      if (currentItem.depth === 1) {
         focusTreeItem(WORKSPACE_ROOT_FOCUS_ID);
       }
       return;
@@ -423,7 +424,7 @@ export function useFolderTreeKeyboardNavigation({
         return;
       }
 
-      if (showRoot && currentItem.depth === 1) {
+      if (currentItem.depth === 1) {
         focusTreeItem(WORKSPACE_ROOT_FOCUS_ID);
       }
       return;
@@ -462,6 +463,7 @@ export function useFolderTreeKeyboardNavigation({
 
     }
   }, [
+    features,
     shortcutContext,
     actions,
     collapsedFolderIds,
@@ -471,7 +473,6 @@ export function useFolderTreeKeyboardNavigation({
     onRootSectionToggle,
     rootSectionExpanded,
     runTypeahead,
-    showRoot,
     tagGrouping,
   ]);
 

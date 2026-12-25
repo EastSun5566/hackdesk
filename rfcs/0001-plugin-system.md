@@ -8,7 +8,7 @@
 
 HackDesk becomes a small core that hosts plugins. Everything people see is a plugin, written against one public API,
 whether it ships with HackDesk or not: the note editor, the slides view, the HackMD and Local Vault workspaces, the
-sidebar's file tree, the command palette, the tray and the AI features.
+sidebar's file tree, the command palette, Quick Hack and the AI features.
 
 A plugin is a folder with a `plugin.json` and one or two TypeScript files. People and agents make one, check it and load
 it into the running app in seconds with the `hackdesk` command, and every command a plugin adds is also a tool agents can
@@ -61,7 +61,7 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
    its own copy of the content.
 5. **A small, versioned API.** Every public name is a promise. New API starts as *proposed*, which only built-in plugins
    and development builds can use, and becomes part of `v1` once two plugins have used it.
-6. **Agents use what people use.** A command is a palette entry, a key binding target and an agent tool at the same time.
+6. **Agents use what people use.** A plugin's command is a palette entry, a key binding target and an agent tool at the same time.
 
 ## Words
 
@@ -70,7 +70,7 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
 | **Core** | The part of HackDesk that is not a plugin: processes, windows, security, the plugin loader, documents, commands, settings and the window layout. |
 | **Plugin** | A folder with a `plugin.json`, and optionally `main.ts` and `ui.tsx`. "Extension" stays CodeMirror's word for its own extensions. |
 | **Resource** | Anything with a URI and a MIME type: `hackmd://note/<id>`, `vault://<vault>/<path>`, `draft://<id>`. Most are Markdown notes, but a resource can be any file. |
-| **Provider** | A plugin that serves the resources of one URI scheme. It must read them, and may list, write, watch, rename and trash them. |
+| **Provider** | What keeps the notes of one URI scheme: HackMD, the Local Vault or a plugin. It lists, reads and writes them, and may create, move and delete them. |
 | **Document** | A text resource opened for editing: its text, version and unsaved state, kept by the core. |
 | **View** | A way to show and edit a document, such as the editor, slides or a board. A tab is a document shown in one view. |
 | **Command** | An id, a title, optional arguments (a JSON Schema) and a handler. |
@@ -98,6 +98,8 @@ These come from looking at VS Code, Obsidian, Raycast, Figma, Logseq, Zed, Silve
   plugins. This is where providers, file and network access, and work that goes on without a window live.
 - **`ui.tsx`** runs in every window. This is where views, slot components and fence renderers live.
 - The two sides share `hd.settings` and `hd.storage`, and call each other through commands. There is no other channel.
+- HackMD and the Local Vault are built-in plugins like the others, but the main process runs their providers itself. The
+  host is shared, so a plugin that runs out of memory takes it down, and saving a note must not stop with it.
 - A plugin can have either file or both. A plugin that only adds a theme or key bindings has neither: its `plugin.json`
   is enough.
 
@@ -114,10 +116,7 @@ send edits. This follows the model of `@codemirror/collab`:
 ```ts
 const doc = await hd.documents.open("vault://notes/plan.md");
 doc.text;     // string
-doc.version;  // number
-doc.dirty;    // unsaved changes?
-doc.edit([{ from: 0, to: 0, insert: "# Plan\n" }]);
-doc.onDidChange(({ changes, version, origin }) => { /* ... */ });
+await doc.edit([{ from: 0, to: 0, insert: "# Plan\n" }]);
 ```
 
 `edit` takes positions in `doc.text`, for every edit in the list. A view that was drawn before someone else's change still
@@ -130,9 +129,61 @@ stays while a tab shows the note, so going to the editor and back doesn't lose i
 Saving belongs to the core: it asks the resource's provider to write the text and owns the "unsaved changes" state,
 autosave and conflict handling. A view never writes a resource itself.
 
+`main.ts` can edit a note that no window shows. When the note has unsaved changes, the edit joins them. Otherwise the
+core saves it at once, so a plugin that edits many notes leaves nothing for the user to save.
+
+A plugin's provider answers with little, and HackDesk checks it and fills in the rest:
+
+```ts
+// plugin.json: "contributes": { "providers": [{ "scheme": "gist", "title": "GitHub Gist" }] }
+hd.resources.registerProvider("gist", {
+  list: async () => ({ notes: [{ id: "abc", title: "Todo" }] }),
+  read: async (id) => ({ title, text, revision }),
+  write: async (id, { title, text, revision }) => ({ revision: next }), // null when the note has changed since
+});
+```
+
+It knows its notes by id, and HackDesk makes their URIs: `gist://note/abc`. The scheme is in `plugin.json`, so the plugin
+needn't run until one of its notes is asked for. A provider that fails, ends or takes 30 seconds fails that one request,
+and unsaved text stays. When two plugins have one scheme, the first that was turned on keeps it.
+
+A provider never writes over a change it wasn't told of. Each write comes with the text it is based on and that copy's
+`revision`, which only the provider reads: HackMD uses the note's ETag, the Local Vault a hash of the file. For a plugin
+without revisions, HackDesk reads the note first and compares the text.
+
+The main process does the saving, for every window. A note is saved once at a time, so a slow save can't put an
+older text over a newer one. The text is read when the save's turn comes, right after `onWillSave` ran. A window can
+close before its save is done, and quitting waits for it, up to ten seconds.
+
+`onWillSave` gets the note and returns edits, so what comes too late can be left out whole. A plugin can't stop a save:
+it waits two seconds for all plugins together, and goes on without one that fails. After three saves in a row, HackDesk
+stops asking that plugin and says so on the Plugins page.
+
 The same model covers two windows showing one note, and leaves room for HackMD's real-time collaboration later. The main
 process keeps a note's text only while it has unsaved changes. From the first edit until the note is saved, discarded or
-closed in every window, each window sends its edits there and gets the others'. A window undoes only its own edits.
+its last tab closed, each window sends its edits there and gets the others'. A window undoes only its own edits.
+
+The main process also writes that text to disk, one file for each note, at most half a second after it was typed. So it
+is there after a crash, and after a window with it closed. Windows store only their tabs. Unsaved text that has no tab
+gets one when its workspace opens.
+
+### Workspaces
+
+A workspace is a list of notes and folders that a provider gives: My Workspace, a team, a Local Vault folder. The sidebar
+shows every one in the same tree, which the core owns with its search, drag and drop, renaming and keys. So a provider
+draws nothing, and what it can't do, such as moving a note, isn't offered. The window asks what a workspace can do, never
+which one it is. A provider lists what it has besides notes and folders, such as `history`, `versions` or `sharing`. The
+list is data, so the window needn't wait for the provider to run.
+
+The provider gives the notes and the folders separately, so the window shows whichever comes first. The folders come in
+the order to show them in, so the window needn't know how that order is kept.
+
+The window asks the provider for each change, such as "move this folder here", and never sends a whole list it made. So
+a change someone else made meanwhile stays. Until the provider is done, the window shows the list it has with the change
+in it. A change that fails just stops showing.
+
+When notes or folders change, the main process tells every window: it sends the note as it is now, or says which lists to
+read again. What makes a change needn't know who shows it.
 
 ### Views and tabs
 
@@ -172,8 +223,8 @@ see the change.
 ```text
 word-count/
   plugin.json
-  main.ts         optional: runs in the plugin host
-  ui.tsx          optional: runs in each window
+  main.ts         runs in the plugin host; a plugin has this, ui.tsx or both
+  ui.tsx          runs in each window
   README.md       what it does, for people and agents
 ```
 
@@ -192,7 +243,7 @@ word-count/
     },
     "keybindings": [{ "command": "acme.word-count.show", "key": "mod+shift+w" }]
   },
-  "permissions": []
+  "permissions": ["background", "notes.read"]
 }
 ```
 
@@ -201,9 +252,8 @@ word-count/
 import { definePlugin } from "@hackdesk/plugin/main";
 
 export default definePlugin((hd) => {
-  hd.commands.handle("acme.word-count.show", async () => {
-    const doc = hd.documents.active();
-    if (!doc) return;
+  hd.commands.handle("acme.word-count.show", async ({ uri }) => {
+    const doc = await hd.documents.open(uri);
     hd.ui.notify(`${countWords(doc.text, hd.settings.get("ignoreCode"))} words`);
   });
 });
@@ -233,9 +283,9 @@ This is the whole list. Anything not here is not public.
 | API | Where | What |
 | --- | --- | --- |
 | `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
-| `hd.documents` | both | `open(uri)`, `active()` and `onDidChange` for it, `onDidOpen`, `onWillSave` (may add edits), `onDidSave`; each document's `uri`, `title`, `text`, `version`, `dirty`, `edit()`, `onDidChange`. |
+| `hd.documents` | both | `open(uri)`: a note's `uri`, `title` and `text`. In `ui.tsx`, `active()` and `onDidChange` for it. In `main.ts`, `onWillSave` (may return edits) and `onDidSave`, and `edit()` on an opened note. |
 | `hd.notes` | both | `list()`, the notes of the workspace on screen; `backlinks(uri)`; `show(uri)` in a tab; `onDidChange` for the list. |
-| `hd.resources` | main | `registerProvider(scheme, provider)`: `read(uri)` returns bytes and is required; `list`, `write`, `watch`, `rename` and `trash` are optional, and the UI offers only what the provider has. The core decodes text for documents. |
+| `hd.resources` | main | `registerProvider(scheme, provider)` for a provider in `plugin.json`. `list`, `read` and `write` are required, as the editor has no read-only mode yet. `create`, `delete`, `moveNote` and those for folders are optional, and the UI offers only what the provider has. Text only: files such as PDFs come later. |
 | `hd.views` | ui | `register(viewId, Component)`; a view gets its document, which can also `reveal(position)` in the note's editor, its saved `state` and `setState`. |
 | `hd.slots` | ui | `render(slotEntryId, Component)` for slot entries in `plugin.json`. |
 | `hd.markdown` | ui | `fences.register(language, render)` for fences in `plugin.json`: a code fence shown as a widget in every view that renders Markdown. |
@@ -298,10 +348,11 @@ v1 slots:
 | `titleBar` | An item in the window's title bar. |
 | `settings` | A custom page in Settings, for settings the generated form can't show. |
 | `menu.note`, `menu.tab`, `menu.editor` | A command in the note, tab or editor context menu. These take a command and a `when` condition, not a component. |
+| `menu.tray` | A command in the menu of HackDesk's tray icon, or menu bar icon on macOS. One that `main.ts` handles needs no window. |
 
 A `details` section's component gets the note's `uri` and `setCount(n)`, which shows a number after the title, as in
-"Backlinks (3)". Every slot entry has a `title`; when a plugin fails to start or draw, HackDesk says so in the entry's
-place and the rest of the window keeps working.
+"Backlinks (3)". Every slot entry with a component has a `title`; when a plugin fails to start or draw, HackDesk says
+so in the entry's place and the rest of the window keeps working.
 
 ### Fences
 
@@ -333,6 +384,9 @@ stays listed, dimmed, with the reason. Until something needs more, `"note"` is t
 A command can also have a `description` and `keywords`, which the palette and Settings search, and an `icon` from a
 short list HackDesk keeps. `"category": "navigation"` lists it with those shortcuts in Settings. Built-in plugins' commands are in the same list as HackDesk's own: the menus, the leader menu,
 the palette and the shortcuts in Settings show both alike. HackDesk decides which of them its menus hold.
+
+`args` is the part of JSON Schema that a command line can give: text, numbers and booleans by name, nothing nested. A
+command with a `required` argument is for agents and other plugins only, as the palette, keys and menus can't give it.
 
 A plugin's command goes to the handler in `ui.tsx`, or else to the one in `main.ts`.
 
@@ -370,6 +424,8 @@ The core:
 - documents, commands and key bindings, settings, storage and secrets, including the HackMD tokens
 - the window shell: panes, tabs, slots and theme tokens
 - the updater and the agent bridge
+- the tray icon, with Show HackDesk and Quit. With every window closed it is the way back on Windows and Linux, so it must
+  not go away with a plugin. Plugins add commands to its menu.
 
 Everything else is a built-in plugin in `plugins/` in this repository, using only the public API and proposed API:
 
@@ -379,13 +435,13 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.markdown` | Fence renderers: math, Mermaid, CSV preview. |
 | `hackdesk.slides` | The slides view, with a button on `type: slide` notes. |
 | `hackdesk.outline` | The outline view: a note's headings, to jump to a section or move it. A button on every note. |
-| `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, the HackMD sidebar panel. |
-| `hackdesk.vault` | `vault://` provider, the file tree, attachments, trash. |
+| `hackdesk.hackmd` | `hackmd://` provider, sign-in, workspaces and teams, comments, versions, sharing and HackMD's trash. |
+| `hackdesk.vault` | `vault://` provider, its folders, attachments, trash. |
 | `hackdesk.search` | The note index and quick open. |
 | `hackdesk.backlinks` | The Backlinks section in Note Details. |
 | `hackdesk.palette` | The command palette and the leader menu. |
 | `hackdesk.ai`, `hackdesk.dictation` | AI actions and dictation. |
-| `hackdesk.tray`, `hackdesk.quick-capture` | The tray and Quick Hack. |
+| `hackdesk.quick-hack` | Quick Hack. |
 | `hackdesk.export` | The Export Note as Markdown command. |
 
 When a built-in plugin needs something the API doesn't have, we add proposed API rather than reach into the core.
@@ -475,8 +531,11 @@ Rules for this loop:
 - HackDesk ships the TypeScript compiler (about 27 MB), so an agent gets type errors on a machine without Node. Type
   errors stop `apply`, not the Reload button: a plugin's author may know better. The types, which are the API's
   reference, are in `~/.hackdesk/plugin-types`, for the author's editor as well.
-- With Agent access on, the agent bridge lists commands (`GET /v1/commands`) and runs them (`POST /v1/commands/<id>`)
-  with arguments checked against their schema. Every command, built-in or not, is then an agent tool.
+- With Agent access on, the agent bridge lists the commands of plugins, built-in or not (`GET /v1/commands`), and runs
+  them (`POST /v1/commands/<id>`) with arguments checked against their schema: `hackdesk commands` and `hackdesk run`.
+  Every command of a plugin is then an agent tool.
+- HackDesk's own commands are not. Some delete or save notes, which agents may not do, and most act on whatever the user
+  has in front of them.
 
 ## Trust
 
@@ -529,8 +588,13 @@ describe its current behaviour and fail when the behaviour is removed.
    1. Plugins with a `ui.tsx`: plugins that come and go while HackDesk runs, the user plugin folder, the Plugins page,
       safe mode, `hackdesk plugin …`, rollback; then `hd.settings`, `hd.storage` and the `statusLine` slot.
    2. The plugin host, which runs `main.ts`: documents move to the main process, every command becomes an agent tool, and
-      the tray becomes a plugin. We use the first phase for a while before settling the details of this one.
-5. **Workspaces as providers.** `hackdesk.hackmd` and `hackdesk.vault` as providers and sidebar panels.
+      plugins can add to the tray's menu. We use the first phase for a while before settling the details of this one.
+5. **Workspaces as providers.**
+   1. The core opens and saves notes through one provider interface, then lists and changes workspaces through it. The
+      window asks what a workspace can do.
+   2. A note is named by its provider, workspace and id, with a migration for the tabs and unsaved text on the user's machine.
+   3. `hd.resources`, tried with a third provider, GitHub gists, before the built-in ones move.
+   4. `hackdesk.vault`, then `hackdesk.hackmd`, move to `plugins/`.
 6. **v1.** Move proposed API that has settled into `v1`, write the plugin guide and examples, and start accepting
    outside plugins.
 

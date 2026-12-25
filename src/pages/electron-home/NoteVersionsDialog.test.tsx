@@ -19,7 +19,7 @@ vi.mock('@/components/ConfirmDialogHost', () => ({
 }));
 
 const note = {
-  id: 'note-1', title: 'Roadmap', content: 'Now', updatedAtMillis: Date.UTC(2026, 9, 15, 6), teamPath: null,
+  id: 'note-1', title: 'Roadmap', content: 'Now', updatedAtMillis: Date.UTC(2026, 9, 15, 6), workspace: null,
   lastChangeUser: { name: 'Michael', username: 'michael', photo: null, biography: null },
 } as unknown as DocumentSummary;
 

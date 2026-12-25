@@ -7,7 +7,6 @@ type RefetchableQuery = {
 };
 
 export type ElectronHomeRefreshQueries = {
-  folderOrderQuery: RefetchableQuery;
   foldersQuery: RefetchableQuery;
   notesQuery: RefetchableQuery;
   teamsQuery: RefetchableQuery;
@@ -29,17 +28,14 @@ export function useElectronHomeRefresh({
       return;
     }
 
-    void queries.userQuery.refetch();
-    void queries.teamsQuery.refetch();
-    void queries.notesQuery.refetch();
-
-    if (scopeType !== 'history') {
-      void queries.foldersQuery.refetch();
-      void queries.folderOrderQuery.refetch();
+    if (scopeType !== 'plugin') {
+      void queries.userQuery.refetch();
+      void queries.teamsQuery.refetch();
     }
+    void queries.notesQuery.refetch();
+    void queries.foldersQuery.refetch();
   }, [
     localVaultQuery,
-    queries.folderOrderQuery,
     queries.foldersQuery,
     queries.notesQuery,
     queries.teamsQuery,

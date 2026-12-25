@@ -43,6 +43,11 @@ export function createReplica({ id, version: initialVersion, origin, send, apply
       return sent && waiting ? sent.compose(waiting) : sent ?? waiting;
     },
 
+    /** Whether some of that hasn't been sent yet. */
+    get isWaiting() {
+      return waiting !== null;
+    },
+
     /** Call with each edit the view has just made to its own text. */
     edit(changes: ChangeSet) {
       if (changes.empty) return;

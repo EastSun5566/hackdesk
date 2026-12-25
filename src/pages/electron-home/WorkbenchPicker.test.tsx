@@ -6,7 +6,6 @@ import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import * as quickOpen from '@/lib/electron-quick-open';
 import * as noteFinder from '@/lib/electron-note-finder';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { plugins } from './plugins';
 import { WorkbenchPicker, type WorkbenchPickerProps } from './WorkbenchPicker';
 
@@ -37,7 +36,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
     userPath: null,
@@ -69,14 +69,16 @@ function renderPicker(overrides: Partial<WorkbenchPickerProps> = {}) {
         lastOpenedAtMillis: 500,
         noteId: 'exact',
         shortId: 'exact-short',
-        teamPath: null,
+        provider: 'hackmd',
+        workspace: null,
         title: 'Alpha',
       },
       {
         lastOpenedAtMillis: 400,
         noteId: 'contains-recent',
         shortId: 'contains-recent',
-        teamPath: null,
+        provider: 'hackmd',
+        workspace: null,
         title: 'Planning Alpha Ideas',
       },
     ],
@@ -136,9 +138,9 @@ describe('WorkbenchPicker', () => {
     expect(folderSearch).toHaveBeenCalledTimes(2);
   });
 
-  it('labels local recent and search results without exposing the internal team marker', () => {
-    const localNote = note({ id: 'local-1', title: 'Local plan', teamPath: LOCAL_VAULT_TEAM_PATH });
-    const recent = { lastOpenedAtMillis: 500, noteId: localNote.id, shortId: localNote.shortId, teamPath: LOCAL_VAULT_TEAM_PATH, vaultId: 'vault-1', title: localNote.title };
+  it('labels local recent and search results as Local Vault', () => {
+    const localNote = note({ id: 'local-1', title: 'Local plan', provider: 'vault', workspace: null });
+    const recent = { lastOpenedAtMillis: 500, noteId: localNote.id, shortId: localNote.shortId, provider: 'vault', workspace: null, vaultId: 'vault-1', title: localNote.title };
     const props = renderPicker({
       scope: { type: 'local', label: 'Local Vault' },
       recentNotes: [recent],
@@ -147,7 +149,7 @@ describe('WorkbenchPicker', () => {
     });
     const result = () => screen.getByRole('option', { name: /^Local plan/ });
     expect(result()).toHaveTextContent('Local Vault');
-    expect(result()).not.toHaveTextContent(LOCAL_VAULT_TEAM_PATH);
+    expect(result()).not.toHaveTextContent('My Workspace');
     fireEvent.click(result());
     expect(props.onSelectRecentNote).toHaveBeenCalledWith(recent);
 

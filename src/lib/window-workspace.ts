@@ -1,3 +1,5 @@
+import { isPluginScheme } from '@/core/resource-uri';
+
 /**
  * The workspace a new window boots into, carried in its entry URL
  * (`#/electron?workspace=...`) so the first render already shows it.
@@ -5,8 +7,10 @@
  * activates it on boot. Without either, a local scope means the active vault.
  */
 export type WindowWorkspaceScope = {
-  type: 'local' | 'personal' | 'history' | 'team';
+  type: 'local' | 'personal' | 'team' | 'plugin';
   label: string;
+  /** The scheme of a plugin's notes. */
+  provider?: string;
   teamPath?: string;
   vaultId?: string;
   workspaceId?: string;
@@ -14,16 +18,22 @@ export type WindowWorkspaceScope = {
 
 export const WINDOW_WORKSPACE_PARAM = 'workspace';
 
-const SCOPE_TYPES = new Set(['local', 'personal', 'history', 'team']);
+const SCOPE_TYPES = new Set(['local', 'personal', 'team', 'plugin']);
 
 function cleanScope(value: unknown): WindowWorkspaceScope | null {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return null;
   }
-  const { type, label, teamPath, vaultId, workspaceId } = value as Record<string, unknown>;
+  const { type, label, provider, teamPath, vaultId, workspaceId } = value as Record<string, unknown>;
   if (typeof type !== 'string' || !SCOPE_TYPES.has(type) || typeof label !== 'string' || !label.trim() || label.trim().length > 200) {
     return null;
   }
+  if (type === 'plugin') {
+    return typeof provider === 'string' && isPluginScheme(provider) && teamPath === undefined && vaultId === undefined && workspaceId === undefined
+      ? { type: 'plugin', label: label.trim(), provider }
+      : null;
+  }
+  if (provider !== undefined) return null;
   if (type === 'team') {
     if (typeof teamPath !== 'string' || !teamPath.trim() || teamPath.trim().length > 500) {
       return null;

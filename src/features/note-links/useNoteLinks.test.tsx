@@ -2,7 +2,6 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DocumentSummary, NoteSummary } from '@/lib/electron-api';
-import { LOCAL_VAULT_TEAM_PATH } from '@/pages/electron-home/local-vault-adapter';
 import { useNoteLinkOpener } from '@/pages/electron-home/useNoteLinkOpener';
 
 import { getNoteLinkCandidates, getWorkspaceTags } from './useNoteLinks';
@@ -12,13 +11,13 @@ vi.mock('@/components/ui/toast', () => ({ toast: { error: toastError } }));
 
 function note(overrides: Partial<NoteSummary>): NoteSummary {
   return {
-    id: 'note-1', shortId: 'note-1', title: 'Note', permalink: null, userPath: null, teamPath: null, ...overrides,
+    provider: 'hackmd', id: 'note-1', shortId: 'note-1', title: 'Note', permalink: null, userPath: null, workspace: null, ...overrides,
   } as NoteSummary;
 }
 
 function vaultNote(relativePath: string) {
   return {
-    ...note({ id: relativePath, shortId: relativePath, title: relativePath, teamPath: LOCAL_VAULT_TEAM_PATH }),
+    ...note({ id: relativePath, shortId: relativePath, title: relativePath, provider: 'vault', workspace: null }),
     localVaultId: 'vault-1',
     localRelativePath: relativePath,
   } as unknown as DocumentSummary;
@@ -73,7 +72,7 @@ describe('useNoteLinkOpener', () => {
     const { open, openNoteTarget, openExternal } = render(vaultNote('notes/a.md'));
     await act(() => open('./b.md'));
     expect(api.noteIndex.resolveLink).toHaveBeenCalledWith({ target: './b.md', kind: 'url', from: { source: 'local', vaultId: 'vault-1', noteId: 'notes/a.md' } });
-    expect(openNoteTarget).toHaveBeenCalledWith(expect.objectContaining({ vaultId: 'vault-1', noteId: 'notes/b.md', teamPath: LOCAL_VAULT_TEAM_PATH }));
+    expect(openNoteTarget).toHaveBeenCalledWith(expect.objectContaining({ vaultId: 'vault-1', noteId: 'notes/b.md', provider: 'vault', workspace: null }));
     expect(api.hackmd.resolveNote).not.toHaveBeenCalled();
     expect(openExternal).not.toHaveBeenCalled();
   });
@@ -84,7 +83,9 @@ describe('useNoteLinkOpener', () => {
     let opener = render(note({ id: 'h1' }) as DocumentSummary);
     await act(() => opener.open('https://hackmd.io/@me/beta'));
     expect(api.hackmd.resolveNote).toHaveBeenCalledOnce();
-    expect(opener.openNoteTarget).toHaveBeenCalledWith(expect.objectContaining(found));
+    expect(opener.openNoteTarget).toHaveBeenCalledWith({
+      provider: 'hackmd', workspace: null, noteId: 'long-2', title: 'Beta', shortId: 'beta', lastOpenedAtMillis: expect.any(Number),
+    });
 
     api = installApi({ resolveNote: async () => { throw new Error('404'); } });
     opener = render(note({ id: 'h1' }) as DocumentSummary);
@@ -101,7 +102,7 @@ describe('useNoteLinkOpener', () => {
     expect(api.noteIndex.resolveLink).not.toHaveBeenCalled();
 
     await act(() => open('./missing.md'));
-    expect(toastError).toHaveBeenCalledWith('No note at “./missing.md” in this vault.');
+    expect(toastError).toHaveBeenCalledWith('No note at “./missing.md”.');
   });
 
   it('opens a relative link in a HackMD note against the note on hackmd.io', async () => {

@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary } from '@/lib/electron-api';
 
 import { DeleteNoteDialog } from './DeleteNoteDialog';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 
 function createNote(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
   return {
@@ -22,7 +21,8 @@ function createNote(overrides: Partial<DocumentSummary> = {}): DocumentSummary {
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Project Plan',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,
@@ -77,7 +77,7 @@ describe('DeleteNoteDialog', () => {
   });
 
   it('says team notes cannot be undone', () => {
-    renderDeleteNoteDialog({ note: createNote({ teamPath: 'engineering' }) });
+    renderDeleteNoteDialog({ note: createNote({ workspace: 'engineering' }) });
 
     const dialog = screen.getByRole('alertdialog', { name: 'Delete Note' });
     expect(within(dialog).getByText(/Deletes the HackMD note.*cannot undo this in HackDesk/i)).toBeVisible();
@@ -89,12 +89,13 @@ describe('DeleteNoteDialog', () => {
         id: 'local-note:Projects/plan.md',
         publishLink: 'file:///Projects/plan.md',
         shortId: 'local-note-1',
-        teamPath: LOCAL_VAULT_TEAM_PATH,
+        provider: 'vault', workspace: null,
       }),
     });
 
     const dialog = screen.getByRole('alertdialog', { name: 'Move Note to Trash' });
     expect(within(dialog).getByText(/Markdown file to the system trash/i)).toBeVisible();
+    expect(within(dialog).getByText('Local Vault')).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Move to Trash' })).toBeVisible();
   });
 

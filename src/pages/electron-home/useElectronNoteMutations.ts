@@ -1,13 +1,14 @@
 import { useCallback } from 'react';
 import { useMutation, useMutationState, useQueryClient, type MutationState, type QueryClient } from '@tanstack/react-query';
 import { toast } from '@/components/ui/toast';
+import { isSameNote, toDraftKey, toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
+import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
+import { getLocalRevision, toNoteSummary } from '@/core/providers/vault-lists';
 
 import type {
   CreateFolderInput,
   CreateNoteInput,
   DocumentSummary,
-  FolderSummary,
-  FolderPathSummary,
   HackDeskElectronAPI,
   NoteSummary,
   RepositoryValue,
@@ -15,29 +16,28 @@ import type {
   UpdateNoteInput,
   UploadNoteImageInput,
 } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
-import { HACKMD_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
+import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 
-import { LOCAL_VAULT_TEAM_PATH, type LocalDocumentSummary } from './local-vault-adapter';
+import type { LocalDocumentSummary } from './local-vault-adapter';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { getLocalVaultDocumentQueryKey, cacheLocalVaultSnapshot as cacheSnapshot } from './useElectronLocalVault';
 import {
-  getFoldersQueryKey,
-  getFolderOrderQueryKey,
+  getNoteQueryKey,
   getWorkspaceQueryKey,
   getScopeStorageKey,
 } from './repository';
 import { noteVersionsKeys } from './useNoteVersions';
 import { noteCommentsKeys } from './useNoteComments';
-import type { NoteDocumentDraft, NoteIdentity } from './note-workspace';
+import type { NoteDocumentDraft } from './note-workspace';
 import { draftSyncKey, noteSyncKey, type SyncActivityEvent, type SyncKey } from './note-sync-activity';
 import type { SettingsFormInput, WorkspaceScope } from './types';
 import { createQuickNoteContent } from './ui';
-import { getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, isLocalVaultNote } from './workspace-operations';
-import { trashKeys } from './useTrash';
+import { getNewNoteTarget, getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations, getWorkspacePlace } from './workspace-operations';
+import { keepMove, type NoteMove } from './pending-moves';
+import { toSavedInWorkspace } from './useUnsavedNotes';
 
-const DEFAULT_DRAFT_NOTE_TITLE = 'Untitled';
 const NOTE_RESTORE_TOAST_MS = 10_000;
 
 // Mutation observers receive new options when the workspace changes. Carry the
@@ -79,8 +79,6 @@ function reportSyncEnd<TVariables>(
 
 function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: string, operation: {
   mutationFn: (variables: TVariables) => Promise<TData>;
-  /** An optimistic update; returns how to undo it if the operation fails. */
-  onMutate?: (variables: TVariables) => Promise<(() => void) | undefined>;
   onSuccess?: (data: TData, variables: TVariables) => void;
   onError?: (error: Error) => void;
   sync?: MutationSync<TVariables>;
@@ -92,17 +90,13 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
   const mutation = useMutation({
     mutationKey,
     mutationFn: (request: Request) => request.operation.mutationFn(request.variables),
-    onMutate: async (request: Request) => ({
-      sync: reportSyncStart(request.operation.sync, request.variables),
-      rollback: await request.operation.onMutate?.(request.variables),
-    }),
+    onMutate: (request: Request) => ({ sync: reportSyncStart(request.operation.sync, request.variables) }),
     onSuccess: (data, request, context) => {
       reportSyncEnd(request.operation.sync, context?.sync, null);
       request.operation.onSuccess?.(data, request.variables);
     },
     onError: (error: Error, request, context) => {
       reportSyncEnd(request.operation.sync, context?.sync, error);
-      context?.rollback?.();
       request.operation.onError?.(error);
     },
   });
@@ -142,31 +136,29 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
   };
 }
 
-export type SaveIntent = 'content' | 'metadata' | 'sharing';
-
-export type UpdateNoteMutationVariables = {
-  /** A full document for content writes; a sidebar summary suffices for metadata-only updates. */
+type UpdateNoteMutationVariables = {
   note: NoteSummary;
-  input: UpdateNoteInput;
-  intent: SaveIntent;
-  submittedDraft?: NoteDocumentDraft;
+  input: Omit<UpdateNoteInput, 'content'>;
   successMessage?: string;
 };
 
-export function deriveDraftNoteTitle(input: { title?: string; content?: string }) {
-  const explicitTitle = input.title?.trim() ?? '';
-  if (explicitTitle && explicitTitle !== DEFAULT_DRAFT_NOTE_TITLE) {
-    return explicitTitle;
-  }
+/** `newTitle` is for a save that also renames the note. */
+export type SaveOptions = { newTitle?: string; successMessage?: string };
 
-  const contentTitle = (input.content ?? '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .find(Boolean)
-    ?.replace(/^#{1,6}\s+/, '')
-    .trim();
+/** What a tab has of a saved note, or of the new note `draftId`. */
+type SaveNoteVariables = { draft: NoteDocumentDraft } & SaveOptions & (
+  { note: DocumentSummary; draftId?: undefined } | { draftId: string; note?: undefined }
+);
 
-  return contentTitle || explicitTitle || DEFAULT_DRAFT_NOTE_TITLE;
+/** Text without a base of its own started from the note shown. */
+function withSavedBase(draft: NoteDocumentDraft, note: DocumentSummary): NoteDocumentDraft {
+  const baseRevision = draft.baseRevision ?? getLocalRevision(note);
+  return { ...draft, baseTitle: draft.baseTitle ?? note.title, baseContent: draft.baseContent ?? note.content, ...(baseRevision ? { baseRevision } : {}) };
+}
+
+/** The note's revision is only for text that started from the note as it is now. */
+function getSaveTarget(note: DocumentSummary, { baseTitle = note.title, baseContent = note.content }: NoteDocumentDraft): SaveTarget {
+  return { note: toNoteIdentity(note), ...(note.etag && note.title === baseTitle && note.content === baseContent ? { revision: note.etag } : {}) };
 }
 
 function upsertNoteInRepositoryValue(
@@ -176,7 +168,7 @@ function upsertNoteInRepositoryValue(
   const data = current?.data ?? [];
   const nextData = [
     note,
-    ...data.filter((candidate) => candidate.id !== note.id || (candidate.teamPath ?? null) !== (note.teamPath ?? null)),
+    ...data.filter((candidate) => !isSameNote(candidate, note)),
   ];
 
   return {
@@ -195,25 +187,19 @@ function repositoryDocumentValue(
   };
 }
 
-function getParentPathFromRelativePath(relativePath: string) {
-  const slashIndex = relativePath.lastIndexOf('/');
-  return slashIndex === -1 ? null : relativePath.slice(0, slashIndex);
-}
-
-function localDocumentFromSummary(
-  current: LocalDocument | undefined,
-  document: LocalDocumentSummary,
-): LocalDocument {
-  return {
-    id: document.id,
-    title: document.title,
-    relativePath: document.localRelativePath,
-    parentPath: getParentPathFromRelativePath(document.localRelativePath),
-    createdAtMillis: document.createdAtMillis,
-    updatedAtMillis: document.updatedAtMillis,
-    revision: document.localRevision,
-    content: document.content ?? current?.content ?? '',
-  };
+/** Its folder is not in what a save gives, so a note that isn't listed yet waits for the list. */
+function cachePluginNote(queryClient: QueryClient, saved: DocumentSummary) {
+  const listKey = getWorkspaceQueryKey({ type: 'plugin', label: '', provider: saved.provider });
+  const list = queryClient.getQueryData<RepositoryValue<NoteSummary[]>>(listKey);
+  if (list?.data?.some((note) => isSameNote(note, saved))) {
+    queryClient.setQueryData<RepositoryValue<NoteSummary[]>>(listKey, {
+      ...list,
+      data: list.data.map((note) => (isSameNote(note, saved) ? { ...note, title: saved.title, updatedAtMillis: Date.now() } : note)),
+    });
+  } else {
+    void queryClient.invalidateQueries({ queryKey: listKey });
+  }
+  queryClient.setQueryData<RepositoryValue<DocumentSummary>>(getNoteQueryKey(saved), { source: 'remote', data: saved });
 }
 
 /**
@@ -221,21 +207,22 @@ function localDocumentFromSummary(
  * the open workspace, or null when the note was saved in one that isn't open here.
  */
 export function cacheSavedNote(queryClient: QueryClient, scope: WorkspaceScope | null, savedNote: NoteSummary, note: NoteIdentity) {
-  if (savedNote.teamPath === LOCAL_VAULT_TEAM_PATH || scope?.type === 'local') {
-    queryClient.setQueryData<LocalDocument | undefined>(
-      getLocalVaultDocumentQueryKey(savedNote.id, (savedNote as LocalDocumentSummary).localVaultId),
-      (current) => localDocumentFromSummary(current, savedNote as LocalDocumentSummary),
-    );
+  if (savedNote.provider === 'vault') {
+    queryClient.setQueryData(getLocalVaultDocumentQueryKey(savedNote.id, (savedNote as LocalDocumentSummary).localVaultId), savedNote);
     return;
   }
-  if (scope) {
+  if (savedNote.provider !== 'hackmd') {
+    cachePluginNote(queryClient, savedNote as DocumentSummary);
+    return;
+  }
+  if (scope?.type === 'personal' || scope?.type === 'team') {
     queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
       getWorkspaceQueryKey(scope),
       (current) => upsertNoteInRepositoryValue(current, savedNote),
     );
   }
   queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
-    ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+    getNoteQueryKey(note),
     (current) => repositoryDocumentValue(current, savedNote as DocumentSummary),
   );
   // HackMD may save a version with each write. Refresh only version views that are open.
@@ -258,38 +245,20 @@ function removeNoteFromRepositoryValue(
 
   return {
     ...current,
-    data: current.data.filter((candidate) => (
-      candidate.id !== note.id || (candidate.teamPath ?? null) !== (note.teamPath ?? null)
-    )),
+    data: current.data.filter((candidate) => !isSameNote(candidate, note)),
   };
-}
-
-function folderPathForMove(folders: FolderPathSummary[], targetFolderId: string | null) {
-  if (!targetFolderId) return [];
-
-  const foldersById = new Map(folders.map((folder) => [folder.id, folder]));
-  const target = foldersById.get(targetFolderId);
-  if (!target) return null;
-  const path: FolderPathSummary[] = [];
-  const visited = new Set<string>();
-  let current: FolderPathSummary | undefined = target;
-  while (current && !visited.has(current.id)) {
-    visited.add(current.id);
-    path.unshift(current);
-    current = current.parentId ? foldersById.get(current.parentId) : undefined;
-  }
-  return path;
 }
 
 export function useElectronNoteMutations({
   api,
   scope,
-  selectedNote,
   selectedParentFolderId,
   onSettingsSaved,
   onNoteCreated,
-  onDraftNoteCreated,
-  onNoteSaved,
+  saveText,
+  localVaultId,
+  onTextSaved,
+  onNoteUpdated,
   onFolderCreated,
   onFolderRenamed,
   onFolderDeleted,
@@ -299,14 +268,18 @@ export function useElectronNoteMutations({
 }: {
   api?: HackDeskElectronAPI;
   scope: WorkspaceScope;
-  selectedNote: NoteIdentity | null;
   selectedParentFolderId?: string;
   onSettingsSaved: () => void;
   onNoteCreated: (note: NoteSummary) => void;
-  onDraftNoteCreated: (draftId: string, note: NoteSummary, submittedDraft: NoteDocumentDraft) => void;
-  onNoteSaved: (note: NoteSummary, variables: UpdateNoteMutationVariables) => void;
-  onFolderCreated: (folder: FolderSummary) => void;
-  onFolderRenamed: (folder: FolderSummary) => void;
+  /** Asks the main process to save a note's text. The workspace hears of the save from there, as every window does. */
+  saveText?: (draftKey: string, draft: NoteDocumentDraft, target: SaveTarget, newTitle?: string) => Promise<SaveResult>;
+  /** The folder this window shows, null while it changes. */
+  localVaultId: string | null;
+  /** This window's save is done. */
+  onTextSaved: (note: NoteSummary) => void;
+  onNoteUpdated: (note: NoteSummary) => void;
+  onFolderCreated: (folder: { id: string }) => void;
+  onFolderRenamed: (folder: { id: string }) => void;
   onFolderDeleted: (folderId: string, parentFolderId: string | null) => void;
   onNoteDeleted: (note: DocumentSummary) => void;
   onNoteMoved: (note: NoteSummary, targetFolderId: string | null) => void;
@@ -326,42 +299,27 @@ export function useElectronNoteMutations({
     }
     return api;
   };
-  const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, cacheLocalVaultSnapshot);
-  const noteOperations = (note: Pick<NoteSummary, 'teamPath'>) => getNoteOperations(requireApi(), scope, note, cacheLocalVaultSnapshot);
-  const { listsFromSnapshot, hasFolders } = getWorkspaceCapabilities(scope);
-  /** HackMD folder lists are queries to refresh after a change; Local Vault ones arrive in its snapshot. */
-  const refreshesFolderQueries = hasFolders && !listsFromSnapshot;
+  const workspaceOperations = () => getWorkspaceOperations(requireApi(), scope, localVaultId, cacheLocalVaultSnapshot);
+  const noteOperations = (note: NoteIdentity) => getNoteOperations(requireApi(), note, cacheLocalVaultSnapshot);
+  const { listsFromSnapshot } = getWorkspaceCapabilities(scope);
 
   const clearHackmdQueryCache = useCallback(() => {
     queryClient.removeQueries({ queryKey: ['electron', 'hackmd'] });
   }, [queryClient]);
 
-  const invalidateCurrentNoteQueries = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-    if (selectedNote) {
-      void queryClient.invalidateQueries({
-        queryKey: ['electron', 'hackmd', 'note', selectedNote.teamPath ?? null, selectedNote.id],
-      });
-    }
-  }, [queryClient, scope, selectedNote]);
-
   const seedWorkspaceNote = useCallback((note: NoteSummary) => {
-    queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
-      getWorkspaceQueryKey(scope),
-      (current) => upsertNoteInRepositoryValue(current, note),
-    );
+    // The main process tells of a plugin's new note, and its list says which folder it is in.
+    if (note.provider === 'hackmd') {
+      queryClient.setQueryData<RepositoryValue<NoteSummary[]> | undefined>(
+        getWorkspaceQueryKey(scope),
+        (current) => upsertNoteInRepositoryValue(current, note),
+      );
+    }
     queryClient.setQueryData(
-      ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+      getNoteQueryKey(note),
       { source: 'remote', data: note },
     );
   }, [queryClient, scope]);
-
-  const invalidateCurrentFolderQueries = useCallback(() => {
-    if (hasFolders) {
-      void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-      void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-    }
-  }, [queryClient, scope, hasFolders]);
 
   const updateSettingsMutation = useMutation({
     scope: { id: 'settings' },
@@ -442,42 +400,34 @@ export function useElectronNoteMutations({
         seedWorkspaceNote(createdNote);
       }
       onNoteCreated(createdNote);
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to create note.'),
   });
 
-  const createDraftNoteMutation = useWorkspaceMutation(scope, 'create-draft', {
-    sync: { kind: 'save', key: (variables) => draftSyncKey(variables.draftId), report: onSyncActivity },
-    mutationFn: (variables: { draftId: string; input: Pick<UpdateNoteInput, 'title' | 'content'> }) => workspaceOperations().createNoteFromDraft({
-      title: deriveDraftNoteTitle(variables.input),
-      content: variables.input.content ?? '',
-      parentFolderId: selectedParentFolderId,
-    }),
-    onSuccess: (createdNote, variables) => {
-      if (!listsFromSnapshot) {
-        seedWorkspaceNote(createdNote);
-      }
-      // The draft's tab becomes the note's tab. Give it the saved document at once, as a save of an
-      // existing note does: a cold document query shows the loading view in its place, which
-      // removes the focused editor and drops focus to the page.
-      const savedNote = { ...createdNote, content: createdNote.content ?? variables.input.content ?? '' };
-      if (isLocalVaultNote(scope, createdNote)) {
-        queryClient.setQueryData<LocalDocument | undefined>(
-          getLocalVaultDocumentQueryKey(createdNote.id, (createdNote as LocalDocumentSummary).localVaultId),
-          (current) => localDocumentFromSummary(current, savedNote as LocalDocumentSummary),
-        );
-      } else {
-        queryClient.setQueryData<RepositoryValue<DocumentSummary> | undefined>(
-          ['electron', 'hackmd', 'note', createdNote.teamPath ?? null, createdNote.id],
-          (current) => repositoryDocumentValue(current, savedNote),
-        );
-      }
-      onDraftNoteCreated(variables.draftId, createdNote, {
-        title: variables.input.title ?? DEFAULT_DRAFT_NOTE_TITLE,
-        content: variables.input.content ?? '',
-      });
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
+  const saveNoteMutation = useWorkspaceMutation(scope, 'save-note', {
+    sync: { kind: 'save', key: (variables) => (variables.note ? noteSyncKey(variables.note) : draftSyncKey(variables.draftId)), report: onSyncActivity },
+    mutationFn: async ({ note, draftId, draft, newTitle }: SaveNoteVariables) => {
+      if (!saveText) throw new Error('Electron API is unavailable.');
+      const result = await saveText(
+        note ? toDraftKey(note) : `draft:${draftId}`,
+        note ? withSavedBase(draft, note) : draft,
+        note ? getSaveTarget(note, draft) : getNewNoteTarget(scope, selectedParentFolderId, localVaultId),
+        newTitle,
+      );
+      if (result.status === 'saved') return result.saved && toSavedInWorkspace(result.saved).note;
+      // Shows the newer version so it can be compared.
+      const { latest } = result;
+      queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
+        getNoteQueryKey(latest),
+        { source: 'remote', data: latest },
+      );
+      throw new Error(REMOTE_NOTE_CHANGED_MESSAGE);
+    },
+    onSuccess: (savedNote, { draftId, successMessage }) => {
+      if (savedNote) onTextSaved(savedNote);
+      if (draftId) void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
+      // Routine saves show in the tab and the editor header; only a named change gets a toast.
+      if (successMessage) toast.success(successMessage);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to save note.'),
   });
@@ -489,7 +439,6 @@ export function useElectronNoteMutations({
         seedWorkspaceNote(createdNote);
       }
       onNoteCreated(createdNote);
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to duplicate note.'),
   });
@@ -501,7 +450,6 @@ export function useElectronNoteMutations({
       if (!listsFromSnapshot) {
         seedWorkspaceNote(createdNote);
       }
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
       toast.success(`Saved “${createdNote.title || 'Untitled'}” to ${TEMPLATES_FOLDER_NAME}.`);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to save the template.'),
@@ -514,80 +462,32 @@ export function useElectronNoteMutations({
         seedWorkspaceNote(createdNote);
       }
       onNoteCreated(createdNote);
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope), refetchType: 'inactive' });
       toast.success('Markdown note imported.');
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to import markdown note.'),
   });
 
   const createFolderMutation = useWorkspaceMutation(scope, 'create-folder', {
-    mutationFn: (input: CreateFolderInput) => workspaceOperations().createFolder({
-      ...input,
-      parentFolderId: selectedParentFolderId,
-    }),
+    mutationFn: async (input: Omit<CreateFolderInput, 'parentFolderId'>) => {
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      return requireApi().providers.call(provider, 'createFolder', workspace, { ...input, parent: selectedParentFolderId || null });
+    },
     onSuccess: (createdFolder) => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
       onFolderCreated(createdFolder);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to create folder.'),
   });
 
-  // Reads the note from HackMD before saving, so a newer remote version is
-  // never overwritten. When the draft started from the cached note, its ETag
-  // lets HackMD answer 304 instead of sending the whole note again. Shows the
-  // newer version so it can be compared.
-  const readLatestRemoteNote = async (hackmd: HackDeskElectronAPI['hackmd'], note: DocumentSummary, baseContent: string) => {
-    const uncheckedMessage = 'Could not check HackMD for newer changes, so your draft was not saved.';
-    if (note.etag && note.content === baseContent) {
-      try {
-        return await hackmd.getNoteIfChanged(note.id, note.teamPath ?? null, note.etag);
-      } catch (error) {
-        throw new Error(`${uncheckedMessage}${error instanceof Error ? ` ${error.message}` : ''}`);
-      }
-    }
-
-    const latest = await hackmd.getNote(note.id, note.teamPath ?? null);
-    if (latest.source !== 'remote') {
-      const reason = latest.source === 'error' ? ` ${latest.error}` : '';
-      throw new Error(`${uncheckedMessage}${reason}`);
-    }
-    return latest.data;
-  };
-
-  const assertRemoteNoteUnchanged = async (hackmd: HackDeskElectronAPI['hackmd'], note: DocumentSummary, baseContent: string) => {
-    const latest = await readLatestRemoteNote(hackmd, note, baseContent);
-    if (latest && latest.content !== baseContent) {
-      queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
-        ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
-        { source: 'remote', data: latest },
-      );
-      throw new Error(HACKMD_NOTE_CHANGED_MESSAGE);
-    }
-  };
-
+  /** Changes a note's title, tags or sharing. Its text goes through `saveNoteMutation`. */
   const updateNoteMutation = useWorkspaceMutation(scope, 'update-note', {
     sync: { kind: 'save', key: (variables) => noteSyncKey(variables.note), report: onSyncActivity },
-    mutationFn: async (variables: UpdateNoteMutationVariables) => {
-      const { note, input } = variables;
-      const payload = {
-        ...input,
-        ...(input.title !== undefined ? { title: input.title.trim() || 'Untitled' } : {}),
-      };
-      const operations = noteOperations(note);
-      if (operations.checksRemoteChanges && payload.content !== undefined) {
-        // Only content writes assert against the note's text, so only they need a full document.
-        const document = note as DocumentSummary;
-        await assertRemoteNoteUnchanged(requireApi().hackmd, document, variables.submittedDraft?.baseContent ?? document.content);
-      }
-      return operations.saveNote(note, payload, variables.submittedDraft);
-    },
+    mutationFn: async ({ note, input }: UpdateNoteMutationVariables) => noteOperations(note).updateNote(note, {
+      ...input,
+      ...(input.title !== undefined ? { title: input.title.trim() || 'Untitled' } : {}),
+    }),
     onSuccess: (updatedNote, variables) => {
-      onNoteSaved(updatedNote, variables);
+      onNoteUpdated(updatedNote);
       cacheSavedNote(queryClient, scope, updatedNote, variables.note);
-      // Routine saves show in the tab and the editor header; only a named change gets a toast.
       if (variables.successMessage) toast.success(variables.successMessage);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to save note.'),
@@ -599,9 +499,9 @@ export function useElectronNoteMutations({
       noteOperations(note).uploadImage(note, input, signal)
     ),
     onSuccess: (_uploadedImage, { note }) => {
-      if (!isLocalVaultNote(scope, note)) {
+      if (note.provider === 'hackmd') {
         void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
+          queryKey: getNoteQueryKey(note),
         });
       }
     },
@@ -610,7 +510,7 @@ export function useElectronNoteMutations({
   const deleteNoteMutation = useWorkspaceMutation(scope, 'delete-note', {
     sync: { kind: 'delete', key: (note) => noteSyncKey(note), report: onSyncActivity },
     mutationFn: async (note: DocumentSummary) => {
-      await noteOperations(note).deleteNote(note);
+      await requireApi().providers.call(note.provider, 'deleteNote', toNoteIdentity(note));
       return note;
     },
     onSuccess: (note) => {
@@ -621,13 +521,6 @@ export function useElectronNoteMutations({
         );
       }
       onNoteDeleted(note);
-      if (!listsFromSnapshot) {
-        void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-        void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
-        });
-        if (noteOperations(note).restoresFromTrash) void queryClient.invalidateQueries({ queryKey: trashKeys.list });
-      }
       // HackMD keeps deleted personal notes in its trash. Team notes have no
       // restore endpoint, so only personal notes offer Undo.
       const canRestore = noteOperations(note).restoresFromTrash;
@@ -645,85 +538,34 @@ export function useElectronNoteMutations({
       return note;
     },
     onSuccess: (note) => {
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-      void queryClient.invalidateQueries({ queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id] });
-      void queryClient.invalidateQueries({ queryKey: trashKeys.list });
       toast.success(`Restored “${note.title || 'Untitled'}”.`);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to restore note.'),
   });
 
   const moveNoteMutation = useWorkspaceMutation(scope, 'move-note', {
-    mutationFn: async ({ note, targetFolderId }: { note: NoteSummary; targetFolderId: string | null }) => ({
-      note: await workspaceOperations().moveNote(note, targetFolderId),
-      targetFolderId,
-    }),
-    onMutate: async ({ note, targetFolderId }) => {
-      if (listsFromSnapshot) return undefined;
-
-      const workspaceKey = getWorkspaceQueryKey(scope);
-      const documentKey = ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id] as const;
-      const foldersValue = queryClient.getQueryData<RepositoryValue<FolderPathSummary[]>>(getFoldersQueryKey(scope));
-      const folderPaths = folderPathForMove(foldersValue?.data ?? [], targetFolderId);
-      if (!folderPaths) return undefined;
-
-      const previousWorkspace = queryClient.getQueryData<RepositoryValue<NoteSummary[]>>(workspaceKey);
-      const previousDocument = queryClient.getQueryData<RepositoryValue<DocumentSummary>>(documentKey);
-      const optimisticNote = { ...note, folderPaths };
-      const cancelQueries = Promise.all([
-        queryClient.cancelQueries({ queryKey: workspaceKey }),
-        queryClient.cancelQueries({ queryKey: documentKey }),
-      ]);
-      queryClient.setQueryData<RepositoryValue<NoteSummary[]>>(workspaceKey, (current) => (
-        upsertNoteInRepositoryValue(current, optimisticNote)
-      ));
-      if (previousDocument) {
-        queryClient.setQueryData<RepositoryValue<DocumentSummary>>(
-          documentKey,
-          repositoryDocumentValue(previousDocument, optimisticNote as DocumentSummary),
-        );
-      }
-      await cancelQueries;
-      return () => {
-        queryClient.setQueryData(workspaceKey, previousWorkspace);
-        queryClient.setQueryData(documentKey, previousDocument);
-      };
+    mutationFn: async ({ note, targetFolderId }: NoteMove) => {
+      const saved = await requireApi().providers.call(note.provider, 'moveNote', toNoteIdentity(note), targetFolderId);
+      // Moving a file saves no text, so the tab keeps the revision its text is based on.
+      return { note: saved.kind === 'vault' ? toNoteSummary(saved.document, saved.snapshot) : saved.document, targetFolderId };
     },
     onSuccess: ({ note, targetFolderId }) => {
-      if (listsFromSnapshot) {
-        queryClient.setQueryData<LocalDocument | undefined>(
-          getLocalVaultDocumentQueryKey(note.id, (note as LocalDocumentSummary).localVaultId),
-          (current) => current ? {
-            ...current,
-            relativePath: (note as LocalDocumentSummary).localRelativePath,
-            parentPath: getParentPathFromRelativePath((note as LocalDocumentSummary).localRelativePath),
-            revision: (note as LocalDocumentSummary).localRevision,
-          } : current,
-        );
-      } else {
-        void queryClient.invalidateQueries({ queryKey: getWorkspaceQueryKey(scope) });
-        void queryClient.invalidateQueries({
-          queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
-        });
-      }
+      if (!listsFromSnapshot) keepMove(queryClient, scope, { name: 'move-note', variables: { note, targetFolderId } });
       onNoteMoved(note, targetFolderId);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to move note.'),
   });
 
   const renameFolderMutation = useWorkspaceMutation(scope, 'rename-folder', {
-    mutationFn: ({ folderId, input }: { folderId: string; input: UpdateFolderInput }) => {
+    mutationFn: async ({ folderId, input }: { folderId: string; input: Omit<UpdateFolderInput, 'parentFolderId'> }) => {
       const name = (input.name ?? '').trim();
       if (!name) {
         throw new Error('Folder name is required.');
       }
-      return workspaceOperations().renameFolder(folderId, { ...input, name });
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      return requireApi().providers.call(provider, 'updateFolder', workspace, folderId, { ...input, name });
     },
     onSuccess: (updatedFolder) => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
       onFolderRenamed(updatedFolder);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to rename folder.'),
@@ -731,14 +573,11 @@ export function useElectronNoteMutations({
 
   const deleteFolderMutation = useWorkspaceMutation(scope, 'delete-folder', {
     mutationFn: async ({ folderId, parentFolderId }: { folderId: string; parentFolderId: string | null }) => {
-      await workspaceOperations().deleteFolder(folderId);
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      await requireApi().providers.call(provider, 'deleteFolder', workspace, folderId);
       return { folderId, parentFolderId };
     },
     onSuccess: ({ folderId, parentFolderId }) => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
       onFolderDeleted(folderId, parentFolderId);
       toast.success('Folder deleted.');
     },
@@ -746,60 +585,23 @@ export function useElectronNoteMutations({
   });
 
   const moveFolderMutation = useWorkspaceMutation(scope, 'move-folder', {
-    mutationFn: async (operation: FolderDropOperation) => {
-      if (operation.changed) {
-        await workspaceOperations().moveFolder(operation);
-      }
-      return operation;
+    mutationFn: async ({ folderId, ...move }: FolderDropOperation) => {
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      await requireApi().providers.call(provider, 'moveFolder', workspace, folderId, move);
     },
-    onMutate: async (operation) => {
-      if (!refreshesFolderQueries || !operation.changed) return undefined;
-
-      const foldersKey = getFoldersQueryKey(scope);
-      const orderKey = getFolderOrderQueryKey(scope);
-      const previousFolders = queryClient.getQueryData<RepositoryValue<FolderPathSummary[]>>(foldersKey);
-      const previousOrder = queryClient.getQueryData<RepositoryValue<Record<string, string[]>>>(orderKey);
-      const cancelQueries = Promise.all([
-        queryClient.cancelQueries({ queryKey: foldersKey }),
-        queryClient.cancelQueries({ queryKey: orderKey }),
-      ]);
-      queryClient.setQueryData<RepositoryValue<FolderPathSummary[]>>(foldersKey, (current) => {
-        if (!current || !Array.isArray(current.data)) return current;
-        return {
-          source: 'remote',
-          data: current.data.map((folder) => folder.id === operation.folderId
-            ? { ...folder, parentId: operation.parentFolderId }
-            : folder),
-        };
-      });
-      queryClient.setQueryData<RepositoryValue<Record<string, string[]>>>(orderKey, () => ({
-        source: 'remote',
-        data: operation.order,
-      }));
-      await cancelQueries;
-      return () => {
-        queryClient.setQueryData(foldersKey, previousFolders);
-        queryClient.setQueryData(orderKey, previousOrder);
-      };
-    },
-    onSuccess: () => {
-      if (refreshesFolderQueries) {
-        void queryClient.invalidateQueries({ queryKey: getFoldersQueryKey(scope) });
-        void queryClient.invalidateQueries({ queryKey: getFolderOrderQueryKey(scope) });
-      }
+    onSuccess: (_moved, variables) => {
+      if (!listsFromSnapshot) keepMove(queryClient, scope, { name: 'move-folder', variables });
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to move folder.'),
   });
 
   return {
-    invalidateCurrentNotes: invalidateCurrentNoteQueries,
-    invalidateCurrentFolders: invalidateCurrentFolderQueries,
     updateSettingsMutation,
     submitSettings,
     disconnectHackmdMutation,
     importHackmdCliTokenMutation,
     createNoteMutation,
-    createDraftNoteMutation,
+    saveNoteMutation,
     duplicateNoteMutation,
     saveAsTemplateMutation,
     importMarkdownNoteMutation,

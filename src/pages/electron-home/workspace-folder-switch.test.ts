@@ -124,7 +124,7 @@ describe('planFolderSwitch', () => {
   });
 
   it.each([
-    ['create-note'], ['create-folder'], ['move'], ['edit'], ['delete'], ['reveal'],
+    ['create-note'], ['create-folder'], ['move'], ['delete'], ['reveal'],
   ] as const)('runs %s in the folder after showing it', (action) => {
     expect(planFolderSwitch(asked({ ...PLANS, action }), onB()).commands).toEqual([
       { type: 'show_folder', folderIds: ['plans'] },

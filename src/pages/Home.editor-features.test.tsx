@@ -134,7 +134,9 @@ describe('Note links in the open note', () => {
     const noteIndex = { resolveLink: vi.fn(async () => null) } as unknown as NonNullable<HackDeskElectronAPI['noteIndex']>;
     const { view } = await openNote({
       noteIndex,
-      hackmd: { listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, other] })) },
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, other] })),
+      },
     });
     const suggestions = async (text: string) => {
       act(() => view().dispatch({ changes: { from: 0, to: view().state.doc.length, insert: text }, selection: { anchor: text.length } }));

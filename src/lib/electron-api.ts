@@ -1,36 +1,26 @@
+import type { SaveRequest, SaveResult } from '@/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
+import type { PluginProvider } from '@/core/providers/features';
+import type { NoteProvider, WorkspaceMethod } from '@/core/providers/note-provider';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
 import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
+import type { HackmdNotePathInput } from './hackmd-path';
 import type {
   ChooseLocalVaultResult,
   LocalDirectoryBrowseResult,
-  LocalDocument,
   LocalVaultActivateResult,
-  LocalVaultAttachmentMutationResult,
   LocalVaultChangeEvent,
   LocalVaultChoosePathInput,
   LocalVaultFolderMeasure,
   LocalVaultCreateDirectoryInput,
   LocalVaultCreateDirectoryResult,
-  LocalVaultCreateFolderInput,
   LocalVaultFolderTargetInput,
   LocalVaultForgetResult,
   LocalVaultVaultIdInput,
-  LocalVaultCreateNoteInput,
-  LocalVaultDocumentMutationResult,
-  LocalVaultFolderMutationResult,
-  LocalVaultImportAttachmentInput,
-  LocalVaultMoveFolderInput,
-  LocalVaultMoveNoteInput,
-  LocalVaultRenameFolderInput,
-  LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
-  LocalVaultTrashFolderInput,
-  LocalVaultTrashNoteInput,
-  LocalVaultWriteInput,
   LocalWorkspaceMutation,
   LocalWorkspaceMutationResult,
 } from './local-vault';
@@ -179,7 +169,10 @@ export type NoteSummary = {
   publishLink: string;
   shortId: string;
   permalink: string | null;
-  teamPath: string | null;
+  /** Who keeps the note, by the scheme of its URIs: `hackmd`, `vault` or a plugin's. */
+  provider: string;
+  /** What its provider needs besides the id to find it: a team's path on HackMD, null for My Workspace. */
+  workspace: string | null;
   userPath: string | null;
   publishType: NotePublishType;
   readPermission: NotePermissionRole;
@@ -293,6 +286,17 @@ export type TrashedNoteSummary = {
 export type RestoreTrashFailureReason = 'NOT_FOUND' | 'PERMISSION_DENIED' | 'INTERNAL_ERROR' | 'UNKNOWN';
 
 /** One outcome per requested note id. A batch restore can partly succeed. */
+/** A change made here to what a HackMD workspace holds. */
+export type HackmdChange = {
+  /** A team's path, or null for My Workspace. */
+  workspace: string | null;
+  /** The note as it is now, when it was made, renamed or moved. */
+  note?: DocumentSummary;
+  /** What has to be read again. */
+  lists?: ('notes' | 'folders' | 'trash')[];
+  noteIds?: string[];
+};
+
 export type RestoreTrashResult = Record<string, { status: 'success' } | { status: 'failure'; reason: RestoreTrashFailureReason }>;
 
 export type NoteVersionsQuery = {
@@ -337,10 +341,7 @@ export type UploadNoteImageResult = {
   link: string;
 };
 
-export type OpenHackmdEditorInput = Pick<
-  NoteSummary,
-  'publishType' | 'shortId' | 'userPath' | 'teamPath' | 'permalink' | 'publishLink'
->;
+export type OpenHackmdEditorInput = HackmdNotePathInput;
 
 export type ConfirmDialogOptions = {
   title?: string;
@@ -619,23 +620,7 @@ export type HackDeskElectronAPI = {
     validateToken: (token: string, options?: HackmdRequestOptions) => Promise<UserSummary>;
     getCurrentUser: (options?: HackmdRequestOptions) => Promise<RepositoryValue<UserSummary>>;
     listTeams: (options?: HackmdRequestOptions) => Promise<RepositoryValue<TeamSummary[]>>;
-    listNotes: (options?: HackmdRequestOptions) => Promise<RepositoryValue<NoteSummary[]>>;
-    listTeamNotes: (teamPath: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<NoteSummary[]>>;
     listHistory: (limit?: number, options?: HackmdRequestOptions) => Promise<RepositoryValue<NoteSummary[]>>;
-    listFolders: (options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary[]>>;
-    listTeamFolders: (teamPath: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary[]>>;
-    getFolder: (folderId: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary>>;
-    getTeamFolder: (teamPath: string, folderId: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderSummary>>;
-    getFolderOrder: (options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderOrder>>;
-    getTeamFolderOrder: (teamPath: string, options?: HackmdRequestOptions) => Promise<RepositoryValue<FolderOrder>>;
-    createFolder: (input: CreateFolderInput) => Promise<FolderSummary>;
-    createTeamFolder: (teamPath: string, input: CreateFolderInput) => Promise<FolderSummary>;
-    updateFolder: (folderId: string, input: UpdateFolderInput) => Promise<FolderSummary>;
-    updateTeamFolder: (teamPath: string, folderId: string, input: UpdateFolderInput) => Promise<FolderSummary>;
-    deleteFolder: (folderId: string) => Promise<void>;
-    deleteTeamFolder: (teamPath: string, folderId: string) => Promise<void>;
-    updateFolderOrder: (order: FolderOrder) => Promise<void>;
-    updateTeamFolderOrder: (teamPath: string, order: FolderOrder) => Promise<void>;
     getNote: (noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => Promise<RepositoryValue<DocumentSummary>>;
     /** Resolves null when the note still matches `etag`. */
     getNoteIfChanged: (noteId: string, teamPath: string | null, etag: string, options?: HackmdRequestOptions) => Promise<DocumentSummary | null>;
@@ -645,13 +630,11 @@ export type HackDeskElectronAPI = {
     createTeamNote: (teamPath: string, input: CreateNoteInput) => Promise<DocumentSummary>;
     updateNote: (noteId: string, input: UpdateNoteInput) => Promise<DocumentSummary>;
     updateTeamNote: (teamPath: string, noteId: string, input: UpdateNoteInput) => Promise<DocumentSummary>;
-    deleteNote: (noteId: string) => Promise<void>;
     restoreNote: (noteId: string) => Promise<void>;
     listTrash: (teamPath: string | null, options?: HackmdRequestOptions) => Promise<TrashedNoteSummary[]>;
-    restoreNotes: (noteIds: string[]) => Promise<RestoreTrashResult>;
+    restoreNotes: (noteIds: string[], teamPath: string | null) => Promise<RestoreTrashResult>;
     listNoteComments: (noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => Promise<NoteCommentPage>;
     setNoteCommentResolved: (noteId: string, commentId: string, resolved: boolean) => Promise<NoteCommentResolutionResult>;
-    deleteTeamNote: (teamPath: string, noteId: string) => Promise<void>;
     uploadNoteImage: (noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => Promise<UploadNoteImageResult>;
     listNoteVersions: (noteId: string, query: NoteVersionsQuery, options?: HackmdRequestOptions) => Promise<NoteVersionPage>;
     getNoteVersion: (noteId: string, versionId: string, options?: HackmdRequestOptions) => Promise<NoteVersionDetail>;
@@ -663,6 +646,11 @@ export type HackDeskElectronAPI = {
       target: NoteVersionRef,
       options?: HackmdRequestOptions,
     ) => Promise<{ unifiedDiff: string }>;
+    /**
+     * Tells of every change made here to what a HackMD workspace holds, in any window. Saved text comes with
+     * `unsavedNotes` instead. Optional for renderer hot reloads against an older preload.
+     */
+    onDidChange?: (callback: (change: HackmdChange) => void) => () => void;
   };
   /** Optional for renderer hot reloads against an older preload. */
   ai?: {
@@ -730,18 +718,7 @@ export type HackDeskElectronAPI = {
     getSnapshot: (input?: LocalVaultFolderTargetInput) => Promise<LocalVaultSnapshot | null>;
     /** Scans one known folder without making it the active vault. */
     getVaultSnapshot: (input: LocalVaultVaultIdInput) => Promise<LocalVaultSnapshot>;
-    readNote: (noteId: string) => Promise<LocalDocument>;
-    createNote: (input: LocalVaultCreateNoteInput) => Promise<LocalVaultDocumentMutationResult>;
-    writeNote: (input: LocalVaultWriteInput) => Promise<LocalVaultDocumentMutationResult>;
-    renameNote: (input: LocalVaultRenameNoteInput) => Promise<LocalVaultDocumentMutationResult>;
-    moveNote: (input: LocalVaultMoveNoteInput) => Promise<LocalVaultDocumentMutationResult>;
-    trashNote: (input: LocalVaultTrashNoteInput) => Promise<LocalVaultSnapshot>;
     revealNote: (input: LocalVaultRevealNoteInput) => Promise<void>;
-    importAttachment: (input: LocalVaultImportAttachmentInput) => Promise<LocalVaultAttachmentMutationResult>;
-    createFolder: (input: LocalVaultCreateFolderInput) => Promise<LocalVaultFolderMutationResult>;
-    renameFolder: (input: LocalVaultRenameFolderInput) => Promise<LocalVaultFolderMutationResult>;
-    moveFolder: (input: LocalVaultMoveFolderInput) => Promise<LocalVaultSnapshot>;
-    trashFolder: (input: LocalVaultTrashFolderInput) => Promise<LocalVaultSnapshot>;
     revealFolder: (input: LocalVaultRevealFolderInput) => Promise<void>;
     revealRoot: (input?: LocalVaultFolderTargetInput) => Promise<void>;
     onDidChange: (callback: (event: LocalVaultChangeEvent) => void) => () => void;
@@ -781,9 +758,24 @@ export type HackDeskElectronAPI = {
     setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
     onDidChangeData?: (callback: (change: PluginDataChange) => void) => () => void;
   };
+  /** The places that keep notes, by the scheme of their URIs. They run in the main process, which tells every window what changed. */
+  providers: {
+    listNotes: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listNotes']>;
+    listFolders: (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => ReturnType<NoteProvider['listFolders']>;
+    call: <Method extends WorkspaceMethod>(scheme: string, method: Method, ...args: Parameters<Required<NoteProvider>[Method]>) => ReturnType<Required<NoteProvider>[Method]>;
+    /** A window changed something at this scheme, which a plugin provides. */
+    onDidChange?: (callback: (scheme: string) => void) => () => void;
+    /** The providers of the plugins that are on. Optional for renderer hot reloads against an older preload. */
+    listPlugins?: () => Promise<PluginProvider[]>;
+    onDidChangePlugins?: (callback: (providers: PluginProvider[]) => void) => () => void;
+  };
   /** The notes with unsaved text, which the windows share. Optional for renderer hot reloads against an older preload. */
   unsavedNotes?: {
     send: (request: UnsavedNotesRequest) => Promise<void>;
+    /** Saves a note's unsaved text where the note is kept. Every window hears of it through `onMessage`. */
+    save: (request: SaveRequest) => Promise<SaveResult>;
+    /** Writes them all to disk now. Gives false when one could not be written. */
+    flush: () => Promise<boolean>;
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => () => void;
   };
   app: {
@@ -848,8 +840,10 @@ export type PresentedDeck = PresentationDeck & { fullScreen: boolean };
 
 /** A workspace a new window boots into. A local scope may name a vault or a named workspace to activate; without either it means the active vault. */
 export type NewWindowWorkspaceScope = {
-  type: 'local' | 'personal' | 'history' | 'team';
+  type: 'local' | 'personal' | 'team' | 'plugin';
   label: string;
+  /** The scheme of a plugin's notes. */
+  provider?: string;
   teamPath?: string;
   vaultId?: string;
   workspaceId?: string;

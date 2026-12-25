@@ -10,10 +10,14 @@ import { DEFAULT_WORKSPACE_SCOPE } from './useWorkbenchWorkspaceState';
  * workspace exists the drafts move into it and the chosen one is saved. A window that starts on
  * a workspace resolves it once: the local folder preference on a fresh boot, or the folder or
  * named set a new window was opened onto.
+ *
+ * A plugin's notes need no setup, and drafts stay behind while they are open.
  */
 export type StartupState = {
   /** Drafts are the workspace: nothing was set up, or drafts from before setup still wait to move. */
   drafts: boolean;
+  /** A plugin's notes are open. */
+  onPluginNotes: boolean;
   /** The draft the user asked to save while on drafts; saved once its workspace's tabs are live. */
   pendingSave: string | null;
   /** The editor was focused once on the drafts. */
@@ -28,6 +32,7 @@ export type StartupEvent =
   | { type: 'save_requested'; tabId: string }
   | { type: 'save_cancelled' }
   | { type: 'drafts_moved' }
+  | { type: 'scope_opened'; scope: WorkspaceScope }
   | { type: 'draft_saved' }
   | { type: 'workspace_resolved' };
 
@@ -63,8 +68,8 @@ export type StartupCommand =
   | { type: 'activate_workspace'; workspaceId: string }
   | { type: 'save_draft'; tabId: string };
 
-export function createStartupState(hasStoredDrafts: boolean): StartupState {
-  return { drafts: hasStoredDrafts, pendingSave: null, draftsFocused: false, workspaceResolved: false };
+export function createStartupState(hasStoredDrafts: boolean, initialScope: WorkspaceScope = DEFAULT_WORKSPACE_SCOPE): StartupState {
+  return { drafts: hasStoredDrafts, onPluginNotes: initialScope.type === 'plugin', pendingSave: null, draftsFocused: false, workspaceResolved: false };
 }
 
 export function startupReducer(state: StartupState, event: StartupEvent): StartupState {
@@ -80,6 +85,10 @@ export function startupReducer(state: StartupState, event: StartupEvent): Startu
       return state.pendingSave === null ? state : { ...state, pendingSave: null };
     case 'drafts_moved':
       return state.drafts ? { ...state, drafts: false } : state;
+    case 'scope_opened': {
+      const onPluginNotes = event.scope.type === 'plugin';
+      return state.onPluginNotes === onPluginNotes ? state : { ...state, onPluginNotes };
+    }
     case 'workspace_resolved':
       return state.workspaceResolved ? state : { ...state, workspaceResolved: true };
   }
@@ -91,7 +100,7 @@ function isSetupMissing(world: StartupWorld) {
 
 /** Whether the window works on drafts now; false until the settings load. */
 export function isOnDrafts(state: StartupState, settings: { hasToken: boolean; hasLocalVault: boolean } | undefined) {
-  return settings !== undefined && (state.drafts || (!settings.hasToken && !settings.hasLocalVault));
+  return settings !== undefined && !state.onPluginNotes && (state.drafts || (!settings.hasToken && !settings.hasLocalVault));
 }
 
 /** Where the drafts go once a workspace exists: the open local folder, else HackMD. */
@@ -135,7 +144,7 @@ export function planStartup(state: StartupState, world: StartupWorld): { events:
   if (!world.settings) return { events: [], commands: [] };
   const events: StartupEvent[] = [];
   const commands: StartupCommand[] = [];
-  if (isSetupMissing(world)) events.push({ type: 'setup_missing' });
+  if (isSetupMissing(world) && !state.onPluginNotes) events.push({ type: 'setup_missing' });
 
   if (isOnDrafts(state, world.settings)) {
     if (world.hasActiveTab && !state.draftsFocused) {

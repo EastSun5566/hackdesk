@@ -1,5 +1,6 @@
 import { Loader2, Trash2 } from 'lucide-react';
 
+import { getProviderName, noteHas } from '@/core/providers/features';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -12,7 +13,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import type { DocumentSummary } from '@/lib/electron-api';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import { noteWorkspaceLabel } from './workspace-root-labels';
 
 export function DeleteNoteDialog({
   note,
@@ -25,17 +26,19 @@ export function DeleteNoteDialog({
   onCancel: () => void;
   onDelete: (note: DocumentSummary) => void;
 }) {
-  const isLocalNote = note?.teamPath === LOCAL_VAULT_TEAM_PATH;
+  const isFile = noteHas(note, 'files');
 
   return (
     <AlertDialog open={!!note} onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{isLocalNote ? 'Move Note to Trash' : 'Delete Note'}</AlertDialogTitle>
+          <AlertDialogTitle>{isFile ? 'Move Note to Trash' : 'Delete Note'}</AlertDialogTitle>
           <AlertDialogDescription>
-            {isLocalNote
+            {isFile
               ? 'Moves the Markdown file to the system trash.'
-              : note?.teamPath
+              : note && note.provider !== 'hackmd'
+                ? `Deletes the note from ${getProviderName(note.provider)}. You cannot undo this in HackDesk.`
+              : note?.workspace
                 ? 'Deletes the HackMD note. You cannot undo this in HackDesk. Local files stay unchanged.'
                 : 'Moves the note to HackMD trash. You can undo this right after deleting. Local files stay unchanged.'}
           </AlertDialogDescription>
@@ -44,7 +47,7 @@ export function DeleteNoteDialog({
           <div className="space-y-5">
             <div className="rounded border border-border-default bg-background-muted px-2.5 py-2 text-sm">
               <p className="truncate font-medium">{note.title || 'Untitled'}</p>
-              <p className="mt-1 text-xs text-text-subtle">{note.teamPath ? `@${note.teamPath}` : 'My Workspace'}</p>
+              <p className="mt-1 text-xs text-text-subtle">{noteWorkspaceLabel(note)}</p>
             </div>
             <AlertDialogFooter>
               <AlertDialogCancel disabled={isDeleting}>
@@ -58,7 +61,7 @@ export function DeleteNoteDialog({
                 {isDeleting
                   ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                   : <Trash2 aria-hidden="true" className="h-4 w-4" />}
-                {isLocalNote ? 'Move to Trash' : 'Delete'}
+                {isFile ? 'Move to Trash' : 'Delete'}
               </AlertDialogAction>
             </AlertDialogFooter>
           </div>

@@ -15,7 +15,7 @@ export type WorkspaceBackupNoticeOptions = {
     backupFailed: boolean;
     backupFailedInCurrentWorkspace: boolean;
     backupFailedInOtherWorkspace: boolean;
-    retryBackup: () => boolean;
+    retryBackup: () => Promise<boolean>;
   };
 };
 
@@ -32,8 +32,8 @@ export function useWorkspaceBackupNotice({ api, workspace }: WorkspaceBackupNoti
     if (draft) exportDraftText(draft.title, draft.content);
   }, [draft, exportDraftText]);
 
-  const retry = useCallback(() => {
-    if (retryBackup()) {
+  const retry = useCallback(async () => {
+    if (await retryBackup()) {
       toast.success('Workspace backed up.');
     } else {
       toast.error('Backup still failed. Free storage space, or copy or export your drafts.');
@@ -47,6 +47,6 @@ export function useWorkspaceBackupNotice({ api, workspace }: WorkspaceBackupNoti
     otherWorkspaceAffected: backupFailedInOtherWorkspace,
     onCopyDraft: copyDraft,
     onExportDraft: exportDraft,
-    onRetry: retry,
+    onRetry: () => { void retry(); },
   };
 }

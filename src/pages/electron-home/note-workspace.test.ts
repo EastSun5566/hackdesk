@@ -68,7 +68,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     publishLink: `https://hackmd.io/${input.id}`,
     shortId: input.shortId ?? input.id,
     permalink: null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     userPath: null,
     publishType: 'edit',
     readPermission: 'owner',
@@ -87,7 +88,7 @@ function draftIdOf(state: NoteWorkspaceState, tabId: string) {
 
 describe('note workspace tabs', () => {
   it.each([['Original', 'Renamed'], ['My title', 'My title']])('syncs all matching panes after a local rename, and a draft titled %s becomes %s', (title, renamedTitle) => {
-    const original = { ...note({ id: 'local-note', title: 'Original', shortId: 'Original.md', teamPath: '__hackdesk_local_vault__' }), localRevision: { contentHash: 'base', mtimeMs: 1 } };
+    const original = { ...note({ id: 'local-note', title: 'Original', shortId: 'Original.md', provider: 'vault', workspace: null }), localRevision: 'base' };
     const state = splitActiveTabRight(openNoteTab(createEmptyNoteWorkspaceState('local:A'), original));
     const [left, right] = Object.keys(state.tabs);
     const draft = { title: 'Original', content: 'My draft', baseTitle: 'Original', baseContent: 'Body', baseRevision: original.localRevision };
@@ -110,8 +111,8 @@ describe('note workspace tabs', () => {
   });
 
   it('does not guess a missing draft baseline or rebase remote drafts during summary updates', () => {
-    for (const teamPath of [null, '__hackdesk_local_vault__']) {
-      const original = note({ id: 'note', title: 'Original', shortId: 'Original.md', teamPath });
+    for (const provider of ['hackmd', 'vault']) {
+      const original = note({ id: 'note', title: 'Original', shortId: 'Original.md', provider });
       const opened = openNoteTab(createEmptyNoteWorkspaceState('scope'), original);
       const tabId = Object.keys(opened.tabs)[0];
       const draft = { title: 'Unknown title', content: 'Body' };
@@ -172,7 +173,7 @@ describe('note workspace tabs', () => {
   });
 
   it('treats personal and team notes as different identities', () => {
-    const state = [note({ id: 'same', title: 'Personal' }), note({ id: 'same', title: 'Team', teamPath: 'team-a' })]
+    const state = [note({ id: 'same', title: 'Personal' }), note({ id: 'same', title: 'Team', workspace: 'team-a' })]
       .reduce((current, item) => openNoteTab(current, item), createEmptyNoteWorkspaceState('team:team-a'));
 
     expect(Object.values(state.tabs).map((tab) => tab.title)).toEqual(['Personal', 'Team']);
@@ -211,7 +212,8 @@ describe('note workspace tabs', () => {
     expect(materialized.tabs[draftTabId]).toMatchObject({
       noteId: 'note-1',
       title: 'Saved title',
-      teamPath: null,
+      provider: 'hackmd',
+      workspace: null,
     });
     expect(draftOf(materialized, draftTabId)).toBeUndefined();
     expect(getActiveTab(materialized)?.tabId).toBe(draftTabId);
@@ -269,6 +271,8 @@ describe('note workspace tabs', () => {
     const next = materializeDraftNoteTab(later, draftIdOf(later, tabId), created, submitted);
     expect(draftOf(next, tabId)).toMatchObject({ title: 'Derived title', content: '# Derived title\nMore input', baseTitle: 'Derived title', baseContent: '# Derived title' });
     expect(draftOf(materializeDraftNoteTab(initial, draftIdOf(initial, tabId), created, submitted), tabId)).toBeUndefined();
+    // The editor joins lines with \n, whatever the note had.
+    expect(draftOf(materializeDraftNoteTab(later, draftIdOf(later, tabId), created, { ...submitted, content: '# Derived title\r\nMore input' }), tabId)).toBeUndefined();
     expect(next.panes).toEqual(initial.panes);
   });
 
@@ -330,13 +334,13 @@ describe('note workspace tabs', () => {
     const reconciled = reconcileSavedNote(typingContinued, {
       identity: saved,
       submittedDraft: { title: 'Alpha', content: 'Submitted text' },
-      note: { ...saved, content: 'Submitted text', localRevision: { contentHash: 'saved-hash', mtimeMs: 10 } } as NoteSummary,
+      note: { ...saved, content: 'Submitted text', localRevision: 'saved-hash' } as NoteSummary,
     });
 
     expect(draftOf(reconciled, tabId)).toMatchObject({
       content: 'Newer text',
       baseContent: 'Submitted text',
-      baseRevision: { contentHash: 'saved-hash', mtimeMs: 10 },
+      baseRevision: 'saved-hash',
     });
   });
 
@@ -532,7 +536,7 @@ describe('note workspace tabs', () => {
   it('closes every tab for a deleted note identity', () => {
     const state = splitActiveTabRight(openNoteTab(createEmptyNoteWorkspaceState('personal'), note({ id: 'note-1', title: 'Alpha' })));
     const closedOnce = closeNoteTab(state, state.panes[0].tabIds[0]);
-    const closed = closeTabsByNoteIdentity(closedOnce, { id: 'note-1', teamPath: null });
+    const closed = closeTabsByNoteIdentity(closedOnce, { provider: 'hackmd', workspace: null, id: 'note-1' });
 
     expect(Object.values(closed.tabs)).toHaveLength(0);
     expect(closed.panes).toHaveLength(1);
@@ -557,7 +561,7 @@ describe('note workspace tabs', () => {
   it.each(['personal', 'team:team-a', 'local:vault-A'])('restores edited titles, empty content and baseline in %s', (scopeKey) => {
     const state = openNoteTab(createEmptyNoteWorkspaceState(scopeKey), note({ id: 'note-1', title: 'Original' }));
     const tabId = getActiveTab(state)!.tabId;
-    const draft = { title: 'Renamed', content: '', baseTitle: 'Original', baseContent: 'Original body', baseRevision: { contentHash: 'hash', mtimeMs: 1 } };
+    const draft = { title: 'Renamed', content: '', baseTitle: 'Original', baseContent: 'Original body', baseRevision: 'hash' };
     const restored = hydrateNoteWorkspaceLayout(scopeKey, JSON.parse(JSON.stringify(toPersistedNoteWorkspaceLayout(updateNoteTabDraft(state, tabId, draft)))));
     expect(draftOf(restored, tabId)).toEqual(draft);
     expect(restored.tabs).toEqual(state.tabs);
@@ -569,9 +573,26 @@ describe('note workspace tabs', () => {
     const tabId = getActiveTab(state)!.tabId;
     const draft = { title: 'Original', content: 'Changed', baseTitle: 'Original', baseContent: 'Base' };
     const edited = updateNoteTabDraft(state, tabId, draft);
-    const saved = reconcileSavedNote(edited, { identity: { id: 'note-1', teamPath: null }, submittedDraft: draft, note: note({ id: 'note-1', title: 'Original', content: 'Changed' }) });
+    const saved = reconcileSavedNote(edited, { identity: { provider: 'hackmd', workspace: null, id: 'note-1' }, submittedDraft: draft, note: note({ id: 'note-1', title: 'Original', content: 'Changed' }) });
     expect(toPersistedNoteWorkspaceLayout(saved).drafts).toEqual({});
     expect(toPersistedNoteWorkspaceLayout(updateNoteTabDraft(state, tabId, { ...draft, content: 'Base' })).drafts).toEqual({});
+  });
+
+  it('knows which version of a file its text started from, however it was stored', () => {
+    const state = openNoteTab(createEmptyNoteWorkspaceState('local:vault-A'), note({ id: 'note-1', title: 'Original' }));
+    const tabId = getActiveTab(state)!.tabId;
+    const layout = toPersistedNoteWorkspaceLayout(state);
+    const restoreWith = (revision: unknown) => {
+      const { tabs, drafts } = hydrateNoteWorkspaceLayout('local:vault-A', {
+        ...layout,
+        tabs: { [tabId]: { ...layout.tabs[tabId], localRevision: revision } },
+        drafts: { [tabId]: { title: 'Edit', content: 'Mine', baseRevision: revision } },
+      });
+      return [tabs[tabId], ...Object.values(drafts)];
+    };
+    for (const stored of ['hash', { contentHash: 'hash', mtimeMs: 1.5 }]) {
+      expect(restoreWith(stored)).toMatchObject([{ noteId: 'note-1', localRevision: 'hash' }, { content: 'Mine', baseRevision: 'hash' }]);
+    }
   });
 
   it('restores draft text but drops malformed baseline metadata and orphan drafts', () => {
@@ -579,7 +600,7 @@ describe('note workspace tabs', () => {
     const tabId = getActiveTab(state)!.tabId;
     const layout = toPersistedNoteWorkspaceLayout(state);
     const restored = hydrateNoteWorkspaceLayout('personal', { ...layout, drafts: {
-      [tabId]: { title: 'Edit', content: 'Keep this', baseContent: 5, baseRevision: { contentHash: 'hash', mtimeMs: 'bad' } },
+      [tabId]: { title: 'Edit', content: 'Keep this', baseContent: 5, baseRevision: { mtimeMs: 1 } },
       orphan: { title: 'Orphan', content: 'Orphan' },
     } });
     expect(Object.values(restored.drafts)).toEqual([{ title: 'Edit', content: 'Keep this' }]);

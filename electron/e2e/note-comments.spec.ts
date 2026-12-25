@@ -29,7 +29,7 @@ async function launchWithComments() {
     };
     const content = ['# Roadmap', '', 'The ship date moves to Q4.', '', 'Teh launch checklist is ready.'].join('\n');
     const note = {
-      id: 'roadmap', shortId: 'roadmap', title: 'Roadmap', content, teamPath: null,
+      id: 'roadmap', shortId: 'roadmap', title: 'Roadmap', content, provider: 'hackmd', workspace: null,
       tags: [], description: '', permalink: null, publishLink: 'https://hackmd.io/roadmap', folderPaths: [],
       readPermission: 'owner', writePermission: 'owner', createdAtMillis: null, updatedAtMillis: 1,
       lastChangeUser: null, publishedAtMillis: null, publishType: 'edit', tagsUpdatedAtMillis: null,
@@ -60,7 +60,7 @@ async function launchWithComments() {
       id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
     } }));
     replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-    replace(channels.hackmdListNotes, () => ({ source: 'remote', data: [{ ...note }] }));
+    replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? [{ ...note }] : [] }));
     replace(channels.hackmdGetNote, () => ({ source: 'remote', data: { ...note } }));
     replace(channels.hackmdListNoteVersions, () => ({ versions: [], page: 1, totalPages: 1, total: 0 }));
     replace(channels.hackmdListNoteComments, () => ({ comments: comments.map((comment) => ({ ...comment })), page: 1, hasNext: false }));
@@ -71,10 +71,7 @@ async function launchWithComments() {
       target.threadStatusReason = resolved ? 'resolved' : null;
       return { status: 'updated' };
     });
-    for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
-      replace(channel, () => ({ source: 'remote', data: [] }));
-    }
-    replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
+    replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
   }, { channels: ELECTRON_CHANNELS, settings: defaultSettings });
   await page.reload();
   return { app, page };

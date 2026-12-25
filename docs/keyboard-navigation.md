@@ -85,7 +85,7 @@ Notes, folders, tabs, and workspaces navigate directly. Other buttons receive fo
 
 Settings shows hints for its own controls. Other dialogs, menus, Quick Hack, and shortcut recording hide them. Editors with no safe letters show existing shortcuts only.
 
-While the modifier is held, a workspace card lists **Cmd+1–9** / **Ctrl+1–9**: My Workspace, then up to eight pinned teams. Local Vault and History do not use these numbers.
+While the modifier is held, a workspace card lists **Cmd+1–9** / **Ctrl+1–9**: My Workspace, then up to eight pinned teams. Local folders do not use these numbers.
 
 ## Customize bindings
 

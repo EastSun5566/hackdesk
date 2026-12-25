@@ -27,8 +27,9 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id'>): NoteSummar
     publishLink: `https://hackmd.io/${input.id}`,
     shortId: input.shortId ?? input.id,
     permalink: null,
-    teamPath: input.teamPath ?? null,
-    userPath: input.teamPath ? null : 'michael',
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
+    userPath: input.workspace ? null : 'michael',
     publishType: 'edit',
     readPermission: 'guest',
     writePermission: 'owner',
@@ -58,18 +59,39 @@ describe('electron recent notes', () => {
     expect(normalized.some((entry) => entry.noteId === '')).toBe(false);
   });
 
-  it('stores notes in MRU order and matches personal/team scopes separately', () => {
-    const first = upsertRecentNote([], note({ id: 'note-1', title: 'Personal', teamPath: null }), 1000);
-    const second = upsertRecentNote(first, note({ id: 'note-1', title: 'Team', teamPath: 'team' }), 2000);
-    const third = upsertRecentNote(second, note({ id: 'note-2', title: '', shortId: '', teamPath: null }), 3000);
+  it('reads the notes an earlier version stored, each with its folder or account', () => {
+    const more = { title: 'Note', shortId: 'n', lastOpenedAtMillis: 1 };
+    expect(normalizeRecentNotes([
+      { noteId: 'n', teamPath: '__hackdesk_local_vault__', vaultId: 'a', accountId: 'one', ...more },
+      { noteId: 'n', teamPath: '__hackdesk_local_vault__', vaultId: 'b', ...more },
+      { noteId: 'n', teamPath: null, vaultId: 'a', accountId: 'one', ...more },
+      { noteId: 'n', provider: 'hackmd', workspace: null, accountId: 'one', ...more },
+    ])).toEqual([
+      { noteId: 'n', provider: 'vault', workspace: null, vaultId: 'a', ...more },
+      { noteId: 'n', provider: 'vault', workspace: null, vaultId: 'b', ...more },
+      { noteId: 'n', provider: 'hackmd', workspace: null, accountId: 'one', ...more },
+    ]);
+  });
 
-    expect(third.map((entry) => [entry.noteId, entry.teamPath, entry.title, entry.shortId])).toEqual([
+  it('removes a note of the open folder only', () => {
+    const [a, b] = ['a', 'b'].map((localVaultId) => ({ ...note({ id: 'n', title: 'Note', provider: 'vault', workspace: null }), localVaultId }));
+    const notes = upsertRecentNote(upsertRecentNote([], a, 1), b, 2);
+    expect(removeRecentNote(notes, a, 'a').map(({ vaultId }) => vaultId)).toEqual(['b']);
+    expect(removeRecentNote(notes, { ...a, provider: 'hackmd' }, 'a')).toEqual(notes);
+  });
+
+  it('stores notes in MRU order and matches personal/team scopes separately', () => {
+    const first = upsertRecentNote([], note({ id: 'note-1', title: 'Personal', workspace: null }), 1000);
+    const second = upsertRecentNote(first, note({ id: 'note-1', title: 'Team', workspace: 'team' }), 2000);
+    const third = upsertRecentNote(second, note({ id: 'note-2', title: '', shortId: '', workspace: null }), 3000);
+
+    expect(third.map((entry) => [entry.noteId, entry.workspace, entry.title, entry.shortId])).toEqual([
       ['note-2', null, 'Untitled', 'note-2'],
       ['note-1', 'team', 'Team', 'note-1'],
       ['note-1', null, 'Personal', 'note-1'],
     ]);
-    expect(recentNoteMatches(note({ id: 'note-1', teamPath: 'team' }), third[1])).toBe(true);
-    expect(recentNoteMatches(note({ id: 'note-1', teamPath: null }), third[1])).toBe(false);
+    expect(recentNoteMatches(note({ provider: 'hackmd', workspace: 'team', id: 'note-1' }), third[1])).toBe(true);
+    expect(recentNoteMatches(note({ provider: 'hackmd', workspace: null, id: 'note-1' }), third[1])).toBe(false);
   });
 
   it('reads, writes, and removes recent notes from storage', () => {
@@ -90,6 +112,6 @@ describe('electron recent notes', () => {
 
     expect(storage.has(ELECTRON_RECENT_NOTES_STORAGE_KEY)).toBe(true);
     expect(readRecentNotes(storageLike)).toEqual(notes);
-    expect(removeRecentNote(notes, 'note-1', null)).toEqual([]);
+    expect(removeRecentNote(notes, { provider: 'hackmd', workspace: null, id: 'note-1' })).toEqual([]);
   });
 });

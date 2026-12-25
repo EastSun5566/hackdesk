@@ -17,7 +17,8 @@ export function createPluginThreads({ code, send, pingEveryMs = PING_EVERY_MS }:
   const threads = new Map<number, Thread>();
 
   function start(key: number, workerData: Extract<ToPluginHost, { start: unknown }>['start']) {
-    const worker = new Worker(code, { eval: true, name: workerData.id, workerData });
+    const { path } = workerData;
+    const worker = new Worker(code, { eval: true, name: workerData.id, workerData, env: path === null ? process.env : { ...process.env, PATH: path } });
     const thread: Thread = { worker, missedPings: 0, reason: `${workerData.id} ended itself.` };
     threads.set(key, thread);
     worker.on('message', (message: FromPluginThread) => {

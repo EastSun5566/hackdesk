@@ -29,7 +29,7 @@ function installApi(overrides: Partial<NonNullable<typeof window.hackdeskAPI>['h
     restoreNotes: vi.fn(async (noteIds: string[]): Promise<RestoreTrashResult> => (
       Object.fromEntries(noteIds.map((noteId) => [noteId, { status: 'success' as const }]))
     )),
-    getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { id: noteId, title: 'Roadmap', teamPath: null } })),
+    getNote: vi.fn(async (noteId: string) => ({ source: 'remote' as const, data: { id: noteId, title: 'Roadmap', workspace: null } })),
     ...overrides,
   };
   window.hackdeskAPI = { hackmd } as unknown as NonNullable<typeof window.hackdeskAPI>;
@@ -131,7 +131,7 @@ describe('TrashNavigatorList', () => {
     fireEvent.click(within((await findRows())[0]).getByRole('button', { name: 'Restore Roadmap' }));
 
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
-    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1']);
+    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1'], null);
     expect(toast.success).toHaveBeenCalledWith('Restored “Roadmap”.', expect.objectContaining({ action: expect.objectContaining({ label: 'Open' }) }));
 
     const [, options] = vi.mocked(toast.success).mock.calls[0];
@@ -153,7 +153,7 @@ describe('TrashNavigatorList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
 
     await waitFor(() => expect(screen.queryByRole('listitem')).toBeNull());
-    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2']);
+    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2'], null);
     expect(toast.success).toHaveBeenCalledWith('Restored 2 notes.');
   });
 
@@ -172,7 +172,7 @@ describe('TrashNavigatorList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore' }));
 
     await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(1));
-    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2']);
+    expect(hackmd.restoreNotes).toHaveBeenCalledWith(['note-1', 'note-2'], null);
     const remaining = screen.getByRole('listitem');
     expect(remaining).toHaveTextContent('Already removed or restored.');
     expect(toast.info).toHaveBeenCalledWith('Restored 1 of 2 notes.');

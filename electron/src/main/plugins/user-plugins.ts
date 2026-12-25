@@ -189,10 +189,12 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     const plugins = await Promise.all(Object.entries(state).map(async ([id, { on, build }]): Promise<RunningPlugin[]> => {
       const built = on ? await readBuild(id, build) : null;
       if (!built) return [];
+      const { manifest } = built;
       return [{
         id,
         build,
-        manifest: built.manifest,
+        // A build from before there were providers has none.
+        manifest: { ...manifest, contributes: { ...manifest.contributes, providers: manifest.contributes.providers ?? [] } },
         codeUrl: built.hasUi === false ? null : getPluginFileUrl(id, build, 'ui.js'),
         styleUrl: built.hasStyles ? getPluginFileUrl(id, build, 'ui.css') : null,
         packages: built.packages,
@@ -352,13 +354,17 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     /** Where the plugins are, whether or not there are any. */
     folder: pluginsFolder,
     open: () => enqueue(open),
-    /** Starts what runs without a window, as HackDesk starts. Nothing after a crash, as for a window. */
+    /** Starts what runs without a window, as HackDesk starts, and gives what is on. Nothing after a crash, as for a window. */
     startBackground: () => enqueue(async () => {
       if (start === 'before' && existsSync(startingPath)) safeMode ??= 'crashed';
-      background?.run((await getRunning()).plugins);
+      const running = await getRunning();
+      background?.run(running.plugins);
+      return running;
     }),
     /** Tells the windows that the list has something new to say. */
     refresh: () => enqueue(async () => onDidChange(await getRunning())),
+    /** Those that are on and may run now. */
+    listRunning: () => enqueue(async () => (await getRunning()).plugins),
     list: () => enqueue(list),
     turnOn: (id: string, accepted?: PluginPermission[]) => change(id, async (state) => {
       const saved = state[id];

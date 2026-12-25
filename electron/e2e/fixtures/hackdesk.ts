@@ -36,7 +36,13 @@ export type LaunchOptions = {
   /** Runs the real main process against the in-memory HackMD in fake-hackmd.cjs. */
   fakeHackmd?: boolean;
   /** Notes the fake HackMD starts with, instead of its single default note. */
-  hackmdNotes?: Array<{ id: string; title: string; content: string }>;
+  hackmdNotes?: Array<{ id: string; title: string; content: string; folderId?: string; teamPath?: string }>;
+  /** Folders of My Workspace. Needs `hackmdNotes`. */
+  hackmdFolders?: Array<{ id: string; name: string; parentId: string | null }>;
+  /** Teams the user is in. Needs `hackmdNotes`. */
+  hackmdTeams?: Array<{ id: string; path: string; name: string; visibility: string }>;
+  /** More environment variables. */
+  env?: Record<string, string>;
   /** More command-line arguments, such as the flag a login item starts HackDesk with. */
   args?: string[];
 };
@@ -45,8 +51,14 @@ export type LaunchOptions = {
 export type FakeHackmdFaults = {
   /** PATCH requests for these note ids fail with a server error. */
   failPatch?: string[];
-  /** PATCH requests for these note ids wait this long before they are handled. */
+  /** PATCH requests for these note or folder ids wait this long before they are handled. */
   delayPatchMs?: Record<string, number>;
+  /** Changing the order of folders fails with a server error. */
+  failFolderOrder?: boolean;
+  /** Requests with these methods are handled at once, and answered this much later. */
+  delayAnswerMs?: Record<string, number>;
+  /** POST and PATCH requests in these workspaces, a team's path or `personal`, wait while they are named here. */
+  holdWrites?: string[];
 };
 
 export type HackDesk = {
@@ -101,8 +113,8 @@ async function quit(app: ElectronApplication, page: Page) {
   await exited;
 }
 
-function environment(home: string) {
-  const env = definedEnvironment(process.env);
+function environment(home: string, more: LaunchOptions['env']) {
+  const env = { ...definedEnvironment(process.env), ...more };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   // Local Vault uses the OS trash. On Linux that follows XDG_DATA_HOME, so trashed test files
@@ -117,19 +129,19 @@ export const test = base.extend<{ hackdesk: Launch }>({
   hackdesk: async ({}, provide) => {
     const processes: ReturnType<ElectronApplication['process']>[] = [];
 
-    const launch = async (home: string, fakeHackmd: boolean, args: string[]) => {
+    const launch = async (home: string, { fakeHackmd = false, env, args = [] }: LaunchOptions) => {
       const entry = fakeHackmd ? fakeHackmdEntry : repoRoot;
       const app = await electron.launch({
         args: [entry, `--hackdesk-home=${home}`, `--user-data-dir=${join(home, 'user-data')}`, ...args],
         cwd: repoRoot,
-        env: environment(home),
+        env: environment(home, env),
       });
       processes.push(app.process());
       return app;
     };
 
-    const start = async (home: string, vault: string, fakeHackmd: boolean, args: string[] = []): Promise<HackDesk> => {
-      const app = await launch(home, fakeHackmd, args);
+    const start = async (home: string, vault: string, options: LaunchOptions): Promise<HackDesk> => {
+      const app = await launch(home, options);
       const page = await app.firstWindow();
       await page.emulateMedia({ reducedMotion: 'reduce' });
       const settingsPath = join(home, '.hackdesk', 'settings.json');
@@ -151,16 +163,16 @@ export const test = base.extend<{ hackdesk: Launch }>({
         setHackmdFaults: (faults) => writeFile(join(home, 'fake-hackmd-faults.json'), JSON.stringify(faults)),
         restart: async (restartArgs) => {
           await quit(app, page);
-          return start(home, vault, fakeHackmd, restartArgs);
+          return start(home, vault, { ...options, args: restartArgs });
         },
         crash: async () => {
           await killApp(app);
-          return start(home, vault, fakeHackmd);
+          return start(home, vault, { ...options, args: undefined });
         },
       };
     };
 
-    const prepare = async ({ settings, vault: files, hackmdNotes }: LaunchOptions) => {
+    const prepare = async ({ settings, vault: files, hackmdNotes, hackmdFolders = [], hackmdTeams = [] }: LaunchOptions) => {
       const home = await mkdtemp(join(tmpdir(), 'hackdesk-e2e-'));
       const vault = join(home, 'vault');
       await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -189,6 +201,8 @@ export const test = base.extend<{ hackdesk: Launch }>({
           nextId: 1,
           notes: hackmdNotes.map(note => ({ ...note, tags: [], revision: 1 })),
           trash: [],
+          folders: hackmdFolders,
+          teams: hackmdTeams,
         }));
       }
       return { home, vault };
@@ -196,11 +210,11 @@ export const test = base.extend<{ hackdesk: Launch }>({
 
     const hackdesk = async (options: LaunchOptions = {}) => {
       const { home, vault } = await prepare(options);
-      return start(home, vault, options.fakeHackmd ?? false, options.args);
+      return start(home, vault, options);
     };
     hackdesk.inBackground = async (options: LaunchOptions = {}): Promise<BackgroundHackDesk> => {
       const { home } = await prepare(options);
-      const app = await launch(home, options.fakeHackmd ?? false, options.args ?? []);
+      const app = await launch(home, options);
       const settingsPath = join(home, '.hackdesk', 'settings.json');
       return {
         app,
@@ -215,6 +229,13 @@ export const test = base.extend<{ hackdesk: Launch }>({
 });
 
 export { expect };
+
+/** Changes a note on the fake HackMD, as someone else would. */
+export function changeOnHackmd({ app }: Pick<HackDesk, 'app'>, id: string, content: string) {
+  return app.evaluate(async (_electron, { url, body }) => {
+    await fetch(url, { method: 'PATCH', headers: { Authorization: 'Bearer fake-hackmd-token' }, body });
+  }, { url: `https://api.hackmd.io/v1/notes/${id}`, body: JSON.stringify({ content }) });
+}
 
 /** Opens Settings on its Plugins page. */
 export async function openPluginsPage({ page }: Pick<HackDesk, 'page'>) {

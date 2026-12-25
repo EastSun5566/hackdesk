@@ -1,7 +1,9 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 import type { ElectronSafeSettings, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { getActiveLocalVaultPath } from '@/lib/settings';
+
+import type { LocalDocumentSummary } from './local-vault-adapter';
 
 export function getLocalVaultSnapshotQueryKey(path: string | null = null) {
   return ['electron', 'local-vault', 'snapshot', path] as const;
@@ -51,7 +53,7 @@ export async function invalidateMovedLocalVaultDocuments(
   await Promise.all(queries.map(async (query) => {
     const id = query.queryKey[4];
     const note = typeof id === 'string' ? notes.get(id) : undefined;
-    const oldPath = (query.state.data as LocalDocument | undefined)?.relativePath ?? previousPaths.get(String(id));
+    const oldPath = (query.state.data as LocalDocumentSummary | undefined)?.localRelativePath || previousPaths.get(String(id));
     // A note that left the snapshot is re-read so a deletion is reported instead of showing stale content.
     const removed = !note && previousPaths.has(String(id));
     if (!removed && (!note || !oldPath || note.relativePath === oldPath)) return;
@@ -107,14 +109,13 @@ export type VaultAccess = { generation: number; transitions?: number; vaultId: s
  * Calls addressed by note id. The main process finds the folder that holds the note, so in a
  * workspace they stay valid while another of its folders is opened; only a transition stops them.
  */
-const NOTE_ADDRESSED_METHODS = new Set(['readNote', 'writeNote', 'renameNote', 'moveNote', 'trashNote', 'revealNote', 'importAttachment']);
+const NOTE_ADDRESSED_METHODS = new Set(['revealNote']);
 
 /**
  * Calls addressed to the folder this window shows. Each names it by manifest id, because the
- * app-wide active folder follows whichever window last opened one: without it, a note or folder
- * created here would land in another window's folder.
+ * app-wide active folder follows whichever window last opened one.
  */
-const FOLDER_ADDRESSED_METHODS = new Set(['getSnapshot', 'createNote', 'createFolder', 'renameFolder', 'moveFolder', 'trashFolder', 'revealFolder', 'revealRoot']);
+const FOLDER_ADDRESSED_METHODS = new Set(['getSnapshot', 'revealFolder', 'revealRoot']);
 
 export function guardLocalVaultApi(
   api: HackDeskElectronAPI,

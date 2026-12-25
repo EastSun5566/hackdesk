@@ -1,4 +1,7 @@
+import type { OpenedText } from '../../../src/core/documents/open-notes';
+import type { PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import type { PluginManifest } from '../../../src/core/plugin-manifest';
+import type { ResourceProviderMethod } from '../../../src/core/providers/plugin-provider';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginLogEntry } from '../../../src/lib/user-plugins';
 
 /**
@@ -13,10 +16,18 @@ export type PluginThreadData = {
   url: string;
   manifest: PluginManifest;
   data: PluginData;
+  /** The `PATH` it gets, if not HackDesk's own. */
+  path: string | null;
 };
+
+/** `will-save` is before a note is saved, and `did-save` after it. */
+export type NoteEvent = 'will-save' | 'did-save';
 
 export type ToPluginThread =
   | { type: 'command'; request: number; commandId: string; args: unknown }
+  | { type: 'provider'; request: number; scheme: string; method: ResourceProviderMethod; args: unknown[] }
+  /** The answer to `will-save` has what to change in the note. */
+  | { type: 'note-event'; request: number; event: NoteEvent; note: PluginDocument }
   | { type: 'answer'; request: number; value?: unknown; error?: string }
   | { type: 'data'; change: PluginDataChange }
   | { type: 'stop' }
@@ -28,9 +39,16 @@ export type FromPluginThread =
   | { type: 'failed'; error: string; log: string }
   /** `handled` is false when the plugin has no handler for the command. */
   | { type: 'done'; request: number; handled: boolean; value?: unknown; error?: string }
+  /** The plugin registered a provider, and what it can do. */
+  | { type: 'provides'; scheme: string; methods: ResourceProviderMethod[] }
+  /** The events the plugin wants now. */
+  | { type: 'listen'; events: NoteEvent[] }
   | { type: 'log'; level: PluginLogEntry['level']; text: string }
   | { type: 'notify'; message: string; description?: string }
   | { type: 'run-command'; request: number; commandId: string; args: unknown }
+  /** The answer to both is an `OpenedText`. */
+  | { type: 'open-note'; request: number; uri: string }
+  | { type: 'edit-note'; request: number; uri: string; opened: OpenedText; edits: TextEdit[] }
   | { type: 'set-data'; request: number; update: PluginDataUpdate }
   | { type: 'pong' }
   | { type: 'stopped' };

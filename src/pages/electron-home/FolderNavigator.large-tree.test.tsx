@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { getFeatures } from '@/core/providers/features';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { FolderPathSummary, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
@@ -32,7 +33,7 @@ function buildLargeTree() {
       notes.push({
         content: null, createdAtMillis: null, description: '', folderPaths: path, id, lastChangeUser: null,
         permalink: null, publishLink: `https://hackmd.io/${id}`, publishedAtMillis: null, publishType: 'edit',
-        readPermission: 'owner', shortId: id, tags: [], tagsUpdatedAtMillis: null, teamPath: null, title: id,
+        readPermission: 'owner', shortId: id, tags: [], tagsUpdatedAtMillis: null, provider: 'hackmd', workspace: null, title: id,
         titleUpdatedAtMillis: null, updatedAtMillis: null, userPath: null, writePermission: 'owner',
       });
     }
@@ -104,7 +105,7 @@ function renderLargeNavigator({ expanded = false, selectedNoteId = null }: { exp
         scope={{ label: 'Personal', type: 'personal' }}
         selection={{ selectedFolderId: UNFILED_FOLDER_ID, selectedNoteId }}
         status={{
-          activeError: null, canCreate: true, hasLocalVault: true, hasToken: true, isCreating: false, isFetching: false,
+          activeError: null, canCreate: true, features: getFeatures('hackmd'), hasLocalVault: true, hasToken: true, isCreating: false, isFetching: false,
           isLoading: false, isMovingFolder: false, isMovingNote: false, showingCachedFallback: false,
         }}
         tree={tree}

@@ -23,7 +23,6 @@ import { DocumentActionsProvider } from './DocumentActionsContext';
 
 /** The view's props plus the actions its pane provides. */
 type DocumentDetailTestProps = DocumentDetailProps & { actions: DocumentDetailActions };
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { formatDate } from './ui';
 
 const markdownEditorFocus = vi.hoisted(() => vi.fn());
@@ -139,7 +138,8 @@ function documentSummary(overrides: Partial<DocumentSummary> = {}): DocumentSumm
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Hello',
     titleUpdatedAtMillis: null,
     updatedAtMillis: 1_700_000_000_000,
@@ -169,7 +169,7 @@ function renderDocumentDetail(overrides: DocumentDetailPropsOverrides = {}) {
       onOpenExternal: vi.fn(),
       onRevealInFinder: vi.fn(),
       onReloadFromDisk: vi.fn(),
-      onReloadFromHackmd: vi.fn(),
+      onReloadRemote: vi.fn(),
       onOpenAsNewDraft: vi.fn(),
       onSave: vi.fn(),
       onSaveAsCopy: vi.fn(),
@@ -444,7 +444,7 @@ describe('DocumentDetail', () => {
     renderDocumentDetail({
       actions: { onRevealFolder },
       documentState: {
-        document: documentSummary({ teamPath: LOCAL_VAULT_TEAM_PATH, description: 'Projects/Sub/One.md' }),
+        document: documentSummary({ provider: 'vault', workspace: null, description: 'Projects/Sub/One.md' }),
         title: 'One',
       },
     });
@@ -455,7 +455,7 @@ describe('DocumentDetail', () => {
   });
 
   it('names a team workspace in the breadcrumb, falling back to its path', () => {
-    const teamDocument = documentSummary({ teamPath: 'acme', title: 'Plan' });
+    const teamDocument = documentSummary({ workspace: 'acme', title: 'Plan' });
     const { actions, ...props } = renderDocumentDetail({ documentState: { document: teamDocument, title: 'Plan' } }).props;
     expect(screen.getByRole('navigation', { name: 'Note location' })).toHaveTextContent('@acme/Plan');
 
@@ -473,10 +473,10 @@ describe('DocumentDetail', () => {
   });
 
   it('shows the final breadcrumb while the note loads, so nothing shifts when it arrives', () => {
-    const summary = documentSummary({ teamPath: 'team', folderPaths: [{ id: 'folder-1', name: 'Specs' }] as DocumentSummary['folderPaths'] });
+    const summary = documentSummary({ workspace: 'team', folderPaths: [{ id: 'folder-1', name: 'Specs' }] as DocumentSummary['folderPaths'] });
     renderDocumentDetail({
       status: { loading: true },
-      documentState: { selectedNote: { id: summary.id, title: 'Plan' } },
+      documentState: { selectedNote: { provider: 'hackmd', workspace: null, id: summary.id, title: 'Plan' } },
       folderTree: buildHackmdFolderTree([summary]),
     });
     expect(screen.getByRole('navigation', { name: 'Note location' })).toHaveTextContent('@team/Specs/Plan');
@@ -504,8 +504,8 @@ describe('DocumentDetail', () => {
   });
 
   it('names the note to its editor, so its editors in other panes share its text', () => {
-    renderDocumentDetail({ documentState: { documentKey: 'note:personal:one' } });
-    expect(screen.getByLabelText('Markdown editor')).toHaveAttribute('data-document-key', 'note:personal:one');
+    renderDocumentDetail({ documentState: { documentKey: 'note:["hackmd",null,"one"]' } });
+    expect(screen.getByLabelText('Markdown editor')).toHaveAttribute('data-document-key', 'note:["hackmd",null,"one"]');
   });
 
   it('resets only the editor when its identity changes without replaying consumed commands', () => {
@@ -653,7 +653,7 @@ describe('DocumentDetail', () => {
     const onSave = vi.fn();
     try {
       const document = documentSummary({
-        teamPath: LOCAL_VAULT_TEAM_PATH,
+        provider: 'vault', workspace: null,
       });
       renderDocumentDetail({
         actions: { onSave },
@@ -727,7 +727,7 @@ describe('DocumentDetail', () => {
     const onSaveAsCopy = vi.fn();
     const document = documentSummary({
       content: 'Disk content',
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      provider: 'vault', workspace: null,
       title: 'Disk title',
     });
     renderDocumentDetail({
@@ -765,7 +765,7 @@ describe('DocumentDetail', () => {
       actions: { onReloadFromDisk, onSaveAsCopy, onReadComparison: async () => ({ title: 'Disk title', content: 'External edit' }) },
       documentState: {
         title: 'Draft title', content: 'Recovered edit',
-        document: documentSummary({ title: 'Disk title', content: 'External edit', teamPath: LOCAL_VAULT_TEAM_PATH }),
+        document: documentSummary({ title: 'Disk title', content: 'External edit', provider: 'vault', workspace: null }),
         recovery: { kind: 'disk_changed', message: 'File changed on disk.' },
       },
     });
@@ -778,12 +778,12 @@ describe('DocumentDetail', () => {
   });
 
   it('offers HackMD change recovery without saving over the remote note', async () => {
-    const onReloadFromHackmd = vi.fn();
+    const onReloadRemote = vi.fn();
     const onOpenAsNewDraft = vi.fn();
     const onSave = vi.fn();
     const document = documentSummary({ title: 'Remote title', content: 'Changed on HackMD' });
     renderDocumentDetail({
-      actions: { onReloadFromHackmd, onOpenAsNewDraft, onSave, onReadComparison: async () => ({ title: 'Remote title', content: 'Changed on HackMD' }) },
+      actions: { onReloadRemote, onOpenAsNewDraft, onSave, onReadComparison: async () => ({ title: 'Remote title', content: 'Changed on HackMD' }) },
       documentState: {
         title: 'Draft title', content: 'My edit', document,
         recovery: { kind: 'remote_changed', message: 'This note changed on HackMD.' },
@@ -802,7 +802,7 @@ describe('DocumentDetail', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open as new draft' }));
     expect(onOpenAsNewDraft).toHaveBeenCalledWith('Draft title', 'My edit');
     fireEvent.click(screen.getByRole('button', { name: 'Reload from HackMD' }));
-    expect(onReloadFromHackmd).toHaveBeenCalledWith(document);
+    expect(onReloadRemote).toHaveBeenCalledWith(document);
     expect(onSave).not.toHaveBeenCalled();
   });
 
@@ -811,7 +811,7 @@ describe('DocumentDetail', () => {
       documentState: {
         document: documentSummary({
           description: 'Projects/Note.md',
-          teamPath: LOCAL_VAULT_TEAM_PATH,
+          provider: 'vault', workspace: null,
         }),
       },
     });
@@ -834,7 +834,8 @@ describe('DocumentDetail', () => {
             parentId: null,
           }],
           readPermission: 'owner',
-          teamPath: 'team-a',
+          provider: 'hackmd',
+          workspace: 'team-a',
           writePermission: 'signed_in',
         }),
       },
@@ -852,7 +853,7 @@ describe('DocumentDetail', () => {
       documentState: {
         document: documentSummary({
           description: 'Projects/Plans/Note.md',
-          teamPath: LOCAL_VAULT_TEAM_PATH,
+          provider: 'vault', workspace: null,
         }),
         syncState: 'saved',
       },
@@ -994,7 +995,7 @@ describe('DocumentDetail', () => {
   it('offers no version history for local notes', async () => {
     renderDocumentDetail({
       actions: { onVersionsOpenChange: vi.fn() },
-      documentState: { document: documentSummary({ teamPath: LOCAL_VAULT_TEAM_PATH }) },
+      documentState: { document: documentSummary({ provider: 'vault', workspace: null }) },
     });
 
     fireEvent.pointerDown(screen.getByRole('button', { name: 'More actions' }));
@@ -1002,12 +1003,42 @@ describe('DocumentDetail', () => {
     expect(screen.queryByText(/Version History/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['HackMD', 'hackmd', ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link'], ['Reveal in Finder']],
+    ['Local Vault', 'vault', ['Reveal in Finder'], ['Open in HackMD', 'Note Settings…', 'Share…', 'Version History…', 'Copy HackMD Link', 'Copy Markdown Link']],
+  ])('offers in the menu what a %s note has', async (_, provider, offered, left) => {
+    renderDocumentDetail({
+      actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() },
+      documentState: { document: documentSummary({ provider }) },
+    });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'More actions' }));
+    const menu = await screen.findByRole('menu');
+    for (const label of offered) expect(menu).toHaveTextContent(label);
+    for (const label of left) expect(menu).not.toHaveTextContent(label);
+  });
+
+  it.each([['HackMD', 'hackmd', true], ['Local Vault', 'vault', false]])('shows the dialogs and details of HackMD for a %s note: %s', async (_, provider, shown) => {
+    window.hackdeskAPI = { hackmd: { listNoteComments: vi.fn(async () => ({ page: 1, comments: [], hasMore: false })), listNoteVersions: vi.fn(async () => []) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+    const rest = { actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() }, documentState: { document: documentSummary({ provider }) } };
+    for (const [layout, name] of [[{ shareOpen: true }, /^Share/], [{ versionsOpen: true }, /Version/], [{ noteMetadataOpen: true }, /^Note Settings/]] as const) {
+      const { unmount } = renderDocumentDetail({ ...rest, layout });
+      if (shown) expect(await screen.findByRole('dialog', { name })).toBeVisible();
+      else expect(screen.queryByRole('dialog')).toBeNull();
+      unmount();
+    }
+    renderDocumentDetail({ ...rest, layout: { inspectorCollapsed: false } });
+    const details = within(screen.getByRole('complementary', { name: 'Note details' }));
+    expect(details.queryAllByRole('toolbar')).toHaveLength(shown ? 1 : 0);
+    expect(details.queryAllByRole('button', { name: /^Comments/ })).toHaveLength(shown ? 1 : 0);
+    delete window.hackdeskAPI;
+  });
+
   it('keeps local action menu focused on file actions', async () => {
     renderDocumentDetail({
       documentState: {
         document: documentSummary({
           description: 'Projects/Note.md',
-          teamPath: LOCAL_VAULT_TEAM_PATH,
+          provider: 'vault', workspace: null,
         }),
       },
     });

@@ -23,7 +23,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     publishLink: input.publishLink ?? '',
     shortId: input.shortId ?? input.id,
     permalink: input.permalink ?? null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     userPath: input.userPath ?? null,
     publishType: input.publishType ?? 'edit',
     readPermission: input.readPermission ?? 'owner',
@@ -83,7 +84,7 @@ describe('electron quick open', () => {
       note({ id: 'exact', title: 'Alpha', updatedAtMillis: 1 }),
     ]);
     const recentNotes = [
-      { noteId: 'contains-recent', teamPath: null, title: 'Planning Alpha Ideas', shortId: 'contains-recent', lastOpenedAtMillis: 500 },
+      { noteId: 'contains-recent', provider: 'hackmd', workspace: null, title: 'Planning Alpha Ideas', shortId: 'contains-recent', lastOpenedAtMillis: 500 },
     ];
 
     expect(getQuickOpenNoteResults(tree, 'alpha', 10, recentNotes).map((entry) => entry.note.id)).toEqual([
@@ -128,8 +129,8 @@ describe('electron quick open', () => {
 
   it('shows recent notes only when quick-open query is empty', () => {
     const recentNotes = [
-      { noteId: 'one', teamPath: null, title: 'One', shortId: 'one', lastOpenedAtMillis: 2 },
-      { noteId: 'two', teamPath: 'team', title: 'Two', shortId: 'two', lastOpenedAtMillis: 1 },
+      { noteId: 'one', provider: 'hackmd', workspace: null, title: 'One', shortId: 'one', lastOpenedAtMillis: 2 },
+      { noteId: 'two', provider: 'hackmd', workspace: 'team', title: 'Two', shortId: 'two', lastOpenedAtMillis: 1 },
     ];
 
     expect(getQuickOpenRecentNoteResults(recentNotes, '').map((entry) => entry.noteId)).toEqual(['one', 'two']);

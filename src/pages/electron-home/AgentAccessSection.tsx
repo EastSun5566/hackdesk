@@ -183,7 +183,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
       <SettingsSwitchRow
         id="settings-agent-access"
         label="Let coding agents use HackDesk"
-        description="Coding agents and other programs can read your notes, propose edits and write plugins. You approve every edit and new plugin."
+        description="Coding agents and other programs can read your notes, propose edits, write plugins and run their commands. You approve each proposed edit and new plugin."
         checked={on}
         disabled={busy || enabled === null}
         onCheckedChange={setAccess}
@@ -261,8 +261,8 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
             <AlertDialogHeader>
               <AlertDialogTitle>Set Up Agent Access</AlertDialogTitle>
               <AlertDialogDescription>
-                Coding agents and other programs can read your notes, propose edits and write plugins.
-                You approve every edit and new plugin.
+                Coding agents and other programs can read your notes, propose edits, write plugins and run their commands.
+                You approve each proposed edit and new plugin.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="grid gap-3 text-sm">

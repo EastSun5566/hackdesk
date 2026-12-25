@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowUp,
+  Blocks,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -29,6 +30,7 @@ import { useDndContext, useDndMonitor, useDraggable, useDroppable } from '@dnd-k
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
+import { getFeatures, noteHas, type ProviderFeature } from '@/core/providers/features';
 import {
   ContextMenu,
   ContextMenuContent,
@@ -49,7 +51,6 @@ import { NoteSummaryCard } from './NoteSummaryCard';
 import { COLLAPSE_ICON_CLASS, FOCUS_RING_INSET_CLASS, formatCompactDate, formatDate } from './ui';
 import { buildFolderContentDropId, isRootFolderDropTarget, parseFolderContentDropId, ROOT_FOLDER_DROP_ID } from '@/lib/hackmd-folder-dnd';
 import { FolderGlyph } from './FolderNavigatorGlyph';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { countVisibleTreeRows, LazyTreeChildren } from './LazyTreeChildren';
 import { useRowOverlays } from './row-overlays';
 import { readStringArrayStorage, writeStringArrayStorage } from './ui-preferences';
@@ -61,12 +62,14 @@ import { useFolderTreeControlId, useFolderTreeGroupId, useFolderTreeItem } from 
 import type { WorkspaceScope } from './types';
 
 export const RowOperationsContext = createContext<{
+  /** What the open workspace has: rows offer only that. */
+  features: readonly ProviderFeature[];
   renameNote?: (note: NoteSummary, name: string) => void;
   renameFolder?: (id: string, name: string) => void;
   moveNote?: (note: NoteSummary) => void;
   moveFolder?: (id: string) => void;
   copyNoteContent?: (note: NoteSummary) => void;
-}>({});
+}>({ features: getFeatures('hackmd') });
 
 function InlineName({ value, label, icon, height, onCancel, onSave }: { value: string; label: string; icon: ReactNode; height: 'folder' | 'note' | 'detail'; onCancel: () => void; onSave: (name: string) => void }) {
   const [name, setName] = useState(value);
@@ -325,7 +328,8 @@ function NoteRowView({
     compact ? '' : entry.folderLabel,
     entry.note.tags.slice(0, 2).join(', '),
   ].filter(Boolean).join(' · ');
-  const isLocalNote = entry.note.teamPath === LOCAL_VAULT_TEAM_PATH;
+  const isFile = noteHas(entry.note, 'files');
+  const hasWebLinks = noteHas(entry.note, 'webLinks');
   const rowId = `note:${entry.note.id}`;
   const [dragArmed, setDragArmed] = useState(false);
   const rowDrag: RowDragStart = useRef({ start: null, pending: null });
@@ -337,7 +341,7 @@ function NoteRowView({
   const overlayRef = useRowOverlays(
     () => (
       <>
-        {isLocalNote ? null : (
+        {hasWebLinks ? (
           <>
             <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onOpen(entry.note))}>
               <FileText aria-hidden="true" className="h-4 w-4" />
@@ -352,24 +356,26 @@ function NoteRowView({
               Copy Markdown Link
             </ContextMenuItem>
           </>
-        )}
+        ) : null}
         {operations.copyNoteContent ? (
           <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyNoteContent?.(entry.note))}>
             <ClipboardCopy aria-hidden="true" className="h-4 w-4" />
             Copy Content
           </ContextMenuItem>
         ) : null}
-        {isLocalNote && !operations.copyNoteContent ? null : <ContextMenuSeparator />}
-        {isLocalNote && onRevealInFinder ? (
+        {hasWebLinks || operations.copyNoteContent ? <ContextMenuSeparator /> : null}
+        {isFile && onRevealInFinder ? (
           <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRevealInFinder(entry.note))}>
             <FolderOpen aria-hidden="true" className="h-4 w-4" />
             Reveal in Finder
           </ContextMenuItem>
         ) : null}
-        <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onDuplicate(entry.note))}>
-          <CopyPlus aria-hidden="true" className="h-4 w-4" />
-          Duplicate Note
-        </ContextMenuItem>
+        {noteHas(entry.note, 'newNotes') ? (
+          <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onDuplicate(entry.note))}>
+            <CopyPlus aria-hidden="true" className="h-4 w-4" />
+            Duplicate Note
+          </ContextMenuItem>
+        ) : null}
         <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onExportMarkdown(entry.note))}>
           <Download aria-hidden="true" className="h-4 w-4" />
           Export Markdown
@@ -381,22 +387,24 @@ function NoteRowView({
           </ContextMenuItem>
         ) : null}
         {operations.renameNote ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => setRenaming(true))}><FolderPen aria-hidden="true" className="h-4 w-4" />Rename</ContextMenuItem> : null}
-        <ContextMenuItem disabled={!operations.moveNote} onSelect={() => runAfterMenuClose(rowId, () => operations.moveNote?.(entry.note))}>
-          <FolderOpen aria-hidden="true" className="h-4 w-4" />
-          Move to…
-        </ContextMenuItem>
-        <ContextMenuSeparator />
+        {noteHas(entry.note, 'moveNotes') ? (
+          <ContextMenuItem disabled={!operations.moveNote} onSelect={() => runAfterMenuClose(rowId, () => operations.moveNote?.(entry.note))}>
+            <FolderOpen aria-hidden="true" className="h-4 w-4" />
+            Move to…
+          </ContextMenuItem>
+        ) : null}
+        {onRemoveFromHistory || noteHas(entry.note, 'deleteNotes') ? <ContextMenuSeparator /> : null}
         {onRemoveFromHistory ? (
           <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRemoveFromHistory(entry.note))}>
             <ListX aria-hidden="true" className="h-4 w-4" />
             Remove from History
           </ContextMenuItem>
-        ) : (
+        ) : noteHas(entry.note, 'deleteNotes') ? (
           <ContextMenuItem destructive onSelect={() => runAfterMenuClose(rowId, () => onDelete(entry.note))}>
             <Trash2 aria-hidden="true" className="h-4 w-4" />
-            {isLocalNote ? 'Move to Trash' : 'Delete'}
+            {isFile ? 'Move to Trash' : 'Delete'}
           </ContextMenuItem>
-        )}
+        ) : null}
       </>
     ),
     () => <NoteSummaryCard entry={entry} />,
@@ -454,11 +462,11 @@ function NoteRowView({
           // In the tree a note is one line: its title, with the edited date as quiet trailing meta.
           // Search results add a second line for where the note lives or where the text matched.
           subtitle={snippet ? <NoteMatchSnippet snippet={snippet} /> : compact ? undefined : metadata || entry.note.shortId}
-          trailing={(
-            <time title={formatDate(entry.note.updatedAtMillis)} dateTime={entry.note.updatedAtMillis ? new Date(entry.note.updatedAtMillis).toISOString() : undefined}>
+          trailing={entry.note.updatedAtMillis ? (
+            <time title={formatDate(entry.note.updatedAtMillis)} dateTime={new Date(entry.note.updatedAtMillis).toISOString()}>
               {formatCompactDate(entry.note.updatedAtMillis)}
             </time>
-          )}
+          ) : undefined}
           trailingClassName="note-row-date max-w-20 truncate text-right"
           variant={compact ? 'compact' : 'default'}
           active={active}
@@ -475,6 +483,9 @@ function NoteRowView({
     </div>
   );
 }
+
+/** What a folder's own menu and buttons do. */
+const FOLDER_FEATURES: readonly ProviderFeature[] = ['newNotes', 'newFolders', 'renameFolders', 'moveFolders', 'deleteFolders'];
 
 function FolderButtonView({
   node,
@@ -511,6 +522,8 @@ function FolderButtonView({
   const [renaming, setRenaming] = useState(false);
   const hasChildren = node.children.length > 0 || node.notes.length > 0;
   const isLocalFolder = node.id.startsWith('local-folder:');
+  const has = (feature: ProviderFeature) => operations.features.includes(feature);
+  const hasActions = FOLDER_FEATURES.some(has);
   const {
     attributes,
     listeners,
@@ -525,39 +538,39 @@ function FolderButtonView({
     transition,
   };
   const rowId = `folder:${node.id}`;
-  const treeItemProps = useFolderTreeItem(rowId, selected, hasChildren ? !collapsed : undefined, hasChildren ? ['toggle', 'drag'] : ['drag']);
+  const treeItemProps = useFolderTreeItem(rowId, selected, hasChildren ? !collapsed : undefined, [...(hasChildren ? ['toggle' as const] : []), ...(has('moveFolders') ? ['drag' as const] : [])]);
   const dragControlId = useFolderTreeControlId(rowId, 'drag');
   const toggleControlId = useFolderTreeControlId(rowId, 'toggle');
 
-  const overlayRef = useRowOverlays(() => (
+  const overlayRef = useRowOverlays(hasActions ? () => (
     <>
-      <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onCreateNoteInside(node.id))}>
+      {has('newNotes') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onCreateNoteInside(node.id))}>
         <FileText aria-hidden="true" className="h-4 w-4" />
         New Note Inside
-      </ContextMenuItem>
-      <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onCreateFolderInside(node.id))}>
+      </ContextMenuItem> : null}
+      {has('newFolders') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onCreateFolderInside(node.id))}>
         <FolderPlus aria-hidden="true" className="h-4 w-4" />
         New Folder Inside
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      {operations.renameFolder ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => setRenaming(true))}>
+      </ContextMenuItem> : null}
+      {(has('newNotes') || has('newFolders')) && (has('renameFolders') || has('moveFolders') || has('deleteFolders')) ? <ContextMenuSeparator /> : null}
+      {operations.renameFolder && has('renameFolders') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => setRenaming(true))}>
         <FolderPen aria-hidden="true" className="h-4 w-4" />
         Rename
       </ContextMenuItem> : null}
-      <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRenameFolder(node.id))}><FolderPen aria-hidden="true" className="h-4 w-4" />Edit Folder</ContextMenuItem>
-      {operations.moveFolder ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.moveFolder?.(node.id))}><FolderOpen aria-hidden="true" className="h-4 w-4" />Move to…</ContextMenuItem> : null}
+      {has('renameFolders') && has('folderDetails') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRenameFolder(node.id))}><FolderPen aria-hidden="true" className="h-4 w-4" />Edit Folder</ContextMenuItem> : null}
+      {operations.moveFolder && has('moveFolders') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.moveFolder?.(node.id))}><FolderOpen aria-hidden="true" className="h-4 w-4" />Move to…</ContextMenuItem> : null}
       {isLocalFolder && onRevealInFinder ? (
         <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRevealInFinder(node.id))}>
           <FolderOpen aria-hidden="true" className="h-4 w-4" />
           Reveal in Finder
         </ContextMenuItem>
       ) : null}
-      <ContextMenuItem destructive onSelect={() => runAfterMenuClose(rowId, () => onDeleteFolder(node.id))}>
+      {has('deleteFolders') ? <ContextMenuItem destructive onSelect={() => runAfterMenuClose(rowId, () => onDeleteFolder(node.id))}>
         <Trash2 aria-hidden="true" className="h-4 w-4" />
         {isLocalFolder ? 'Move to Trash' : 'Delete'}
-      </ContextMenuItem>
+      </ContextMenuItem> : null}
     </>
-  ));
+  ) : null);
   // The row is both the drag-and-drop node and where its menu opens.
   const rowRef = useCallback((element: HTMLDivElement | null) => {
     setNodeRef(element);
@@ -574,7 +587,7 @@ function FolderButtonView({
       data-folder-id={node.id}
       data-hackdesk-dragging={isDragging || undefined}
       // Pressing anywhere on the row can drag it; it starts after 4px of movement, so clicks stay clicks.
-      onPointerDown={disabledDrag ? undefined : pointerDragListener(listeners)}
+      onPointerDown={disabledDrag || !has('moveFolders') ? undefined : pointerDragListener(listeners)}
       className={cn('min-w-0', FOLDER_DROP_MARK_CLASS, (isDragging || active) && 'opacity-40')}
     >
       {renaming ? <InlineName value={node.name} label="Rename folder" height="folder" icon={<FolderGlyph icon={node.icon} color={node.color} open={!collapsed} />} onCancel={() => setRenaming(false)} onSave={(name) => { setRenaming(false); operations.renameFolder?.(node.id, name); }} /> : <EntityRow
@@ -610,7 +623,7 @@ function FolderButtonView({
                 />
               ) : null}
             </button>
-            <button
+            {has('moveFolders') ? <button
               type="button"
               className={cn(
                 'absolute -left-3.5 top-1/2 flex h-6 w-3 -translate-y-1/2 items-center justify-center rounded-sm text-icon-subtle opacity-0 transition-opacity focus-visible:opacity-100 motion-reduce:transition-none',
@@ -626,7 +639,7 @@ function FolderButtonView({
               aria-disabled={disabledDrag || attributes['aria-disabled']}
             >
               <GripVertical aria-hidden="true" className="size-3.5" />
-            </button>
+            </button> : null}
           </span>
         )}
         title={node.name}
@@ -641,7 +654,7 @@ function FolderButtonView({
         contentFocusTarget={focusTarget}
         contentButtonProps={treeItemProps}
         tone="quiet"
-        menu={<span className="flex"><Tooltip content="New Note"><button type="button" aria-label={`New note in ${node.name}`} data-folder-tree-ignore-keyboard="true" tabIndex={treeItemProps?.tabIndex} className={cn('flex size-6 items-center justify-center rounded text-icon-subtle hover:text-text-default', FOCUS_RING_INSET_CLASS)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onCreateNoteInside(node.id); }}><Plus aria-hidden="true" className="size-3.5" /></button></Tooltip><Tooltip content="New Folder"><button type="button" aria-label={`New folder in ${node.name}`} data-folder-tree-ignore-keyboard="true" tabIndex={treeItemProps?.tabIndex} className={cn('flex size-6 items-center justify-center rounded text-icon-subtle hover:text-text-default', FOCUS_RING_INSET_CLASS)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onCreateFolderInside(node.id); }}><FolderPlus aria-hidden="true" className="size-3.5" /></button></Tooltip><RowMenuButton label={`Folder actions for ${node.name}`} tabIndex={treeItemProps?.tabIndex} /></span>}
+        menu={hasActions ? <span className="flex">{has('newNotes') ? <Tooltip content="New Note"><button type="button" aria-label={`New note in ${node.name}`} data-folder-tree-ignore-keyboard="true" tabIndex={treeItemProps?.tabIndex} className={cn('flex size-6 items-center justify-center rounded text-icon-subtle hover:text-text-default', FOCUS_RING_INSET_CLASS)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onCreateNoteInside(node.id); }}><Plus aria-hidden="true" className="size-3.5" /></button></Tooltip> : null}{has('newFolders') ? <Tooltip content="New Folder"><button type="button" aria-label={`New folder in ${node.name}`} data-folder-tree-ignore-keyboard="true" tabIndex={treeItemProps?.tabIndex} className={cn('flex size-6 items-center justify-center rounded text-icon-subtle hover:text-text-default', FOCUS_RING_INSET_CLASS)} onPointerDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onCreateFolderInside(node.id); }}><FolderPlus aria-hidden="true" className="size-3.5" /></button></Tooltip> : null}<RowMenuButton label={`Folder actions for ${node.name}`} tabIndex={treeItemProps?.tabIndex} /></span> : undefined}
         className={TREE_ROW_FOCUS_CLASS}
       />}
     </div>
@@ -656,6 +669,7 @@ function NewNoteTooltip() {
 export function WorkspaceRootScopeIcon({ scope }: { scope: WorkspaceScope }) {
   if (scope.type === 'team') return <Users className="h-3.5 w-3.5" />;
   if (scope.type === 'local') return <FolderOpen className="h-3.5 w-3.5" />;
+  if (scope.type === 'plugin') return <Blocks className="h-3.5 w-3.5" />;
   return <Lock className="h-3.5 w-3.5" />;
 }
 
@@ -815,7 +829,7 @@ function PreviewNoteRow({ entry, onOpenNote }: { entry: FolderTreeNote; onOpenNo
   );
 }
 
-type PreviewFolderAction = 'create-note' | 'create-folder' | 'rename' | 'move' | 'edit' | 'delete' | 'reveal';
+type PreviewFolderAction = 'create-note' | 'create-folder' | 'rename' | 'move' | 'delete' | 'reveal';
 
 function PreviewFolderRow({ node, expanded, folderLabel, onOpen, onToggle, onAction }: {
   node: FolderTreeNode; expanded: boolean; folderLabel: string; onOpen: () => void; onToggle: () => void;
@@ -830,7 +844,6 @@ function PreviewFolderRow({ node, expanded, folderLabel, onOpen, onToggle, onAct
     <ContextMenuSeparator />
     <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => setRenaming(true))}><FolderPen className="size-4" />Rename</ContextMenuItem>
     <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onAction('move'))}><FolderOpen className="size-4" />Move to…</ContextMenuItem>
-    <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onAction('edit'))}><FolderPen className="size-4" />Edit Folder</ContextMenuItem>
     <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onAction('reveal'))}><FolderOpen className="size-4" />Reveal in Finder</ContextMenuItem>
     <ContextMenuItem destructive onSelect={() => runAfterMenuClose(rowId, () => onAction('delete'))}><Trash2 className="size-4" />Move to Trash</ContextMenuItem>
   </>);
@@ -1028,6 +1041,9 @@ export function WorkspaceRootTreeRow({
   /** The workspace's View options menu, beside New Folder; given the row controls' tab stop. */
   viewOptions?: (control: { tabIndex?: number }) => ReactNode;
 }) {
+  const { features } = useContext(RowOperationsContext);
+  const hasNewNotes = features.includes('newNotes');
+  const hasNewFolders = features.includes('newFolders');
   const { setNodeRef, isOver } = useDroppable({ id: ROOT_FOLDER_DROP_ID });
   const rowRef = useRef<HTMLDivElement | null>(null);
   const setRowRef = useCallback((node: HTMLDivElement | null) => {
@@ -1103,7 +1119,7 @@ export function WorkspaceRootTreeRow({
                 </button>
               </Tooltip> : null}
               {viewOptions?.({ tabIndex: treeItemProps?.tabIndex })}
-              <Tooltip content="New Folder">
+              {hasNewFolders ? <Tooltip content="New Folder">
               <button
                 type="button"
                 className={cn(
@@ -1122,10 +1138,10 @@ export function WorkspaceRootTreeRow({
               >
                 <FolderPlus aria-hidden="true" className="size-3.5" />
               </button>
-              </Tooltip>
+              </Tooltip> : null}
               {/* Creating lives here, quietly, rather than as a full-width button; ⌘N still works
                   anywhere, and the row's context menu has the other ways to create. */}
-              {canCreate ? (
+              {canCreate && hasNewNotes ? (
                 <Tooltip content={<NewNoteTooltip />}>
                 <button
                   type="button"
@@ -1153,34 +1169,34 @@ export function WorkspaceRootTreeRow({
       </ContextMenuTrigger>
       {/* The trigger is the row's wrapper, which can't take focus: Escape returns to the row itself,
           as a note row's menu does; a click elsewhere keeps focus there. */}
-      <ContextMenuContent
+      {hasNewNotes || hasNewFolders ? <ContextMenuContent
         finalFocus={(closeType) => (closeType === 'keyboard'
           ? rowRef.current?.querySelector<HTMLElement>('[data-folder-tree-primary="true"]') ?? false
           : false)}
       >
-        <ContextMenuItem disabled={!canCreate} onSelect={onCreateNote}>
+        {hasNewNotes ? <ContextMenuItem disabled={!canCreate} onSelect={onCreateNote}>
           <FileText aria-hidden="true" className="h-4 w-4" />
           New Note
           <ActionMenuShortcut actionId="new-note" />
-        </ContextMenuItem>
-        {onCreateFromTemplate ? (
+        </ContextMenuItem> : null}
+        {hasNewNotes && onCreateFromTemplate ? (
           <ContextMenuItem disabled={!canCreate} onSelect={onCreateFromTemplate}>
             <LayoutTemplate aria-hidden="true" className="h-4 w-4" />
             New Note from Template…
           </ContextMenuItem>
         ) : null}
-        {onImportMarkdown ? (
+        {hasNewNotes && onImportMarkdown ? (
           <ContextMenuItem disabled={!canCreate} onSelect={onImportMarkdown}>
             <Upload aria-hidden="true" className="h-4 w-4" />
             Import Markdown Note…
           </ContextMenuItem>
         ) : null}
-        <ContextMenuSeparator />
-        <ContextMenuItem disabled={!canCreate} onSelect={onCreateFolder}>
+        {hasNewNotes && hasNewFolders ? <ContextMenuSeparator /> : null}
+        {hasNewFolders ? <ContextMenuItem disabled={!canCreate} onSelect={onCreateFolder}>
           <FolderPlus aria-hidden="true" className="h-4 w-4" />
           New Folder
-        </ContextMenuItem>
-      </ContextMenuContent>
+        </ContextMenuItem> : null}
+      </ContextMenuContent> : null}
     </ContextMenu>
   );
 }
@@ -1223,7 +1239,8 @@ export function SidebarHistoryRow({ selected, onOpen }: { selected: boolean; onO
 /** The folder a dragged note would drop into: its row, or the area of its notes. */
 function useNoteDropFolderId() {
   const { active, over } = useDndContext();
-  if (!active || !over || parseNoteDragId(String(active.id)) === null) return null;
+  const { features } = useContext(RowOperationsContext);
+  if (!active || !over || !features.includes('moveNotes') || parseNoteDragId(String(active.id)) === null) return null;
   const overId = String(over.id);
   return parseFolderContentDropId(overId) ?? overId;
 }
@@ -1240,6 +1257,7 @@ export function isNoteDropOnTreeRoot(
 /** Lights up the whole tree while a dragged note would move to the top level. */
 export function TreeRootDropHighlight({ treeRef }: { treeRef: { current: HTMLElement | null } }) {
   const [rootTarget, setRootTarget] = useState(false);
+  const { features } = useContext(RowOperationsContext);
   useDndMonitor({
     onDragMove(event) {
       setRootTarget(parseNoteDragId(String(event.active.id)) !== null && (event.over
@@ -1249,7 +1267,7 @@ export function TreeRootDropHighlight({ treeRef }: { treeRef: { current: HTMLEle
     onDragEnd() { setRootTarget(false); },
     onDragCancel() { setRootTarget(false); },
   });
-  if (!rootTarget) return null;
+  if (!rootTarget || !features.includes('moveNotes')) return null;
   return <span aria-hidden="true" data-testid="note-drop-root-highlight" className="pointer-events-none absolute inset-0 rounded-md bg-background-primary-subtler/40" />;
 }
 
@@ -1266,6 +1284,9 @@ export function TreeBlankArea({
   onCreateFolder: () => void;
   onCreateNote: () => void;
 }) {
+  const { features } = useContext(RowOperationsContext);
+  const hasNewNotes = features.includes('newNotes');
+  const hasNewFolders = features.includes('newFolders');
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild>
@@ -1275,16 +1296,16 @@ export function TreeBlankArea({
           className="mt-0.5 min-h-10 flex-1"
         />
       </ContextMenuTrigger>
-      <ContextMenuContent>
-        <ContextMenuItem onSelect={onCreateNote}>
+      {hasNewNotes || hasNewFolders ? <ContextMenuContent>
+        {hasNewNotes ? <ContextMenuItem onSelect={onCreateNote}>
           <FileText aria-hidden="true" className="h-4 w-4" />
           New Note
-        </ContextMenuItem>
-        <ContextMenuItem onSelect={onCreateFolder}>
+        </ContextMenuItem> : null}
+        {hasNewFolders ? <ContextMenuItem onSelect={onCreateFolder}>
           <FolderPlus aria-hidden="true" className="h-4 w-4" />
           New Folder
-        </ContextMenuItem>
-      </ContextMenuContent>
+        </ContextMenuItem> : null}
+      </ContextMenuContent> : null}
     </ContextMenu>
   );
 }
@@ -1451,6 +1472,7 @@ export function FolderTreeView({
     disabled: !parentFolderId || !activeNoteId,
   });
   const noteDropFolderId = useNoteDropFolderId();
+  const movesNotes = useContext(RowOperationsContext).features.includes('moveNotes');
   if (nodes.length === 0 && notes.length === 0) {
     return null;
   }
@@ -1479,7 +1501,7 @@ export function FolderTreeView({
           focusTarget={selectedFolderId === node.id && !selectedNoteId}
           collapsed={collapsed}
           active={isActiveFolder}
-          noteDropTarget={Boolean(activeNoteId)}
+          noteDropTarget={Boolean(activeNoteId) && movesNotes}
           disabledDrag={isMovingFolder}
           onSelect={onFolderSelect}
           onToggle={onFolderToggle}
@@ -1551,7 +1573,7 @@ export function FolderTreeView({
         onRevealInFinder={onNoteRevealInFinder}
         onMoveToSelectedFolder={onNoteMoveToSelectedFolder}
         selectedFolder={selectedFolderForNoteMove}
-        draggable
+        draggable={movesNotes}
         disabledDrag={isMovingNote}
         active={activeNoteId === entry.note.id}
         compact

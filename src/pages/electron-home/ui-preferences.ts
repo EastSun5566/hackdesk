@@ -1,3 +1,4 @@
+import { isPluginScheme } from '@/core/resource-uri';
 import { trySetStorageItem } from '@/lib/storage';
 
 import type { WorkspaceScope } from './types';
@@ -119,6 +120,12 @@ export function readWorkspaceScopeStorage(key: string, fallback: WorkspaceScope)
       return { type: 'personal', label: typeof value.label === 'string' && value.label ? value.label : 'My Workspace' };
     }
 
+    if (value.type === 'plugin') {
+      const { provider, label } = value;
+      return typeof provider === 'string' && isPluginScheme(provider)
+        ? { type: 'plugin', label: typeof label === 'string' && label ? label : provider, provider } : fallback;
+    }
+
     if (value.type === 'local') {
       const stored: WorkspaceScope = { type: 'local', label: typeof value.label === 'string' && value.label ? value.label : 'Local Vault' };
       if (typeof value.vaultId === 'string' && value.vaultId.trim()) {
@@ -127,8 +134,9 @@ export function readWorkspaceScopeStorage(key: string, fallback: WorkspaceScope)
       return stored;
     }
 
-    if (value.type === 'history') {
-      return { type: 'history', label: typeof value.label === 'string' && value.label ? value.label : 'History' };
+    // Earlier versions had History as a workspace. Its tabs are in My Workspace now (`moveHistoryWorkspace`).
+    if ((value.type as string) === 'history') {
+      return { type: 'personal', label: 'My Workspace' };
     }
 
     if (value.type === 'team' && typeof value.teamPath === 'string' && value.teamPath.trim()) {

@@ -88,18 +88,13 @@ async function launchFixture(editorMode: EditorMode = 'helix', navigationFixture
       const remoteNote = {
         id: 'remote-ui', shortId: 'remote-ui', title: 'Remote UI fixture', content: '# Remote UI fixture\n\nTest note for layout checks.',
         tags: ['playground'], description: 'Fixture description', permalink: null, publishLink: 'https://hackmd.io/remote-ui',
-        folderPaths: [], teamPath: null, readPermission: 'owner', writePermission: 'owner',
+        folderPaths: [], provider: 'hackmd', workspace: null, readPermission: 'owner', writePermission: 'owner',
         createdAtMillis: null, updatedAtMillis: null, lastChangeUser: null, publishedAtMillis: null, publishType: 'edit',
         tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, userPath: null,
       };
-      replace(channels.hackmdListNotes, () => ({ source: 'remote', data: [remoteNote] }));
+      replace(channels.providersList, (_event, _scheme: string, method: string, workspace: string | null) => ({ source: 'remote', data: method === 'listNotes' && workspace === null ? [remoteNote] : [] }));
       replace(channels.hackmdGetNote, () => ({ source: 'remote', data: remoteNote }));
-      for (const channel of [channels.hackmdListTeamNotes, channels.hackmdListFolders, channels.hackmdListTeamFolders, channels.hackmdListHistory]) {
-        replace(channel, () => ({ source: 'remote', data: [] }));
-      }
-      for (const channel of [channels.hackmdGetFolderOrder, channels.hackmdGetTeamFolderOrder]) {
-        replace(channel, () => ({ source: 'remote', data: {} }));
-      }
+      replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
     }, { channels: ELECTRON_CHANNELS, storedSettings: settings, names: teamNames });
     await page.reload();
     await expect(page.getByTestId('sidebar-footer').getByRole('button', { name: /^Account: Fixture User/ })).toBeVisible();
@@ -2281,16 +2276,12 @@ test('Equalize updates flat and nested pane sizes and keeps the saved layout in 
     await page.keyboard.press(`${primary}+Shift+z`);
     await expect(editor).toContainText('equalize draft');
 
-    const tabId = (await panes.last().getAttribute('data-navigation-editor-id'))!;
     const savedState = () => page.evaluate(() => Object.entries(localStorage)
       .filter(([key]) => key.startsWith('hackdesk_note_workspace:local:'))
       .map(([, value]) => JSON.parse(value)).find(state => state.panes.length === 3));
-    // The workspace is backed up 250 ms after its last change. A backup from before Equalize can already
-    // hold the draft, so wait for one with both.
+    // The workspace is stored 250 ms after its last change.
     await expect(async () => {
-      const backup = await savedState();
-      expect(backup?.drafts[tabId]?.content).toContain('equalize draft');
-      expect(backup?.layout).toMatchObject({ sizes: [50, 50], children: [{ type: 'pane' }, { type: 'split', sizes: [50, 50] }] });
+      expect((await savedState())?.layout).toMatchObject({ sizes: [50, 50], children: [{ type: 'pane' }, { type: 'split', sizes: [50, 50] }] });
     }).toPass();
     const saved = await savedState();
     await page.reload();

@@ -25,7 +25,8 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Note',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,
@@ -40,7 +41,8 @@ function createTab(overrides: Partial<SavedOpenNoteTab> = {}): SavedOpenNoteTab 
     noteId: 'note-1',
     shortId: 'note-1',
     tabId: 'tab-1',
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Note',
     updatedAtMillis: null,
     ...overrides,
@@ -246,7 +248,7 @@ describe('useWorkbenchActionHandlers', () => {
     expect(bumpRenameRequest).toHaveBeenCalledOnce();
   });
 
-  it('opens Note Settings only for non-local notes', () => {
+  it('opens Note Settings only once the note is there', () => {
     const set = vi.fn();
     const { result, rerender } = renderHook(
       (props: WorkbenchActionHandlersOptions) => useWorkbenchActionHandlers(props),
@@ -259,9 +261,10 @@ describe('useWorkbenchActionHandlers', () => {
     set.mockClear();
     rerender(createOptions({
       overlayControls: { set, close: vi.fn(), openSettings: vi.fn() },
-      selectedDocument: createDocument({ teamPath: '__hackdesk_local_vault__' }),
+      selectedDocument: undefined,
     }));
     result.current.noteSettings();
+    result.current.showNoteVersions();
     expect(set).not.toHaveBeenCalled();
   });
 

@@ -341,14 +341,14 @@ describe('safe mode', () => {
 
     const next = start();
     background = [];
-    await next.startBackground();
+    expect(await next.startBackground()).toMatchObject({ plugins: [{ id: ID }], safeMode: null });
     expect(background).toEqual([[[ID, true]]]);
     expect(isStarting()).toBe(false);
     // It crashes as a window opens.
     await next.open();
     const crashed = start();
     background = [];
-    await crashed.startBackground();
+    expect(await crashed.startBackground()).toEqual({ plugins: [], safeMode: 'crashed' });
     expect(background).toEqual([[]]);
     expect(await crashed.open()).toEqual({ plugins: [], safeMode: 'crashed' });
     await crashed.startPlugins();
@@ -361,8 +361,9 @@ describe('safe mode', () => {
     const path = service.getBuildFile({ id: ID, build, file: 'build.json' });
     const { hasUi, hasMain, ...built } = JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>;
     expect([hasUi, hasMain]).toEqual([true, false]);
+    delete (built.manifest as { contributes: { providers?: unknown } }).contributes.providers;
     await writeFile(path, JSON.stringify(built));
-    expect((await service.open()).plugins).toMatchObject([{ codeUrl: expect.stringContaining('ui.js'), hasMain: false }]);
+    expect((await service.open()).plugins).toMatchObject([{ codeUrl: expect.stringContaining('ui.js'), hasMain: false, manifest: { contributes: { providers: [] } } }]);
   });
 
   it('starts without plugins when asked to, and says so only when there are some', async () => {

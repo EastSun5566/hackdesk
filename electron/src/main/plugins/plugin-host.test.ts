@@ -1,15 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
 import type { PluginData, RunningPlugin } from '../../../../src/lib/user-plugins';
 import type { FromPluginHost, FromPluginThread, ToPluginHost } from '../../shared/plugin-host';
 import { createPluginHost } from './plugin-host';
 
-const plugin = (id: string, build = '1', { startup = true, hasMain = true } = {}): RunningPlugin => ({
+const plugin = (id: string, build = '1', { startup = true, hasMain = true, schemes = [] as string[], shell = false } = {}): RunningPlugin => ({
   id, build, codeUrl: null, styleUrl: null, packages: [], hasMain,
   manifest: parsePluginManifest({
-    id, version: '1.0.0', api: '1', title: id, permissions: ['background'], activation: startup ? ['startup'] : [],
-    contributes: { commands: [{ id: `${id}.run`, title: 'Run' }] },
+    id, version: '1.0.0', api: '1', title: id, permissions: shell ? ['background', 'shell'] : ['background'], activation: startup ? ['startup'] : [],
+    contributes: { commands: [{ id: `${id}.run`, title: 'Run' }], providers: schemes.map((scheme) => ({ scheme, title: scheme })) },
   }, { builtIn: false }),
 });
 
@@ -32,18 +33,21 @@ function createProcess() {
 
 let processes: ReturnType<typeof createProcess>[];
 let data: Record<string, PluginData>;
+const readPath = vi.fn(async () => '/opt/homebrew/bin:/usr/bin');
 const setData = vi.fn(async ({ value }: { value: unknown }) => ({ value }));
 const notify = vi.fn();
 const runInWindow = vi.fn(async (commandId: string): Promise<unknown> => `window ran ${commandId}`);
 const addToLog = vi.fn();
 const onDidChange = vi.fn();
+const onDidChangeProviders = vi.fn();
+const opener = { open: vi.fn<NoteOpener['open']>(), edit: vi.fn<NoteOpener['edit']>() };
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 const create = () => createPluginHost({
   fork: () => { const made = createProcess(); processes.push(made); return made as never; },
   getMainPath: ({ id, build }) => `/builds/${id}/${build}/main.mjs`,
   readData: async () => data,
-  setData, notify, runInWindow, addToLog, onDidChange, log: () => undefined,
+  readPath, setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
 });
 
 beforeEach(() => {
@@ -55,6 +59,17 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('the plugin host', () => {
+  it('gives a plugin that runs other programs the PATH of a terminal, and looks for it only then', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    expect(processes[0].received[0]).toMatchObject({ start: { id: 'acme.timer', path: null } });
+    expect(readPath).not.toHaveBeenCalled();
+    host.run([plugin('acme.timer'), plugin('acme.git', '1', { shell: true })]);
+    await settle();
+    expect(processes[0].received.at(-1)).toMatchObject({ start: { id: 'acme.git', path: '/opt/homebrew/bin:/usr/bin' } });
+  });
+
   it('has no process until a plugin has a main.ts to run, and none after the last one is off', async () => {
     const host = create();
     host.run([plugin('acme.window', '1', { hasMain: false }), plugin('acme.lazy', '1', { startup: false })]);
@@ -141,7 +156,7 @@ describe('the plugin host', () => {
     const reading = createPluginHost({
       fork: () => { const made = createProcess(); processes.push(made); return made as never; },
       getMainPath: () => '/main.mjs', readData: () => new Promise((resolve) => { read = resolve; }),
-      setData, notify, runInWindow, addToLog, onDidChange, log: () => undefined,
+      readPath, setData, notify, getNoteOpener: () => opener, runInWindow, addToLog, onDidChange, onDidChangeProviders, log: () => undefined,
     });
     reading.run([plugin('acme.timer')]);
     await settle();
@@ -274,5 +289,161 @@ describe('the plugin host', () => {
     processes[0].crash(0);
     await settle();
     expect(processes).toHaveLength(1);
+  });
+
+  it('finds the plugins that want to hear of a note, and passes on what they say', async () => {
+    const host = create();
+    host.run([plugin('acme.a'), plugin('acme.b'), plugin('acme.c')]);
+    await settle();
+    const [child] = processes;
+    child.say(2, { type: 'listen', events: ['will-save'] });
+    child.say(1, { type: 'listen', events: ['will-save', 'did-save'] });
+    expect(host.listenersOf('did-save').map(({ pluginId }) => pluginId)).toEqual(['acme.a']);
+    const [a, b] = host.listenersOf('will-save');
+    expect([a.pluginId, a.key, b.pluginId, b.key]).toEqual(['acme.a', 1, 'acme.b', 2]);
+
+    child.take();
+    const note = { uri: 'hackmd://note/1', title: 'Note', text: 'Text' };
+    const told = a.tell(note);
+    const [sent] = child.take();
+    expect(sent).toEqual({ key: 1, message: { type: 'note-event', request: expect.any(Number), event: 'will-save', note } });
+    child.say(1, { type: 'done', request: (sent as { message: { request: number } }).message.request, handled: true, value: ['edits'] });
+    expect(await told).toEqual(['edits']);
+    // One that is turned off meanwhile answers nothing more.
+    const never = b.tell(note);
+    host.run([plugin('acme.a'), plugin('acme.c')]);
+    expect(host.listenersOf('will-save').map(({ pluginId }) => pluginId)).toEqual(['acme.a']);
+    child.end(2);
+    await expect(never).rejects.toThrow('acme.b was turned off or reloaded.');
+
+    a.stopListening('Too slow.');
+    expect(host.listenersOf('will-save')).toEqual([]);
+    expect(host.listenersOf('did-save')).toHaveLength(1);
+    // Also when it starts to listen to something else.
+    child.say(1, { type: 'listen', events: ['will-save', 'did-save'] });
+    expect(host.listenersOf('will-save').map(({ pluginId }) => pluginId)).not.toContain('acme.a');
+    expect(host.getProblem('acme.a')).toBe('Too slow.');
+    // It runs on, and starts afresh when it is reloaded.
+    host.run([plugin('acme.a', '2'), plugin('acme.c')]);
+    child.end(1);
+    await settle();
+    child.say(4, { type: 'listen', events: ['will-save'] });
+    expect(host.getProblem('acme.a')).toBeNull();
+    expect(host.listenersOf('will-save')).toHaveLength(1);
+  });
+
+  it('opens and edits notes for a plugin, in its name', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    const [child] = processes;
+    child.take();
+    const opened = { title: 'Note', text: 'Text', unsaved: null };
+    opener.open.mockResolvedValue(opened);
+    opener.edit.mockRejectedValue(new Error('The note has changed.'));
+    child.say(1, { type: 'open-note', request: 1, uri: 'hackmd://note/1' });
+    child.say(1, { type: 'edit-note', request: 2, uri: 'hackmd://note/1', opened, edits: [{ from: 0, to: 4 }] });
+    await settle();
+    expect(child.take()).toEqual([
+      { key: 1, message: { type: 'answer', request: 1, value: opened } },
+      { key: 1, message: { type: 'answer', request: 2, error: 'The note has changed.' } },
+    ]);
+    expect(opener.edit).toHaveBeenCalledExactlyOnceWith('hackmd://note/1', opened, [{ from: 0, to: 4 }], 'acme.timer');
+  });
+
+  describe('with a plugin that has notes', () => {
+    const A = { provider: 'gist', workspace: null, id: 'a' };
+    const gists = (build = '1') => plugin('acme.gists', build, { startup: false, schemes: ['gist'] });
+    const requestOf = (sent: ToPluginHost) => (sent as { message: { request: number } }).message.request;
+
+    it('starts it for the first note that is asked for, and gives what it answers', async () => {
+      const host = create();
+      host.run([gists()]);
+      await settle();
+      expect(processes).toHaveLength(0);
+      expect(host.getProvider('other')).toBeUndefined();
+      const read = host.getProvider('gist')!.read(A);
+      await settle();
+      const [child] = processes;
+      child.say(1, { type: 'started' });
+      child.take();
+      await settle();
+      const [sent] = child.take();
+      expect(sent).toEqual({ key: 1, message: { type: 'provider', request: expect.any(Number), scheme: 'gist', method: 'read', args: ['a'] } });
+      child.say(1, { type: 'done', request: requestOf(sent), handled: true, value: { title: 'Plan', text: 'Text' } });
+      expect(await read).toEqual({ title: 'Plan', content: 'Text' });
+    });
+
+    it('tells what the notes of each plugin have, once it has started', async () => {
+      const host = create();
+      const box = plugin('acme.box', '1', { startup: false, schemes: ['box'] });
+      const list = (gist: string[] | null) => [{ scheme: 'gist', title: 'gist', features: gist }, { scheme: 'box', title: 'box', features: null }];
+      host.run([gists(), box]);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith(list(null));
+      void host.getProvider('gist')!.read(A).catch(() => undefined);
+      await settle();
+      const [child] = processes;
+      // Only of its own scheme.
+      child.say(1, { type: 'provides', scheme: 'box', methods: ['list', 'read', 'write', 'create'] });
+      child.say(1, { type: 'provides', scheme: 'gist', methods: ['list', 'read', 'write', 'delete'] });
+      expect(onDidChangeProviders).toHaveBeenCalledTimes(2);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith(list(['deleteNotes']));
+      expect(host.listProviders()).toEqual(list(['deleteNotes']));
+
+      // The same builds again change nothing, and a new one has yet to start.
+      host.run([gists(), box]);
+      expect(onDidChangeProviders).toHaveBeenCalledTimes(2);
+      host.run([gists('2'), box]);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith(list(null));
+      host.run([]);
+      expect(onDidChangeProviders).toHaveBeenLastCalledWith([]);
+    });
+
+    it('waits 30 seconds for an answer, and gives none once the plugin is off', async () => {
+      const host = create();
+      host.run([gists()]);
+      const provider = host.getProvider('gist')!;
+      const read = provider.read(A);
+      const late = expect(read).rejects.toThrow('acme.gists did not answer within 30 seconds.');
+      await settle();
+      const [child] = processes;
+      child.say(1, { type: 'started' });
+      await vi.advanceTimersByTimeAsync(29_999);
+      const request = requestOf(child.received.at(-1)!);
+      await vi.advanceTimersByTimeAsync(1);
+      await late;
+      // An answer that comes after all is for no one.
+      child.say(1, { type: 'done', request, handled: true, value: null });
+
+      const cut = expect(provider.read(A)).rejects.toThrow('acme.gists was turned off or reloaded.');
+      await settle();
+      host.run([]);
+      child.end(1);
+      await cut;
+      expect(host.getProvider('gist')).toBeUndefined();
+      await expect(provider.read(A)).rejects.toThrow('acme.gists was turned off or reloaded.');
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('takes the first of two plugins with one scheme, and says so of the other until it is alone', async () => {
+      const host = create();
+      const other = plugin('acme.other', '1', { schemes: ['gist'] });
+      host.run([gists(), other]);
+      await settle();
+      expect([host.getProblem('acme.gists'), host.getProblem('acme.other')]).toEqual([null, 'acme.gists already has the notes at gist://.']);
+      const [child] = processes;
+      child.say(1, { type: 'started' });
+      expect(await host.start('acme.other')).toEqual({ problem: 'acme.gists already has the notes at gist://.' });
+      const read = expect(host.getProvider('gist')!.read(A)).rejects.toThrow('turned off');
+      await settle();
+      expect(child.started().map(([, id]) => id)).toEqual(['acme.other', 'acme.gists']);
+      host.run([other]);
+      child.end(2);
+      await read;
+      expect(host.getProblem('acme.other')).toBeNull();
+      void host.getProvider('gist')!.read(A).catch(() => undefined);
+      await settle();
+      expect(child.received.at(-1)).toMatchObject({ key: 1, message: { type: 'provider' } });
+    });
   });
 });

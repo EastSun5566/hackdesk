@@ -34,7 +34,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
     userPath: null,
@@ -51,14 +52,12 @@ function createOptions(overrides: Partial<WorkbenchNavigatorOptions> = {}): Work
   ], [folderA]);
 
   return {
-    canUseHackmd: true,
     deferredFinderState: DEFAULT_NOTE_FINDER_STATE,
     expandNavigator: vi.fn(),
     finderActive: false,
     focusNavigator: vi.fn(),
     moveNote: vi.fn(),
     requestSelectNote: vi.fn(async () => true),
-    scopeType: 'personal',
     selectedFolderId: null,
     setCollapsedFolderIds: vi.fn(),
     setFinderState: vi.fn(),

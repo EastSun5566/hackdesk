@@ -7,7 +7,6 @@ import type { LocalVaultSessionApi } from './useLocalVaultSession';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { defaultSettings, getActiveLocalVaultPath } from '@/lib/settings';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { getLocalVaultSnapshotQueryKey } from './useElectronLocalVault';
 import type { WorkspaceScope } from './types';
 import { useHomeLocalVaultActions } from './useHomeLocalVaultActions';
@@ -82,14 +81,8 @@ function createApi(overrides: {
       createNote: vi.fn(),
       writeNote: vi.fn(),
       renameNote: vi.fn(),
-      moveNote: vi.fn(),
-      trashNote: vi.fn(),
       revealNote: vi.fn(async () => undefined),
       importAttachment: vi.fn(),
-      createFolder: vi.fn(),
-      renameFolder: vi.fn(),
-      moveFolder: vi.fn(),
-      trashFolder: vi.fn(),
       revealFolder: vi.fn(async () => undefined),
       revealRoot: vi.fn(async () => undefined),
       browse: vi.fn(async () => ({ path: '/tmp', parent: '/', home: '/tmp', entries: [] })),
@@ -185,9 +178,9 @@ describe('useHomeLocalVaultActions', () => {
     await act(async () => {
       await result.current.openLocalVault();
     });
-    result.current.revealLocalNote({ id: 'note-1', teamPath: LOCAL_VAULT_TEAM_PATH });
+    result.current.revealLocalNote({ provider: 'vault', workspace: null, id: 'note-1' });
     result.current.revealLocalFolder('local-folder:Projects/Archive');
-    result.current.revealLocalNote({ id: 'remote-note', teamPath: null });
+    result.current.revealLocalNote({ provider: 'hackmd', workspace: null, id: 'remote-note' });
     result.current.revealLocalFolder('remote-folder');
 
     expect(api.localVault.revealRoot).toHaveBeenCalledOnce();
@@ -336,7 +329,7 @@ describe('useHomeLocalVaultActions', () => {
     vi.mocked(api.localVault.revealNote).mockRejectedValueOnce(new Error('Missing file'));
     const { result } = renderLocalVaultActions(api);
 
-    result.current.revealLocalNote({ id: 'note-1', teamPath: LOCAL_VAULT_TEAM_PATH });
+    result.current.revealLocalNote({ provider: 'vault', workspace: null, id: 'note-1' });
 
     await waitFor(() => {
       expect(toastErrorMock).toHaveBeenCalledWith('Missing file');

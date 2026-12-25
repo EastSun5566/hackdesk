@@ -1,35 +1,47 @@
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { DocumentSummary, HackDeskElectronAPI, RepositoryValue } from '@/lib/electron-api';
+import type { DocumentSummary, HackDeskElectronAPI, HackmdRequestOptions, RepositoryValue } from '@/lib/electron-api';
+import type { PluginProvider } from '@/core/providers/features';
 import { runHackmdRequest } from '@/lib/hackmd-requests';
-import { useHistoryDismissals, withoutDismissedHistory } from '@/lib/history-dismissals';
 
 import { pickDocumentQueryStates } from './document-query-states';
+import { watchNoteChanges } from './note-changes';
 import { getNoteIdentityKey, type NoteIdentity } from './note-workspace';
+import { useListsWithMoves } from './pending-moves';
+import { readNote, withLastRead } from './read-note';
 import {
-  EMPTY_FOLDER_ORDER,
   EMPTY_FOLDERS,
   EMPTY_NOTES,
   EMPTY_TEAMS,
-  getFolderOrderQueryKey,
   getFoldersQueryKey,
+  getNoteQueryKey,
   getWorkspaceQueryKey,
   isTokenConfigured,
   unwrapRepositoryValue,
 } from './repository';
 import type { WorkspaceScope } from './types';
 import type { useElectronSettings } from './useElectronSettings';
+import { getWorkspacePlace } from './workspace-operations';
 
+type ListRequest<T> = (scheme: string, workspace: string | null, options?: HackmdRequestOptions) => Promise<T>;
+
+const NO_PROVIDERS: readonly PluginProvider[] = [];
+
+/** The lists and notes that HackMD and plugins keep. */
 export function useElectronHackmdQueries({
   api,
+  pluginProviders = NO_PROVIDERS,
+  isLoadingPluginProviders = false,
   settingsQuery,
   scope,
   selectedNote,
   activeDocumentNotes,
 }: {
   api?: HackDeskElectronAPI;
+  pluginProviders?: readonly PluginProvider[];
+  isLoadingPluginProviders?: boolean;
   settingsQuery: ReturnType<typeof useElectronSettings>;
   scope: WorkspaceScope;
   selectedNote: NoteIdentity | null;
@@ -42,7 +54,13 @@ export function useElectronHackmdQueries({
     refetch: refetchSettings,
   } = settingsQuery;
   const hasToken = isTokenConfigured(settings);
-  const remoteScope = scope.type !== 'local';
+  const canList = scope.type === 'plugin' ? pluginProviders.some(({ scheme }) => scheme === scope.provider) : scope.type !== 'local' && hasToken;
+  // An open note of a plugin that is turned off stays, with its unsaved text.
+  const canReadFrom = useCallback((provider: string) => (
+    provider === 'hackmd' ? hasToken : !isLoadingPluginProviders
+  ), [hasToken, isLoadingPluginProviders]);
+  const queryClient = useQueryClient();
+  useEffect(() => (api ? watchNoteChanges(queryClient, api) : undefined), [queryClient, api]);
 
   const {
     data: userData,
@@ -65,87 +83,40 @@ export function useElectronHackmdQueries({
     enabled: !!api && hasToken,
   });
 
+  const list = async <T,>(request: ListRequest<RepositoryValue<T>> | undefined, { queryKey, signal }: { queryKey: readonly unknown[]; signal: AbortSignal }) => {
+    if (!api || !request) throw new Error('Electron API is unavailable.');
+    const { provider, workspace } = getWorkspacePlace(scope, null);
+    return withLastRead(await runHackmdRequest(api.hackmd, signal, request, [provider, workspace]), queryClient.getQueryData<RepositoryValue<T>>(queryKey));
+  };
   const {
-    data: fetchedNotesData,
+    data: fetchedNotes,
     isFetching: notesIsFetching,
     isLoading: notesIsLoading,
     refetch: refetchNotes,
   } = useQuery({
     queryKey: getWorkspaceQueryKey(scope),
-    queryFn: ({ signal }) => {
-      if (!api) {
-        throw new Error('Electron API is unavailable.');
-      }
-
-      if (scope.type === 'team') {
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.listTeamNotes, [scope.teamPath]);
-      }
-
-      return scope.type === 'history'
-        ? runHackmdRequest(api.hackmd, signal, api.hackmd.listHistory, [40])
-        : runHackmdRequest(api.hackmd, signal, api.hackmd.listNotes, []);
-    },
-    enabled: !!api && hasToken && remoteScope,
-    // Changes made in HackMD's web app arrive when you come back to the window.
+    queryFn: (context) => list(api?.providers.listNotes, context),
+    enabled: !!api && canList,
+    // Changes made elsewhere, such as in HackMD's web app, arrive when you come back to the window.
     refetchOnWindowFocus: true,
   });
 
-  // Notes removed from History stay in HackMD's history, so they are hidden here.
-  const historyDismissals = useHistoryDismissals(settings?.hackmdAccounts?.activeAccountId);
-  const notesData = useMemo(() => (
-    scope.type === 'history' && fetchedNotesData?.data
-      ? { ...fetchedNotesData, data: withoutDismissedHistory(fetchedNotesData.data, historyDismissals) }
-      : fetchedNotesData
-  ), [fetchedNotesData, historyDismissals, scope.type]);
-
   const {
-    data: foldersData,
+    data: fetchedFolders,
     isFetching: foldersIsFetching,
     isLoading: foldersIsLoading,
     refetch: refetchFolders,
   } = useQuery({
     queryKey: getFoldersQueryKey(scope),
-    queryFn: ({ signal }) => {
-      if (!api) {
-        throw new Error('Electron API is unavailable.');
-      }
-
-      if (scope.type === 'team') {
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.listTeamFolders, [scope.teamPath]);
-      }
-
-      return runHackmdRequest(api.hackmd, signal, api.hackmd.listFolders, []);
-    },
-    enabled: !!api && hasToken && remoteScope && scope.type !== 'history',
+    queryFn: (context) => list(api?.providers.listFolders, context),
+    enabled: !!api && canList,
     refetchOnWindowFocus: true,
   });
 
-  const {
-    data: folderOrderData,
-    isFetching: folderOrderIsFetching,
-    isLoading: folderOrderIsLoading,
-    refetch: refetchFolderOrder,
-  } = useQuery({
-    queryKey: getFolderOrderQueryKey(scope),
-    queryFn: ({ signal }) => {
-      if (!api) {
-        throw new Error('Electron API is unavailable.');
-      }
-
-      if (scope.type === 'team') {
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.getTeamFolderOrder, [scope.teamPath]);
-      }
-
-      return runHackmdRequest(api.hackmd, signal, api.hackmd.getFolderOrder, []);
-    },
-    enabled: !!api && hasToken && remoteScope && scope.type !== 'history',
-    refetchOnWindowFocus: true,
-  });
+  const { notes: notesData, folders: foldersData } = useListsWithMoves(scope, { notes: fetchedNotes, folders: fetchedFolders });
 
   const selectedDocumentNotes = useMemo(() => {
-    if (!hasToken || !remoteScope) {
-      return [];
-    }
+    if (scope.type === 'local') return [];
 
     const notes = [...(activeDocumentNotes ?? [])];
     if (selectedNote && !notes.some((note) => getNoteIdentityKey(note) === getNoteIdentityKey(selectedNote))) {
@@ -153,7 +124,7 @@ export function useElectronHackmdQueries({
     }
 
     const seen = new Set<string>();
-    return notes.filter((note) => {
+    return notes.filter(({ provider }) => canReadFrom(provider)).filter((note) => {
       const key = getNoteIdentityKey(note);
       if (seen.has(key)) {
         return false;
@@ -162,22 +133,33 @@ export function useElectronHackmdQueries({
       seen.add(key);
       return true;
     }).slice(0, MAX_NOTE_PANES);
-  }, [activeDocumentNotes, hasToken, remoteScope, selectedNote]);
+  }, [activeDocumentNotes, canReadFrom, scope.type, selectedNote]);
 
-  const documentQueryResults = useQueries({
+  const storedDocumentResults = useQueries({
     queries: selectedDocumentNotes.map((note) => ({
-      queryKey: ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id],
-      queryFn: ({ signal }) => {
+      queryKey: getNoteQueryKey(note),
+      queryFn: async ({ queryKey, signal }) => {
         if (!api) {
           throw new Error('Electron API is unavailable.');
         }
 
-        return runHackmdRequest(api.hackmd, signal, api.hackmd.getNote, [note.id, note.teamPath]);
+        return withLastRead(await readNote(api, note, signal), queryClient.getQueryData<RepositoryValue<DocumentSummary>>(queryKey));
       },
-      enabled: !!api && hasToken && !!note,
+      enabled: !!api,
     })),
     combine: pickDocumentQueryStates,
   });
+
+  // A plugin's note says nothing of its folder or when it changed, which its list does.
+  const documentQueryResults = useMemo(() => {
+    if (scope.type !== 'plugin') return storedDocumentResults;
+    const listed = new Map(unwrapRepositoryValue(notesData)?.map((note) => [getNoteIdentityKey(note), note]));
+    return storedDocumentResults.map((result) => {
+      const document = result.data?.data;
+      const note = document && listed.get(getNoteIdentityKey(document));
+      return note ? { ...result, data: { ...result.data!, data: { ...document, folderPaths: note.folderPaths, updatedAtMillis: note.updatedAtMillis } } as RepositoryValue<DocumentSummary> } : result;
+    });
+  }, [notesData, scope.type, storedDocumentResults]);
 
   const documentQueriesByKey = useMemo(() => {
     const entries = selectedDocumentNotes.map((note, index) => [
@@ -211,7 +193,7 @@ export function useElectronHackmdQueries({
       return Promise.reject(new Error('Electron API is unavailable.'));
     }
 
-    return api.hackmd.getNote(note.id, note.teamPath);
+    return readNote(api, note);
   }, [api, documentQueriesByKey]);
   const refetchSelectedDocument = useCallback(() => {
     if (!selectedNote) {
@@ -229,9 +211,8 @@ export function useElectronHackmdQueries({
   }), [documentData, documentIsFetching, documentIsLoading, refetchSelectedDocument]);
 
   // The cache as it is now, which can be ahead of documentsByKey until the next render.
-  const queryClient = useQueryClient();
   const readLatestDocument = useCallback((note: NoteIdentity) => (
-    queryClient.getQueryData<RepositoryValue<DocumentSummary>>(['electron', 'hackmd', 'note', note.teamPath ?? null, note.id])
+    queryClient.getQueryData<RepositoryValue<DocumentSummary>>(getNoteQueryKey(note))
   ), [queryClient]);
 
   const documentQueries = useMemo(() => ({
@@ -261,29 +242,21 @@ export function useElectronHackmdQueries({
       refetch: refetchTeams,
     },
     notesQuery: {
-      data: hasToken ? notesData : undefined,
+      data: canList ? notesData : undefined,
       isFetching: notesIsFetching,
       isLoading: notesIsLoading,
       refetch: refetchNotes,
     },
     foldersQuery: {
-      data: hasToken ? foldersData : undefined,
+      data: canList ? foldersData : undefined,
       isFetching: foldersIsFetching,
       isLoading: foldersIsLoading,
       refetch: refetchFolders,
     },
-    folderOrderQuery: {
-      data: hasToken ? folderOrderData : undefined,
-      isFetching: folderOrderIsFetching,
-      isLoading: folderOrderIsLoading,
-      refetch: refetchFolderOrder,
-    },
     documentQuery,
   }), [
+    canList,
     documentQuery,
-    folderOrderData,
-    folderOrderIsFetching,
-    folderOrderIsLoading,
     foldersData,
     foldersIsFetching,
     foldersIsLoading,
@@ -291,7 +264,6 @@ export function useElectronHackmdQueries({
     notesData,
     notesIsFetching,
     notesIsLoading,
-    refetchFolderOrder,
     refetchFolders,
     refetchNotes,
     refetchSettings,
@@ -313,12 +285,9 @@ export function useElectronHackmdQueries({
     hasToken,
     user: hasToken ? unwrapRepositoryValue(userData) : undefined,
     teams: hasToken ? unwrapRepositoryValue(teamsData) ?? EMPTY_TEAMS : EMPTY_TEAMS,
-    currentNotes: hasToken ? unwrapRepositoryValue(notesData) ?? EMPTY_NOTES : EMPTY_NOTES,
-    currentFolders: hasToken ? unwrapRepositoryValue(foldersData) ?? EMPTY_FOLDERS : EMPTY_FOLDERS,
-    currentFolderOrder: hasToken
-      ? unwrapRepositoryValue(folderOrderData) ?? EMPTY_FOLDER_ORDER
-      : EMPTY_FOLDER_ORDER,
-    document: hasToken ? unwrapRepositoryValue(documentData) : undefined,
+    currentNotes: canList ? unwrapRepositoryValue(notesData) ?? EMPTY_NOTES : EMPTY_NOTES,
+    currentFolders: canList ? unwrapRepositoryValue(foldersData) ?? EMPTY_FOLDERS : EMPTY_FOLDERS,
+    document: unwrapRepositoryValue(documentData),
     documentsByKey,
     documentQueries,
     queries,

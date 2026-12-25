@@ -53,8 +53,8 @@ describe('WorkspaceNavigationProvider', () => {
     expect(result.current).toBe(first);
 
     // The kept callbacks call the latest ones.
-    first.onScopeChange({ type: 'history', label: 'History' });
-    expect(latest.onScopeChange).toHaveBeenCalledWith({ type: 'history', label: 'History' });
+    first.onScopeChange({ type: 'personal', label: 'My Workspace' });
+    expect(latest.onScopeChange).toHaveBeenCalledWith({ type: 'personal', label: 'My Workspace' });
   });
 
   it('gives a new value when a field changes', () => {

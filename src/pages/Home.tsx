@@ -1,4 +1,5 @@
 import { KeyboardNavigation } from './electron-home/KeyboardNavigation';
+import { getNoteFeatures, getWorkspaceFeatures } from '@/core/providers/features';
 import { LocalVaultNameContext, NoteSummaryLookupContext, TeamNameLookupContext } from '@/pages/electron-home/NoteSummaryCard';
 import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { DialogReturnFocusProvider } from '@/components/ui/dialog';
@@ -18,13 +19,14 @@ import { useAskNotes } from './electron-home/useAskNotes';
 import { AskNotesDialog } from './electron-home/AskNotesDialog';
 import { toRecentNote, type InPlaceTarget } from './electron-home/useNoteLinkOpener';
 import { toast } from '@/components/ui/toast';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/components/theme-provider';
+import { toDocumentKey } from '@/core/documents/document-key';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
-import type { DocumentSummary, ElectronSafeSettings, FolderSummary, NoteSummary, RepositoryValue } from '@/lib/electron-api';
+import type { DocumentSummary, ElectronSafeSettings, NoteSummary, RepositoryValue } from '@/lib/electron-api';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { getNoteCurrentFolderId } from '@/lib/hackmd-note-dnd';
 import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
@@ -34,6 +36,8 @@ import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
 import { runPluginCommand } from './electron-home/plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { usePluginNotes } from './electron-home/usePluginNotes';
+import { usePluginProviders } from './electron-home/usePluginProviders';
+import { readNote as readRemoteNote } from './electron-home/read-note';
 import { usePluginWorkbench } from './electron-home/usePluginWorkbench';
 import { useUserPlugins } from './electron-home/user-plugins';
 import { getActionCommands, getChoiceCommands } from './electron-home/workbench-commands';
@@ -43,7 +47,7 @@ import { useSplitStatusLine } from './electron-home/split-status-line-preference
 import { useStatusLineVisible } from './electron-home/status-line-preference';
 import { useElectronSettings } from './electron-home/useElectronSettings';
 import { useLocalVaultSession } from './electron-home/useLocalVaultSession';
-import { adaptLocalVaultSnapshot, LOCAL_VAULT_TEAM_PATH, toDocumentSummary } from './electron-home/local-vault-adapter';
+import { adaptLocalVaultSnapshot, readVaultDocument } from './electron-home/local-vault-adapter';
 import type { WorkspaceScope } from './electron-home/types';
 import { useElectronHackmdQueries } from './electron-home/useElectronHackmdQueries';
 import { useElectronFocusZones } from './electron-home/useElectronFocusZones';
@@ -53,7 +57,7 @@ import { applyEditorTranslucency, applySidebarTranslucency, applyWindowVibrancy 
 import { useElectronHomeRecentNotes } from './electron-home/useElectronHomeRecentNotes';
 import { useElectronHomeRefresh } from './electron-home/useElectronHomeRefresh';
 import { useFolderPicker } from './electron-home/FolderPickerDialog';
-import { useElectronLocalVault } from './electron-home/useElectronLocalVault';
+import { cacheLocalVaultSnapshot, useElectronLocalVault } from './electron-home/useElectronLocalVault';
 import {
   useElectronHomeSelection,
   useElectronHomeSelectionRefs,
@@ -68,6 +72,9 @@ import { useDocumentCommands } from './electron-home/useDocumentCommands';
 import { useLocalDocumentRecovery } from './electron-home/useLocalDocumentRecovery';
 import { useRemoteDocumentRecovery } from './electron-home/useRemoteDocumentRecovery';
 import { useNoteWorkspaceTabs } from './electron-home/useNoteWorkspaceTabs';
+import { connectUnsavedNotes, type UnsavedNotesConnection } from './electron-home/unsaved-notes-connection';
+import { peekWorkspace } from './electron-home/workspace-storage';
+import { HomeFallback } from './HomeFallback';
 import { createClosedFolderDialogState, createClosedRenameFolderDialogState } from './electron-home/workbench-overlays';
 import { useWorkbenchOverlays } from './electron-home/useWorkbenchOverlays';
 import { OverlayStoreProvider } from './electron-home/WorkbenchOverlaysContext';
@@ -100,9 +107,9 @@ import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
-import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, readNoteWorkspaceLayoutStorage, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
+import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
 import { closedSyncKeys, draftSyncKey, EMPTY_SYNC_ACTIVITY, isSyncSaving, noteSyncKey, syncActivityReducer } from './electron-home/note-sync-activity';
-import { EMPTY_FOLDERS, EMPTY_NOTES, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
+import { EMPTY_FOLDERS, EMPTY_NOTES, getNoteQueryKey, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
 import {
   DEFAULT_WORKSPACE_SCOPE,
   getInitialWorkspaceScope,
@@ -116,17 +123,29 @@ const EMPTY_VAULT_IDS: string[] = [];
 
 const showCommandPalette = () => runPluginCommand('hackdesk.palette.show');
 
+/** The workbench, once the main process has told which notes have unsaved text. */
 export function Home() {
+  const notes = connectUnsavedNotes(getDesktopAPI());
+  const isReady = useSyncExternalStore(notes?.subscribe ?? noSubscription, () => notes?.getState().isReady ?? true);
+  return isReady ? <Workbench unsavedNotes={notes} /> : <HomeFallback />;
+}
+
+const noSubscription = () => () => undefined;
+
+function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | null }) {
   const { presets, presetId, resolvedMode, setPresetId, setTheme, theme } = useTheme();
   const queryClient = useQueryClient();
   const rawApi = getDesktopAPI();
   const settingsQuery = useElectronSettings(rawApi);
+  const initialWorkspaceScope = useMemo(() => getInitialWorkspaceScope(), []);
+  const { pluginProviders, isLoadingPluginProviders } = usePluginProviders(rawApi);
   // Launch to workspace: drafts before setup, the first save, the initial workspace (workbench-startup).
   // The steps live in a store that records them as they are taken, not in useReducer alone: a
   // command's own update can render first (TanStack Query's mutation state renders synchronously),
   // running the driver again before a dispatched step reaches React, which would repeat the step.
   const [startupStore] = useState(() => createStartupStore(createStartupState(
-    Object.keys(readNoteWorkspaceLayoutStorage(window.localStorage, INITIAL_DRAFT_SCOPE_KEY).tabs).length > 0,
+    Object.keys(peekWorkspace(unsavedNotes, INITIAL_DRAFT_SCOPE_KEY)?.tabs ?? {}).length > 0,
+    initialWorkspaceScope,
   )));
   // React state follows the store, so a step renders together with the state updates it comes with
   // (moving the drafts also switches the scope). A useSyncExternalStore read would render the step on
@@ -147,9 +166,8 @@ export function Home() {
   const folderPicker = useFolderPicker(rawApi);
   const vaultSession = useLocalVaultSession(rawApi, settingsQuery.data, beforeVaultChange, folderPicker.pickFolder);
   const api = vaultSession.api;
-  const initialWorkspaceScope = useMemo(() => getInitialWorkspaceScope(), []);
   const hackmdAccountId = settingsQuery.data?.hackmdAccounts?.activeAccountId ?? null;
-  const { recentNotes, removeRecentNoteEntry, trackRecentNote, syncLocalRecentNotes } = useElectronHomeRecentNotes(window.localStorage, vaultSession.vaultId, hackmdAccountId);
+  const { recentNotes, removeRecentNoteEntry, trackRecentNote, syncLocalRecentNotes } = useElectronHomeRecentNotes(window.localStorage, vaultSession.vaultId, hackmdAccountId, pluginProviders);
   const selectionRefs = useElectronHomeSelectionRefs();
   const panelState = useWorkbenchPanelState();
   const { store: overlayStore, overlays, controls: overlayControls, closeTopOverlay } = useWorkbenchOverlays();
@@ -169,6 +187,7 @@ export function Home() {
     initialDrafts: usingInitialDrafts,
     settingsReady,
     manualEmptyWorkspaceRef: selectionRefs.manualEmptyWorkspaceRef,
+    unsavedNotes,
   });
   const {
     expandedFolderIds,
@@ -206,14 +225,15 @@ export function Home() {
     toggleNavigatorCollapsed();
   }, [expandNavigator, hackMode, overlayControls, toggleNavigatorCollapsed]);
   const noteWorkspace = useNoteWorkspaceTabs(scopeStorageKey, usingInitialDrafts && settingsQuery.data?.shouldShowHackmdOnboarding === true, {
-    api: rawApi,
-    onSavedElsewhere: ({ scopeKey, note, identity = note }) => {
+    notes: unsavedNotes,
+    onSaved: ({ scopeKey, note, snapshot, identity = note }) => {
+      if (snapshot) cacheLocalVaultSnapshot(queryClient, snapshot);
       cacheSavedNote(queryClient, scopeKey === scopeStorageKey ? scope : null, note, identity);
       clearSaveFailure(identity);
     },
     onDiscardedElsewhere: (note, content) => {
-      // The other window may have read a newer note from HackMD. A Local Vault note is read again once its file changes.
-      const queryKey = ['electron', 'hackmd', 'note', note.teamPath ?? null, note.id];
+      // The other window may have read a newer note. A Local Vault note is read again once its file changes.
+      const queryKey = getNoteQueryKey(note);
       const known = unwrapRepositoryValue(queryClient.getQueryData<RepositoryValue<DocumentSummary>>(queryKey));
       if (known && known.content !== content) void queryClient.invalidateQueries({ queryKey });
     },
@@ -283,8 +303,8 @@ export function Home() {
     setNavigatorCollapsed,
   });
   const setWorkspaceScope = useCallback((nextScope: WorkspaceScope) => {
-    if (usingInitialDrafts) {
-      if (nextScope.type === 'history') return;
+    // Drafts wait for a workspace of HackMD's or a local folder; a plugin's leaves them where they are.
+    if (usingInitialDrafts && nextScope.type !== 'plugin') {
       const configured = queryClient.getQueryData<ElectronSafeSettings>(['electron', 'settings']);
       const next = nextScope.type === 'local' ? { ...nextScope, vaultId: nextScope.vaultId ?? vaultSession.vaultId ?? undefined } : nextScope;
       const targetKey = next.type === 'local' || configured?.hasHackmdApiToken
@@ -295,6 +315,7 @@ export function Home() {
     } else {
       flushWorkspace();
     }
+    startupStore.dispatch({ type: 'scope_opened', scope: nextScope });
     setWorkspaceScopeState(nextScope);
   }, [flushWorkspace, transferInitialDrafts, queryClient, setWorkspaceScopeState, startup.pendingSave, startupStore, usingInitialDrafts, vaultSession.vaultId]);
   const handleOnboardingConnected = useCallback(() => {
@@ -364,13 +385,14 @@ export function Home() {
     teams,
     currentNotes: remoteNotes,
     currentFolders: remoteFolders,
-    currentFolderOrder: remoteFolderOrder,
     documentsByKey: remoteDocumentsByKey,
     documentQueries: remoteDocumentQueries,
     queries: remoteQueries,
   } = useElectronHackmdQueries({
     api,
     settingsQuery,
+    pluginProviders,
+    isLoadingPluginProviders,
     scope,
     selectedNote,
     activeDocumentNotes,
@@ -419,7 +441,6 @@ export function Home() {
   /** The notes of every folder in the sidebar; `currentNotes` has the open folder's. */
   const listedNotes = scope.type === 'local' && !usingInitialDrafts ? workspaceLocalNotes : currentNotes;
   const currentFolders = usingInitialDrafts ? EMPTY_FOLDERS : scope.type === 'local' ? localVault.currentFolders : remoteFolders;
-  const currentFolderOrder = scope.type === 'local' ? undefined : remoteFolderOrder;
   const documentsByKey = scope.type === 'local' ? localVault.documentsByKey : remoteDocumentsByKey;
   useEffect(() => { syncLocalRecentNotes(localVault.currentNotes); }, [localVault.currentNotes, syncLocalRecentNotes]);
   const documentQueries = scope.type === 'local' ? localVault.documentQueries : remoteDocumentQueries;
@@ -429,9 +450,17 @@ export function Home() {
     : queries.notesQuery.isFetching;
   const isWorkspaceLoading = scope.type === 'local'
     ? vaultSession.isLoading || localVault.snapshotQuery.isError || !!vaultSession.error
-    : queries.notesQuery.isLoading;
+    : queries.notesQuery.isLoading || (scope.type === 'plugin' && isLoadingPluginProviders);
   const hasConfiguredLocalVault = settings?.hasLocalVault === true;
-  const canUseCurrentWorkspace = !usingInitialDrafts && (scope.type === 'local' ? !!vaultSession.snapshot && !vaultSession.isChanging : hasToken);
+  const canUseCurrentWorkspace = !usingInitialDrafts && (
+    scope.type === 'local' ? !!vaultSession.snapshot && !vaultSession.isChanging
+      : scope.type === 'plugin' ? pluginProviders.some(({ scheme }) => scheme === scope.provider)
+        : hasToken
+  );
+  const workspaceProblem = canUseCurrentWorkspace ? null
+    : scope.type === 'local' ? 'Local Vault is not open.'
+      : scope.type === 'plugin' ? `${scope.label} is turned off.`
+        : 'Connect HackMD in Settings first.';
   const handleHackmdDisconnected = useCallback(() => {
     if (settings?.hasLocalVault) {
       const activePath = getActiveLocalVaultPath(settings);
@@ -452,7 +481,6 @@ export function Home() {
     folderTree,
     selectedParentFolderIdForMutation,
   } = useElectronHomeModel({
-    currentFolderOrder,
     currentFolders,
     currentNotes,
     scope,
@@ -519,7 +547,6 @@ export function Home() {
     api,
     onSyncActivity: dispatchSyncActivity,
     scope,
-    selectedNote,
     selectedParentFolderId: selectedParentFolderIdForMutation,
     onSettingsSaved: () => overlayControls.close('settings'),
     onNoteCreated: (note) => {
@@ -531,31 +558,27 @@ export function Home() {
       overlayControls.set('createNote', { open: false, title: '' });
       void requestSelectNote(note, { trackRecent: true });
     },
-    onDraftNoteCreated: (draftId, note, submittedDraft) => {
-      noteWorkspace.materializeDraftNote(draftId, note, submittedDraft);
+    saveText: unsavedNotes && scopeStorageKey !== null
+      ? (draftKey, ...rest) => unsavedNotes.save(toDocumentKey(scopeStorageKey, draftKey), ...rest)
+      : undefined,
+    localVaultId: vaultSession.isChanging ? null : vaultSession.vaultId,
+    onTextSaved: (note) => {
+      // `onSaved` above knows only the workspace on screen.
+      if (currentScopeKeyRef.current !== scopeStorageKey) cacheSavedNote(queryClient, scope, note, note);
+      trackRecentNote(note);
+    },
+    onNoteUpdated: (note) => {
       noteWorkspace.syncNoteSummary(note);
       trackRecentNote(note);
     },
-    onNoteSaved: (note, variables) => {
-      if (variables.intent === 'content' && variables.submittedDraft) {
-        noteWorkspace.reconcileSavedNote({
-          note,
-          identity: variables.note,
-          submittedDraft: variables.submittedDraft,
-        });
-      } else {
-        noteWorkspace.syncNoteSummary(note);
-      }
-      trackRecentNote(note);
-    },
-    onFolderCreated: (folder: FolderSummary) => {
+    onFolderCreated: (folder) => {
       if (currentScopeKeyRef.current !== scopeStorageKey) return;
       overlayControls.set('createFolder', createClosedFolderDialogState());
       if (folder.id) {
         setSelectedFolderId(folder.id);
       }
     },
-    onFolderRenamed: (folder: FolderSummary) => {
+    onFolderRenamed: (folder) => {
       if (currentScopeKeyRef.current !== scopeStorageKey) return;
       overlayControls.set('renameFolder', createClosedRenameFolderDialogState());
       if (folder.id) {
@@ -569,7 +592,7 @@ export function Home() {
     },
     onNoteDeleted: (note) => {
       dispatchSyncActivity({ type: 'save_abandoned', key: noteSyncKey(note) });
-      removeRecentNoteEntry(note.id, note.teamPath ?? null);
+      removeRecentNoteEntry(note);
       noteWorkspace.closeByNoteIdentity(note);
       if (currentScopeKeyRef.current === scopeStorageKey) overlayControls.set('deleteNote', null);
     },
@@ -580,7 +603,7 @@ export function Home() {
       void requestSelectNote(note, { trackRecent: true });
     },
   });
-  const saveDraftNote = useCallback((tab: DraftOpenNoteTab, input: { title?: string; content?: string }) => {
+  const saveDraftNote = useCallback((tab: DraftOpenNoteTab, input: { title?: string; content?: string }, newTitle?: string) => {
     if (usingInitialDrafts) {
       if (!flushWorkspace()) {
         toast.error('HackDesk could not back up this draft. Your text is still here.');
@@ -589,9 +612,9 @@ export function Home() {
       startupStore.dispatch({ type: 'save_requested', tabId: tab.tabId });
       overlayControls.set('destination', true);
     } else {
-      mutations.createDraftNoteMutation.mutate({ draftId: tab.draftId, input });
+      mutations.saveNoteMutation.mutate({ draftId: tab.draftId, draft: { title: input.title ?? 'Untitled', content: input.content ?? '' }, newTitle });
     }
-  }, [flushWorkspace, mutations.createDraftNoteMutation, overlayControls, startupStore, usingInitialDrafts]);
+  }, [flushWorkspace, mutations.saveNoteMutation, overlayControls, startupStore, usingInitialDrafts]);
   // Runs the startup plan whenever what it reads changes; the store records each step as it is taken,
   // so a step never runs twice.
   const hasActiveTab = Boolean(activeTab);
@@ -648,13 +671,13 @@ export function Home() {
           const tab = workspace?.tabs[command.tabId];
           if (!isDraftNoteTab(tab)) break;
           const draft = workspace ? getTabDraft(workspace, tab) : undefined;
-          mutations.createDraftNoteMutation.mutate({ draftId: tab.draftId, input: { title: draft?.title ?? tab.title, content: draft?.content ?? '' } });
+          mutations.saveNoteMutation.mutate({ draftId: tab.draftId, draft: { title: draft?.title ?? tab.title, content: draft?.content ?? '' } });
           requestEditorFocus();
           break;
         }
       }
     }
-  }, [activateLocalWorkspace, focusZone, getWorkspaceSnapshot, hasActiveTab, initialWorkspaceScope, liveScopeKey, mutations.createDraftNoteMutation, requestEditorFocus, scope.type, scopeStorageKey, setWorkspaceScope, settings, startup, startupStore, switchLocalVault, vaultSession.isChanging, vaultSession.vaultId]);
+  }, [activateLocalWorkspace, focusZone, getWorkspaceSnapshot, hasActiveTab, initialWorkspaceScope, liveScopeKey, mutations.saveNoteMutation, requestEditorFocus, scope.type, scopeStorageKey, setWorkspaceScope, settings, startup, startupStore, switchLocalVault, vaultSession.isChanging, vaultSession.vaultId]);
   const localDocumentRecovery = useLocalDocumentRecovery({
     api,
     clearDraft: noteWorkspace.clearDraft,
@@ -678,7 +701,6 @@ export function Home() {
   });
   const textSearch = useNoteTextSearch(scope, finderActive ? deferredFinderState.query : '', folderTree);
   const workbenchNavigator = useWorkbenchNavigator({
-    canUseHackmd: canUseCurrentWorkspace,
     deferredFinderState,
     expandNavigator,
     finderActive,
@@ -690,7 +712,6 @@ export function Home() {
       });
     },
     requestSelectNote,
-    scopeType: scope.type,
     selectedFolderId,
     setCollapsedFolderIds,
     setFinderState,
@@ -699,7 +720,6 @@ export function Home() {
     tree: folderTree,
   });
   const {
-    canCreate,
     canModifySelectedFolder,
     handleShowFinderResults,
     revealFolderIds,
@@ -794,13 +814,13 @@ export function Home() {
       focusZone('editor');
     },
     openTemplatePicker: () => noteTemplates.setPickerOpen(true),
-    scopeType: scope.type,
+    scope,
     setSelectedFolderId,
     overlayControls,
   });
 
   const findLocalNote = useCallback((noteId: string) => {
-    const owner = snapshotForLocalNote({ id: noteId, teamPath: LOCAL_VAULT_TEAM_PATH });
+    const owner = snapshotForLocalNote({ provider: 'vault', workspace: null, id: noteId });
     const found = owner?.notes.find((candidate) => candidate.id === noteId);
     return owner && found ? { vaultId: owner.vaultId, relativePath: found.relativePath } : null;
   }, [snapshotForLocalNote]);
@@ -836,7 +856,6 @@ export function Home() {
     documentContent,
     duplicateNote: mutations.duplicateNoteMutation.mutate,
     importMarkdownNote: mutations.importMarkdownNoteMutation.mutate,
-    scopeType: scope.type,
     selectedDocument,
     selectedNote,
     selectedParentFolderId,
@@ -990,12 +1009,7 @@ export function Home() {
       if (!activeTab || isDraftNoteTab(activeTab)) {
         return;
       }
-      mutations.updateNoteMutation.mutate({
-        note,
-        input,
-        intent: 'content',
-        submittedDraft: { ...getTabDraft(noteWorkspace.state, activeTab), ...input },
-      });
+      mutations.saveNoteMutation.mutate({ note, draft: { ...getTabDraft(noteWorkspace.state, activeTab), title: input.title, content: input.content } });
     },
     saveDraftNote,
     setEditorMode: (mode) => {
@@ -1009,7 +1023,7 @@ export function Home() {
     selectedFolderId: selectedFolder?.id ?? null,
     overlayControls,
     splitActiveTab: noteWorkspace.splitActiveTab,
-    switchToHistory: () => { if (scope.type !== 'local') { overlayControls.set('history', true); } },
+    switchToHistory: () => overlayControls.set('history', true),
     toggleInspector: toggleNoteDetails,
     toggleKeyHints: () => {
       const keyboardNavigation = settings?.keyboardNavigation ?? defaultSettings.keyboardNavigation;
@@ -1041,22 +1055,22 @@ export function Home() {
     canStartDraft: usingInitialDrafts,
     bookContentsHidden: bookSession.contentsHidden,
     bookOpen: bookSession.book !== null,
-    canCreate,
     hasLocalVault: hasConfiguredLocalVault,
     canModifySelectedFolder,
     editorMode: settings?.editor?.mode ?? defaultSettings.editor.mode,
     hasActiveTab: Boolean(activeTab),
     handlers: actionHandlers,
-    hasToken: canUseCurrentWorkspace,
     inspectorCollapsed,
     isSavingNote: isSavingActiveTab,
     keyHintsVisible: settings?.keyboardNavigation?.keyHintsVisible ?? true,
     hackMode,
     navigatorCollapsed,
     noteDirty,
-    scopeType: scope.type,
+    noteFeatures: getNoteFeatures(selectedNote),
     selectedFolderId,
     selectedNoteId: selectedNote?.id ?? null,
+    workspaceFeatures: getWorkspaceFeatures(scope),
+    workspaceProblem,
     workspaceState: noteWorkspace.state,
   });
 
@@ -1107,13 +1121,13 @@ export function Home() {
     openTabs: noteWorkspace.state.tabs,
   });
 
-  const openQuickCaptureDraft = useCallback((content: string): QuickCaptureDraftResult => {
+  const openQuickCaptureDraft = useCallback(async (content: string): Promise<QuickCaptureDraftResult> => {
     if (!content.trim()) {
       return { accepted: false, error: 'Write something before capturing.' };
     }
 
     const guardError = getQuickCaptureDraftError({
-      scopeType: scope.type,
+      scope,
       hasToken,
       hasConfiguredLocalVault,
       isLocalVaultReady: !!vaultSession.vaultId && !vaultSession.isChanging,
@@ -1123,7 +1137,7 @@ export function Home() {
     }
 
     try {
-      noteWorkspace.openRecoverableDraftNote({ content });
+      await noteWorkspace.openRecoverableDraftNote({ content });
     } catch (error) {
       return { accepted: false, error: error instanceof Error ? error.message : 'HackDesk could not save this capture. Your text is still here.' };
     }
@@ -1136,7 +1150,7 @@ export function Home() {
     noteWorkspace,
     vaultSession.vaultId,
     vaultSession.isChanging,
-    scope.type,
+    scope,
   ]);
 
   // Folders start collapsed, so open the ones above the open note: it stays visible in the tree.
@@ -1197,7 +1211,7 @@ export function Home() {
     switchLocalVault,
     addLocalVaultFolder: localVaultActions.addLocalVaultFolder,
     openNote: useCallback(({ vaultId, noteId, title }: { vaultId: string; noteId: string; title: string }) => {
-      openNoteTarget({ vaultId, noteId, teamPath: LOCAL_VAULT_TEAM_PATH, title, shortId: noteId, lastOpenedAtMillis: Date.now() });
+      openNoteTarget({ vaultId, noteId, provider: 'vault', workspace: null, title, shortId: noteId, lastOpenedAtMillis: Date.now() });
     }, [openNoteTarget]),
   });
 
@@ -1228,7 +1242,7 @@ export function Home() {
       const node = folderTree.nodesById.get(action.id);
       const destination = targetFolderId ? folderTree.nodesById.get(targetFolderId) : null;
       if (!node || targetFolderId === node.id || destination?.folderPath.some((part) => part.id === node.id)) { toast.error('Choose a folder outside the folder being moved.'); return; }
-      if (node.parentId !== targetFolderId) mutations.moveFolderMutation.mutate({ folderId: node.id, parentFolderId: targetFolderId, order: {}, parentChanged: true, orderChanged: false, changed: true });
+      if (node.parentId !== targetFolderId) mutations.moveFolderMutation.mutate({ folderId: node.id, from: node.parentId, to: targetFolderId });
       return;
     }
     const entry = folderTree.allNotes.find(candidate => candidate.note.id === (action?.type === 'note' ? action.note.id : selectedNote?.id));
@@ -1280,14 +1294,14 @@ export function Home() {
   const readBackgroundTabDocument = useCallback(async (originScopeKey: string, tab: OpenNoteTab) => {
     const identity = getSavedTabNoteIdentity(tab);
     if (!api || !identity) return undefined;
-    if (identity.teamPath === LOCAL_VAULT_TEAM_PATH) {
+    if (identity.provider === 'vault') {
       // Only a note of the scope on screen: any folder of an open set, read from the folder that
       // holds it. A tab left behind in another scope is never read here.
       const owner = snapshotForLocalNote(identity);
       if (!owner || originScopeKey !== currentScopeKeyRef.current) return undefined;
-      return toDocumentSummary(await api.localVault.readNote(identity.id), owner);
+      return readVaultDocument(api, identity, owner);
     }
-    const result = await api.hackmd.getNote(identity.id, identity.teamPath);
+    const result = await readRemoteNote(api, identity);
     return result.source === 'error' ? undefined : result.data;
   }, [api, snapshotForLocalNote]);
   const { attachImageToTab, cancelImageUpload, uploadingTabIds } = useTabImageUploads({
@@ -1306,7 +1320,10 @@ export function Home() {
   const homeStatus = useElectronHomeStatus({
     isLocalVaultLoading: vaultSession.isLoading,
     isLocalVaultFetching: vaultSession.snapshotQuery.isFetching || vaultSession.isChanging,
-    canCreate: usingInitialDrafts || canCreate,
+    canCreate: usingInitialDrafts || canUseCurrentWorkspace,
+    features: getWorkspaceFeatures(scope),
+    isWorkspaceLoading,
+    workspaceProblem,
     finderActive,
     hasLocalVault: hasConfiguredLocalVault,
     hasToken: canUseCurrentWorkspace,
@@ -1351,6 +1368,7 @@ export function Home() {
     revealFolder,
     saveAsTemplate: () => noteTemplates.saveDocumentAsTemplate(selectedDocument, { title: documentTitle, content: documentContent }),
     localVaultId: vaultSession.vaultId,
+    pluginProviders,
     workspaceFolders,
     uploadingTabIds,
     actions: {
@@ -1382,19 +1400,7 @@ export function Home() {
       setFinderState,
       switchWorkspaceScope,
       openTrashNote: (note) => void requestSelectNote(note, { focusEditor: true }),
-      renameNoteInline: (note, name) => {
-        if (!api) return;
-        void (async () => {
-          const owner = snapshotForLocalNote(note);
-          if (note.teamPath === LOCAL_VAULT_TEAM_PATH && !owner) throw new Error('The local vault is no longer available.');
-          // A rename writes only the title: a HackMD note renames straight from its summary, while
-          // a local write needs the file's content and revision, so only that fetches the document.
-          const result = note.teamPath === LOCAL_VAULT_TEAM_PATH && owner
-            ? toDocumentSummary(await api.localVault.readNote(note.id), owner)
-            : note;
-          mutations.updateNoteMutation.mutate({ note: result, input: { title: name }, intent: 'metadata' });
-        })().catch((error) => toast.error(error instanceof Error ? error.message : 'Failed to rename note.'));
-      },
+      renameNoteInline: (note, name) => mutations.updateNoteMutation.mutate({ note, input: { title: name } }),
       moveNoteRequest: (note) => overlayControls.set('picker', { mode: 'move-note', search: '', target: { type: 'note', note } }),
       moveFolderRequest: (id) => overlayControls.set('picker', { mode: 'move-folder', search: '', target: { type: 'folder', id } }),
       chooseNewNoteLocation: (folderId) => {

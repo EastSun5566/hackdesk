@@ -1,10 +1,25 @@
 import { EventEmitter } from 'node:events';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { WebContents } from 'electron';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createHackmdProvider, type HackmdNotes } from '../../../src/core/providers/hackmd-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createUnsavedNotesWindows } from './unsaved-notes-windows';
+
+let parent: string;
+let folder: string;
+const create = vi.fn();
+const providers = new Map([['hackmd', createHackmdProvider({ create } as unknown as HackmdNotes)]]);
+beforeEach(async () => {
+  parent = await mkdtemp(join(tmpdir(), 'hackdesk-unsaved-notes-'));
+  folder = join(parent, 'unsaved-notes');
+  await mkdir(folder);
+});
+afterEach(() => rm(parent, { recursive: true, force: true, maxRetries: 3 }));
 
 function createWindow() {
   const events = new EventEmitter();
@@ -29,7 +44,7 @@ function createWindow() {
 }
 
 function openTwoWindows() {
-  const windows = createUnsavedNotesWindows();
+  const windows = createUnsavedNotesWindows({ folder, providers, log: vi.fn() });
   const [one, two] = [createWindow(), createWindow()];
   windows.receive(one.contents, { type: 'start', windowId: 'one' });
   windows.receive(two.contents, { type: 'start', windowId: 'two' });
@@ -62,7 +77,79 @@ describe('unsaved notes of the windows', () => {
     end(two);
     const late = createWindow();
     windows.receive(late.contents, { type: 'start', windowId: 'late' });
-    expect(late.heard()).toEqual([{ type: 'all', notes: [] }]);
+    // The text is kept for whoever opens it next.
+    expect(late.heard()).toMatchObject([{ type: 'all', notes: [{ id: 'a', text: 'Text', windows: 0 }] }]);
+  });
+
+  it('has the text again after a restart', async () => {
+    const { windows, one } = openTwoWindows();
+    windows.receive(one.contents, { type: 'edit', id: 'a', replicaId: 'r', version: 0, changes: [4, [0, '!']], origin: 'editor' });
+    expect(await windows.flush()).toBe(true);
+    windows.receive(one.contents, { type: 'edit', id: 'a', replicaId: 'r', version: 1, changes: [5, [0, '?']], origin: 'editor' });
+    windows.dispose();
+    const next = createUnsavedNotesWindows({ folder, providers, log: vi.fn() });
+    const page = createWindow();
+    next.receive(page.contents, { type: 'start', windowId: 'next' });
+    expect(page.heard()).toEqual([{ type: 'all', notes: [{ id: 'a', key: 'note', text: 'Text!?', version: 0, details: { title: 'Note' }, windows: 0 }] }]);
+  });
+
+  it('moves the text of the History workspace to My Workspace, on disk too', async () => {
+    const [from, to] = [['history@one', 'note:personal:n1'], ['personal@one', 'note:["hackmd",null,"n1"]']].map((key) => JSON.stringify(key));
+    const file = { version: 1, key: from, text: 'Unsaved', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' } };
+    await writeFile(join(folder, 'a.json'), JSON.stringify(file));
+    const windows = createUnsavedNotesWindows({ folder, providers, log: vi.fn() });
+    const page = createWindow();
+    windows.receive(page.contents, { type: 'start', windowId: 'one' });
+    expect(page.heard()).toMatchObject([{ type: 'all', notes: [{ id: 'a', key: to, text: 'Unsaved', details: file.details }] }]);
+    expect(await windows.flush()).toBe(true);
+    expect(JSON.parse(await readFile(join(folder, 'a.json'), 'utf8'))).toEqual({ ...file, key: to });
+  });
+
+  describe('named by an earlier version', () => {
+    const earlier = { version: 1, key: JSON.stringify(['personal@one', 'note:personal:n1']), text: 'Unsaved', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' } };
+    const key = JSON.stringify(['personal@one', 'note:["hackmd",null,"n1"]']);
+    const copy = () => join(parent, 'unsaved-notes-before-rename-v1');
+    const read = async (from: string) => JSON.parse(await readFile(join(from, 'a.json'), 'utf8')) as object;
+    const start = async () => {
+      const windows = createUnsavedNotesWindows({ folder, providers, log: vi.fn() });
+      expect(await windows.flush()).toBe(true);
+      windows.dispose();
+    };
+
+    it('get their new name on disk, and are copied before', async () => {
+      await writeFile(join(folder, 'a.json'), JSON.stringify(earlier));
+      await start();
+      expect(await read(folder)).toEqual({ ...earlier, key });
+      expect(await readdir(parent)).toEqual(['unsaved-notes', 'unsaved-notes-before-rename-v1']);
+      expect(await read(copy())).toEqual(earlier);
+      // An older version ran in between. The first copy stays.
+      await writeFile(join(folder, 'a.json'), JSON.stringify({ ...earlier, text: 'Later' }));
+      await start();
+      expect(await read(folder)).toEqual({ ...earlier, text: 'Later', key });
+      expect(await read(copy())).toEqual(earlier);
+    });
+
+    it('are not copied when they have today\'s names', async () => {
+      await writeFile(join(folder, 'a.json'), JSON.stringify({ ...earlier, key }));
+      await start();
+      expect(await readdir(parent)).toEqual(['unsaved-notes']);
+    });
+  });
+
+  it('saves a note for a window that closed meanwhile, and tells the others', async () => {
+    const { windows, one, two } = openTwoWindows();
+    const key = JSON.stringify(['personal', 'draft:d1']);
+    const written = Promise.withResolvers<object>();
+    create.mockReturnValue(written.promise);
+    windows.receive(one.contents, { type: 'open', id: 'b', key, text: 'Text', details: { title: 'Note' } });
+    const save = windows.save({ key, target: { provider: 'hackmd', workspace: null, folder: null } });
+    one.destroy();
+    two.heard();
+    expect(windows.finishSaves()).not.toBeNull();
+    written.resolve({ id: '1', provider: 'hackmd', workspace: null, title: 'Note', content: 'Text' });
+    await save;
+    expect(two.heard()).toMatchObject([{ type: 'saved', id: 'b', rest: null, saved: { nextKey: JSON.stringify(['personal', 'note:["hackmd",null,"1"]']) } }]);
+    await vi.waitFor(() => expect(windows.finishSaves()).toBeNull());
   });
 
   it('goes on when a window moves within its page', () => {

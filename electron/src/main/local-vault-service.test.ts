@@ -62,6 +62,8 @@ import {
   createLocalFolder,
   resolveLocalDirectory,
   createLocalNote,
+  findLocalNoteId,
+  locateLocalNote,
   getLocalVaultSnapshotFor,
   measureLocalVaultFolder,
   importLocalVaultAttachment,
@@ -73,7 +75,6 @@ import {
   revealLocalVaultNote,
   revealLocalVaultRoot,
   renameLocalFolder,
-  renameLocalNote,
   scanLocalVault,
   trashLocalNote,
   trashLocalFolder,
@@ -186,7 +187,7 @@ describe('LocalVaultService', () => {
       expect(swapped).toBe(true);
       expect(snapshot.notes.map((note) => note.relativePath).sort()).toEqual(['Moved/One.md', 'Moved/Three.md', 'Moved/Two.md']);
       const outsideHash = createHash('sha256').update('outside').digest('hex');
-      expect(snapshot.notes.some((note) => note.revision.contentHash === outsideHash)).toBe(false);
+      expect(snapshot.notes.some((note) => note.revision === outsideHash)).toBe(false);
     } finally {
       await rm(outside, { force: true, recursive: true });
     }
@@ -283,8 +284,18 @@ describe('LocalVaultService', () => {
       const saved = await writeLocalNote({ noteId: document.id, content: 'B edited', expectedRevision: document.revision });
       expect(saved.snapshot.vaultId).toBe(snapshot.vaultId);
       expect(await readFile(join(otherPath, 'In B.md'), 'utf8')).toBe('B edited');
-      const renamed = await renameLocalNote({ noteId: document.id, title: 'Renamed in B' });
+      const renamed = await writeLocalNote({ noteId: document.id, title: 'Renamed in B', content: 'B edited', expectedRevision: saved.document.revision });
       expect(renamed.document.relativePath).toBe('Renamed in B.md');
+      expect(await locateLocalNote(document.id)).toEqual({ vaultId: snapshot.vaultId, relativePath: 'Renamed in B.md' });
+      expect(await locateLocalNote('missing-note')).toBeNull();
+      const find = (relativePath: string, vaultId = snapshot.vaultId) => findLocalNoteId({ vaultId, relativePath });
+      expect(await find('Renamed in B.md')).toBe(document.id);
+      // Another program made this one since the last scan.
+      await writeFile(join(otherPath, 'Newer.md'), 'Newer');
+      expect(await readLocalNote((await find('Newer.md'))!)).toMatchObject({ content: 'Newer' });
+      expect(await find('Missing.md')).toBeNull();
+      expect(await find('constructor')).toBeNull();
+      expect(await find('Renamed in B.md', 'another-folder')).toBeNull();
       await expect(readLocalVaultImage({
         vaultId: snapshot.vaultId, noteId: document.id, relativePath: 'Renamed in B.md', src: 'image.png',
       })).resolves.toMatchObject({ mimeType: 'image/png' });
@@ -552,6 +563,14 @@ describe('LocalVaultService', () => {
     })).rejects.toThrow('File changed on disk');
   });
 
+  it('takes a file that already has the very text as written', async () => {
+    const { document: note } = await createLocalNote({ title: 'Draft', content: 'base' });
+    await writeFile(join(vaultPath, note.relativePath), 'mine');
+    const { document } = await writeLocalNote({ noteId: note.id, content: 'mine', expectedRevision: note.revision });
+    expect(document.content).toBe('mine');
+    await expect(writeLocalNote({ noteId: note.id, content: 'next', expectedRevision: document.revision })).resolves.toMatchObject({ document: { content: 'next' } });
+  });
+
   it('writes atomically when the expected revision matches', async () => {
     const { document: note } = await createLocalNote({ title: 'Draft', content: 'base' });
     const { document: updated } = await writeLocalNote({
@@ -793,9 +812,10 @@ describe('LocalVaultService', () => {
 
     const [, renamed, created] = await Promise.all([
       scanLocalVault(vaultPath),
-      renameLocalNote({
+      writeLocalNote({
         noteId: original.id,
         title: 'Renamed',
+        content: 'Body',
         expectedRevision: original.revision,
       }),
       createLocalNote({ title: 'Second', content: 'Other' }),

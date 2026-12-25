@@ -4,7 +4,7 @@ export const AGENT_SKILL_MARKER = '<!-- Installed by HackDesk; Settings â†’ AI â
 /** The SKILL.md HackDesk installs for coding agents. It documents the agent bridge API in router.ts. */
 export const AGENT_SKILL = `---
 name: hackdesk
-description: Search and read the user's HackDesk notes (Local Vault folders and the HackMD notes they opened), see the note they are editing, open new drafts, propose edits they review in HackDesk, and write plugins that add features to HackDesk. Use when the user mentions their HackDesk notes, the note they have open, asks you to write or revise a note in HackDesk, or wants HackDesk itself to do something new or different.
+description: Search and read the user's HackDesk notes (Local Vault folders and the HackMD notes they opened), see the note they are editing, open new drafts, propose edits they review in HackDesk, run the commands of the user's plugins, and write plugins that add features to HackDesk. Use when the user mentions their HackDesk notes or a HackDesk plugin, the note they have open, asks you to write or revise a note in HackDesk, or wants HackDesk itself to do something new or different.
 ---
 
 ${AGENT_SKILL_MARKER}
@@ -70,6 +70,20 @@ Never change a note directly, and never edit files in a Local Vault folder yours
 - For a tab that is not active, the text from \`GET /v1/notes\` works as \`baseContent\` only while that tab has no unsaved edits.
 
 Send JSON bodies with \`Content-Type: application/json\`.
+
+## Use the user's plugins
+
+Plugins add commands, and each one is a tool for you. Look for one when the user asks for something their plugins may do.
+
+\`\`\`sh
+hackdesk commands                        # each command's id, title, description, plugin and args (JSON Schema)
+hackdesk run me.journal.add --text "Met Ann"
+\`\`\`
+
+- \`run\` prints what the command gives, or nothing.
+- A command with \`"when": "note"\` works on the note the user has open.
+- Some commands ask the user something in HackDesk, and \`run\` waits for the answer: tell them before you run one that does. If your shell times out, the command goes on. Don't run it again.
+- Without the command: \`GET /v1/commands\`, and \`POST /v1/commands/<id>\` with JSON \`{"args": {"text": "Met Ann"}}\`. The answer has the \`result\` as text; \`422\` says what went wrong.
 
 ## Extend HackDesk with a plugin
 

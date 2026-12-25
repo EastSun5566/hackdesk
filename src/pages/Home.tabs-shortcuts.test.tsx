@@ -49,7 +49,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument());
-    expect(api.hackmd.listNotes).toHaveBeenCalledOnce();
+    expect(api.providers.listNotes).toHaveBeenCalledOnce();
     expect(api.hackmd.getCurrentUser).toHaveBeenCalledOnce();
   });
 
@@ -72,7 +72,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     }));
     await waitFor(() => expect(window.document.querySelector('.cm-editor')).toHaveAttribute('data-editor-mode', 'vim'));
     expect(screen.queryByRole('dialog', { name: 'Command Palette' })).not.toBeInTheDocument();
-    expect(api.hackmd.listNotes).toHaveBeenCalledOnce();
+    expect(api.providers.listNotes).toHaveBeenCalledOnce();
     expect(api.hackmd.getCurrentUser).toHaveBeenCalledOnce();
   });
 
@@ -82,10 +82,12 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', tags: ['design'], folderPaths: [folder], updatedAtMillis: 3000 },
     ];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -117,9 +119,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn((noteId: string) => {
           if (noteId === 'note-design') {
             return secondNoteDeferred.promise;
@@ -156,9 +160,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -195,9 +201,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -234,9 +242,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -331,9 +341,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-c', title: 'Gamma', shortId: 'gamma', updatedAtMillis: 1000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: { ...document, id: noteId, title: notes.find((candidate) => candidate.id === noteId)!.title, content: `# ${noteId}` },
@@ -368,9 +380,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-c', title: 'Gamma', shortId: 'gamma', updatedAtMillis: 1000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -413,9 +427,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-c', title: 'Gamma', shortId: 'gamma', updatedAtMillis: 1000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -471,9 +487,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -587,6 +605,18 @@ describe('Home command palette, tabs and shortcuts', () => {
     expect(await findRenderedNoteTitle('Renamed title')).toBeInTheDocument();
   });
 
+  it('renames a note with unsaved text and saves both', async () => {
+    const api = createApi({
+      hackmd: { ...createApi().hackmd, updateNote: vi.fn(async (_noteId, input) => ({ ...document, ...input })) },
+    });
+    renderHome(api);
+    await findRenderedNoteTitle();
+    await editNote();
+    await renameNote('Renamed title');
+    await waitFor(() => expect(api.hackmd.updateNote).toHaveBeenCalledWith('note-1', { title: 'Renamed title', content: '# Test note edited' }));
+    expect(await findRenderedNoteTitle('Renamed title')).toBeInTheDocument();
+  });
+
   it('closes tabs to the right and reopens the last closed tab', async () => {
     let commandHandler: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
     const notes = [
@@ -595,9 +625,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-c', title: 'Gamma', shortId: 'gamma', updatedAtMillis: 1000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -645,9 +677,11 @@ describe('Home command palette, tabs and shortcuts', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -682,12 +716,9 @@ describe('Home command palette, tabs and shortcuts', () => {
     let commandHandler: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
     let notes = [note];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
-        deleteNote: vi.fn(async (noteId: string) => {
-          notes = notes.filter((candidate) => candidate.id !== noteId);
-        }),
+        call: vi.fn(async () => { notes = []; }) as never,
       },
       app: {
         exportDebugLogs: vi.fn(async () => '/tmp/hackdesk-debug'),
@@ -709,7 +740,7 @@ describe('Home command palette, tabs and shortcuts', () => {
     });
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.hackmd.deleteNote).toHaveBeenCalledWith('note-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'deleteNote', { provider: 'hackmd', workspace: null, id: 'note-1' }));
     await waitFor(() => expect(screen.queryByRole('tab', { name: /^Test note(?:, .+)?$/ })).not.toBeInTheDocument());
   });
 });

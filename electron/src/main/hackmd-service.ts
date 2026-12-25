@@ -152,11 +152,9 @@ type CacheKey =
   | `history:${number}`
   | 'folders'
   | 'folderOrder'
-  | `folder:${string}`
   | `team:${string}:notes`
   | `team:${string}:folders`
   | `team:${string}:folderOrder`
-  | `team:${string}:folder:${string}`
   | `note:${string}`
   | `team:${string}:note:${string}`;
 
@@ -417,7 +415,8 @@ export function mapNote(dto: NoteDto): NoteSummary {
     publishLink: asString(dto.publishLink),
     shortId,
     permalink: asNullableString(dto.permalink),
-    teamPath: asNullableString(dto.teamPath),
+    provider: 'hackmd',
+    workspace: asNullableString(dto.teamPath),
     userPath: asNullableString(dto.userPath),
     publishType: toPublishType(dto.publishType),
     readPermission: toPermission(dto.readPermission),
@@ -794,7 +793,8 @@ function createEmptyDocument(input: CreateNoteInput | UpdateNoteInput): Document
     publishLink: '',
     shortId: '',
     permalink: null,
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     userPath: null,
     publishType: 'edit',
     readPermission: input.readPermission ?? 'owner',
@@ -867,7 +867,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
   /** Keeps a note just written or re-read for offline reading; runs after the write's invalidation. */
   function rememberDocument(teamPath: string | null | undefined) {
     return (document: DocumentSummary) => {
-      if (document.id) cache.remember(noteCacheKey(document.id, teamPath ?? document.teamPath), document);
+      if (document.id) cache.remember(noteCacheKey(document.id, teamPath ?? document.workspace), document);
       return document;
     };
   }
@@ -1021,30 +1021,6 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
       );
     },
 
-    getFolder(folderId: string, signal?: AbortSignal) {
-      const normalizedFolderId = folderId.trim();
-
-      return withCache(
-        `folder:${normalizedFolderId}`,
-        requestHackmd<FolderDto>(`/folders/${encodePathSegment(normalizedFolderId)}`, { signal }, serviceOptions)
-          .then((folder) => mapFolder(normalizeHackmdResponse(folder) as FolderDto)),
-      );
-    },
-
-    getTeamFolder(teamPath: string, folderId: string, signal?: AbortSignal) {
-      const normalizedTeamPath = teamPath.trim();
-      const normalizedFolderId = folderId.trim();
-
-      return withCache(
-        `team:${normalizedTeamPath}:folder:${normalizedFolderId}`,
-        requestHackmd<FolderDto>(
-          `/teams/${encodePathSegment(normalizedTeamPath)}/folders/${encodePathSegment(normalizedFolderId)}`,
-          { signal },
-          serviceOptions,
-        ).then((folder) => mapFolder(normalizeHackmdResponse(folder) as FolderDto)),
-      );
-    },
-
     getFolderOrder(signal?: AbortSignal) {
       return withCache(
         'folderOrder',
@@ -1087,7 +1063,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
      */
     async resolveNote(ref: string, signal?: AbortSignal) {
       const note = mapNote(await requestHackmd<NoteDto>(`/notes/${encodeURIComponent(ref.trim())}`, { signal }, serviceOptions));
-      return { noteId: note.id, teamPath: note.teamPath, title: note.title, shortId: note.shortId };
+      return { noteId: note.id, teamPath: note.workspace, title: note.title, shortId: note.shortId };
     },
 
     /** Reads the note only if it changed since `etag`; resolves null when HackMD answers 304. */
@@ -1123,7 +1099,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
     },
 
     updateFolder(folderId: string, input: UpdateFolderInput) {
-      return writing(keyIn('folders', `folder:${folderId}`), () => createOrUpdateFolder(
+      return writing(keyIn('folders'), () => createOrUpdateFolder(
         `/folders/${encodePathSegment(folderId)}`,
         'PATCH',
         input,
@@ -1132,7 +1108,7 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
     },
 
     updateTeamFolder(teamPath: string, folderId: string, input: UpdateFolderInput) {
-      return writing(keyIn(`team:${teamPath}:folders`, `team:${teamPath}:folder:${folderId}`), () => createOrUpdateFolder(
+      return writing(keyIn(`team:${teamPath}:folders`), () => createOrUpdateFolder(
         `/teams/${encodePathSegment(teamPath)}/folders/${encodePathSegment(folderId)}`,
         'PATCH',
         input,
@@ -1209,14 +1185,14 @@ export function createHackmdService(options: HackmdServiceOptions = {}) {
 
     deleteFolder(folderId: string) {
       return writing(
-        keyIn('folders', 'notes', `folder:${folderId}`),
+        keyIn('folders', 'notes'),
         () => requestHackmd<void>(`/folders/${encodePathSegment(folderId)}`, { method: 'DELETE' }, serviceOptions),
       );
     },
 
     deleteTeamFolder(teamPath: string, folderId: string) {
       return writing(
-        keyIn(`team:${teamPath}:folders`, `team:${teamPath}:notes`, `team:${teamPath}:folder:${folderId}`),
+        keyIn(`team:${teamPath}:folders`, `team:${teamPath}:notes`),
         () => requestHackmd<void>(
           `/teams/${encodePathSegment(teamPath)}/folders/${encodePathSegment(folderId)}`,
           { method: 'DELETE' },
@@ -1389,8 +1365,6 @@ export const listHistory = defaultHackmdService.listHistory;
 export const listTeamNotes = defaultHackmdService.listTeamNotes;
 export const listFolders = defaultHackmdService.listFolders;
 export const listTeamFolders = defaultHackmdService.listTeamFolders;
-export const getFolder = defaultHackmdService.getFolder;
-export const getTeamFolder = defaultHackmdService.getTeamFolder;
 export const getFolderOrder = defaultHackmdService.getFolderOrder;
 export const getTeamFolderOrder = defaultHackmdService.getTeamFolderOrder;
 export const getNote = defaultHackmdService.getNote;

@@ -8,7 +8,7 @@ import { getHackmdNoteUrl } from '@/lib/electron-note-links';
 import type { NoteLinkSource, NoteLinkTarget } from '@/lib/note-index';
 import { hackmdEmbedRef, relativeVaultLink, type EmbedLine } from '@/lib/note-links';
 import { useLatest } from '@/lib/use-latest';
-import { getLocalImageContext, LOCAL_VAULT_TEAM_PATH } from '@/pages/electron-home/local-vault-adapter';
+import { getLocalImageContext } from '@/pages/electron-home/local-vault-adapter';
 import { unwrapRepositoryValue } from '@/pages/electron-home/repository';
 import { getNoteLinkSource } from '@/pages/electron-home/useNoteLinkOpener';
 
@@ -17,18 +17,18 @@ import { noteEmbeds, type NoteEmbedCard } from './embed-cards';
 /** The other notes in this workspace, written as links from `document`. */
 export function getNoteLinkCandidates(document: DocumentSummary | undefined, notes: NoteSummary[]): NoteLinkCandidate[] {
   if (!document) return [];
-  if (document.teamPath === LOCAL_VAULT_TEAM_PATH) {
+  if (document.provider === 'vault') {
     const fromPath = getLocalImageContext(document)?.relativePath;
     if (!fromPath) return [];
     return notes
-      .filter(note => note.teamPath === LOCAL_VAULT_TEAM_PATH && note.id !== document.id)
+      .filter(note => note.provider === 'vault' && note.id !== document.id)
       // A vault note's short ID is its path inside the vault.
       .map(note => ({ title: note.title, detail: note.shortId, link: relativeVaultLink(fromPath, note.shortId), embedRef: null }));
   }
   return notes
-    .filter(note => note.teamPath !== LOCAL_VAULT_TEAM_PATH && note.id !== document.id)
+    .filter(note => note.provider === 'hackmd' && note.id !== document.id)
     .map((note) => {
-      const embedRef = hackmdEmbedRef(note);
+      const embedRef = hackmdEmbedRef({ ...note, teamPath: note.workspace });
       return { title: note.title, detail: embedRef, link: getHackmdNoteUrl(note), embedRef };
     });
 }
@@ -88,7 +88,7 @@ export function useNoteLinks({ document, notes, openLink }: {
     titleForUrl: async url => (await latest.current.resolve(url, 'url'))?.title ?? null,
     tags: () => getWorkspaceTags(latest.current.notes),
     userName: () => {
-      if (latest.current.document?.teamPath === LOCAL_VAULT_TEAM_PATH) return null;
+      if (latest.current.document?.provider === 'vault') return null;
       const user = unwrapRepositoryValue(queryClient?.getQueryData<RepositoryValue<UserSummary>>(['electron', 'hackmd', 'current-user']));
       return user?.name || null;
     },

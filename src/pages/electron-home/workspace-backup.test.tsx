@@ -4,8 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 import { readRecentNotes } from '@/lib/electron-recent-notes';
 
-import { readNoteWorkspaceLayoutStorage, type DraftOpenNoteTab } from './note-workspace';
-import { draftOf } from './note-workspace.test-utils';
+import { draftOf, readStoredWorkspace } from './note-workspace.test-utils';
 import { useElectronHomeRecentNotes } from './useElectronHomeRecentNotes';
 import { useNoteWorkspaceTabs } from './useNoteWorkspaceTabs';
 import { useWorkbenchClosePolicy } from './useWorkbenchClosePolicy';
@@ -42,13 +41,13 @@ function makeStorageUnavailable() {
   return vi.spyOn(Storage.prototype, 'setItem').mockImplementation(unavailable);
 }
 
-const savedDraft = (scopeKey: string, tabId: string) => draftOf(readNoteWorkspaceLayoutStorage(localStorage, scopeKey), tabId);
+const savedDraft = (scopeKey: string, tabId: string) => draftOf(readStoredWorkspace(scopeKey), tabId);
 
 describe('workspace backup failures', () => {
   it.each([
     ['quota', failWrites],
     ['unavailable storage', makeStorageUnavailable],
-  ])('keeps newer drafts in memory through %s failures while editing, switching and returning', (_, breakStorage) => {
+  ])('keeps newer drafts in memory through %s failures while editing, switching and returning', async (_, breakStorage) => {
     vi.useFakeTimers();
     const { result, rerender } = renderHook(useNoteWorkspaceTabs, { initialProps: 'A' });
     act(() => { result.current.openDraftNote({ title: 'A', content: 'Backed up' }); });
@@ -74,37 +73,34 @@ describe('workspace backup failures', () => {
     storage.mockRestore();
     vi.restoreAllMocks();
     expect(savedDraft('A', tabId).content).toBe('Backed up');
-    act(() => { expect(result.current.retryBackup()).toBe(true); });
+    await act(async () => { expect(await result.current.retryBackup()).toBe(true); });
     expect(result.current.backupFailed).toBe(false);
     expect(savedDraft('A', tabId).content).toBe('Only in memory');
   });
 
-  it('reports and retries an inactive workspace whose delayed completion cannot be written', () => {
+  it('reports and retries an inactive workspace whose delayed completion cannot be written', async () => {
     const { result, rerender } = renderHook(useNoteWorkspaceTabs, { initialProps: 'A' });
-    act(() => { result.current.openDraftNote({ title: 'Submitted', content: 'Body' }); });
-    const tabId = result.current.activeTab!.tabId;
-    const { draftId } = result.current.activeTab as DraftOpenNoteTab;
     const origin = result.current;
     rerender('B');
     const storage = failWrites();
-    const note = { id: 'saved', shortId: 'saved', title: 'Submitted', content: 'Body', teamPath: null, updatedAtMillis: 2 } as NoteSummary;
-    expect(() => act(() => { origin.materializeDraftNote(draftId, note, { title: 'Submitted', content: 'Body' }); })).not.toThrow();
+    const note = { id: 'made', shortId: 'made', title: 'Made', provider: 'hackmd', workspace: null, updatedAtMillis: 2 } as NoteSummary;
+    expect(() => act(() => { origin.openNote(note); })).not.toThrow();
     expect(result.current.state.scopeKey).toBe('B');
     expect(result.current.backupFailed).toBe(true);
     expect(result.current.backupFailedInOtherWorkspace).toBe(true);
-    expect(readNoteWorkspaceLayoutStorage(localStorage, 'A').tabs[tabId]).not.toMatchObject({ noteId: 'saved' });
+    expect(Object.values(readStoredWorkspace('A').tabs)).toEqual([]);
 
-    act(() => { expect(result.current.retryBackup()).toBe(false); });
+    await act(async () => { expect(await result.current.retryBackup()).toBe(false); });
     expect(result.current.backupFailed).toBe(true);
     storage.mockRestore();
-    act(() => { expect(result.current.retryBackup()).toBe(true); });
+    await act(async () => { expect(await result.current.retryBackup()).toBe(true); });
     expect(result.current.backupFailed).toBe(false);
-    expect(readNoteWorkspaceLayoutStorage(localStorage, 'A').tabs[tabId]).toMatchObject({ noteId: 'saved' });
+    expect(Object.values(readStoredWorkspace('A').tabs)).toMatchObject([{ noteId: 'made' }]);
   });
 
-  it('does not throw from pagehide or unmount, and restart only restores what was backed up', () => {
+  it('does not throw from pagehide or unmount, and restart only restores what was backed up', async () => {
     const { result, unmount } = renderHook(useNoteWorkspaceTabs, { initialProps: 'A' });
-    act(() => { result.current.openRecoverableDraftNote({ content: 'Backed up' }); });
+    await act(() => result.current.openRecoverableDraftNote({ content: 'Backed up' }));
     const tabId = result.current.activeTab!.tabId;
     failWrites();
     act(() => { result.current.updateDraft(tabId, { title: '', content: 'Lost on restart' }); });
@@ -118,13 +114,13 @@ describe('workspace backup failures', () => {
     expect(restarted.result.current.backupFailed).toBe(false);
   });
 
-  it('rejects a Quick Hack draft that cannot be backed up and leaves the workspace unchanged', () => {
+  it('rejects a Quick Hack draft that cannot be backed up and leaves the workspace unchanged', async () => {
     const { result } = renderHook(useNoteWorkspaceTabs, { initialProps: 'A' });
-    act(() => { result.current.openRecoverableDraftNote({ content: 'Existing' }); });
+    await act(() => result.current.openRecoverableDraftNote({ content: 'Existing' }));
     const before = result.current.state;
     const stored = localStorage.getItem('hackdesk_note_workspace:A');
     failWrites();
-    expect(() => result.current.openRecoverableDraftNote({ content: 'Keep in popup' })).toThrow('Your text is still here');
+    await expect(result.current.openRecoverableDraftNote({ content: 'Keep in popup' })).rejects.toThrow('Your text is still here');
     expect(result.current.state).toBe(before);
     expect(result.current.backupFailed).toBe(false);
     vi.restoreAllMocks();
@@ -134,7 +130,7 @@ describe('workspace backup failures', () => {
   it('keeps recent notes in memory when they cannot be written', () => {
     const { result } = renderHook(() => useElectronHomeRecentNotes(localStorage, null));
     failWrites();
-    const note = { id: 'n1', title: 'Recent', shortId: 'n1', teamPath: null } as NoteSummary;
+    const note = { id: 'n1', title: 'Recent', shortId: 'n1', provider: 'hackmd', workspace: null } as NoteSummary;
     expect(() => act(() => { result.current.trackRecentNote(note); })).not.toThrow();
     expect(result.current.recentNotes.map((recent) => recent.noteId)).toEqual(['n1']);
     vi.restoreAllMocks();
@@ -174,13 +170,13 @@ describe('workspace backup notice', () => {
     expect(api.app.writeClipboardText).toHaveBeenCalledWith('Draft body');
     expect(api.app.saveTextFile).toHaveBeenCalledWith(expect.objectContaining({ content: 'Draft body', defaultFileName: expect.stringContaining('Draft title') }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry backup' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry backup' })); });
     expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Backup still failed'));
     view.unmount();
     expect(result.current.notice).not.toBeNull();
 
     storage.mockRestore();
-    act(() => { result.current.notice!.onRetry(); });
+    await act(async () => { result.current.notice!.onRetry(); });
     expect(toast.success).toHaveBeenCalledWith('Workspace backed up.');
     expect(result.current.notice).toBeNull();
   });

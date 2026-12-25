@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { getFeatures } from '@/core/providers/features';
 import { NEW_TAB_OPENS_KEY } from './new-tab-preference';
 import type { OpenNoteTab, NoteWorkspaceState, SavedOpenNoteTab } from './note-workspace';
 import {
@@ -14,7 +15,8 @@ function createTab(overrides: Partial<SavedOpenNoteTab> = {}): SavedOpenNoteTab 
     noteId: 'note-1',
     shortId: 'short-1',
     tabId: 'tab-1',
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Test note',
     updatedAtMillis: null,
     ...overrides,
@@ -129,19 +131,19 @@ function createOptions(overrides: Partial<WorkbenchActionsOptions> = {}): Workbe
   return {
     bookContentsHidden: false,
     bookOpen: false,
-    canCreate: true,
     canModifySelectedFolder: false,
     hasLocalVault: false,
     keyHintsVisible: true,
     editorMode: 'standard',
     handlers: createHandlers(),
     hasActiveTab: true,
-    hasToken: true,
     inspectorCollapsed: true,
     isSavingNote: false,
     navigatorCollapsed: false,
     noteDirty: true,
-    scopeType: 'personal',
+    workspaceProblem: null,
+    workspaceFeatures: getFeatures('hackmd'),
+    noteFeatures: getFeatures('hackmd'),
     selectedFolderId: null,
     selectedNoteId: 'note-1',
     workspaceState: createWorkspaceState(),
@@ -153,7 +155,7 @@ describe('useWorkbenchActions', () => {
   it('creates initial drafts with New Note and New Tab without enabling folder writes', () => {
     const handlers = createHandlers();
     const { result } = renderHook(() => useWorkbenchActions(createOptions({
-      handlers, canStartDraft: true, hasToken: false, canCreate: false, hasActiveTab: false,
+      handlers, canStartDraft: true, workspaceProblem: 'Connect HackMD in Settings first.', hasActiveTab: false,
     })));
     act(() => { result.current.runAction('new-note'); result.current.runAction('new-tab'); result.current.runAction('new-folder'); });
     expect(handlers.createNote).toHaveBeenCalledTimes(2);

@@ -9,7 +9,7 @@ import { createOverlayWrapper } from './test-overlays';
 import type { WorkbenchOverlays } from './workbench-overlays';
 
 vi.mock('./CreateFolderDialog', () => ({
-  CreateFolderDialog: () => null,
+  CreateFolderDialog: ({ hasDetails }: { hasDetails: boolean }) => <p>New folder details: {String(hasDetails)}</p>,
 }));
 
 vi.mock('./CreateNoteDialog', () => ({
@@ -41,7 +41,7 @@ vi.mock('./HackmdOnboardingDialog', () => ({
 }));
 
 vi.mock('./RenameFolderDialog', () => ({
-  RenameFolderDialog: () => null,
+  RenameFolderDialog: ({ hasDetails }: { hasDetails: boolean }) => <p>Folder details: {String(hasDetails)}</p>,
 }));
 
 vi.mock('./SettingsDialog', () => ({
@@ -66,7 +66,8 @@ function createDocument(overrides: Partial<DocumentSummary> = {}): DocumentSumma
     shortId: 'note-1',
     tags: [],
     tagsUpdatedAtMillis: null,
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Note',
     titleUpdatedAtMillis: null,
     updatedAtMillis: null,
@@ -81,6 +82,7 @@ function createProps(overrides: Partial<ElectronHomeDialogsProps> = {}): Electro
     api: undefined,
     folderLabel: null,
     scopeLabel: 'My Workspace',
+    workspaceProvider: 'hackmd',
     settings: {
       title: 'HackDesk',
       workspaceNavigation: defaultSettings.workspaceNavigation,
@@ -155,6 +157,12 @@ function renderDialogs(props: ElectronHomeDialogsProps, overlays: Partial<Workbe
 }
 
 describe('ElectronHomeDialogs', () => {
+  it.each([['hackmd', true], ['vault', false], ['box', false]])('asks for the details of a folder where %s keeps them: %s', (workspaceProvider, hasDetails) => {
+    renderDialogs(createProps({ workspaceProvider }));
+    expect(screen.getByText(`New folder details: ${hasDetails}`)).toBeVisible();
+    expect(screen.getByText(`Folder details: ${hasDetails}`)).toBeVisible();
+  });
+
   it('wires create note through the dialog composition', () => {
     const onCreateNote = vi.fn();
     renderDialogs(createProps({ onCreateNote }), { createNote: { open: true, title: 'Draft' } });

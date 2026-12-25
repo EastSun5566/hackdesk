@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 
+import { workspaceHas, type PluginProvider } from '@/core/providers/features';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { readComparisonSource } from './read-comparison-source';
 import type { NoteFinderState } from '@/lib/electron-note-finder';
@@ -52,7 +53,7 @@ type LocalDocumentRecovery = ReturnType<typeof useLocalDocumentRecovery>;
 type RemoteDocumentRecovery = ReturnType<typeof useRemoteDocumentRecovery>;
 
 type WorkspaceActions = {
-  saveDraftNote: (tab: DraftOpenNoteTab, input: { title?: string; content?: string }) => void;
+  saveDraftNote: (tab: DraftOpenNoteTab, input: { title?: string; content?: string }, newTitle?: string) => void;
   /** Zooms or restores the target pane (defaulting to active pane), saying how to restore it. */
   togglePaneZoom: (paneId?: string) => void;
   attachImageToTab: WorkbenchDocumentActions['onAttachImage'];
@@ -144,6 +145,7 @@ export function useHomeWorkspaceProps({
   onNewTab,
   recentNotes,
   workspaceFolders = EMPTY_WORKSPACE_FOLDERS,
+  pluginProviders,
 }: {
   api?: HackDeskElectronAPI;
   openNoteTarget?: OpenNoteTarget;
@@ -191,6 +193,7 @@ export function useHomeWorkspaceProps({
   overlayControls: OverlayControls;
   onNewTab: (paneId?: string) => void;
   recentNotes: ElectronRecentNote[];
+  pluginProviders: readonly PluginProvider[];
   /** Every folder of the open named set, in its stored order. */
   workspaceFolders?: WorkspaceFolderTree[];
 }): ElectronHomeWorkspaceProps {
@@ -245,7 +248,6 @@ export function useHomeWorkspaceProps({
         else if (folderId === null) continue;
         else if (action === 'rename' && name) mutations.renameFolderMutation.mutate({ folderId, input: { name } });
         else if (action === 'move') actions.moveFolderRequest(folderId);
-        else if (action === 'edit') folderCommands.handleRenameFolder(folderId);
         else if (action === 'delete') folderCommands.handleDeleteFolderRequest(folderId);
         else if (action === 'reveal') localVaultActions.revealLocalFolder(folderId);
       }
@@ -350,6 +352,7 @@ export function useHomeWorkspaceProps({
         abandonFolderSwitch();
         actions.switchWorkspaceScope(next);
       },
+      pluginProviders,
       localVaults,
       localWorkspaces,
       activeLocalVaultId: settings?.localVault.activeVaultId ?? null,
@@ -393,7 +396,9 @@ export function useHomeWorkspaceProps({
           ? { type: scope.type, label: scope.label, teamPath: scope.teamPath }
           : scope.type === 'local'
             ? { type: scope.type, label: scope.label, vaultId: scope.vaultId, workspaceId: scope.workspaceId }
-            : { type: scope.type, label: scope.label };
+            : scope.type === 'plugin'
+              ? { type: scope.type, label: scope.label, provider: scope.provider }
+              : { type: scope.type, label: scope.label };
         void api?.app.newWindow?.({ workspace }).catch((error) => {
           toast.error(error instanceof Error ? error.message : 'Failed to open a new window.');
         });
@@ -429,11 +434,10 @@ export function useHomeWorkspaceProps({
       },
       emptyState: homeStatus.emptyState,
       status: homeStatus.navigatorStatus,
-      trash: settings?.hasHackmdApiToken && (displayScope.type === 'personal' || displayScope.type === 'team') ? {
+      trash: settings?.hasHackmdApiToken && workspaceHas(displayScope, 'trash') ? {
         onOpenNote: actions.openTrashNote,
         scope: displayScope,
       } : undefined,
-      history: true,
       actions: {
         onFolderSelect: navigator.handleFolderSelect,
         onFolderToggle: navigator.toggleFolderCollapsed,
@@ -486,7 +490,7 @@ export function useHomeWorkspaceProps({
         onImportMarkdown: actions.handleImportMarkdownNote,
         onCreateFromTemplate: actions.handleCreateNoteFromTemplate,
         onOpenPalette: actions.openPalette,
-        onOpenSettings: actions.openHackmdTokenSetup,
+        onOpenSettings: () => (displayScope.type === 'plugin' ? overlayControls.openSettings('plugins') : actions.openHackmdTokenSetup()),
       },
     },
     navigatorResize: {
@@ -516,7 +520,7 @@ export function useHomeWorkspaceProps({
       onResizeSplit: noteWorkspace.resizeSplit,
       onEqualizeSplit: noteWorkspace.equalizeSplit,
       onFocusPane: noteWorkspace.focusPane,
-      canCreateNote: homeStatus.navigatorStatus.canCreate,
+      canCreateNote: homeStatus.navigatorStatus.canCreate && homeStatus.navigatorStatus.features.includes('newNotes'),
       onCreateNote: folderCommands.handleCreateNote,
       onQuickOpen: actions.openQuickOpen,
       recentNotes,
@@ -532,36 +536,33 @@ export function useHomeWorkspaceProps({
       onCopyLink: actions.handleCopyNoteLink,
       onCopyMarkdownLink: actions.handleCopyNoteMarkdownLink,
       onExportMarkdown: actions.handleExportNoteMarkdown,
-      onReadComparison: (document, signal) => readComparisonSource(api, document, signal, localVaultId),
+      onReadComparison: (document, signal) => readComparisonSource(api, document, signal),
       onReloadFromDisk: localDocumentRecovery.reloadFromDisk,
-      onReloadFromHackmd: remoteDocumentRecovery.reloadFromHackmd,
+      onReloadRemote: remoteDocumentRecovery.reloadRemote,
       onSave: (tab, input, options) => {
         if (isDraftNoteTab(tab)) {
-          actions.saveDraftNote(tab, input);
+          actions.saveDraftNote(tab, input, options?.newTitle);
           return;
         }
 
         const document = documents.getTabDocument(tab);
         if (document) {
-          mutations.updateNoteMutation.mutate({
+          mutations.saveNoteMutation.mutate({
             note: document,
-            input,
-            intent: 'content',
-            successMessage: options?.successMessage,
-            submittedDraft: {
+            draft: {
               ...getTabDraft(noteWorkspace.state, tab),
               title: input.title ?? document.title,
               content: input.content ?? document.content ?? '',
             },
+            ...options,
           });
         }
       },
       onSaveAsCopy: localDocumentRecovery.saveAsCopy,
-      onSaveMetadata: (note: DocumentSummary, input) => mutations.updateNoteMutation.mutate({ note, input, intent: 'metadata' }),
+      onSaveMetadata: (note: DocumentSummary, input) => mutations.updateNoteMutation.mutate({ note, input }),
       onSaveSharing: (note: DocumentSummary, input) => mutations.updateNoteMutation.mutate({
         note,
         input,
-        intent: 'sharing',
         successMessage: 'Sharing settings updated.',
       }),
       onAttachImage: actions.attachImageToTab,

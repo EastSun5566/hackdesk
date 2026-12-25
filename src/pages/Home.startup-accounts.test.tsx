@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
+import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import {
   useHomeTestLifecycle,
   note,
@@ -40,7 +41,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await cancelDeleteNoteDialog();
 
-    expect(api.hackmd.deleteNote).not.toHaveBeenCalled();
+    expect(api.providers.call).not.toHaveBeenCalled();
   });
 
   it('deletes a note after confirmation succeeds', async () => {
@@ -59,7 +60,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.hackmd.deleteNote).toHaveBeenCalledWith('note-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'deleteNote', { provider: 'hackmd', workspace: null, id: 'note-1' }));
   });
 
   it('removes a deleted note from recent notes', async () => {
@@ -85,7 +86,7 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByText('Delete'));
     await confirmDeleteNoteDialog();
 
-    await waitFor(() => expect(api.hackmd.deleteNote).toHaveBeenCalledWith('note-1'));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'deleteNote', { provider: 'hackmd', workspace: null, id: 'note-1' }));
     await waitFor(() => expect(JSON.parse(window.localStorage.getItem(ELECTRON_RECENT_NOTES_STORAGE_KEY) ?? '[]')).toEqual([]));
   });
 
@@ -103,7 +104,9 @@ describe('Home startup, onboarding and accounts', () => {
   });
 
   it('starts a recoverable draft without opening setup when no destination is configured', async () => {
+    const { api: { unsavedNotes }, unsaved } = createMainProcess();
     const api = createApi({
+      unsavedNotes,
       settings: {
         get: vi.fn(async () => createSafeSettings({
           hasHackmdApiToken: false,
@@ -123,7 +126,33 @@ describe('Home startup, onboarding and accounts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByRole('dialog', { name: 'Save note' })).toBeInTheDocument();
     expect(api.hackmd.createNote).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem('hackdesk_note_workspace:initial-drafts') ?? '{}').drafts).not.toEqual({});
+    expect(unsaved()).toMatchObject([{ text: 'First draft' }]);
+  });
+
+  it('waits for the unsaved notes, and starts with the draft that was kept', async () => {
+    const { api: { unsavedNotes } } = createMainProcess([
+      { id: 'a', key: JSON.stringify(['initial-drafts', 'draft:d1']), text: 'Kept draft', details: { title: 'Untitled' } },
+    ]);
+    let answer = () => {};
+    const ready = new Promise<void>((resolve) => { answer = resolve; });
+    const api = createApi({
+      unsavedNotes: { ...unsavedNotes!, send: vi.fn(async (request) => { await ready; await unsavedNotes!.send(request); }) },
+      settings: {
+        get: vi.fn(async () => createSafeSettings({
+          hasHackmdApiToken: false,
+          hackmdAccounts: { accounts: [], activeAccountId: null },
+          onboarding: { hackmdTokenSetupDeferred: false },
+          shouldShowHackmdOnboarding: true,
+        })),
+      },
+    });
+
+    renderHome(api);
+    expect(screen.getByTestId('home-loading')).toBeInTheDocument();
+    expect(api.settings.get).not.toHaveBeenCalled();
+    answer();
+    expect(await screen.findByTestId('hackmd-markdown-editor', {}, { timeout: 3000 })).toHaveTextContent('Kept draft');
+    expect(screen.getAllByRole('tab')).toHaveLength(1);
   });
 
   it('connects the configured HackMD account on startup without leaving the local vault workspace', async () => {
@@ -143,7 +172,6 @@ describe('Home startup, onboarding and accounts', () => {
     const listTeams = vi.fn(async () => ({ source: 'remote' as const, data: [team] }));
     const listNotes = vi.fn(async () => ({ source: 'remote' as const, data: [note] }));
     const listFolders = vi.fn(async () => ({ source: 'remote' as const, data: [folder] }));
-    const getFolderOrder = vi.fn(async () => ({ source: 'remote' as const, data: {} }));
     const api = createApi({
       settings: {
         get: vi.fn(async () => createSafeSettings({
@@ -152,12 +180,13 @@ describe('Home startup, onboarding and accounts', () => {
           hasLocalVault: true,
         })),
       },
+      providers: {
+        listNotes,
+        listFolders,
+      },
       hackmd: {
         getCurrentUser,
         listTeams,
-        listNotes,
-        listFolders,
-        getFolderOrder,
       },
     });
 
@@ -169,7 +198,6 @@ describe('Home startup, onboarding and accounts', () => {
     await expectTeamWorkspaceListed();
     expect(listNotes).not.toHaveBeenCalled();
     expect(listFolders).not.toHaveBeenCalled();
-    expect(getFolderOrder).not.toHaveBeenCalled();
   });
 
   it('keeps HackMD account sync errors out of the local vault navigator', async () => {
@@ -181,7 +209,6 @@ describe('Home startup, onboarding and accounts', () => {
     const listTeams = vi.fn(async () => ({ source: 'remote' as const, data: [] }));
     const listNotes = vi.fn(async () => ({ source: 'remote' as const, data: [note] }));
     const listFolders = vi.fn(async () => ({ source: 'remote' as const, data: [folder] }));
-    const getFolderOrder = vi.fn(async () => ({ source: 'remote' as const, data: {} }));
     const api = createApi({
       settings: {
         get: vi.fn(async () => createSafeSettings({
@@ -190,12 +217,13 @@ describe('Home startup, onboarding and accounts', () => {
           hasLocalVault: true,
         })),
       },
+      providers: {
+        listNotes,
+        listFolders,
+      },
       hackmd: {
         getCurrentUser,
         listTeams,
-        listNotes,
-        listFolders,
-        getFolderOrder,
       },
     });
 
@@ -208,7 +236,6 @@ describe('Home startup, onboarding and accounts', () => {
     expect(screen.getByRole('button', { name: 'Account: Not signed in. HackMD account needs attention' })).toBeInTheDocument();
     expect(listNotes).not.toHaveBeenCalled();
     expect(listFolders).not.toHaveBeenCalled();
-    expect(getFolderOrder).not.toHaveBeenCalled();
   });
 
   it('still shows remote workspace content errors in the navigator', async () => {
@@ -217,7 +244,7 @@ describe('Home startup, onboarding and accounts', () => {
       error: 'HackMD notes are unavailable.',
     }));
     const api = createApi({
-      hackmd: {
+      providers: {
         listNotes,
       },
     });
@@ -226,6 +253,15 @@ describe('Home startup, onboarding and accounts', () => {
 
     expect(await screen.findByText('HackMD notes are unavailable.')).toBeInTheDocument();
     expect(listNotes).toHaveBeenCalledOnce();
+  });
+
+  it('shows the folders, and why their order is missing', async () => {
+    renderHome(createApi({
+      providers: { listFolders: vi.fn(async () => ({ source: 'error' as const, error: 'Unable to reach HackMD.', data: [folder] })) },
+    }));
+
+    expect(await screen.findByText('Cached data. Unable to reach HackMD.')).toBeInTheDocument();
+    expect(screen.getByRole('treeitem', { name: new RegExp(`^${folder.name}`) })).toBeInTheDocument();
   });
 
   it('defers first-run HackMD onboarding with Setup later', async () => {
@@ -302,7 +338,14 @@ describe('Home startup, onboarding and accounts', () => {
         })),
         update: updateSettings,
       },
-      hackmd: { getCurrentUser, listFolders, listNotes, validateToken },
+      providers: {
+        listFolders,
+        listNotes,
+      },
+      hackmd: {
+        getCurrentUser,
+        validateToken,
+      },
     });
 
     renderHome(api);
@@ -595,7 +638,7 @@ describe('Home startup, onboarding and accounts', () => {
   });
 
   it('switches to Local Vault after disconnecting HackMD when a vault is configured', async () => {
-    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'history', label: 'History' }));
+    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'personal', label: 'My Workspace' }));
     const updateSettings = vi.fn(async () => createSafeSettings({
       hasHackmdApiToken: false,
       hackmdAccounts: { accounts: [], activeAccountId: null },
@@ -611,9 +654,6 @@ describe('Home startup, onboarding and accounts', () => {
           localVault: { vaults: [{ id: 'vault-notes', path: '/Users/michael/Notes' }], activeVaultId: 'vault-notes', workspaces: [], activeWorkspaceId: null },
         })),
         update: updateSettings,
-      },
-      hackmd: {
-        listHistory: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
       },
     });
 

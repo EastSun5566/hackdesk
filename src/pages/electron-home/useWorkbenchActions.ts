@@ -22,27 +22,26 @@ import { scrollFocusedRegion } from './workbench-keyboard-context';
 
 import { readNewTabOpens } from './new-tab-preference';
 import { isDraftNoteTab, type NoteWorkspaceState } from './note-workspace';
-import type { WorkspaceScope } from './types';
 import type { PaneDirection } from './pane-layout';
 
 export type WorkbenchActionContextInput = {
   bookContentsHidden: boolean;
   bookOpen: boolean;
-  canCreate: boolean;
   canStartDraft?: boolean;
   canModifySelectedFolder: boolean;
   editorMode: EditorMode;
   hasLocalVault: boolean;
-  hasToken: boolean;
   inspectorCollapsed: boolean;
   isSavingNote: boolean;
   keyHintsVisible: boolean;
   hackMode?: boolean;
   navigatorCollapsed: boolean;
   noteDirty: boolean;
-  scopeType: WorkspaceScope['type'];
+  noteFeatures: ElectronActionContext['noteFeatures'];
   selectedFolderId: string | null;
   selectedNoteId: string | null;
+  workspaceFeatures: ElectronActionContext['workspaceFeatures'];
+  workspaceProblem: string | null;
   workspaceState: NoteWorkspaceState;
 };
 
@@ -134,21 +133,21 @@ export type WorkbenchActionsOptions = WorkbenchActionContextInput & {
 export function createWorkbenchActionContext({
   bookContentsHidden,
   bookOpen,
-  canCreate,
   canStartDraft,
   canModifySelectedFolder,
   editorMode,
   hasLocalVault,
-  hasToken,
   inspectorCollapsed,
   isSavingNote,
   keyHintsVisible,
   hackMode,
   navigatorCollapsed,
   noteDirty,
-  scopeType,
+  noteFeatures,
   selectedFolderId,
   selectedNoteId,
+  workspaceFeatures,
+  workspaceProblem,
   workspaceState,
 }: WorkbenchActionContextInput): ElectronActionContext {
   const activePane = workspaceState.panes.find((pane) => pane.paneId === workspaceState.activePaneId);
@@ -162,12 +161,10 @@ export function createWorkbenchActionContext({
     activePaneTabsToRightCount: activePane && activeTabIndex >= 0 ? activePane.tabIds.length - activeTabIndex - 1 : 0,
     bookContentsHidden,
     bookOpen,
-    canCreate,
     canStartDraft,
     canModifySelectedFolder,
     editorMode,
     hasLocalVault,
-    hasToken,
     inspectorCollapsed,
     isSavingNote,
     keyHintsVisible,
@@ -180,9 +177,11 @@ export function createWorkbenchActionContext({
     paneCount: workspaceState.panes.length,
     paneZoomed: Boolean(workspaceState.zoomedPaneId),
     recentlyClosedTabCount: workspaceState.recentlyClosedTabs.length,
-    scopeType,
+    noteFeatures,
     selectedFolderId,
     selectedNoteId,
+    workspaceFeatures,
+    workspaceProblem,
   };
 }
 
@@ -190,62 +189,62 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
   const {
     bookContentsHidden,
     bookOpen,
-    canCreate,
     canStartDraft,
     canModifySelectedFolder,
     editorMode,
     handlers,
     hasActiveTab,
     hasLocalVault,
-    hasToken,
     inspectorCollapsed,
     isSavingNote,
     keyHintsVisible,
     hackMode,
     navigatorCollapsed,
     noteDirty,
-    scopeType,
+    noteFeatures,
     selectedFolderId,
     selectedNoteId,
+    workspaceFeatures,
+    workspaceProblem,
     workspaceState,
   } = options;
   const actionContext = useMemo(() => createWorkbenchActionContext({
     bookContentsHidden,
     bookOpen,
-    canCreate,
     canStartDraft,
     canModifySelectedFolder,
     editorMode,
     hasLocalVault,
-    hasToken,
     inspectorCollapsed,
     isSavingNote,
     keyHintsVisible,
     hackMode,
     navigatorCollapsed,
     noteDirty,
-    scopeType,
+    noteFeatures,
     selectedFolderId,
     selectedNoteId,
+    workspaceFeatures,
+    workspaceProblem,
     workspaceState,
   }), [
     bookContentsHidden,
     bookOpen,
-    canCreate,
     canStartDraft,
     canModifySelectedFolder,
     editorMode,
     hasLocalVault,
-    hasToken,
     inspectorCollapsed,
     isSavingNote,
     keyHintsVisible,
     hackMode,
     navigatorCollapsed,
     noteDirty,
-    scopeType,
+    noteFeatures,
     selectedFolderId,
     selectedNoteId,
+    workspaceFeatures,
+    workspaceProblem,
     workspaceState,
   ]);
 

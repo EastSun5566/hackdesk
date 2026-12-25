@@ -20,9 +20,7 @@ const NO_MATCHES: NoteTextSearch = { matches: new Map(), indexedCount: 0, source
 export function getNoteSearchScope(scope: WorkspaceScope): NoteSearchScope | null {
   if (scope.type === 'local') return scope.vaultId ? { type: 'local', vaultId: scope.vaultId } : null;
   if (scope.type === 'personal') return { type: 'hackmd', teamPath: null };
-  if (scope.type === 'team') return { type: 'hackmd', teamPath: scope.teamPath };
-  // History mixes workspaces; its notes are found by title.
-  return null;
+  return scope.type === 'team' ? { type: 'hackmd', teamPath: scope.teamPath } : null;
 }
 
 /**

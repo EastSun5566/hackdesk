@@ -6,6 +6,7 @@ import type { BaseWindow, MessageBoxOptions } from 'electron';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { killApp } from './fixtures/process';
+import { readUnsavedTexts } from './fixtures/unsaved-notes';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -44,7 +45,6 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
   const capturedText = `Recovered capture ${Date.now()}`;
   const firstApp = await launchApp(home, userData, true);
   let firstAppCrashed = false;
-  let recoveryStorageKey = '';
   try {
     await expect.poll(() => firstApp.windows().map((page) => page.url())).toEqual(expect.arrayContaining([
       expect.stringContaining('#/electron'),
@@ -57,15 +57,8 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
     await quickCapture.getByLabel('Quick Hack note').fill(capturedText);
     await quickCapture.getByRole('button', { name: 'Capture' }).click();
     await expect(firstMain.locator('.cm-content')).toContainText(capturedText);
-    recoveryStorageKey = await firstMain.evaluate(async () => {
-      const snapshot = await window.hackdeskAPI!.localVault.getSnapshot();
-      return `hackdesk_note_workspace:local:${snapshot!.vaultId}`;
-    });
-    await expect.poll(() => firstMain.evaluate((key) => {
-      const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as { drafts?: Record<string, unknown> };
-      return Object.keys(stored.drafts ?? {}).length;
-    }, recoveryStorageKey)).toBe(1);
-
+    // The window says that it took the text only once that is on disk.
+    expect(await readUnsavedTexts(home)).toEqual([capturedText]);
     await stopAfterCrash(firstApp);
     firstAppCrashed = true;
   } finally {
@@ -79,10 +72,7 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
     const restartedMain = await restartedApp.firstWindow();
     await expect(restartedMain.locator('.cm-content')).toContainText(capturedText);
     await restartedMain.getByRole('button', { name: 'Save' }).click();
-    await expect.poll(() => restartedMain.evaluate((key) => {
-      const stored = JSON.parse(localStorage.getItem(key) ?? '{}') as { drafts?: Record<string, unknown> };
-      return Object.keys(stored.drafts ?? {}).length;
-    }, recoveryStorageKey)).toBe(0);
+    await expect.poll(() => readUnsavedTexts(home)).toEqual([]);
   } finally {
     await killApp(restartedApp);
   }

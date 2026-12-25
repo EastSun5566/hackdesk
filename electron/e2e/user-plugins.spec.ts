@@ -1,6 +1,7 @@
 import { expect, openPluginsPage, runCommand, test, type HackDesk } from './fixtures/hackdesk';
+import { turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 const manifest = (more: Record<string, unknown> = {}) => JSON.stringify({
   id: 'acme.reading-time',
@@ -32,13 +33,7 @@ const ui = (label: string) => `
   });
 `;
 
-async function writePlugin(home: string, files: Record<string, string>, id = 'acme.reading-time') {
-  for (const [path, text] of Object.entries(files)) {
-    const file = join(home, '.hackdesk/plugins', id, path);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, text);
-  }
-}
+const writePlugin = (home: string, files: Record<string, string>, id = 'acme.reading-time') => writePluginFiles(home, id, files);
 
 const readingTime = (label = 'Reads in') => ({
   'plugin.json': manifest(),
@@ -413,6 +408,79 @@ test('runs a plugin\'s main.ts apart from the windows, and goes on when it fails
   await row.getByRole('switch').click();
   await expect(row.getByRole('switch')).not.toBeChecked();
   await expect.poll(countHosts).toBe(0);
+});
+
+test('reads and saves the notes one plugin provides for another', async ({ hackdesk }) => {
+  const app = await hackdesk({ vault: { 'Note.md': '# Note' } });
+  const file = join(app.home, 'box.json');
+  await writeFile(file, JSON.stringify({ a: { title: 'Plan', text: 'One', revision: 1 } }));
+  await writePluginFiles(app.home, 'me.box', {
+    'plugin.json': JSON.stringify({
+      id: 'me.box', version: '0.1.0', api: '1', title: 'Box', permissions: ['background'],
+      contributes: { providers: [{ scheme: 'box', title: 'Box' }] },
+    }),
+    'main.ts': `import { readFile, writeFile } from 'node:fs/promises';
+      import { definePlugin } from '@hackdesk/plugin/main';
+      const file = ${JSON.stringify(file)};
+      type Notes = Record<string, { title: string; text: string; revision: number }>;
+      const load = async () => JSON.parse(await readFile(file, 'utf8')) as Notes;
+      export default definePlugin((hd) => {
+        hd.resources.registerProvider('box', {
+          list: async () => ({ notes: Object.entries(await load()).map(([id, { title }]) => ({ id, title })) }),
+          read: async (id) => {
+            const note = (await load())[id];
+            return note ? { ...note, revision: String(note.revision) } : null;
+          },
+          write: async (id, { title, text, revision }) => {
+            const notes = await load();
+            if (String(notes[id].revision) !== revision) return null;
+            notes[id] = { title, text, revision: notes[id].revision + 1 };
+            await writeFile(file, JSON.stringify(notes));
+            return { revision: String(notes[id].revision) };
+          },
+        });
+      });`,
+  });
+  await writePluginFiles(app.home, 'me.log', {
+    'plugin.json': JSON.stringify({
+      id: 'me.log', version: '0.1.0', api: '1', title: 'Log', permissions: ['background', 'notes.write'],
+      contributes: { commands: [{ id: 'me.log.add', title: 'Add to Log' }, { id: 'me.log.miss', title: 'Log Nowhere' }] },
+    }),
+    'main.ts': `import { definePlugin } from '@hackdesk/plugin/main';
+      export default definePlugin((hd) => {
+        const add = async (uri: string) => {
+          const note = await hd.documents.open(uri);
+          const { title, text } = await note.edit({ from: note.text.length, insert: ' more' });
+          hd.ui.notify(title + ' has ' + text);
+        };
+        hd.commands.handle('me.log.add', () => add('box://note/a'));
+        hd.commands.handle('me.log.miss', () => add('box://note/b'));
+      });`,
+  });
+  await turnOnPlugin(app, 'Box');
+  await turnOnPlugin(app, 'Log');
+  const saved = async () => (JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown>).a;
+
+  await runCommand(app.page, 'Add to Log');
+  await expect(app.page.getByText('Plan has One more', { exact: true })).toBeVisible();
+  expect(await saved()).toEqual({ title: 'Plan', text: 'One more', revision: 2 });
+  await runCommand(app.page, 'Log Nowhere');
+  await expect(app.page.getByText('There is no note at box://note/b.')).toBeVisible();
+
+  // The provider starts again with HackDesk, once a note is needed.
+  const { page } = await app.restart();
+  await runCommand(page, 'Add to Log');
+  await expect(page.getByText('Plan has One more more', { exact: true })).toBeVisible();
+  expect(await saved()).toMatchObject({ revision: 3 });
+
+  const settings = await openPluginsPage({ page });
+  await settings.getByRole('switch', { name: 'Box' }).click();
+  await expect(settings.getByRole('switch', { name: 'Box' })).not.toBeChecked();
+  await page.keyboard.press('Escape');
+  await expect(settings).toHaveCount(0);
+  await runCommand(page, 'Add to Log');
+  await expect(page.getByText('There is no note at box://note/a.')).toBeVisible();
+  expect(await saved()).toMatchObject({ revision: 3 });
 });
 
 test('--safe-mode starts without the user\'s plugins', async ({ hackdesk }) => {

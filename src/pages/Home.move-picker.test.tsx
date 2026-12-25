@@ -22,8 +22,7 @@ describe('Home folder picker payload', () => {
 
   it('moves the folder whose menu asked, to the folder picked', async () => {
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder, archive] })),
       },
     });
@@ -34,7 +33,7 @@ describe('Home folder picker payload', () => {
     fireEvent.click(await screen.findByRole('menuitem', { name: /Move to…/ }));
     fireEvent.click(await screen.findByRole('option', { name: /Archive/ }));
 
-    await waitFor(() => expect(api.hackmd.updateFolder).toHaveBeenCalledWith('folder-1', expect.objectContaining({ parentFolderId: 'folder-2' })));
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledExactlyOnceWith('hackmd', 'moveFolder', null, 'folder-1', { from: null, to: 'folder-2' }));
   });
 
   async function openNewNoteWithTitle(title: string) {
@@ -46,8 +45,7 @@ describe('Home folder picker payload', () => {
   }
 
   const withFolders = () => createApi({
-    hackmd: {
-      ...createApi().hackmd,
+    providers: {
       listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
     },
   });

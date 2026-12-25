@@ -3,31 +3,27 @@ import { getHackmdNotePath } from './hackmd-path';
 
 const HACKMD_ORIGIN = 'https://hackmd.io';
 
-export function getHackmdNoteUrl(note: Pick<
-  NoteSummary,
-  'publishType' | 'shortId' | 'userPath' | 'teamPath' | 'permalink' | 'publishLink'
->) {
-  return `${HACKMD_ORIGIN}${getHackmdNotePath(note)}`;
+type LinkedNote = Pick<NoteSummary, 'publishType' | 'shortId' | 'userPath' | 'workspace' | 'permalink' | 'publishLink'>;
+
+export function getHackmdNoteUrl(note: LinkedNote) {
+  return `${HACKMD_ORIGIN}${getHackmdNotePath(toOpenHackmdEditorInput(note))}`;
 }
 
 export function escapeMarkdownLinkText(text: string) {
   return text.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
 }
 
-export function getMarkdownNoteLink(note: Pick<
-  NoteSummary,
-  'title' | 'publishType' | 'shortId' | 'userPath' | 'teamPath' | 'permalink' | 'publishLink'
->) {
+export function getMarkdownNoteLink(note: LinkedNote & Pick<NoteSummary, 'title'>) {
   const title = note.title.trim() || 'Untitled';
   return `[${escapeMarkdownLinkText(title)}](${getHackmdNoteUrl(note)})`;
 }
 
-export function toOpenHackmdEditorInput(note: OpenHackmdEditorInput): OpenHackmdEditorInput {
+export function toOpenHackmdEditorInput(note: LinkedNote): OpenHackmdEditorInput {
   return {
     publishType: note.publishType,
     shortId: note.shortId,
     userPath: note.userPath,
-    teamPath: note.teamPath,
+    teamPath: note.workspace,
     permalink: note.permalink,
     publishLink: note.publishLink,
   };

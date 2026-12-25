@@ -3,12 +3,12 @@ import { confirmDialog } from '@/components/ConfirmDialogHost';
 import type { QueryClient } from '@tanstack/react-query';
 
 import { toast } from '@/components/ui/toast';
+import type { NoteIdentity } from '@/core/documents/document-key';
 import type { ElectronSafeSettings } from '@/lib/electron-api';
 import type { LocalVaultSessionApi } from './useLocalVaultSession';
 import { getActiveLocalVaultPath, getActiveLocalWorkspace } from '@/lib/settings';
 import type { LocalVaultSnapshot, LocalWorkspaceMutationResult } from '@/lib/local-vault';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { WorkspaceScope } from './types';
 import { localVaultFolderName } from './workspace-root-labels';
 import { getLocalVaultSnapshotQueryKey } from './useElectronLocalVault';
@@ -50,7 +50,7 @@ export type HomeLocalVaultActions = {
   openLocalVault: () => Promise<void>;
   refreshLocalVault: () => Promise<void>;
   revealLocalFolder: (folderId: string) => void;
-  revealLocalNote: (note: { id: string; teamPath: string | null }) => void;
+  revealLocalNote: (note: NoteIdentity) => void;
 };
 
 export function useHomeLocalVaultActions({
@@ -127,8 +127,8 @@ export function useHomeLocalVaultActions({
     await api.localVault.revealRoot();
   }, [api]);
 
-  const revealLocalNote = useCallback((note: { id: string; teamPath: string | null }) => {
-    if (!api || note.teamPath !== LOCAL_VAULT_TEAM_PATH) {
+  const revealLocalNote = useCallback((note: NoteIdentity) => {
+    if (!api || note.provider !== 'vault') {
       return;
     }
 

@@ -8,10 +8,7 @@ import {
   listTrashTeamPathSchema,
   newWindowInputSchema,
   restoreNotesInputSchema,
-  createFolderInputSchema,
   createNoteInputSchema,
-  folderOrderSchema,
-  localVaultImportAttachmentInputSchema,
   openHackmdEditorInputSchema,
   saveTextFileInputSchema,
   settingsUpdateSchema,
@@ -60,12 +57,6 @@ describe('IPC runtime validation', () => {
       noteFeatures: { comments: true },
       parentFolderId: 'folder-1',
     })).toMatchObject({ title: 'Spec', readPermission: 'signed_in' });
-
-    expect(validateIpcInput('hackmd:create-folder', createFolderInputSchema, {
-      name: 'Engineering',
-      icon: '1F525',
-      color: '#FF6B6B',
-    })).toMatchObject({ name: 'Engineering' });
   });
 
   it('validates the renderer answers to agent requests', () => {
@@ -113,10 +104,6 @@ describe('IPC runtime validation', () => {
       title: 'Updated',
       unexpected: true,
     })).toThrow(/Unrecognized key/);
-    expect(() => validateIpcInput('hackmd:update-folder-order', folderOrderSchema, {
-      root: ['folder-1'],
-      nested: [42],
-    })).toThrow(/Invalid/);
     expect(writeLog).toHaveBeenCalledWith(
       'ipc',
       'invalid IPC payload',
@@ -146,13 +133,6 @@ describe('IPC runtime validation', () => {
       mimeType: 'image/png',
       bytes: new ArrayBuffer(4),
     })).toMatchObject({ fileName: 'diagram.png' });
-
-    expect(validateIpcInput('local-vault:import-attachment', localVaultImportAttachmentInputSchema, {
-      noteId: 'note-1',
-      fileName: 'diagram.png',
-      mimeType: 'image/png',
-      bytes: new ArrayBuffer(4),
-    })).toMatchObject({ noteId: 'note-1', fileName: 'diagram.png' });
 
     expect(validateIpcInput('app:set-theme-surface', themeSurfaceInputSchema, {
       mode: 'dark',
@@ -366,13 +346,6 @@ describe('IPC runtime validation', () => {
     })).toThrow(/Too small/);
 
     expect(() => validateIpcInput('hackmd:upload-note-image', uploadNoteImageInputSchema, {
-      fileName: 'diagram.png',
-      mimeType: 'image/png',
-      bytes: [1, 2, 3],
-    })).toThrow(/Invalid/);
-
-    expect(() => validateIpcInput('local-vault:import-attachment', localVaultImportAttachmentInputSchema, {
-      noteId: 'note-1',
       fileName: 'diagram.png',
       mimeType: 'image/png',
       bytes: [1, 2, 3],

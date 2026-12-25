@@ -1,4 +1,4 @@
-import type { FolderOrder, FolderPathSummary, NoteSummary } from './electron-api';
+import type { FolderPathSummary, NoteSummary } from './electron-api';
 
 export const UNFILED_FOLDER_ID = '__hackdesk_unfiled__';
 export const ROOT_FOLDER_ORDER_KEY = 'root';
@@ -47,23 +47,7 @@ function createFolderNode(folder: FolderPathSummary): FolderTreeNode {
   };
 }
 
-function compareFolderNodes(left: FolderTreeNode, right: FolderTreeNode, parentId: string | null, folderOrder?: FolderOrder) {
-  const orderedIds = folderOrder?.[parentId ?? ROOT_FOLDER_ORDER_KEY] ?? [];
-  const leftIndex = orderedIds.indexOf(left.id);
-  const rightIndex = orderedIds.indexOf(right.id);
-
-  if (leftIndex >= 0 && rightIndex >= 0 && leftIndex !== rightIndex) {
-    return leftIndex - rightIndex;
-  }
-
-  if (leftIndex >= 0) {
-    return -1;
-  }
-
-  if (rightIndex >= 0) {
-    return 1;
-  }
-
+export function compareFolderNames(left: { name: string }, right: { name: string }) {
   return left.name.localeCompare(right.name, undefined, { sensitivity: 'base' });
 }
 
@@ -76,7 +60,7 @@ function getFolderLabel(folderPath: FolderPathSummary[]) {
   return folderPath.flatMap((folder) => (folder.name ? [folder.name] : [])).join(' / ');
 }
 
-function assignFolderPaths(node: FolderTreeNode, ancestors: FolderPathSummary[] = [], folderOrder?: FolderOrder) {
+function assignFolderPaths(node: FolderTreeNode, ancestors: FolderPathSummary[] = []) {
   const currentFolder: FolderPathSummary = {
     id: node.id,
     name: node.name,
@@ -88,16 +72,12 @@ function assignFolderPaths(node: FolderTreeNode, ancestors: FolderPathSummary[] 
   const nextPath = node.id === UNFILED_FOLDER_ID ? [] : [...ancestors, currentFolder];
 
   node.folderPath = nextPath;
-  node.children.sort((left, right) => compareFolderNodes(left, right, node.id, folderOrder));
   node.notes.sort(compareFolderTreeNotes);
-  node.children.forEach((child) => assignFolderPaths(child, nextPath, folderOrder));
+  node.children.forEach((child) => assignFolderPaths(child, nextPath));
 }
 
-export function buildHackmdFolderTree(
-  notes: NoteSummary[],
-  folders: FolderPathSummary[] = [],
-  folderOrder?: FolderOrder,
-): FolderTree {
+/** `folders` are in the order to show them in. Ones that only notes know come after them, by name. */
+export function buildHackmdFolderTree(notes: NoteSummary[], folders: FolderPathSummary[] = []): FolderTree {
   const nodesById = new Map<string, FolderTreeNode>();
   const roots: FolderTreeNode[] = [];
   const allNotes: FolderTreeNote[] = [];
@@ -110,22 +90,15 @@ export function buildHackmdFolderTree(
     clientId: null,
   });
 
-  const knownFolders = [
-    ...folders,
-    ...notes.flatMap((note) => note.folderPaths),
-  ];
-
-  for (const rawFolder of knownFolders) {
+  for (const rawFolder of [...folders, ...notes.flatMap((note) => note.folderPaths)]) {
     const folder = normalizeFolder(rawFolder);
-
-    if (!folder.id || nodesById.has(folder.id)) {
-      continue;
-    }
-
-    nodesById.set(folder.id, createFolderNode(folder));
+    if (folder.id && !nodesById.has(folder.id)) nodesById.set(folder.id, createFolderNode(folder));
   }
+  const listed = new Set(folders.map((folder) => folder.id));
+  const nodes = [...nodesById.values()];
+  const inOrder = [...nodes.filter((node) => listed.has(node.id)), ...nodes.filter((node) => !listed.has(node.id)).sort(compareFolderNames)];
 
-  for (const node of nodesById.values()) {
+  for (const node of inOrder) {
     const parent = node.parentId ? nodesById.get(node.parentId) : null;
 
     if (parent && parent.id !== node.id) {
@@ -136,9 +109,8 @@ export function buildHackmdFolderTree(
     }
   }
 
-  roots.sort((left, right) => compareFolderNodes(left, right, null, folderOrder));
-  roots.forEach((root) => assignFolderPaths(root, [], folderOrder));
-  assignFolderPaths(unfiled, [], folderOrder);
+  roots.forEach((root) => assignFolderPaths(root));
+  assignFolderPaths(unfiled);
 
   for (const note of notes) {
     if (note.folderPaths.length === 0) {

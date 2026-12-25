@@ -93,6 +93,25 @@ describe('WorkspaceSwitcher', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Workspaces' })).toBeNull());
   });
 
+  it('lists the notes of plugins below My Workspace, and opens them here or in a new window', async () => {
+    const props = renderSwitcher({
+      scope: { type: 'plugin', label: 'Box', provider: 'box' },
+      pluginProviders: [{ scheme: 'box', title: 'Box', features: null }, { scheme: 'gist', title: 'GitHub Gist', features: null }],
+      localVaults: [{ id: 'vault-notes', path: '/Users/michael/Notes' }],
+    });
+    const dialog = within(await screen.findByRole('dialog', { name: 'Workspaces' }));
+    const rows = dialog.getAllByRole('button', { name: /^(My Workspace|Box|GitHub Gist|Notes)$/ });
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['My Workspace', 'Box', 'GitHub Gist', 'Notes']);
+    expect(rows.map((row) => row.getAttribute('aria-current'))).toEqual([null, 'page', null, null]);
+    const gist = { type: 'plugin', label: 'GitHub Gist', provider: 'gist' };
+    fireEvent.click(rows[2]);
+    expect(props.onScopeChange).toHaveBeenCalledWith(gist);
+    cleanup();
+    const { onOpenInNewWindow } = renderSwitcher({ pluginProviders: [{ scheme: 'gist', title: 'GitHub Gist', features: null }], onOpenInNewWindow: vi.fn() });
+    fireEvent.click(await screen.findByRole('button', { name: /^Open GitHub Gist in a new window/ }));
+    expect(onOpenInNewWindow).toHaveBeenCalledWith(gist);
+  });
+
   it('lists named working sets and opens one from its row', async () => {
     const props = renderSwitcher({
       scope: { type: 'local', label: 'Work', vaultId: 'vault-a' },

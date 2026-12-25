@@ -4,21 +4,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 import type { DocumentSummary, HackDeskElectronAPI, NoteSummary } from '@/lib/electron-api';
 
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import { useDocumentCommands, type DocumentCommandOptions } from './useDocumentCommands';
 
 vi.mock('@/components/ui/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
-const openNote = { id: 'open', title: 'Open', teamPath: null, content: 'saved body' } as unknown as DocumentSummary;
-const otherNote = { id: 'other', title: 'Other', teamPath: null } as unknown as NoteSummary;
-const localNote = { id: 'local', title: 'Local', teamPath: LOCAL_VAULT_TEAM_PATH } as unknown as NoteSummary;
+const openNote = { id: 'open', title: 'Open', provider: 'hackmd', workspace: null, content: 'saved body' } as unknown as DocumentSummary;
+const otherNote = { id: 'other', title: 'Other', provider: 'hackmd', workspace: null } as unknown as NoteSummary;
+const localNote = { id: 'local', title: 'Local', provider: 'vault', workspace: null } as unknown as NoteSummary;
 
 function setup() {
   const writeClipboardText = vi.fn(async () => undefined);
   const api = {
     app: { writeClipboardText },
     hackmd: { getNote: vi.fn(async () => ({ source: 'remote', data: { title: 'Other', content: 'remote body' } })) },
-    localVault: { readNote: vi.fn(async () => ({ title: 'Local', content: 'local body' })) },
+    providers: { call: vi.fn(async () => ({ title: 'Local', content: 'local body' })) },
   } as unknown as HackDeskElectronAPI;
   const options = {
     api,
@@ -27,9 +26,8 @@ function setup() {
     documentTitle: 'Open',
     duplicateNote: vi.fn(),
     importMarkdownNote: vi.fn(),
-    scopeType: 'personal',
     selectedDocument: openNote,
-    selectedNote: { id: 'open', teamPath: null },
+    selectedNote: { provider: 'hackmd', workspace: null, id: 'open' },
     setDeleteTarget: vi.fn(),
     trackRecentNote: vi.fn(),
   } as unknown as DocumentCommandOptions;

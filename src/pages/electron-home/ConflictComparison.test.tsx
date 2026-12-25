@@ -5,7 +5,7 @@ import { ConflictComparison } from './ConflictComparison';
 
 vi.mock('@/components/NoteComparisonView', () => ({ NoteComparisonView: ({ input }: { input: { before: string; after: string } }) => <div>{input.before} → {input.after}</div> }));
 
-const document = { id: 'note', title: 'Cached title', content: 'Cached content', teamPath: null } as DocumentSummary;
+const document = { id: 'note', title: 'Cached title', content: 'Cached content', workspace: null } as DocumentSummary;
 
 describe('conflict comparison', () => {
   it('reads fresh content independently and retries failures without changing the draft', async () => {

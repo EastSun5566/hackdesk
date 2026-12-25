@@ -68,6 +68,7 @@ describe('create and edit dialogs', () => {
         }}
         scopeLabel="My Workspace"
         parentFolderLabel="Projects"
+        hasDetails
         isCreating={false}
         onStateChange={vi.fn()}
         onCreate={onCreate}
@@ -93,6 +94,7 @@ describe('create and edit dialogs', () => {
         state={{ open: true, name: '   ', description: '', icon: '', color: '' }}
         scopeLabel="My Workspace"
         parentFolderLabel={null}
+        hasDetails
         isCreating={false}
         onStateChange={vi.fn()}
         onCreate={vi.fn()}
@@ -106,6 +108,7 @@ describe('create and edit dialogs', () => {
         state={{ open: true, name: 'Projects', description: '', icon: '', color: '' }}
         scopeLabel="My Workspace"
         parentFolderLabel={null}
+        hasDetails
         isCreating
         onStateChange={vi.fn()}
         onCreate={vi.fn()}
@@ -130,6 +133,7 @@ describe('create and edit dialogs', () => {
           icon: '   ',
           color: '   ',
         }}
+        hasDetails
         isRenaming={false}
         onStateChange={vi.fn()}
         onRename={onRename}
@@ -148,6 +152,16 @@ describe('create and edit dialogs', () => {
     });
   });
 
+  it('asks only for a name where a folder has nothing else', () => {
+    const state = { open: true, name: 'Projects', description: '', icon: '', color: '' };
+    const { unmount } = render(<CreateFolderDialog state={state} scopeLabel="Box" parentFolderLabel={null} hasDetails={false} isCreating={false} onStateChange={vi.fn()} onCreate={vi.fn()} />);
+    expect(screen.getAllByRole('textbox')).toEqual([screen.getByRole('textbox', { name: 'Name' })]);
+    unmount();
+    render(<RenameFolderDialog state={{ ...state, folderId: 'folder-a' }} hasDetails={false} isRenaming={false} onStateChange={vi.fn()} onRename={vi.fn()} />);
+    expect(screen.getAllByRole('textbox')).toEqual([screen.getByRole('textbox', { name: 'Name' })]);
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Update the folder name.');
+  });
+
   it('disables Edit Folder actions while saving', () => {
     render(
       <RenameFolderDialog
@@ -159,6 +173,7 @@ describe('create and edit dialogs', () => {
           icon: '',
           color: '',
         }}
+        hasDetails
         isRenaming
         onStateChange={vi.fn()}
         onRename={vi.fn()}

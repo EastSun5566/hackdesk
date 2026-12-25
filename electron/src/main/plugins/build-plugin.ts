@@ -184,6 +184,9 @@ export async function buildPlugin(folder: string, id: string, { esbuildPath }: {
   if (entries.main && !manifest.permissions.includes('background')) {
     throw new Error(`${MANIFEST}: permissions: add "background", which ${MAIN_ENTRY} needs.`);
   }
+  if (!entries.main && manifest.contributes.providers.length > 0) {
+    throw new Error(`${MANIFEST}: contributes.providers: add ${MAIN_ENTRY}, which registers them.`);
+  }
 
   const packages = new Set<ProvidedPackage>();
   const ui = entries.ui ? await bundle(root, entries.ui, esbuildPath, {

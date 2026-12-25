@@ -34,6 +34,7 @@ const wordCount = {
     }],
     fences: [{ language: 'words', title: 'Word cloud' }],
     editors: [],
+    providers: [{ scheme: 'words', title: 'Words' }],
     settings: { ignoreCode: { type: 'boolean', title: 'Ignore code', default: true } },
   },
   requires: ['acme.dictionary'],
@@ -54,7 +55,7 @@ describe('plugin manifests', () => {
         api: '1',
         title: 'Empty',
         activation: [],
-        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], settings: {} },
+        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], providers: [], settings: {} },
         requires: [],
         permissions: [],
       });
@@ -66,6 +67,22 @@ describe('plugin manifests', () => {
     expect(slot({ slot: 'statusLine', command: 'acme.word-count.hide' })).toThrow("contributes.slots.0.command: acme.word-count.hide is not one of this plugin's commands.");
     expect(slot({ slot: 'statusLine', command: '' })).toThrow(/contributes\.slots\.0\.command/);
     expect(slot({ slot: 'details', command: 'acme.word-count.show' })).toThrow(/command/);
+  });
+
+  it('takes what a command can be given, by name', () => {
+    const id = 'acme.word-count.add';
+    const command = (args: object, more = {}) => parse({ contributes: { commands: [{ id, title: 'Add', args: { type: 'object', ...args } }], ...more } });
+    const text = { type: 'string', description: 'What to add.' };
+    const properties = { text, dueDate: { type: 'string', enum: ['now', 'later'] }, times: { type: 'integer' }, score: { type: 'number' }, pinned: { type: 'boolean' } };
+    expect(command({ properties, required: ['text'] })).not.toThrow();
+    expect(command({ properties: { 'due-date': text } })).toThrow('contributes.commands.0.args.properties.due-date: Name it in camelCase');
+    expect(command({ properties, required: ['texts'] })).toThrow('contributes.commands.0.args.required: texts is not in properties.');
+    expect(command({ properties: { list: { type: 'array' } } })).toThrow(/^contributes\.commands\.0\.args\.properties\.list/);
+    expect(command({})).toThrow(/properties/);
+    // Nothing there could give it.
+    const keybindings = [{ command: id, key: 'mod+shift+w' }];
+    expect(command({ properties }, { keybindings })).not.toThrow();
+    expect(command({ properties, required: ['text'] }, { keybindings })).toThrow(`contributes.keybindings.0.command: ${id} has a required argument, which nothing gives it here.`);
   });
 
   it('takes settings whose defaults they can have', () => {
@@ -115,6 +132,20 @@ describe('plugin manifests', () => {
     })).toThrow('contributes.commands.1.id: acme.word-count.show is declared twice.');
   });
 
+  it('puts a command in the tray that can run there', () => {
+    const tray = (command: object, id = 'acme.word-count.show') => parse({
+      contributes: { commands: [{ id: 'acme.word-count.show', title: 'Show', ...command }], slots: [{ slot: 'menu.tray', command: id }] },
+    });
+    expect(tray({})).not.toThrow();
+    expect(tray({}, 'acme.word-count.hide')).toThrow("contributes.slots.0.command: acme.word-count.hide is not one of this plugin's commands.");
+    expect(tray({ when: 'note' })).toThrow("contributes.slots.0.command: acme.word-count.show needs an open note, which the tray doesn't have.");
+    expect(tray({ args: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } }))
+      .toThrow('contributes.slots.0.command: acme.word-count.show has a required argument');
+    const slot = { slot: 'menu.tray', command: 'acme.word-count.show' };
+    expect(parse({ contributes: { commands: [{ id: 'acme.word-count.show', title: 'Show' }], slots: [slot, slot] } }))
+      .toThrow('contributes.slots.1.command: acme.word-count.show is in the tray twice.');
+  });
+
   it('names slot entries and views like commands, with ids nothing else has', () => {
     expect(parse({ contributes: { slots: [{ slot: 'details', id: 'acme.other.section', title: 'Words' }] } }))
       .toThrow('contributes.slots.0.id: Name it acme.word-count.<name>');
@@ -135,6 +166,15 @@ describe('plugin manifests', () => {
     }
     expect(parse({ contributes: { fences: [fence, { ...fence, title: 'Again' }] } }))
       .toThrow('contributes.fences.1.language: word-cloud_2 is declared twice.');
+  });
+
+  it('names providers by a scheme that means nothing else, once', () => {
+    const providers = (...schemes: string[]) => parse({ contributes: { providers: schemes.map((scheme) => ({ scheme, title: 'Gists' })) } });
+    expect(providers('gist', 'words')().contributes.providers).toEqual([{ scheme: 'gist', title: 'Gists' }, { scheme: 'words', title: 'Gists' }]);
+    for (const scheme of ['hackmd', 'vault', 'draft', 'https', 'file', 'Gist', 'my-gist', 'g', '']) {
+      expect(providers(scheme), scheme).toThrow('contributes.providers.0.scheme: Use 2 to 20 lowercase letters');
+    }
+    expect(providers('gist', 'words', 'gist')).toThrow('contributes.providers.2.scheme: gist is declared twice.');
   });
 
   it('takes an editor only from a built-in plugin, while its API may still change', () => {
@@ -171,7 +211,7 @@ describe('plugin manifests', () => {
     expect(parse({ contributes: { slots: [{ slot: 'titleBar', id: 'acme.word-count.status', title: 'Words' }] } }))
       .toThrow(/^contributes\.slots\.0\.slot: /);
     const command = { id: 'acme.word-count.show', title: 'Show' };
-    expect(parse({ contributes: { commands: [{ ...command, args: {} }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "args"/);
+    expect(parse({ contributes: { commands: [{ ...command, aliases: [] }] } })).toThrow(/^contributes\.commands\.0: Unrecognized key: "aliases"/);
     expect(parse({ contributes: { commands: [{ ...command, when: 'view == \'editor\'' }] } })).toThrow(/^contributes\.commands\.0\.when: /);
     expect(parse({ contributes: { commands: [{ ...command, icon: 'rocket' }] } })).toThrow(/^contributes\.commands\.0\.icon: /);
     expect(parse({ api: '2' })).toThrow(/^api: /);

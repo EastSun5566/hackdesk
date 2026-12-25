@@ -28,7 +28,7 @@ async function launchWithTrash() {
       ipcMain.handle(channel, handler);
     };
     const createNote = (id: string, title: string) => ({
-      id, shortId: id, title, content: `${title} body`, teamPath: null,
+      id, shortId: id, title, content: `${title} body`, provider: 'hackmd', workspace: null,
       tags: [], description: '', permalink: null, publishLink: `https://hackmd.io/${id}`, folderPaths: [],
       readPermission: 'owner', writePermission: 'owner', createdAtMillis: null, updatedAtMillis: 1,
       lastChangeUser: null, publishedAtMillis: null, publishType: 'edit', tagsUpdatedAtMillis: null,
@@ -50,14 +50,15 @@ async function launchWithTrash() {
       id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
     } }));
     replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-    replace(channels.hackmdListNotes, () => ({ source: 'remote', data: notes.map((note) => ({ ...note })) }));
+    replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? notes.map((note) => ({ ...note })) : [] }));
     replace(channels.hackmdGetNote, (_event, noteId: string) => {
       const note = notes.find((candidate) => candidate.id === noteId);
       return note ? { source: 'remote', data: { ...note } } : { source: 'error', error: 'HackMD could not find this note.' };
     });
     replace(channels.hackmdListTrash, () => trash.map((note) => ({ ...note })));
-    replace(channels.hackmdRestoreNotes, (_event, noteIds: string[]) => {
+    replace(channels.hackmdRestoreNotes, (event, noteIds: string[]) => {
       fixture.restoreRequests.push(noteIds);
+      event.sender.send(channels.hackmdDidChange, { workspace: null, lists: ['notes', 'trash'] });
       return Object.fromEntries(noteIds.map((noteId) => {
         if (fixture.failIds.includes(noteId)) return [noteId, { status: 'failure', reason: 'NOT_FOUND' }];
         const index = trash.findIndex((note) => note.id === noteId);
@@ -66,10 +67,7 @@ async function launchWithTrash() {
         return [noteId, { status: 'success' }];
       }));
     });
-    for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
-      replace(channel, () => ({ source: 'remote', data: [] }));
-    }
-    replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
+    replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
   }, { channels: ELECTRON_CHANNELS, settings: defaultSettings });
   await page.reload();
   return { app, page };

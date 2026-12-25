@@ -43,7 +43,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: input.tagsUpdatedAtMillis ?? null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     title: input.title,
     titleUpdatedAtMillis: input.titleUpdatedAtMillis ?? null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -105,7 +106,6 @@ describe('folder tree focus model', () => {
     const ids = buildFolderNavigatorFocusItems({
       tree: createTree(),
       collapsedFolderIds: new Set(),
-      showRoot: true,
       rootSectionExpanded: true,
       rootLabel: 'My Notes',
     }).map((item) => item.id);
@@ -117,7 +117,6 @@ describe('folder tree focus model', () => {
     const ids = buildFolderNavigatorFocusItems({
       tree: createTree(),
       collapsedFolderIds: new Set(),
-      showRoot: true,
       rootSectionExpanded: false,
       rootLabel: 'My Notes',
     }).map((item) => item.id);
@@ -168,7 +167,6 @@ describe('folder tree focus model', () => {
       const ids = buildFolderNavigatorFocusItems({
         tree: createTree(),
         collapsedFolderIds: new Set(),
-        showRoot: true,
         rootSectionExpanded: false,
         rootLabel: 'My Notes',
         grouping: { collapsed: new Set(), groups: groupNotesByFirstTag(createTree().unfiled.notes, 'a-z') },

@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildAgentEditorSnapshot, getTabResourceUri } from './agent-editor-snapshot';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
 import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
 
-const savedTab = (tabId: string, noteId: string, teamPath: string | null, title: string): OpenNoteTab => ({
-  tabId, noteId, teamPath, title, shortId: null, updatedAtMillis: null,
+const savedTab = (tabId: string, noteId: string, workspace: string | null, title: string, provider = 'hackmd'): OpenNoteTab => ({
+  tabId, noteId, provider, workspace, title, shortId: null, updatedAtMillis: null,
 });
 
 const state: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'> = {
@@ -13,7 +12,7 @@ const state: Pick<NoteWorkspaceState, 'tabs' | 'panes' | 'activePaneId'> = {
     a: savedTab('a', 'note-a', null, 'Mine'),
     b: savedTab('b', 'note-b', 'atlas', 'Team plan'),
     c: { kind: 'draft', tabId: 'c', draftId: 'draft-c', title: 'Untitled', shortId: null, updatedAtMillis: null },
-    d: savedTab('d', 'vault-note', LOCAL_VAULT_TEAM_PATH, 'Vault note'),
+    d: savedTab('d', 'vault-note', null, 'Vault note', 'vault'),
     e: { kind: 'blank', tabId: 'e', title: 'New Tab' },
   },
   panes: [
@@ -46,6 +45,13 @@ describe('agent editor snapshot', () => {
       { tabId: 'd', kind: 'note', noteId: 'vault-note', uri: 'vault://vault-1/Projects/Vault%20note.md', workspace: 'local:vault-1', title: 'Vault note', unsaved: true, active: true },
       { tabId: 'e', kind: 'blank', noteId: null, uri: null, workspace: null, title: 'New Tab', unsaved: false, active: false },
     ]);
+  });
+
+  it('gives a note of a plugin its URI, and no workspace', () => {
+    const tab = savedTab('f', 'a b', null, 'Boxed', 'box');
+    expect(getTabResourceUri(tab, () => null)).toBe('box://note/a%20b');
+    expect(snapshot({ state: { tabs: { f: tab }, panes: [{ paneId: 'left', tabIds: ['f'], activeTabId: 'f' }], activePaneId: 'left' } }).tabs[0])
+      .toMatchObject({ uri: 'box://note/a%20b', workspace: null, noteId: 'a b' });
   });
 
   it('gives the active tab its current text, unsaved edits included, and its selection', () => {
@@ -81,7 +87,7 @@ describe('agent editor snapshot', () => {
 
 describe('tab resource URI', () => {
   it('has none for a vault note its folder no longer lists', () => {
-    const tab: OpenNoteTab = { tabId: 'x', noteId: 'gone', teamPath: LOCAL_VAULT_TEAM_PATH, title: 'Gone', shortId: null, updatedAtMillis: null };
+    const tab: OpenNoteTab = { tabId: 'x', noteId: 'gone', provider: 'vault', workspace: null, title: 'Gone', shortId: null, updatedAtMillis: null };
     expect(getTabResourceUri(tab, () => null)).toBeNull();
   });
 });

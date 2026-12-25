@@ -52,6 +52,12 @@ Agent commands (HackDesk open, with Settings > AI > Agent access on):
   hackdesk proposal <id>                What became of a proposal made with --no-wait:
                                         pending, accepted, discarded or expired
 
+Commands your plugins have (HackDesk open, as above):
+  hackdesk commands                     The commands and what each takes (JSON)
+  hackdesk run <command id> [--<argument> <value>]...
+                                        Run one and print what it gives. It may wait for the
+                                        user, who sees what it asks in HackDesk.
+
 Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as above):
   hackdesk plugin list                  The plugins and what is wrong with them (JSON)
   hackdesk plugin new <id>              Make a small plugin to start from; <id> is like me.daily
@@ -267,6 +273,20 @@ function Get-ProposalStatus([string]$Id) {
   (Invoke-Bridge "/v1/proposals/$([System.Uri]::EscapeDataString($Id))" | ConvertFrom-Json).status
 }
 
+function Invoke-Run([object[]]$Rest) {
+  if ($Rest.Count -eq 0 -or -not $Rest[0]) { Fail "run: give a command's id from hackdesk commands." }
+  $values = @{}
+  for ($i = 1; $i -lt $Rest.Count; $i += 2) {
+    $name = [string]$Rest[$i]
+    if (-not $name.StartsWith('--') -or $name.Length -eq 2) { Fail 'run: give each argument as --<argument> <value>.' }
+    $values[$name.Substring(2)] = Need-Value $Rest $i
+  }
+  Initialize-Bridge
+  $body = @{ args = $values } | ConvertTo-Json -Compress
+  $result = (Invoke-Bridge "/v1/commands/$([System.Uri]::EscapeDataString([string]$Rest[0]))" 'POST' $body | ConvertFrom-Json).result
+  if ($result) { Write-Line($result) }
+}
+
 function Invoke-Plugin([object[]]$Rest) {
   $action = if ($Rest.Count -gt 0) { [string]$Rest[0] } else { '' }
   if ($action -eq '') { Fail 'plugin: list, new, check, apply, logs, rollback, on, off, remove or docs? Run hackdesk --help.' }
@@ -330,6 +350,8 @@ switch -exact ($command) {
   'read' { Invoke-Read $rest; exit 0 }
   'editor' { Invoke-Editor $rest; exit 0 }
   'draft' { Invoke-Draft $rest; exit 0 }
+  'commands' { if ($rest.Count -gt 0) { Fail 'commands: nothing goes after it.' }; Initialize-Bridge; Write-Line((Invoke-Bridge '/v1/commands')); exit 0 }
+  'run' { Invoke-Run $rest; exit 0 }
   'plugin' { Invoke-Plugin $rest; exit 0 }
   'propose' { Invoke-Propose $rest; exit 0 }
   'proposal' {

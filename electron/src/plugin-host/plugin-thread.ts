@@ -1,10 +1,15 @@
-import type { CommandHandler } from '../../../src/core/plugin-api';
+import type { OpenedText } from '../../../src/core/documents/open-notes';
+import { readTextEdits } from '../../../src/core/documents/text-edits';
+import type { CommandHandler, PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import { createPluginDataCopy } from '../../../src/core/plugin-data-copy';
 import { createLoggedConsole, describeForLog } from '../../../src/core/plugin-log-text';
 import * as mainApi from '../../../src/core/plugin-main-api';
 import { readSetting } from '../../../src/core/plugin-settings';
 import { MAX_PLUGIN_LOG_TEXT, PROVIDED_PACKAGES_KEY, type PluginDataKind, type PluginDataUpdateResult } from '../../../src/lib/user-plugins';
-import type { FromPluginThread, PluginThreadData, ToPluginThread } from '../shared/plugin-host';
+import type { FromPluginThread, NoteEvent, PluginThreadData, ToPluginThread } from '../shared/plugin-host';
+
+const REQUIRED_METHODS = ['list', 'read', 'write'] as const;
+const PROVIDER_METHODS = [...REQUIRED_METHODS, 'create', 'delete', 'moveNote', 'createFolder', 'updateFolder', 'moveFolder', 'deleteFolder'] as const;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -14,6 +19,8 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
   importCode: (url: string) => Promise<unknown>;
 }) {
   const handlers = new Map<string, CommandHandler>();
+  const noteListeners: { event: NoteEvent; listener: (note: PluginDocument) => unknown }[] = [];
+  const providers = new Map<string, mainApi.ResourceProvider>();
   const stopCallbacks: (() => void | Promise<void>)[] = [];
   /** What waits for an answer of the main process. */
   const asked = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
@@ -41,6 +48,29 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
     }
   });
 
+  const listenTo = (event: NoteEvent) => (listener: (note: PluginDocument) => unknown) => {
+    const entry = { event, listener };
+    const tell = () => send({ type: 'listen', events: [...new Set(noteListeners.map((added) => added.event))] });
+    noteListeners.push(entry);
+    tell();
+    return () => {
+      const index = noteListeners.indexOf(entry);
+      if (index === -1) return;
+      noteListeners.splice(index, 1);
+      tell();
+    };
+  };
+
+  const toOpenedNote = (uri: string, opened: OpenedText): mainApi.OpenedNote => ({
+    uri,
+    title: opened.title,
+    text: opened.text,
+    edit: async (edits) => {
+      const checked = readTextEdits(edits, opened.text.length);
+      return toOpenedNote(uri, await ask((request) => ({ type: 'edit-note', request, uri, opened, edits: checked })) as OpenedText);
+    },
+  });
+
   const hd: mainApi.PluginMainApi = {
     commands: {
       handle: (commandId, handler) => {
@@ -57,7 +87,23 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
         return handler ? handler(args) : ask((request) => ({ type: 'run-command', request, commandId, args }));
       },
     },
+    documents: {
+      open: async (uri) => toOpenedNote(uri, await ask((request) => ({ type: 'open-note', request, uri: String(uri) })) as OpenedText),
+      onWillSave: listenTo('will-save'),
+      onDidSave: listenTo('did-save'),
+    },
     onStop: (callback) => { stopCallbacks.push(callback); },
+    resources: {
+      registerProvider: (scheme, provider) => {
+        if (!manifest.contributes.providers.some((declared) => declared.scheme === scheme)) {
+          throw new Error(`${scheme} is not a provider in ${id}'s plugin.json.`);
+        }
+        const missing = REQUIRED_METHODS.find((method) => typeof provider[method] !== 'function');
+        if (missing) throw new Error(`The provider of ${scheme} needs ${missing}.`);
+        providers.set(scheme, provider);
+        send({ type: 'provides', scheme, methods: PROVIDER_METHODS.filter((method) => typeof provider[method] === 'function') });
+      },
+    },
     settings: {
       get: <Value,>(name: string) => {
         const settings = manifest.contributes.settings;
@@ -96,6 +142,34 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
     }
   }
 
+  async function callProvider({ request, scheme, method, args }: Extract<ToPluginThread, { type: 'provider' }>) {
+    try {
+      const provider = providers.get(scheme);
+      if (!provider) throw new Error(`${id} did not register ${scheme} as it started.`);
+      if (typeof provider[method] !== 'function') throw new Error(`${id} has no ${method} for ${scheme}.`);
+      const answer = await (provider[method] as (...args: unknown[]) => unknown)(...args);
+      send({ type: 'done', request, handled: true, value: answer });
+    } catch (error) {
+      logError(error);
+      send({ type: 'done', request, handled: true, error: messageOf(error) });
+    }
+  }
+
+  async function runNoteListeners({ request, event, note }: Extract<ToPluginThread, { type: 'note-event' }>) {
+    const edits: TextEdit[] = [];
+    let error: string | undefined;
+    for (const { listener } of noteListeners.filter((added) => added.event === event)) {
+      try {
+        const result = await listener({ ...note });
+        if (event === 'will-save') edits.push(...readTextEdits(result, note.text.length));
+      } catch (failure) {
+        logError(failure);
+        error ??= messageOf(failure);
+      }
+    }
+    send({ type: 'done', request, handled: true, value: edits, ...(error === undefined ? {} : { error }) });
+  }
+
   return {
     /** What the plugin's code finds in `globalThis`. */
     globals: {
@@ -115,6 +189,12 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       switch (message.type) {
         case 'command':
           await runCommand(message);
+          return;
+        case 'note-event':
+          await runNoteListeners(message);
+          return;
+        case 'provider':
+          await callProvider(message);
           return;
         case 'answer': {
           const waiting = asked.get(message.request);

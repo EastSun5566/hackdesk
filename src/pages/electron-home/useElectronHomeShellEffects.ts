@@ -1,39 +1,38 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { toast } from '@/components/ui/toast';
+import { workspaceHas } from '@/core/providers/features';
 import type { AgentEditorSnapshot, AgentProposalInput, AgentProposalShown } from '@/lib/agent-bridge';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI, HackDeskOpenTarget } from '@/lib/electron-api';
 
+import type { WorkspaceScope } from './types';
 import {
   FOLDER_EXPANDED_PREFIX,
   writeStringArrayStorage,
 } from './ui-preferences';
-import { plugins } from './plugins';
-import { startUserPlugin } from './user-plugins';
+import { runCommandFromMain, startUserPlugin } from './user-plugins';
 
 export type QuickCaptureDraftResult =
   | { accepted: true }
   | { accepted: false; error: string };
 
-export function getQuickCaptureDraftError(input: {
-  scopeType: 'history' | 'local' | 'personal' | 'team';
+export function getQuickCaptureDraftError({ scope, ...input }: {
+  scope: WorkspaceScope;
   hasToken: boolean;
   hasConfiguredLocalVault: boolean;
   isLocalVaultReady?: boolean;
 }) {
-  if (input.scopeType === 'local' && !input.hasConfiguredLocalVault) {
+  if (scope.type === 'plugin') return workspaceHas(scope, 'newNotes') ? null : `${scope.label} can’t take new notes.`;
+
+  if (scope.type === 'local' && !input.hasConfiguredLocalVault) {
     return 'Choose a local vault before capturing here.';
   }
 
-  if (input.scopeType === 'local' && input.isLocalVaultReady === false) {
+  if (scope.type === 'local' && input.isLocalVaultReady === false) {
     return 'Local Vault is still loading. Your text is still here.';
   }
 
-  if (input.scopeType === 'history') {
-    return 'Choose My Workspace or a team before capturing here.';
-  }
-
-  if (!input.hasToken && input.scopeType !== 'local') {
+  if (!input.hasToken && scope.type !== 'local') {
     return 'Connect HackMD in Settings before capturing here.';
   }
 
@@ -43,7 +42,7 @@ export function getQuickCaptureDraftError(input: {
 export type ElectronHomeShellEffectsOptions = {
   api?: HackDeskElectronAPI;
   expandedFolderIds: Set<string>;
-  openQuickCaptureDraft: (content: string) => QuickCaptureDraftResult;
+  openQuickCaptureDraft: (content: string) => Promise<QuickCaptureDraftResult>;
   /** What the window shows, for a coding agent that asks through the agent bridge. */
   getAgentEditorSnapshot: () => AgentEditorSnapshot;
   /** Offers a coding agent's proposed text for an open tab to the user. */
@@ -81,9 +80,9 @@ export function useElectronHomeShellEffects({
 
   const heldCapturesRef = useRef<QuickCaptureCommand[]>([]);
   const loadedOnceRef = useRef(false);
-  const answerQuickCapture = useCallback((command: QuickCaptureCommand) => {
+  const answerQuickCapture = useCallback(async (command: QuickCaptureCommand) => {
     const result = command.expiresAt > Date.now()
-      ? openQuickCaptureDraft(command.content)
+      ? await openQuickCaptureDraft(command.content)
       : {
         accepted: false as const,
         error: 'Quick Hack did not reach HackDesk. Your text is still here.',
@@ -97,13 +96,13 @@ export function useElectronHomeShellEffects({
   useEffect(() => {
     if (!captureReady) return;
     loadedOnceRef.current = true;
-    for (const command of heldCapturesRef.current.splice(0)) answerQuickCapture(command);
+    for (const command of heldCapturesRef.current.splice(0)) void answerQuickCapture(command);
   }, [answerQuickCapture, captureReady]);
 
   useEffect(() => {
     return api?.app.onCommand((command) => {
       if (command.type === 'quick-capture:create-draft') {
-        if (captureReady || loadedOnceRef.current) answerQuickCapture(command);
+        if (captureReady || loadedOnceRef.current) void answerQuickCapture(command);
         else heldCapturesRef.current.push(command);
         return;
       }
@@ -123,7 +122,7 @@ export function useElectronHomeShellEffects({
       if (command.type === 'agent:run-command') {
         // Past its expiry the plugin has already been told that it did not end.
         if (command.expiresAt <= Date.now()) return;
-        plugins.runAnyCommand(command.commandId, command.args).then(
+        runCommandFromMain(command.commandId, command.args).then(
           (value) => ({ value, error: null }),
           (error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }),
         ).then((result) => (
@@ -152,9 +151,10 @@ export function useElectronHomeShellEffects({
           void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...shown });
           return;
         }
-        const result = openQuickCaptureDraft(command.content);
-        if (result.accepted) toast.info('A coding agent opened a new draft.');
-        void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...result });
+        void openQuickCaptureDraft(command.content).then((result) => {
+          if (result.accepted) toast.info('A coding agent opened a new draft.');
+          return api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...result });
+        });
         return;
       }
 

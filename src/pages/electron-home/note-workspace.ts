@@ -1,7 +1,7 @@
+import { getNoteIdentityKey, isSameNote, parseDraftKey, toDraftKey, type NoteIdentity } from '@/core/documents/document-key';
+import { getLocalRevision } from '@/core/providers/vault-lists';
 import type { NoteSummary } from '@/lib/electron-api';
-import type { LocalRevision } from '@/lib/local-vault';
 import { MAX_NOTE_PANES } from '@/lib/electron-actions';
-import { trySetStorageItem } from '@/lib/storage';
 
 import {
   equalizeLayout,
@@ -18,7 +18,10 @@ import {
   type PaneLayoutNode,
 } from './pane-layout';
 
-export type NoteIdentity = Pick<NoteSummary, 'id' | 'teamPath'>;
+export { getNoteIdentityKey, type NoteIdentity };
+
+/** What a tab shows: its title, and its note once it is saved. */
+export type SelectedNote = { title: string } & (NoteIdentity | { [Key in keyof NoteIdentity]?: undefined });
 
 /** How a tab shows its note, saved with the layout (RFC 0001, Views and tabs). */
 type NoteTabView = {
@@ -32,11 +35,12 @@ export type SavedOpenNoteTab = NoteTabView & {
   kind?: 'note';
   tabId: string;
   noteId: string;
-  teamPath: string | null;
+  provider: string;
+  workspace: string | null;
   title: string;
   shortId: string | null;
   updatedAtMillis: number | null;
-  localRevision?: LocalRevision;
+  localRevision?: string;
   /**
    * A preview tab, shown in italics: the next note opened from the sidebar takes its place. It
    * stays once its note is edited or the tab is double-clicked.
@@ -89,7 +93,7 @@ export type NoteDocumentDraft = {
   content: string;
   baseTitle?: string;
   baseContent?: string;
-  baseRevision?: LocalRevision;
+  baseRevision?: string;
 };
 
 export type OpenDraftNoteOptions = {
@@ -123,7 +127,7 @@ export type PersistedNoteWorkspaceLayout = Pick<
   drafts: Record<string, NoteDocumentDraft>;
 };
 
-const NOTE_WORKSPACE_LAYOUT_PREFIX = 'hackdesk_note_workspace:';
+export const NOTE_WORKSPACE_LAYOUT_PREFIX = 'hackdesk_note_workspace:';
 export const MAX_PANES = MAX_NOTE_PANES;
 const MAX_RECENTLY_CLOSED_TABS = 10;
 const MAX_NAVIGATION_STACK = 50;
@@ -184,21 +188,17 @@ export function isBlankNoteTab(tab: OpenNoteTab | undefined | null): tab is Blan
   return tab?.kind === 'blank';
 }
 
-export function getSavedTabNoteIdentity(tab: OpenNoteTab | undefined | null): NoteIdentity | null {
-  return tab && !isDraftNoteTab(tab) && !isBlankNoteTab(tab)
-    ? { id: tab.noteId, teamPath: tab.teamPath }
-    : null;
-}
+export const toTabNoteIdentity = ({ provider, workspace, noteId }: SavedOpenNoteTab): NoteIdentity => ({ provider, workspace, id: noteId });
 
-export function getNoteIdentityKey(note: NoteIdentity) {
-  return `${note.teamPath ?? 'personal'}:${note.id}`;
+export function getSavedTabNoteIdentity(tab: OpenNoteTab | undefined | null): NoteIdentity | null {
+  return tab && !isDraftNoteTab(tab) && !isBlankNoteTab(tab) ? toTabNoteIdentity(tab) : null;
 }
 
 /** The key of the draft a tab shows. Tabs showing the same note, or copies of one new draft, share it. */
 export function getDraftKey(tab: OpenNoteTab | undefined | null): string | null {
   if (isDraftNoteTab(tab)) return `draft:${tab.draftId}`;
   const identity = getSavedTabNoteIdentity(tab);
-  return identity && `note:${getNoteIdentityKey(identity)}`;
+  return identity && toDraftKey(identity);
 }
 
 export function getTabDraft(
@@ -213,7 +213,7 @@ export function noteIdentityMatches(
   left: NoteIdentity | undefined | null,
   right: NoteIdentity | undefined | null,
 ) {
-  return Boolean(left && right && left.id === right.id && (left.teamPath ?? null) === (right.teamPath ?? null));
+  return Boolean(left && right && isSameNote(left, right));
 }
 
 function createInitialPane(paneId = createPaneId()): NotePane {
@@ -299,24 +299,16 @@ function getTabTitle(note: Pick<NoteSummary, 'title'>) {
   return note.title.trim() || 'Untitled';
 }
 
-function getNoteLocalRevision(note: NoteSummary): LocalRevision | undefined {
-  const revision = (note as Partial<{ localRevision: LocalRevision }>).localRevision;
-  return revision
-    && typeof revision.contentHash === 'string'
-    && typeof revision.mtimeMs === 'number'
-    ? revision
-    : undefined;
-}
-
 function createTabFromNote(note: NoteSummary, tabId = createTabId()): SavedOpenNoteTab {
   return {
     tabId,
     noteId: note.id,
-    teamPath: note.teamPath ?? null,
+    provider: note.provider,
+    workspace: note.workspace,
     title: getTabTitle(note),
     shortId: note.shortId || null,
     updatedAtMillis: note.updatedAtMillis,
-    localRevision: getNoteLocalRevision(note),
+    localRevision: getLocalRevision(note),
   };
 }
 
@@ -733,6 +725,12 @@ export function setNoteTabViewState(state: NoteWorkspaceState, tabId: string, vi
 }
 
 /** Turns every tab showing a new draft into a tab of the note it was saved as. */
+/** The editor joins lines with \n, and a note keeps the line endings it had. */
+function isSameDraft(one: NoteDocumentDraft, other: NoteDocumentDraft) {
+  const linesOf = ({ content }: NoteDocumentDraft) => content.replace(/\r\n?/g, '\n');
+  return one.title === other.title && linesOf(one) === linesOf(other);
+}
+
 export function materializeDraftNoteTab(state: NoteWorkspaceState, draftId: string, note: NoteSummary, submittedDraft?: NoteDocumentDraft) {
   const draftTabs = Object.values(state.tabs).filter((tab): tab is DraftOpenNoteTab => isDraftNoteTab(tab) && tab.draftId === draftId);
   if (draftTabs.length === 0) {
@@ -746,14 +744,13 @@ export function materializeDraftNoteTab(state: NoteWorkspaceState, draftId: stri
 
   const drafts = { ...state.drafts };
   const currentDraft = getTabDraft(state, draftTabs[0]);
-  if (submittedDraft && currentDraft
-    && (currentDraft.title !== submittedDraft.title || currentDraft.content !== submittedDraft.content)) {
-    drafts[`note:${getNoteIdentityKey(note)}`] = {
+  if (submittedDraft && currentDraft && !isSameDraft(currentDraft, submittedDraft)) {
+    drafts[toDraftKey(note)] = {
       ...currentDraft,
       title: currentDraft.title === submittedDraft.title ? getTabTitle(note) : currentDraft.title,
       baseTitle: getTabTitle(note),
       baseContent: submittedDraft.content,
-      baseRevision: getNoteLocalRevision(note),
+      baseRevision: getLocalRevision(note),
     };
   }
 
@@ -770,7 +767,7 @@ export function getNoteTabEditorKey(tab: OpenNoteTab) {
   if (isBlankNoteTab(tab)) return `${tab.tabId}:`;
   if (isDraftNoteTab(tab)) return `${tab.tabId}:draft:${tab.draftId}`;
   if (tab.createdFromDraftId) return `${tab.tabId}:draft:${tab.createdFromDraftId}`;
-  return `${tab.tabId}:${tab.teamPath ?? ''}:${tab.noteId}`;
+  return `${tab.tabId}:${getNoteIdentityKey(toTabNoteIdentity(tab))}`;
 }
 
 export function selectNoteTab(state: NoteWorkspaceState, paneId: string, tabId: string) {
@@ -1350,7 +1347,7 @@ export function updateNoteTabDraft(state: NoteWorkspaceState, tabId: string, dra
   return edited ? keepNoteTab(next, tabId) : next;
 }
 
-export type SavedNoteDocument = { title: string; content: string; baseRevision?: LocalRevision | null };
+export type SavedNoteDocument = { title: string; content: string; baseRevision?: string | null };
 
 function replaceFirst(content: string, search: string, replacement: string) {
   const index = content.indexOf(search);
@@ -1402,13 +1399,6 @@ export function clearSharedDraft(state: NoteWorkspaceState, draftKey: string) {
   return tab ? clearNoteTabDraft(state, tab.tabId) : state;
 }
 
-/** What text typed after a save is based on. A new note takes its title from the note it became. */
-export function getSavedDraftBase(note: NoteSummary, submittedDraft: NoteDocumentDraft, wasNew: boolean): Omit<NoteDocumentDraft, 'content'> {
-  const title = wasNew ? getTabTitle(note) : submittedDraft.title;
-  const baseRevision = getNoteLocalRevision(note);
-  return { title, baseTitle: title, baseContent: submittedDraft.content, ...(baseRevision ? { baseRevision } : {}) };
-}
-
 export function clearNoteTabDraft(state: NoteWorkspaceState, tabId: string) {
   const key = getDraftKey(state.tabs[tabId]);
   if (key === null || !state.drafts[key]) {
@@ -1433,21 +1423,21 @@ export function reconcileSavedNote(
     return state;
   }
 
-  const key = `note:${getNoteIdentityKey(identity)}`;
+  const key = toDraftKey(identity);
   const drafts = { ...state.drafts };
   const currentDraft = drafts[key];
-  if (currentDraft?.title === submittedDraft.title && currentDraft.content === submittedDraft.content) {
+  if (currentDraft && isSameDraft(currentDraft, submittedDraft)) {
     delete drafts[key];
   } else if (currentDraft) {
     drafts[key] = {
       ...currentDraft,
       baseTitle: submittedDraft.title,
       baseContent: submittedDraft.content,
-      baseRevision: getNoteLocalRevision(note) ?? currentDraft.baseRevision,
+      baseRevision: getLocalRevision(note) ?? currentDraft.baseRevision,
     };
   }
 
-  return { ...state, drafts, tabs: withNoteSummary(state.tabs, matching, note, getNoteLocalRevision(note)) };
+  return { ...state, drafts, tabs: withNoteSummary(state.tabs, matching, note, getLocalRevision(note)) };
 }
 
 function savedTabsOf(state: NoteWorkspaceState, identity: NoteIdentity) {
@@ -1456,7 +1446,7 @@ function savedTabsOf(state: NoteWorkspaceState, identity: NoteIdentity) {
   ));
 }
 
-function withNoteSummary(tabs: NoteWorkspaceState['tabs'], matching: SavedOpenNoteTab[], note: NoteSummary, localRevision: LocalRevision | undefined) {
+function withNoteSummary(tabs: NoteWorkspaceState['tabs'], matching: SavedOpenNoteTab[], note: NoteSummary, localRevision: string | undefined) {
   return {
     ...tabs,
     ...Object.fromEntries(matching.map((tab) => [tab.tabId, {
@@ -1472,9 +1462,9 @@ function withNoteSummary(tabs: NoteWorkspaceState['tabs'], matching: SavedOpenNo
 export function syncNoteTabSummary(state: NoteWorkspaceState, note: NoteSummary) {
   const matching = savedTabsOf(state, note);
   if (!matching.length) return state;
-  const key = `note:${getNoteIdentityKey(note)}`;
+  const key = toDraftKey(note);
   const draft = state.drafts[key];
-  const renamedFile = getNoteLocalRevision(note) && matching.some((tab) => tab.shortId !== note.shortId);
+  const renamedFile = getLocalRevision(note) && matching.some((tab) => tab.shortId !== note.shortId);
   const drafts = renamedFile && typeof draft?.baseTitle === 'string'
     ? {
       ...state.drafts,
@@ -1485,11 +1475,12 @@ export function syncNoteTabSummary(state: NoteWorkspaceState, note: NoteSummary)
       },
     }
     : state.drafts;
-  const savedLocalRevision = note.content !== null ? getNoteLocalRevision(note) : undefined;
+  const savedLocalRevision = note.content !== null ? getLocalRevision(note) : undefined;
   return { ...state, drafts, tabs: withNoteSummary(state.tabs, matching, note, savedLocalRevision) };
 }
 
-export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState): PersistedNoteWorkspaceLayout {
+/** `isStoredHere` says which unsaved text is stored with the tabs. The rest is kept by the main process. */
+export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState, isStoredHere: (draftKey: string) => boolean = () => true): PersistedNoteWorkspaceLayout {
   const meaningfulDrafts = Object.fromEntries(Object.values(state.tabs).flatMap((tab) => {
     const draft = getTabDraft(state, tab);
     if (!draft) return [];
@@ -1519,7 +1510,7 @@ export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState): Persi
     version: 3,
     scopeKey: state.scopeKey,
     tabs: persistedTabs,
-    drafts: meaningfulDrafts,
+    drafts: Object.fromEntries(Object.entries(meaningfulDrafts).filter(([tabId]) => isStoredHere(getDraftKey(state.tabs[tabId])!))),
     panes,
     layout: state.layout,
     activePaneId: panes.some((pane) => pane.paneId === state.activePaneId)
@@ -1528,28 +1519,45 @@ export function toPersistedNoteWorkspaceLayout(state: NoteWorkspaceState): Persi
   };
 }
 
+/** Earlier versions stored more than the hash of a Local Vault's note. */
+function readStoredRevision(value: unknown): string | undefined {
+  const revision = typeof value === 'object' && value !== null && 'contentHash' in value ? value.contentHash : value;
+  return typeof revision === 'string' ? revision : undefined;
+}
+
 function normalizePersistedDraft(value: unknown): NoteDocumentDraft | null {
   if (!value || typeof value !== 'object') return null;
   const draft = value as Partial<NoteDocumentDraft>;
   if (typeof draft.title !== 'string' || typeof draft.content !== 'string') return null;
-  const revision = draft.baseRevision;
+  const baseRevision = readStoredRevision(draft.baseRevision);
   return {
     title: draft.title,
     content: draft.content,
     ...(typeof draft.baseTitle === 'string' ? { baseTitle: draft.baseTitle } : {}),
     ...(typeof draft.baseContent === 'string' ? { baseContent: draft.baseContent } : {}),
-    ...(revision && typeof revision.contentHash === 'string' && Number.isFinite(revision.mtimeMs)
-      ? { baseRevision: { contentHash: revision.contentHash, mtimeMs: revision.mtimeMs } } : {}),
+    ...(baseRevision ? { baseRevision } : {}),
   };
 }
 
+/** Unsaved text the main process keeps, and whether a window has the note open. */
+export type KeptDraft = { draft: NoteDocumentDraft; isOpen: boolean };
+type KeptDrafts = ReadonlyMap<string, KeptDraft>;
+
+const sameContent = (one: string, other: string) => one.replace(/\r\n?/g, '\n') === other.replace(/\r\n?/g, '\n');
+
 /**
  * Reads drafts stored per tab into one per note. Earlier versions let two tabs of a note hold
- * different unsaved text; the second one then becomes a new draft, so neither text is lost.
+ * different unsaved text; the second one then becomes a new draft, so neither text is lost. So does
+ * text that differs from what the main process keeps of the note.
  */
-function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: Record<string, unknown>) {
+function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: Record<string, unknown>, kept: KeptDrafts) {
   const tabs = { ...storedTabs };
   const drafts: Record<string, NoteDocumentDraft> = {};
+  for (const tab of Object.values(storedTabs)) {
+    const key = getDraftKey(tab);
+    const keptDraft = key === null ? undefined : kept.get(key);
+    if (keptDraft) drafts[key!] = keptDraft.draft;
+  }
   for (const [tabId, tab] of Object.entries(storedTabs)) {
     const draft = normalizePersistedDraft(storedDrafts[tabId]);
     const key = getDraftKey(tab);
@@ -1557,7 +1565,7 @@ function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: R
     const shared = drafts[key];
     if (!shared) {
       drafts[key] = draft;
-    } else if (shared.title !== draft.title || shared.content !== draft.content) {
+    } else if (shared.title !== draft.title || !sameContent(shared.content, draft.content)) {
       const ownTab: DraftOpenNoteTab = { ...createDraftTab(), tabId };
       tabs[tabId] = ownTab;
       drafts[`draft:${ownTab.draftId}`] = { title: draft.title, content: draft.content };
@@ -1566,7 +1574,41 @@ function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: R
   return { tabs, drafts };
 }
 
-export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): NoteWorkspaceState {
+/** Gives unsaved text that has no tab one, unless another window has it: its window closed, or its tabs were not stored. */
+function openKeptDrafts(state: NoteWorkspaceState, kept: KeptDrafts): NoteWorkspaceState {
+  const shown = new Set(Object.values(state.tabs).map(getDraftKey));
+  const missing = [...kept].filter(([draftKey, { isOpen }]) => !isOpen && !shown.has(draftKey)).map(([draftKey, { draft }]): [string, OpenNoteTab] => {
+    const identity = parseDraftKey(draftKey);
+    return [draftKey, identity ? {
+      kind: 'note',
+      tabId: createTabId(),
+      noteId: identity.id,
+      provider: identity.provider,
+      workspace: identity.workspace,
+      title: draft.baseTitle ?? draft.title,
+      shortId: null,
+      updatedAtMillis: null,
+      ...(draft.baseRevision ? { localRevision: draft.baseRevision } : {}),
+    } : { ...createDraftTab(), draftId: draftKey.slice('draft:'.length), title: draft.title }];
+  });
+  if (missing.length === 0) return state;
+  const pane = getActivePane(state);
+  const tabIds = missing.map(([, tab]) => tab.tabId);
+  return {
+    ...state,
+    tabs: { ...state.tabs, ...Object.fromEntries(missing.map(([, tab]) => [tab.tabId, tab])) },
+    drafts: { ...state.drafts, ...Object.fromEntries(missing.map(([draftKey]) => [draftKey, kept.get(draftKey)!.draft])) },
+    panes: state.panes.map((candidate) => (candidate === pane
+      ? { ...pane, tabIds: [...pane.tabIds, ...tabIds], activeTabId: pane.activeTabId ?? tabIds[0] }
+      : candidate)),
+  };
+}
+
+export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown, kept: KeptDrafts = new Map()): NoteWorkspaceState {
+  return openKeptDrafts(readNoteWorkspaceLayout(scopeKey, layout, kept), kept);
+}
+
+function readNoteWorkspaceLayout(scopeKey: string, layout: unknown, kept: KeptDrafts): NoteWorkspaceState {
   if (!layout || typeof layout !== 'object') {
     return createEmptyNoteWorkspaceState(scopeKey);
   }
@@ -1587,9 +1629,7 @@ export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): N
           typeof tabId === 'string'
           && tab.tabId === tabId
           && typeof tab.draftId === 'string'
-          && draft
-          && typeof draft.title === 'string'
-          && typeof draft.content === 'string'
+          && (kept.has(getDraftKey(tab)!) || (draft && typeof draft.title === 'string' && typeof draft.content === 'string'))
         );
       }
       if (isBlankNoteTab(tab)) {
@@ -1602,14 +1642,12 @@ export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): N
         && typeof tab.tabId === 'string'
         && tab.tabId === tabId
         && typeof tab.noteId === 'string'
-        && (typeof tab.teamPath === 'string' || tab.teamPath === null)
+        && typeof tab.provider === 'string'
+        && (typeof tab.workspace === 'string' || tab.workspace === null)
         && typeof tab.title === 'string'
-        && (tab.localRevision === undefined || (
-          typeof tab.localRevision.contentHash === 'string'
-          && typeof tab.localRevision.mtimeMs === 'number'
-        ))
       );
-    }).map(([tabId, tab]) => [tabId, isBlankNoteTab(tab) ? tab : { ...tab, view: undefined, viewStates: undefined, ...getTabView(tab) }]),
+    }).map(([tabId, tab]) => [tabId, isBlankNoteTab(tab) || isDraftNoteTab(tab) ? tab : { ...tab, localRevision: readStoredRevision(tab.localRevision) }] as const)
+      .map(([tabId, tab]) => [tabId, isBlankNoteTab(tab) ? tab : { ...tab, view: undefined, viewStates: undefined, ...getTabView(tab) }]),
   );
 
   const panes = value.panes
@@ -1625,7 +1663,7 @@ export function hydrateNoteWorkspaceLayout(scopeKey: string, layout: unknown): N
   return normalizeState({
     version: 3,
     scopeKey,
-    ...shareTabDrafts(tabs, persistedDrafts),
+    ...shareTabDrafts(tabs, persistedDrafts, kept),
     panes,
     layout: parsePaneLayout(value.layout) ?? legacyPaneLayout(value.panes) ?? paneLeaf(panes[0]?.paneId ?? 'note-pane-primary'),
     zoomedPaneId: null,
@@ -1651,26 +1689,4 @@ function legacyPaneLayout(panes: unknown[]): PaneLayoutNode | null {
     children: sized.map((pane) => paneLeaf(pane.paneId)),
     sizes: sized.map((pane) => pane.size),
   });
-}
-
-function getStorageKey(scopeKey: string) {
-  return `${NOTE_WORKSPACE_LAYOUT_PREFIX}${scopeKey}`;
-}
-
-export function hasNoteWorkspaceLayoutStorage(storage: Storage, scopeKey: string) {
-  try { return storage.getItem(getStorageKey(scopeKey)) !== null; }
-  catch { return false; }
-}
-
-export function readNoteWorkspaceLayoutStorage(storage: Storage, scopeKey: string) {
-  try {
-    return hydrateNoteWorkspaceLayout(scopeKey, JSON.parse(storage.getItem(getStorageKey(scopeKey)) ?? 'null'));
-  } catch {
-    return createEmptyNoteWorkspaceState(scopeKey);
-  }
-}
-
-/** Returns false when the backup could not be written; the caller keeps the in-memory state. */
-export function writeNoteWorkspaceLayoutStorage(storage: Storage, state: NoteWorkspaceState) {
-  return trySetStorageItem(storage, getStorageKey(state.scopeKey), JSON.stringify(toPersistedNoteWorkspaceLayout(state)));
 }

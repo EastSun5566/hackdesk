@@ -1,8 +1,3 @@
-export type LocalRevision = {
-  contentHash: string;
-  mtimeMs: number;
-};
-
 export type LocalFolder = {
   id: string;
   name: string;
@@ -19,7 +14,8 @@ export type LocalNoteSummary = {
   parentPath: string | null;
   createdAtMillis: number | null;
   updatedAtMillis: number | null;
-  revision: LocalRevision;
+  /** A hash of its text. */
+  revision: string;
 };
 
 export type LocalDocument = LocalNoteSummary & {
@@ -31,6 +27,11 @@ export type LocalVaultSkippedFile = {
   relativePath: string;
   reason: string;
 };
+
+/** The path in a Local Vault folder's id, or null for any other id. */
+export function getLocalFolderPathFromFolderId(folderId: string | null | undefined) {
+  return folderId?.startsWith('local-folder:') ? folderId.slice('local-folder:'.length) : null;
+}
 
 export type LocalVaultSnapshot = {
   vaultId: string;
@@ -115,7 +116,7 @@ export type LocalVaultWriteInput = {
   noteId: string;
   title?: string;
   content: string;
-  expectedRevision: LocalRevision;
+  expectedRevision: string;
 };
 
 export type LocalVaultCreateNoteInput = {
@@ -130,16 +131,10 @@ export type LocalVaultCreateNoteInput = {
   vaultId?: string;
 };
 
-export type LocalVaultRenameNoteInput = {
-  noteId: string;
-  title: string;
-  expectedRevision?: LocalRevision;
-};
-
 export type LocalVaultMoveNoteInput = {
   noteId: string;
   parentPath: string | null;
-  expectedRevision?: LocalRevision;
+  expectedRevision?: string;
 };
 
 export type LocalVaultTrashNoteInput = {

@@ -37,6 +37,14 @@ describe('Toaster', () => {
     expect(notification).toHaveClass('border-state-success-border');
   });
 
+  it('says what went wrong, not which call it was', async () => {
+    render(<Toaster />);
+    act(() => {
+      toast.error("Error invoking remote method 'providers:call': Error: The note is gone.");
+    });
+    expect(await screen.findByText('The note is gone.')).toBeInTheDocument();
+  });
+
   it('keeps error toasts visible and readable without relying on color alone', async () => {
     render(<Toaster />);
 

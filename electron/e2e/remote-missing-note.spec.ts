@@ -7,6 +7,7 @@ import { defaultSettings } from '../../src/lib/settings';
 import { HACKMD_NOTE_NOT_FOUND_MESSAGE } from '../../src/lib/note-errors';
 import { definedEnvironment } from './fixtures/environment';
 import { killApp } from './fixtures/process';
+import { readUnsavedTexts } from './fixtures/unsaved-notes';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
 
@@ -28,7 +29,7 @@ test('keeps a remote draft reachable when HackMD reports the note missing, ignor
         ipcMain.handle(channel, handler);
       };
       const note = {
-        id: 'remote-note', shortId: 'remote-note', title: 'Remote', content: 'Saved remote body', teamPath: null,
+        id: 'remote-note', shortId: 'remote-note', title: 'Remote', content: 'Saved remote body', provider: 'hackmd', workspace: null,
         tags: [], description: '', permalink: null, publishLink: 'https://hackmd.io/remote-note', folderPaths: [],
         readPermission: 'owner', writePermission: 'owner', createdAtMillis: null, updatedAtMillis: 1,
         lastChangeUser: null, publishedAtMillis: null, publishType: 'edit', tagsUpdatedAtMillis: null,
@@ -45,21 +46,18 @@ test('keeps a remote draft reachable when HackMD reports the note missing, ignor
         id: 'fixture-user', name: 'Fixture', username: 'fixture', email: null, photo: null, teams: [], upgraded: false,
       } }));
       replace(channels.hackmdListTeams, () => ({ source: 'remote', data: [] }));
-      replace(channels.hackmdListNotes, () => ({ source: 'remote', data: deleted ? [] : [note] }));
+      replace(channels.providersList, (_event, _scheme: string, method: string) => ({ source: 'remote', data: method === 'listNotes' ? (deleted ? [] : [note]) : [] }));
       // HackMD's 404 maps to the not-found message while the main-process cache still holds the old copy.
       replace(channels.hackmdGetNote, () => (deleted
         ? { source: 'error', error: notFound, data: note }
         : { source: 'remote', data: note }));
-      for (const channel of [channels.hackmdListFolders, channels.hackmdListHistory]) {
-        replace(channel, () => ({ source: 'remote', data: [] }));
-      }
-      replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
+      replace(channels.hackmdListHistory, () => ({ source: 'remote', data: [] }));
     }, { channels: ELECTRON_CHANNELS, settings: defaultSettings, notFound: HACKMD_NOTE_NOT_FOUND_MESSAGE });
     await page.reload();
 
     await expect(page.locator('.cm-content')).toContainText('Saved remote body');
     await page.locator('.cm-content').fill('Unsaved remote edit');
-    await expect.poll(() => page.evaluate(() => localStorage.getItem('hackdesk_note_workspace:personal') ?? '')).toContain('Unsaved remote edit');
+    await expect.poll(() => readUnsavedTexts(home)).toEqual(['Unsaved remote edit']);
 
     await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
     await app.evaluate(({ ipcMain, BrowserWindow }) => {

@@ -1,5 +1,4 @@
 import { act, renderHook } from '@testing-library/react';
-import { toast } from '@/components/ui/toast';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FolderSummary } from '@/lib/electron-api';
@@ -41,7 +40,7 @@ function createOptions(overrides: Partial<WorkbenchFolderCommandsOptions> = {}):
     moveFolder: vi.fn(),
     onChooseLocalVault: vi.fn(),
     openDraftNote: vi.fn(),
-    scopeType: 'personal',
+    scope: { type: 'personal', label: 'My Workspace' },
     setSelectedFolderId: vi.fn(),
     overlayControls: { set: vi.fn(), close: vi.fn(), openSettings: vi.fn() },
     ...overrides,
@@ -64,21 +63,6 @@ describe('useWorkbenchFolderCommands', () => {
 
     expect(options.overlayControls.openSettings).toHaveBeenCalledTimes(2);
     expect(options.overlayControls.openSettings).toHaveBeenCalled();
-    expect(options.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
-    expect(options.overlayControls.set).not.toHaveBeenCalledWith('createFolder', expect.anything());
-  });
-
-  it('shows the existing history-scope toast copy for create commands', () => {
-    const options = createOptions({ scopeType: 'history' });
-    const { result } = renderHook(() => useWorkbenchFolderCommands(options));
-
-    act(() => {
-      result.current.handleCreateNote();
-      result.current.handleCreateFolder();
-    });
-
-    expect(toast.info).toHaveBeenCalledWith('Choose My Workspace or a team before creating a note.');
-    expect(toast.info).toHaveBeenCalledWith('Choose My Workspace or a team before creating a folder.');
     expect(options.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
     expect(options.overlayControls.set).not.toHaveBeenCalledWith('createFolder', expect.anything());
   });
@@ -149,20 +133,10 @@ describe('useWorkbenchFolderCommands', () => {
 
     expect(missingTokenOptions.overlayControls.openSettings).toHaveBeenCalled();
     expect(missingTokenOptions.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
-
-    const historyOptions = createOptions({ scopeType: 'history' });
-    const history = renderHook(() => useWorkbenchFolderCommands(historyOptions));
-
-    act(() => {
-      history.result.current.handleCreateNoteInside('folder-a');
-    });
-
-    expect(toast.info).toHaveBeenCalledWith('Choose My Workspace or a team before creating a note.');
-    expect(historyOptions.overlayControls.set).not.toHaveBeenCalledWith('createNote', expect.anything());
   });
 
   it('opens the local vault picker before creating local notes or folders when no vault is configured', () => {
-    const options = createOptions({ hasLocalVault: false, hasToken: false, scopeType: 'local' });
+    const options = createOptions({ hasLocalVault: false, hasToken: false, scope: { type: 'local', label: 'Notes' } });
     const { result } = renderHook(() => useWorkbenchFolderCommands(options));
 
     act(() => {
@@ -177,7 +151,7 @@ describe('useWorkbenchFolderCommands', () => {
   });
 
   it('allows local create commands after a vault is configured', () => {
-    const options = createOptions({ hasLocalVault: true, hasToken: false, scopeType: 'local' });
+    const options = createOptions({ hasLocalVault: true, hasToken: false, scope: { type: 'local', label: 'Notes' } });
     const { result } = renderHook(() => useWorkbenchFolderCommands(options));
 
     act(() => {
@@ -241,7 +215,7 @@ describe('useWorkbenchFolderCommands', () => {
   });
 
   it('opens the delete folder dialog for a local folder', () => {
-    const options = createOptions({ scopeType: 'local' });
+    const options = createOptions({ scope: { type: 'local', label: 'Notes' } });
     const { result } = renderHook(() => useWorkbenchFolderCommands(options));
 
     act(() => {
@@ -252,5 +226,18 @@ describe('useWorkbenchFolderCommands', () => {
       id: 'folder-a',
       name: 'Folder A',
     }));
+  });
+
+  it.each([
+    ['personal', { from: null, to: null }, true],
+    // Its folders go by name, so a new order would change nothing.
+    ['local', { from: null, to: null }, false],
+    ['local', { from: null, to: 'folder-2' }, true],
+  ] as const)('a drop in %s with %o moves the folder: %s', (type, place, moves) => {
+    const options = createOptions({ scope: { type, label: 'Notes' } });
+    const { result } = renderHook(() => useWorkbenchFolderCommands(options));
+    const operation = { folderId: 'folder-1', ...place, siblings: ['folder-1'] };
+    result.current.handleFolderDrop(operation);
+    expect(vi.mocked(options.moveFolder).mock.calls).toEqual(moves ? [[operation]] : []);
   });
 });

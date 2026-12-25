@@ -13,7 +13,7 @@
  * command palette, Settings) abandons the target: the user moved on. The machine notices that
  * itself, from a folder it never saw or caused, or from another set, so no caller has to report it.
  */
-export type FolderAction = 'create-note' | 'create-folder' | 'rename' | 'move' | 'edit' | 'delete' | 'reveal';
+export type FolderAction = 'create-note' | 'create-folder' | 'rename' | 'move' | 'delete' | 'reveal';
 
 export type FolderSwitchTarget =
   | { kind: 'root'; vaultId: string; action?: 'create-note' | 'create-folder' }

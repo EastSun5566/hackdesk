@@ -1,18 +1,18 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+import type { SaveRequest } from '../../../src/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import type { PluginPermission } from '../../../src/core/plugin-manifest';
 import type { AgentProposalDecision, AgentRequestAck } from '../../../src/lib/agent-bridge';
 import type {
   ConfirmDialogOptions,
-  CreateFolderInput,
   CreateNoteInput,
   ElectronSettingsUpdate,
   FatalRendererError,
-  FolderOrder,
   HackDeskCloseRequest,
   HackDeskCommandPaletteCommand,
   HackDeskElectronAPI,
+  HackmdChange,
   HackmdRequestOptions,
   NewWindowInput,
   ThemeSurfaceInput,
@@ -21,7 +21,6 @@ import type {
   PresentationDeck,
   QuickCaptureSubmissionAck,
   SaveTextFileInput,
-  UpdateFolderInput,
   UpdateNoteInput,
   UploadNoteImageInput,
   NoteVersionRef,
@@ -41,30 +40,21 @@ import type {
   LocalVaultFolderMeasure,
   LocalVaultCreateDirectoryInput,
   LocalVaultCreateDirectoryResult,
-  LocalVaultCreateFolderInput,
   LocalVaultFolderTargetInput,
   LocalVaultForgetResult,
   LocalWorkspaceMutation,
   LocalWorkspaceMutationResult,
-  LocalVaultCreateNoteInput,
-  LocalVaultImportAttachmentInput,
-  LocalVaultMoveFolderInput,
-  LocalVaultMoveNoteInput,
-  LocalVaultRenameFolderInput,
-  LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
-  LocalVaultTrashFolderInput,
   LocalVaultVaultIdInput,
-  LocalVaultTrashNoteInput,
-  LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
 import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
 import type { NoteBacklinksInput, NotePassagesInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
+import type { PluginProvider } from '../../../src/core/providers/features';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 
 /** Passes a request's streamed dictation events to `onEvent` until the request settles. */
@@ -114,35 +104,7 @@ const api: HackDeskElectronAPI = {
     validateToken: (token: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdValidateToken, token, options),
     getCurrentUser: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetCurrentUser, options),
     listTeams: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeams, options),
-    listNotes: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListNotes, options),
-    listTeamNotes: (teamPath: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeamNotes, teamPath, options),
     listHistory: (limit?: number, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListHistory, limit, options),
-    listFolders: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListFolders, options),
-    listTeamFolders: (teamPath: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeamFolders, teamPath, options),
-    getFolder: (folderId: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetFolder, folderId, options),
-    getTeamFolder: (teamPath: string, folderId: string, options?: HackmdRequestOptions) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetTeamFolder, teamPath, folderId, options)
-    ),
-    getFolderOrder: (options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetFolderOrder, options),
-    getTeamFolderOrder: (teamPath: string, options?: HackmdRequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetTeamFolderOrder, teamPath, options),
-    createFolder: (input: CreateFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdCreateFolder, input),
-    createTeamFolder: (teamPath: string, input: CreateFolderInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdCreateTeamFolder, teamPath, input)
-    ),
-    updateFolder: (folderId: string, input: UpdateFolderInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateFolder, folderId, input)
-    ),
-    updateTeamFolder: (teamPath: string, folderId: string, input: UpdateFolderInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateTeamFolder, teamPath, folderId, input)
-    ),
-    deleteFolder: (folderId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdDeleteFolder, folderId),
-    deleteTeamFolder: (teamPath: string, folderId: string) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdDeleteTeamFolder, teamPath, folderId)
-    ),
-    updateFolderOrder: (order: FolderOrder) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateFolderOrder, order),
-    updateTeamFolderOrder: (teamPath: string, order: FolderOrder) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateTeamFolderOrder, teamPath, order)
-    ),
     getNote: (noteId: string, teamPath?: string | null, options?: HackmdRequestOptions) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetNote, noteId, teamPath, options)
     ),
@@ -160,20 +122,23 @@ const api: HackDeskElectronAPI = {
     updateTeamNote: (teamPath: string, noteId: string, input: UpdateNoteInput) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUpdateTeamNote, teamPath, noteId, input)
     ),
-    deleteNote: (noteId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdDeleteNote, noteId),
     restoreNote: (noteId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdRestoreNote, noteId),
     listTrash: (teamPath: string | null, options?: HackmdRequestOptions) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTrash, teamPath, options)
     ),
-    restoreNotes: (noteIds: string[]) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdRestoreNotes, noteIds),
+    restoreNotes: (noteIds: string[], teamPath: string | null) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdRestoreNotes, noteIds, teamPath),
+    onDidChange: (callback: (change: HackmdChange) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, change: HackmdChange) => callback(change);
+      ipcRenderer.on(ELECTRON_CHANNELS.hackmdDidChange, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.hackmdDidChange, listener);
+      };
+    },
     listNoteComments: (noteId: string, query: NoteCommentsQuery, options?: HackmdRequestOptions) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListNoteComments, noteId, query, options)
     ),
     setNoteCommentResolved: (noteId: string, commentId: string, resolved: boolean) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdSetNoteCommentResolved, noteId, commentId, resolved)
-    ),
-    deleteTeamNote: (teamPath: string, noteId: string) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdDeleteTeamNote, teamPath, noteId)
     ),
     uploadNoteImage: (noteId: string, input: UploadNoteImageInput, options?: HackmdRequestOptions) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdUploadNoteImage, noteId, input, options)
@@ -271,20 +236,7 @@ const api: HackDeskElectronAPI = {
     getVaultSnapshot: (input: LocalVaultVaultIdInput) => (
       ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultGetVaultSnapshot, input) as Promise<LocalVaultSnapshot>
     ),
-    readNote: (noteId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultReadNote, noteId),
-    createNote: (input: LocalVaultCreateNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultCreateNote, input),
-    writeNote: (input: LocalVaultWriteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultWriteNote, input),
-    renameNote: (input: LocalVaultRenameNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRenameNote, input),
-    moveNote: (input: LocalVaultMoveNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultMoveNote, input),
-    trashNote: (input: LocalVaultTrashNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultTrashNote, input),
     revealNote: (input: LocalVaultRevealNoteInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealNote, input),
-    importAttachment: (input: LocalVaultImportAttachmentInput) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultImportAttachment, input)
-    ),
-    createFolder: (input: LocalVaultCreateFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultCreateFolder, input),
-    renameFolder: (input: LocalVaultRenameFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRenameFolder, input),
-    moveFolder: (input: LocalVaultMoveFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultMoveFolder, input),
-    trashFolder: (input: LocalVaultTrashFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultTrashFolder, input),
     revealFolder: (input: LocalVaultRevealFolderInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealFolder, input),
     revealRoot: (input?: LocalVaultFolderTargetInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.localVaultRevealRoot, input),
     onDidChange: (callback: (event: LocalVaultChangeEvent) => void) => {
@@ -350,8 +302,34 @@ const api: HackDeskElectronAPI = {
       };
     },
   },
+  providers: {
+    listNotes: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listNotes', workspace, options),
+    listFolders: (scheme, workspace, options) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersList, scheme, 'listFolders', workspace, options),
+    call: (scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, scheme, method, ...args) as never,
+    onDidChange: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, scheme: string) => {
+        callback(scheme);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.providersDidChange, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.providersDidChange, listener);
+      };
+    },
+    listPlugins: () => ipcRenderer.invoke(ELECTRON_CHANNELS.providersListPlugins),
+    onDidChangePlugins: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, providers: PluginProvider[]) => {
+        callback(providers);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.providersPluginsChanged, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.providersPluginsChanged, listener);
+      };
+    },
+  },
   unsavedNotes: {
     send: (request: UnsavedNotesRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSend, request),
+    save: (request: SaveRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSave, request),
+    flush: () => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesFlush),
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, message: UnsavedNotesMessage) => {
         callback(message);

@@ -13,7 +13,9 @@ import {
 import { getFolderStateStorageKey, getScopeStorageKey } from './repository';
 import { seedLocalWorkspaceStorage } from './local-workspace-storage';
 import { getLastWorkspaceScopeKey, migrateAccountWorkspaceStorage } from './account-workspace-storage';
+import { moveHistoryWorkspace } from './history-workspace-storage';
 import { INITIAL_DRAFT_SCOPE_KEY } from './initial-draft-workspace';
+import type { UnsavedNotesConnection } from './unsaved-notes-connection';
 
 export const DEFAULT_WORKSPACE_SCOPE: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
 
@@ -27,6 +29,7 @@ export type WorkbenchWorkspaceStateOptions = {
   initialDrafts?: boolean;
   settingsReady?: boolean;
   manualEmptyWorkspaceRef: MutableRefObject<boolean>;
+  unsavedNotes?: UnsavedNotesConnection | null;
 };
 
 export type WorkbenchWorkspaceState = {
@@ -53,7 +56,10 @@ export function getInitialWorkspaceScope(): WorkspaceScope {
     if (scoped?.type === 'team' && scoped.teamPath) {
       return { type: 'team', label: scoped.label, teamPath: scoped.teamPath };
     }
-    if (scoped && scoped.type !== 'team') {
+    if (scoped?.type === 'plugin' && scoped.provider) {
+      return { type: 'plugin', label: scoped.label, provider: scoped.provider };
+    }
+    if (scoped && scoped.type !== 'team' && scoped.type !== 'plugin') {
       return scoped.type === 'local' && (scoped.vaultId || scoped.workspaceId)
         ? { type: scoped.type, label: scoped.label, vaultId: scoped.vaultId, workspaceId: scoped.workspaceId }
         : { type: scoped.type, label: scoped.label };
@@ -61,6 +67,8 @@ export function getInitialWorkspaceScope(): WorkspaceScope {
   }
   return readWorkspaceScopeStorage(LAST_WORKSPACE_SCOPE_KEY, DEFAULT_WORKSPACE_SCOPE);
 }
+
+const isHackmdScope = ({ type }: WorkspaceScope) => type === 'personal' || type === 'team';
 
 function sameScope(left: WorkspaceScope, right: WorkspaceScope) {
   return JSON.stringify(left) === JSON.stringify(right);
@@ -74,6 +82,7 @@ export function useWorkbenchWorkspaceState({
   initialDrafts = false,
   settingsReady = true,
   manualEmptyWorkspaceRef,
+  unsavedNotes = null,
 }: WorkbenchWorkspaceStateOptions): WorkbenchWorkspaceState {
   const [storedScope, setScopeState] = useState<WorkspaceScope>(() => initialWorkspaceScope);
   // Each account reopens the HackMD workspace it last showed. `undefined` until settings load; the
@@ -83,14 +92,15 @@ export function useWorkbenchWorkspaceState({
   if (settingsReady && scopeAccountId !== hackmdAccountId) {
     setScopeAccountId(hackmdAccountId);
     if (hackmdAccountId && typeof window !== 'undefined') {
-      migrateAccountWorkspaceStorage(window.localStorage, hackmdAccountId);
+      migrateAccountWorkspaceStorage(window.localStorage, hackmdAccountId, unsavedNotes);
+      moveHistoryWorkspace(window.localStorage, hackmdAccountId);
       const keepWindowScope = scopeAccountId === undefined && hasWindowWorkspaceScope();
-      if (storedScope.type !== 'local' && !keepWindowScope) {
+      if (isHackmdScope(storedScope) && !keepWindowScope) {
         const remembered = readWorkspaceScopeStorage(
           getLastWorkspaceScopeKey(hackmdAccountId),
           scopeAccountId === undefined ? storedScope : DEFAULT_WORKSPACE_SCOPE,
         );
-        const next = remembered.type === 'local' ? DEFAULT_WORKSPACE_SCOPE : remembered;
+        const next = isHackmdScope(remembered) ? remembered : DEFAULT_WORKSPACE_SCOPE;
         if (!sameScope(next, storedScope)) {
           setScopeState(next);
           writeWorkspaceScopeStorage(LAST_WORKSPACE_SCOPE_KEY, next);
@@ -110,7 +120,7 @@ export function useWorkbenchWorkspaceState({
   const folderStateKey = !settingsReady ? null : initialDrafts ? INITIAL_DRAFT_SCOPE_KEY : getFolderStateStorageKey(scope, hackmdAccountId);
   // Seeded before the tabs read their scope, in the same render.
   if (scopeStorageKey && folderStateKey && scopeStorageKey !== folderStateKey && typeof window !== 'undefined') {
-    seedLocalWorkspaceStorage(window.localStorage, scopeStorageKey, folderStateKey);
+    seedLocalWorkspaceStorage(window.localStorage, scopeStorageKey, folderStateKey, unsavedNotes);
   }
   // Opening another folder of a set changes only this key: the tree state follows the folder,
   // while tabs and search stay with the set.

@@ -16,6 +16,14 @@ const STARTED_AFTER_MS = 5_000;
 
 /** The build of each of the user's plugins that this window runs. */
 let builds = new Map<string, string>();
+/** Ends when a window that has just opened knows its plugins, or that it can't. */
+let opening: Promise<void> = Promise.resolve();
+
+/** Runs any command for the main process, also as the window opens. */
+export async function runCommandFromMain(commandId: string, args: unknown) {
+  await opening;
+  return plugins.runAnyCommand(commandId, args);
+}
 
 function addStyles(url: string) {
   const link = document.createElement('link');
@@ -67,6 +75,7 @@ export function runUserPlugins(running: RunningPlugin[], importCode = (url: stri
 
 /** Starts the code of one of the user's plugins now. Gives what is wrong with it, or null. */
 export async function startUserPlugin(id: string) {
+  await opening;
   await plugins.start(id).catch(() => undefined);
   const failure = plugins.failures().find(({ plugin }) => plugin === id);
   if (failure) return failure.error;
@@ -95,17 +104,15 @@ export function useUserPlugins(openPluginsPage: () => void) {
     const ready = (api.readData?.() ?? Promise.resolve({})).then(loadPluginData, (error: unknown) => {
       console.error('What plugins keep could not be read.', error);
     });
-    const run = ({ plugins: running }: RunningPlugins) => {
-      void ready.then(() => {
-        if (closed) return;
-        runUserPlugins(running);
-        clearTimeout(timer);
-        timer = setTimeout(() => { void api.confirmStarted(); }, STARTED_AFTER_MS);
-      });
-    };
-    const stopListening = api.onDidChange(run);
-    api.open().then((opened) => {
-      run(opened);
+    const run = ({ plugins: running }: RunningPlugins) => ready.then(() => {
+      if (closed) return;
+      runUserPlugins(running);
+      clearTimeout(timer);
+      timer = setTimeout(() => { void api.confirmStarted(); }, STARTED_AFTER_MS);
+    });
+    const stopListening = api.onDidChange((running) => { void run(running); });
+    opening = api.open().then(async (opened) => {
+      await run(opened);
       if (closed || !opened.safeMode) return;
       const notice = toast.info('Your plugins are not running', {
         description: SAFE_MODE_TEXT[opened.safeMode],

@@ -1,11 +1,10 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { definedEnvironment } from './fixtures/environment';
 import { cancelFolderPicker, chooseFolderInPicker } from './fixtures/folder-picker';
-import { runCommand } from './fixtures/hackdesk';
-import { ELECTRON_CHANNELS } from '../src/shared/channels';
+import { expect, runCommand, test } from './fixtures/hackdesk';
 import { defaultSettings } from '../../src/lib/settings';
 import { killApp } from './fixtures/process';
 
@@ -115,55 +114,27 @@ test('starts without setup, preserves drafts through cancel/restart, and saves o
   }
 });
 
-test('HackMD setup failure keeps text and successful setup saves one draft through synthetic IPC only', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'hackdesk-first-hackmd-'));
-  const { app, page } = await launch(home);
-  try {
-    await expect(page.locator('.cm-content')).toBeFocused();
-    await page.locator('.cm-content').fill('# Remote draft\n\nKeep the whole draft');
-    const storedSettings = await page.evaluate(() => window.hackdeskAPI!.settings.get());
-    await app.evaluate(({ ipcMain, session }, { channels, settings }) => {
-      // No remote service or real credential is used by this fixture.
-      session.defaultSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: /^https?:/.test(details.url) }));
-      const replace = (channel: string, handler: Parameters<typeof ipcMain.handle>[1]) => {
-        ipcMain.removeHandler(channel); ipcMain.handle(channel, handler);
-      };
-      const state = { attempts: 0, created: [] as { title: string; content: string }[] };
-      Object.assign(globalThis, { firstDraftFixture: state });
-      replace(channels.hackmdValidateToken, () => {
-        if (++state.attempts === 1) throw new Error('Fixture connection failed');
-        return { id: 'fixture', name: 'Demo User' };
-      });
-      replace(channels.settingsUpdate, () => ({ ...settings, hasHackmdApiToken: true, shouldShowHackmdOnboarding: false }));
-      replace(channels.hackmdGetCurrentUser, () => ({ source: 'remote', data: { id: 'fixture', name: 'Demo User', username: 'demo', teams: [] } }));
-      for (const channel of [channels.hackmdListNotes, channels.hackmdListFolders, channels.hackmdListTeams, channels.hackmdListHistory]) replace(channel, () => ({ source: 'remote', data: [] }));
-      replace(channels.hackmdGetFolderOrder, () => ({ source: 'remote', data: {} }));
-      const note = {
-        id: 'fixture-note', shortId: 'fixture-note', teamPath: null,
-        folderPaths: [], tags: [], description: '', permalink: null, publishLink: null,
-        createdAtMillis: null, updatedAtMillis: null, publishedAtMillis: null,
-        tagsUpdatedAtMillis: null, titleUpdatedAtMillis: null, lastChangeUser: null,
-        readPermission: 'owner', writePermission: 'owner', userPath: null, publishType: 'edit',
-      };
-      replace(channels.hackmdCreateNote, (_event, input) => {
-        state.created.push(input);
-        return { ...note, title: input.title, content: input.content };
-      });
-      replace(channels.hackmdGetNote, () => ({ source: 'remote', data: { ...note, title: state.created[0]?.title, content: state.created[0]?.content } }));
-    }, { channels: ELECTRON_CHANNELS, settings: storedSettings });
-    await page.keyboard.press(`${primary}+s`);
-    await page.getByRole('button', { name: 'HackMD', exact: true }).click();
-    await page.getByLabel('HackMD API Token', { exact: true }).fill('synthetic-test-token');
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByText(/Fixture connection failed/)).toBeVisible();
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Connect HackMD' })).toBeHidden();
-    await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { firstDraftFixture: { created: unknown[] } }).firstDraftFixture.created.length)).toBe(1);
-    await expect(page.locator('.cm-content')).toContainText('Keep the whole draft');
-    await page.screenshot({ path: test.info().outputPath('first-note-saved.png'), animations: 'disabled' });
-  } finally {
-    await killApp(app);
-  }
+test('HackMD setup failure keeps text and successful setup saves one draft', async ({ hackdesk }) => {
+  const { page, hackmdRequests } = await hackdesk({ settings: null, fakeHackmd: true, hackmdNotes: [] });
+  const editor = page.locator('.cm-content');
+  await expect(editor).toBeFocused();
+  await editor.fill('# Remote draft\n\nKeep the whole draft');
+  await page.keyboard.press(`${primary}+s`);
+  await page.getByRole('button', { name: 'HackMD', exact: true }).click();
+  const token = page.getByLabel('HackMD API Token', { exact: true });
+  await token.fill('wrong-token');
+  const connect = page.getByRole('button', { name: 'Connect', exact: true });
+  await connect.click();
+  await expect(page.getByText(/Your HackMD API token is invalid or expired\./)).toBeVisible();
+  await token.fill('fake-hackmd-token');
+  await connect.click();
+  await expect(page.getByRole('dialog', { name: 'Connect HackMD' })).toBeHidden();
+  await expect(page.getByRole('tab', { name: 'Remote draft', exact: true })).toBeVisible();
+  await expect(editor).toContainText('Keep the whole draft');
+  expect((await hackmdRequests()).filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+    { title: 'Remote draft', content: '# Remote draft\n\nKeep the whole draft' },
+  ]);
+  await page.screenshot({ path: test.info().outputPath('first-note-saved.png'), animations: 'disabled' });
 });
 
 const initialDraftTabCount = (page: Page) => page.evaluate(

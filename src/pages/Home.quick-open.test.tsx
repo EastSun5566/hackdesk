@@ -2,7 +2,6 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY } from '@/lib/electron-recent-notes';
 import type { LocalVaultSnapshot } from '@/lib/local-vault';
-import { LOCAL_VAULT_TEAM_PATH } from './electron-home/local-vault-adapter';
 import { LAST_WORKSPACE_SCOPE_KEY } from './electron-home/ui-preferences';
 import {
   useHomeTestLifecycle,
@@ -30,10 +29,12 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const rootNote = { ...note, id: 'root-note', title: 'Root Note', shortId: 'root-note', folderPaths: [], updatedAtMillis: 3000 };
     const folderNote = { ...note, id: 'folder-note', title: 'Folder Note', shortId: 'folder-note', folderPaths: [folder], updatedAtMillis: 2000 };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [rootNote, folderNote] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -69,9 +70,11 @@ describe('Home quick open, recent notes and workspace switching', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -121,8 +124,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const folderNote = { ...note, id: 'folder-note', title: 'Folder Note', shortId: 'folder-note', folderPaths: [folder] };
     const rootNote = { ...note, id: 'root-note', title: 'Root Note', shortId: 'root-note', folderPaths: [] };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [folderNote, rootNote] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
       },
@@ -149,8 +151,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const folderNote = { ...note, id: 'folder-note', title: 'Folder Note', shortId: 'folder-note', folderPaths: [folder] };
     const rootNote = { ...note, id: 'root-note', title: 'Root Note', shortId: 'root-note', folderPaths: [] };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [folderNote, rootNote] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
       },
@@ -180,8 +181,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', tags: ['design'], updatedAtMillis: 2000 },
     ];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
       },
     });
@@ -207,8 +207,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
       },
     });
@@ -220,7 +219,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
       noteId: 'note-product',
       title: 'Product Plan',
       shortId: 'product',
-      teamPath: null,
+      provider: 'hackmd',
+      workspace: null,
     });
 
     fireEvent.keyDown(window, { key: 'p', metaKey: true });
@@ -245,9 +245,11 @@ describe('Home quick open, recent notes and workspace switching', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -283,9 +285,11 @@ describe('Home quick open, recent notes and workspace switching', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -321,7 +325,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
   it('waits for the Local Vault identity before showing and restoring a legacy local recent note', async () => {
     window.localStorage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify([{
       noteId: 'local-note',
-      teamPath: LOCAL_VAULT_TEAM_PATH,
+      teamPath: '__hackdesk_local_vault__',
       title: 'Local Recent',
       shortId: 'Local Recent.md',
       lastOpenedAtMillis: 3000,
@@ -333,7 +337,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
       parentPath: null,
       createdAtMillis: 1,
       updatedAtMillis: 2,
-      revision: { contentHash: 'local-hash', mtimeMs: 2 },
+      revision: 'local-hash',
     };
     const snapshot: LocalVaultSnapshot = {
       vaultId: 'vault-1',
@@ -354,8 +358,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
           localVault: { vaults: [{ id: 'vault-tmp', path: '/tmp/vault' }], activeVaultId: 'vault-tmp', workspaces: [], activeWorkspaceId: null },
         })),
       },
-      localVault: { getSnapshot, readNote },
-    });
+      localVault: { getSnapshot },
+    }, { read: readNote });
 
     renderHome(api);
     await waitFor(() => expect(getSnapshot).toHaveBeenCalledOnce());
@@ -364,9 +368,8 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(within(palette).queryByText('Local Recent')).not.toBeInTheDocument();
 
     expect(JSON.parse(window.localStorage.getItem(ELECTRON_RECENT_NOTES_STORAGE_KEY) ?? '[]')).toEqual([
-      expect.objectContaining({ noteId: 'local-note', teamPath: LOCAL_VAULT_TEAM_PATH }),
+      expect.objectContaining({ noteId: 'local-note', teamPath: '__hackdesk_local_vault__' }),
     ]);
-    expect(api.hackmd.listTeamNotes).not.toHaveBeenCalledWith(LOCAL_VAULT_TEAM_PATH);
     expect(readNote).not.toHaveBeenCalled();
 
     await act(async () => {
@@ -388,6 +391,17 @@ describe('Home quick open, recent notes and workspace switching', () => {
       lastOpenedAtMillis: 3000,
     }]));
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async (_scheme, workspace) => ({ source: 'remote' as const, data: workspace === null ? [note] : [{
+          ...note,
+          id: 'team-note',
+          title: 'Team Recent',
+          shortId: 'team-note',
+          workspace: team.path,
+          userPath: null,
+        }] })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
+      },
       hackmd: {
         ...createApi().hackmd,
         getCurrentUser: vi.fn(async () => ({
@@ -403,15 +417,6 @@ describe('Home quick open, recent notes and workspace switching', () => {
           },
         })),
         listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [team] })),
-        listTeamNotes: vi.fn(async () => ({ source: 'remote' as const, data: [{
-          ...note,
-          id: 'team-note',
-          title: 'Team Recent',
-          shortId: 'team-note',
-          teamPath: team.path,
-          userPath: null,
-        }] })),
-        listTeamFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -419,7 +424,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
             id: noteId,
             title: 'Team Recent',
             shortId: 'team-note',
-            teamPath: team.path,
+            workspace: team.path,
             userPath: null,
           },
         })),
@@ -433,7 +438,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const palette = await screen.findByRole('dialog', { name: 'Quick Open' });
     fireEvent.click(within(palette).getByText('Team Recent'));
 
-    await waitFor(() => expect(api.hackmd.listTeamNotes).toHaveBeenCalledWith('team-workspace'));
+    await waitFor(() => expect(api.providers.listNotes).toHaveBeenCalledWith('hackmd', 'team-workspace'));
     expect(await findRenderedNoteTitle('Team Recent')).toBeInTheDocument();
   });
 
@@ -454,8 +459,6 @@ describe('Home quick open, recent notes and workspace switching', () => {
           },
         })),
         listTeams: vi.fn(async () => ({ source: 'remote' as const, data: [team] })),
-        listTeamNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-        listTeamFolders: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
       },
     });
 
@@ -466,7 +469,7 @@ describe('Home quick open, recent notes and workspace switching', () => {
     const switcher = await screen.findByRole('dialog', { name: 'Workspaces' });
     fireEvent.click(await within(switcher).findByText('Team Workspace'));
 
-    await waitFor(() => expect(api.hackmd.listTeamNotes).toHaveBeenCalledWith('team-workspace'));
+    await waitFor(() => expect(api.providers.listNotes).toHaveBeenCalledWith('hackmd', 'team-workspace'));
     expect(JSON.parse(window.localStorage.getItem(LAST_WORKSPACE_SCOPE_KEY) ?? '{}')).toMatchObject({
       type: 'team',
       teamPath: 'team-workspace',
@@ -493,20 +496,5 @@ describe('Home quick open, recent notes and workspace switching', () => {
     expect(await screen.findByText('No matching recent notes')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Switch workspace, current: My Workspace' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to notes' })).toBeInTheDocument();
-  });
-
-  it('restores the last active history workspace on startup', async () => {
-    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'history', label: 'History' }));
-    const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
-        listHistory: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
-      },
-    });
-
-    renderHome(api);
-
-    await waitFor(() => expect(api.hackmd.listHistory).toHaveBeenCalledWith(40));
-    expect(await screen.findByText('No history yet')).toBeInTheDocument();
   });
 });

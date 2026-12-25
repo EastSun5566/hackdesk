@@ -68,7 +68,8 @@ function fixture(pickFolder?: () => Promise<string | null>) {
           snapshot: snapshot('A'),
         };
       }),
-      readNote: vi.fn(async () => ({ content: 'A' })),
+      browse: vi.fn(async () => ({ path: '/tmp' })),
+      revealNote: vi.fn(async () => undefined),
       onDidChange: vi.fn((callback) => { changed.mockImplementation(callback); return () => {}; }),
     },
   } as unknown as HackDeskElectronAPI;
@@ -111,26 +112,26 @@ describe('Local Vault session', () => {
   it('waits for snapshot identity and rejects operations before it is ready', async () => {
     const f = fixture();
     expect(f.result.current.session.vaultId).toBeNull();
-    await expect(f.result.current.session.api!.localVault.readNote('note')).rejects.toThrow('still loading');
-    expect(f.api.localVault.readNote).not.toHaveBeenCalled();
+    await expect(f.result.current.session.api!.localVault.revealNote({ noteId: 'note' })).rejects.toThrow('still loading');
+    expect(f.api.localVault.revealNote).not.toHaveBeenCalled();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
   });
 
   it('flushes immediately, cancels old requests and ignores late responses and watcher events', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    act(() => { f.result.current.tabs.openRecoverableDraftNote({ content: 'Last A input' }); });
-    const delayed = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['readNote']>>>();
-    vi.mocked(f.api.localVault.readNote).mockReturnValueOnce(delayed.promise);
+    act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Last A input' }); });
+    const delayed = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['browse']>>>();
+    vi.mocked(f.api.localVault.browse).mockReturnValueOnce(delayed.promise);
     const oldApi = f.result.current.session.api!;
-    const read = oldApi.localVault.readNote('same-note');
+    const read = oldApi.localVault.browse();
     const rejection = expect(read).rejects.toThrow('changed');
     const oldEvent = f.changed.getMockImplementation()!;
     await act(async () => { await f.result.current.session.api!.localVault.choose(); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('B'));
-    delayed.resolve({ content: 'late A' } as Awaited<ReturnType<HackDeskElectronAPI['localVault']['readNote']>>);
+    delayed.resolve({ path: 'late A' } as Awaited<ReturnType<HackDeskElectronAPI['localVault']['browse']>>);
     await rejection;
-    await expect(oldApi.localVault.readNote('same-note')).rejects.toThrow('still loading');
+    await expect(oldApi.localVault.browse()).rejects.toThrow('still loading');
     act(() => { oldEvent({ snapshot: snapshot('A') }); });
     expect(f.result.current.session.vaultId).toBe('B');
     expect(f.client.getQueryData(getLocalVaultSnapshotQueryKey('/tmp/B'))).toEqual(snapshot('B'));
@@ -311,14 +312,14 @@ describe('Local Vault session', () => {
     expect(f.result.current.session.isChanging).toBe(false);
     expect(f.result.current.session.vaultId).toBe('A');
     // Calls made before the reorder still apply: the open folder did not change.
-    await expect(beforeReorder.localVault.readNote('note')).resolves.toEqual({ content: 'A' });
+    await expect(beforeReorder.localVault.browse()).resolves.toEqual({ path: '/tmp' });
     await expect(beforeReorder.localVault.reorderWorkspace('work', ['vault-/tmp/A'])).rejects.toThrow('no longer matches');
   });
 
   it('keeps the workspace on cancel; blocks Quick Hack-style submission while choosing', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    act(() => { f.result.current.tabs.openRecoverableDraftNote({ content: 'Keep A' }); });
+    act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Keep A' }); });
     const state = f.result.current.tabs.state;
     const pending = deferred<Awaited<ReturnType<HackDeskElectronAPI['localVault']['choose']>>>();
     vi.mocked(f.api.localVault.choose).mockReturnValueOnce(pending.promise);
@@ -326,7 +327,7 @@ describe('Local Vault session', () => {
     act(() => { choice = f.result.current.session.api!.localVault.choose(); });
     await waitFor(() => expect(f.result.current.session.isChanging).toBe(true));
     expect(f.result.current.session.vaultId).toBe('A');
-    await expect(f.result.current.session.api!.localVault.readNote('note')).rejects.toThrow('still loading');
+    await expect(f.result.current.session.api!.localVault.revealNote({ noteId: 'note' })).rejects.toThrow('still loading');
     await act(async () => { pending.resolve({ canceled: true }); await choice; });
     expect(f.result.current.session.isChanging).toBe(false);
     expect(f.result.current.tabs.state).toEqual(state);
@@ -335,7 +336,7 @@ describe('Local Vault session', () => {
   it('preserves saved workspace after Forget and reconnecting to the same vault', async () => {
     const f = fixture();
     await waitFor(() => expect(f.result.current.session.vaultId).toBe('A'));
-    act(() => { f.result.current.tabs.openRecoverableDraftNote({ content: 'Return to A' }); });
+    act(() => { void f.result.current.tabs.openRecoverableDraftNote({ content: 'Return to A' }); });
     await act(async () => { await f.result.current.session.api!.localVault.disconnect(); });
     await waitFor(() => expect(f.result.current.session.vaultId).toBeNull());
     vi.mocked(f.api.localVault.choose).mockResolvedValueOnce({ canceled: false, settings: settings('/tmp/A'), snapshot: snapshot('A') });
@@ -427,10 +428,10 @@ describe('Local Vault session', () => {
 
   it('rejects an open-folder operation that completes after A → B → A, even with the same vault ID', async () => {
     const pending = deferred<unknown>();
-    const api = { localVault: { createFolder: vi.fn(() => pending.promise) } } as unknown as HackDeskElectronAPI;
+    const api = { localVault: { getSnapshot: vi.fn(() => pending.promise) } } as unknown as HackDeskElectronAPI;
     const access: VaultAccess = { vaultId: 'A', generation: 1, transitions: 0, changing: false };
     const guarded = guardLocalVaultApi(api, () => access);
-    const operation = guarded.localVault.createFolder({ name: 'New', parentPath: null });
+    const operation = guarded.localVault.getSnapshot();
     const rejection = expect(operation).rejects.toThrow('changed');
     access.generation = 3;
     pending.resolve({});
@@ -439,24 +440,24 @@ describe('Local Vault session', () => {
 
   it("names this window's folder on folder calls, so another window's active folder is never used", async () => {
     const api = { localVault: {
-      createNote: vi.fn(async () => ({})),
-      createFolder: vi.fn(async () => ({})),
+      getSnapshot: vi.fn(async () => null),
+      revealFolder: vi.fn(async () => undefined),
       revealRoot: vi.fn(async () => undefined),
-      readNote: vi.fn(async () => ({})),
+      revealNote: vi.fn(async () => undefined),
     } } as unknown as HackDeskElectronAPI;
     const access: VaultAccess = { vaultId: 'A', generation: 1, transitions: 0, changing: false };
     const guarded = guardLocalVaultApi(api, () => access);
 
-    await guarded.localVault.createNote({ title: 'Plan' });
-    await guarded.localVault.createFolder({ name: 'Projects', parentPath: null });
+    await guarded.localVault.getSnapshot();
+    await guarded.localVault.revealFolder({ relativePath: 'Projects' });
     await guarded.localVault.revealRoot();
-    await guarded.localVault.readNote('note');
+    await guarded.localVault.revealNote({ noteId: 'note' });
 
-    expect(api.localVault.createNote).toHaveBeenCalledWith({ title: 'Plan', vaultId: 'A' });
-    expect(api.localVault.createFolder).toHaveBeenCalledWith({ name: 'Projects', parentPath: null, vaultId: 'A' });
+    expect(api.localVault.getSnapshot).toHaveBeenCalledWith({ vaultId: 'A' });
+    expect(api.localVault.revealFolder).toHaveBeenCalledWith({ relativePath: 'Projects', vaultId: 'A' });
     expect(api.localVault.revealRoot).toHaveBeenCalledWith({ vaultId: 'A' });
     // A note call finds its folder by the note itself.
-    expect(api.localVault.readNote).toHaveBeenCalledWith('note');
+    expect(api.localVault.revealNote).toHaveBeenCalledWith({ noteId: 'note' });
   });
 
   it('refreshes the folder its key already holds, whichever folder is active now', async () => {
@@ -467,25 +468,25 @@ describe('Local Vault session', () => {
     expect(f.api.localVault.getSnapshot).toHaveBeenCalledWith({ vaultId: 'A' });
   });
 
-  it('keeps a note read across another folder of the set opening, but not across a transition', async () => {
-    const api = { localVault: { readNote: vi.fn() } } as unknown as HackDeskElectronAPI;
+  it('keeps a note call across another folder of the set opening, but not across a transition', async () => {
+    const api = { localVault: { revealNote: vi.fn() } } as unknown as HackDeskElectronAPI;
     const access: VaultAccess = { vaultId: 'A', generation: 1, transitions: 0, changing: false };
     const guarded = guardLocalVaultApi(api, () => access);
 
-    const focused = deferred<string>();
-    vi.mocked(api.localVault.readNote).mockReturnValueOnce(focused.promise as never);
-    const read = guarded.localVault.readNote('note');
+    const focused = deferred<void>();
+    vi.mocked(api.localVault.revealNote).mockReturnValueOnce(focused.promise);
+    const call = guarded.localVault.revealNote({ noteId: 'note' });
     // Opening folder B of the set changes the open folder, not the note's own folder.
     access.vaultId = 'B';
     access.generation = 2;
-    focused.resolve('note text');
-    await expect(read).resolves.toBe('note text');
+    focused.resolve();
+    await call;
 
-    const moved = deferred<string>();
-    vi.mocked(api.localVault.readNote).mockReturnValueOnce(moved.promise as never);
-    const stale = guardLocalVaultApi(api, () => access).localVault.readNote('note');
+    const moved = deferred<void>();
+    vi.mocked(api.localVault.revealNote).mockReturnValueOnce(moved.promise);
+    const stale = guardLocalVaultApi(api, () => access).localVault.revealNote({ noteId: 'note' });
     access.transitions = 1;
-    moved.resolve('late');
+    moved.resolve();
     await expect(stale).rejects.toThrow('changed');
   });
 

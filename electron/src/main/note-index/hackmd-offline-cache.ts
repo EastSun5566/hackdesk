@@ -1,5 +1,5 @@
 import type { DocumentSummary, NoteSummary, UserSummary } from '../../../../src/lib/electron-api';
-import type { NoteStore } from './note-store';
+import type { NoteStore, StoredHackmdNote } from './note-store';
 
 /** The disk layer under the HackMD service's in-memory fallback; keys are the service's cache keys. */
 export type HackmdDurableFallback = {
@@ -13,6 +13,17 @@ export const PERSONAL_WORKSPACE = 'personal';
 
 const NOTE_KEY = /^(?:team:(.+):)?note:([^:]+)$/;
 const LIST_KEY = /^(?:team:(.+):)?notes$/;
+const HISTORY_KEY = /^history:/;
+
+function toStored<T extends Pick<NoteSummary, 'provider' | 'workspace'>>({ provider: _provider, workspace, ...note }: T) {
+  return { ...note, teamPath: workspace };
+}
+
+function fromStored<T extends { teamPath: string | null }>({ teamPath, ...note }: T) {
+  return { ...note, provider: 'hackmd', workspace: teamPath };
+}
+
+const isNoteList = (key: string) => LIST_KEY.test(key) || HISTORY_KEY.test(key);
 
 function noteKey(workspace: string, noteId: string) {
   return workspace === PERSONAL_WORKSPACE ? `note:${noteId}` : `team:${workspace}:note:${noteId}`;
@@ -47,10 +58,13 @@ export function createHackmdOfflineCache(store: NoteStore, { enabled = true, log
       if (!on) return undefined;
       return safely('read', () => {
         const note = NOTE_KEY.exec(key);
-        if (!note) return store.getResponse(key);
+        if (!note) {
+          const response = store.getResponse(key);
+          return response && isNoteList(key) ? (response as StoredHackmdNote[]).map(fromStored) : response;
+        }
         const stored = store.getNote('hackmd', note[1] ?? PERSONAL_WORKSPACE, note[2]!);
         if (!stored?.meta) return undefined;
-        return { ...JSON.parse(stored.meta) as Omit<DocumentSummary, 'content'>, content: stored.content } satisfies DocumentSummary;
+        return { ...fromStored(JSON.parse(stored.meta) as Omit<StoredHackmdNote<DocumentSummary>, 'content'>), content: stored.content } satisfies DocumentSummary;
       });
     },
 
@@ -67,7 +81,7 @@ export function createHackmdOfflineCache(store: NoteStore, { enabled = true, log
             title: meta.title,
             content,
             revision: meta.etag ?? null,
-            meta: JSON.stringify(meta),
+            meta: JSON.stringify(toStored(meta)),
           });
           return;
         }
@@ -78,7 +92,7 @@ export function createHackmdOfflineCache(store: NoteStore, { enabled = true, log
           if (previous && previous !== id) store.clearHackmd();
           store.setMeta('account_id', id);
         }
-        store.putResponse(key, value);
+        store.putResponse(key, isNoteList(key) ? (value as NoteSummary[]).map(toStored) : value);
         const list = LIST_KEY.exec(key);
         // Deleted, moved or unshared notes leave the cache with the list that no longer has them.
         if (list) store.retainNotes('hackmd', list[1] ?? PERSONAL_WORKSPACE, (value as NoteSummary[]).map(item => item.id));

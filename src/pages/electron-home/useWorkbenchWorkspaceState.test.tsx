@@ -2,6 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { encodeWindowWorkspaceScope } from '@/lib/window-workspace';
+import { createEmptyNoteWorkspaceState, openDraftNoteTab } from './note-workspace';
+import { readStoredWorkspace, storeWorkspace } from './note-workspace.test-utils';
 import { getScopeStorageKey } from './repository';
 import type { WorkspaceScope } from './types';
 import {
@@ -71,16 +73,33 @@ describe('useWorkbenchWorkspaceState', () => {
     }), { initialProps: { accountId: 'acct-a' } });
     expect(result.current.scopeStorageKey).toBe('personal@acct-a');
 
-    act(() => result.current.setWorkspaceScope({ type: 'history', label: 'History' }));
-    expect(result.current.scopeStorageKey).toBe('history@acct-a');
+    const ops: WorkspaceScope = { type: 'team', label: 'Ops', teamPath: 'ops' };
+    act(() => result.current.setWorkspaceScope(ops));
+    expect(result.current.scopeStorageKey).toBe('team:ops@acct-a');
 
     rerender({ accountId: 'acct-b' });
     expect(result.current.scope).toEqual(teamScope);
     expect(result.current.scopeStorageKey).toBe('team:design@acct-b');
 
     rerender({ accountId: 'acct-a' });
-    expect(result.current.scopeStorageKey).toBe('history@acct-a');
-    expect(JSON.parse(window.localStorage.getItem(LAST_WORKSPACE_SCOPE_KEY)!)).toEqual({ type: 'history', label: 'History' });
+    expect(result.current.scopeStorageKey).toBe('team:ops@acct-a');
+    expect(JSON.parse(window.localStorage.getItem(LAST_WORKSPACE_SCOPE_KEY)!)).toEqual(ops);
+  });
+
+  it('opens My Workspace, with the tabs of History, for someone who last had History open', () => {
+    const history = JSON.stringify({ type: 'history', label: 'History' });
+    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, JSON.stringify({ type: 'team', label: 'Design', teamPath: 'design' }));
+    window.localStorage.setItem(getLastWorkspaceScopeKey('acct-a'), history);
+    storeWorkspace(openDraftNoteTab(createEmptyNoteWorkspaceState('history@acct-a'), { content: 'Unsaved' }));
+    const { result } = renderHook(() => useWorkbenchWorkspaceState({
+      initialWorkspaceScope: getInitialWorkspaceScope(),
+      hackmdAccountId: 'acct-a',
+      manualEmptyWorkspaceRef: { current: false },
+    }));
+    expect(result.current.scope).toEqual({ type: 'personal', label: 'My Workspace' });
+    expect(Object.values(readStoredWorkspace(result.current.scopeStorageKey!).drafts)).toMatchObject([{ content: 'Unsaved' }]);
+    window.localStorage.setItem(LAST_WORKSPACE_SCOPE_KEY, history);
+    expect(getInitialWorkspaceScope()).toEqual({ type: 'personal', label: 'My Workspace' });
   });
 
   it('leaves a local folder open when the HackMD account changes', () => {

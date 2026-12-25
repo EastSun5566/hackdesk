@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { setPluginProviders } from '@/core/providers/features';
 import type { FolderTreeNode } from '@/lib/hackmd-folders';
 
 import { DeleteFolderDialog } from './DeleteFolderDialog';
@@ -21,11 +22,13 @@ function createFolder(overrides: Partial<FolderTreeNode> = {}): FolderTreeNode {
 
 function renderDeleteFolderDialog({
   folder = createFolder(),
+  provider = 'hackmd',
   isDeleting = false,
   onCancel = vi.fn(),
   onDelete = vi.fn(),
 }: {
   folder?: FolderTreeNode | null;
+  provider?: string;
   isDeleting?: boolean;
   onCancel?: () => void;
   onDelete?: (folder: FolderTreeNode) => void;
@@ -33,6 +36,7 @@ function renderDeleteFolderDialog({
   render(
     <DeleteFolderDialog
       folder={folder}
+      provider={provider}
       isDeleting={isDeleting}
       onCancel={onCancel}
       onDelete={onDelete}
@@ -65,11 +69,19 @@ describe('DeleteFolderDialog', () => {
   it('uses system trash copy for local folders', () => {
     renderDeleteFolderDialog({
       folder: createFolder({ id: 'local-folder:Projects', name: 'Projects' }),
+      provider: 'vault',
     });
 
     const dialog = screen.getByRole('alertdialog', { name: 'Move Folder to Trash' });
     expect(within(dialog).getByText(/Move “Projects” and everything inside to the system trash/i)).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Move to Trash' })).toBeVisible();
+  });
+
+  it('names the plugin that keeps the folder', () => {
+    setPluginProviders([{ scheme: 'box', title: 'Box', features: [] }]);
+    renderDeleteFolderDialog({ folder: createFolder({ id: 'local-folder:Projects' }), provider: 'box' });
+    expect(screen.getByRole('alertdialog', { name: 'Delete Folder' })).toHaveAccessibleDescription('Delete “Projects” from Box? You cannot undo this in HackDesk.');
+    setPluginProviders([]);
   });
 
   it('disables actions and respects reduced motion while deleting', () => {

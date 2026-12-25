@@ -14,8 +14,8 @@ import {
   type SyncActivityState,
 } from './note-sync-activity';
 
-const a = noteSyncKey({ id: 'note-a', teamPath: null });
-const b = noteSyncKey({ id: 'note-b', teamPath: null });
+const a = noteSyncKey({ provider: 'hackmd', workspace: null, id: 'note-a' });
+const b = noteSyncKey({ provider: 'hackmd', workspace: null, id: 'note-b' });
 const failure = new Error('Simulated failure');
 
 const started = (key: string, requestId: number): SyncActivityEvent => ({ type: 'save_started', key, requestId });
@@ -83,7 +83,7 @@ describe('syncActivityReducer', () => {
 
 describe('closedSyncKeys', () => {
   const saved = (tabId: string, noteId: string): SavedOpenNoteTab => ({
-    tabId, noteId, teamPath: null, title: noteId, shortId: null, updatedAtMillis: null,
+    tabId, noteId, provider: 'hackmd', workspace: null, title: noteId, shortId: null, updatedAtMillis: null,
   });
   const draft = (tabId: string): DraftOpenNoteTab => ({
     kind: 'draft', tabId, draftId: `draft-${tabId}`, title: 'Untitled', shortId: null, updatedAtMillis: null,

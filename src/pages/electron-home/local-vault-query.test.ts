@@ -1,7 +1,8 @@
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
+import type { LocalNoteSummary, LocalVaultSnapshot } from '@/lib/local-vault';
 import type { ElectronSafeSettings } from '@/lib/electron-api';
+import { toVaultDocument, type LocalDocumentSummary } from './local-vault-adapter';
 import {
   cacheLocalVaultSnapshot,
   getLocalVaultDocumentQueryKey,
@@ -11,13 +12,15 @@ import {
   watchLocalVaultSnapshots,
 } from './local-vault-query';
 
-const document = (path: string): LocalDocument => ({
-  id: 'note', title: path.slice(0, -3), content: 'Body', relativePath: path, parentPath: null,
-  revision: { contentHash: 'same', mtimeMs: 1 }, createdAtMillis: 1, updatedAtMillis: 1,
+const file = (path: string): LocalNoteSummary => ({
+  id: 'note', title: path.slice(0, -3), relativePath: path, parentPath: null,
+  revision: 'same', createdAtMillis: 1, updatedAtMillis: 1,
 });
 const snapshot = (path: string): LocalVaultSnapshot => ({
-  vaultId: 'A', rootPath: '/A', folders: [], notes: [document(path)],
+  vaultId: 'A', rootPath: '/A', folders: [], notes: [file(path)],
 });
+/** What the window has read of it. */
+const document = (path: string) => toVaultDocument({ provider: 'vault', workspace: null, id: 'note' }, { title: path, content: 'Body' }, snapshot(path));
 
 describe('moved Local Vault document cache', () => {
   it('invalidates inactive cached documents even without a prior snapshot, only in the current vault', async () => {
@@ -49,8 +52,8 @@ describe('moved Local Vault document cache', () => {
     const key = getLocalVaultDocumentQueryKey('note', 'A');
     const b = getLocalVaultDocumentQueryKey('note', 'B');
     client.setQueryData(b, document('B.md'));
-    let resolve!: (value: LocalDocument) => void;
-    const pending = new Promise<LocalDocument>((done) => { resolve = done; });
+    let resolve!: (value: LocalDocumentSummary) => void;
+    const pending = new Promise<LocalDocumentSummary>((done) => { resolve = done; });
     const read = client.fetchQuery({ queryKey: key, queryFn: async ({ signal }) => {
       const result = await pending;
       signal.throwIfAborted();
@@ -169,7 +172,7 @@ describe('watchLocalVaultSnapshots', () => {
     stop();
     const later = getLocalVaultDocumentQueryKey('later', 'A');
     client.setQueryData(later, { ...document('Old.md'), id: 'later' });
-    client.setQueryData(getLocalVaultSnapshotQueryKey(null), { ...snapshot('Moved.md'), notes: [{ ...document('New.md'), id: 'later' }] });
+    client.setQueryData(getLocalVaultSnapshotQueryKey(null), { ...snapshot('Moved.md'), notes: [{ ...file('New.md'), id: 'later' }] });
     await Promise.resolve();
     expect(client.getQueryState(later)?.isInvalidated).toBe(false);
     client.clear();

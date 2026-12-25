@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 
+import { setPluginProviders } from '@/core/providers/features';
 import type { NoteSummary, TeamSummary } from '@/lib/electron-api';
 import type { QuickOpenFolderResult } from '@/lib/electron-quick-open';
 import type { ElectronRecentNote } from '@/lib/electron-recent-notes';
@@ -30,7 +31,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     titleUpdatedAtMillis: null,
     updatedAtMillis: input.updatedAtMillis ?? null,
     userPath: null,
@@ -59,7 +61,8 @@ function recent(overrides: Partial<ElectronRecentNote> = {}): ElectronRecentNote
     lastOpenedAtMillis: 1,
     noteId: 'note-1',
     shortId: 'note-1',
-    teamPath: null,
+    provider: 'hackmd',
+    workspace: null,
     title: 'Recent note',
     ...overrides,
   };
@@ -140,16 +143,33 @@ describe('useHomeQuickOpen', () => {
   });
 
   it('opens a listed Local Vault note of another folder than the open one', () => {
-    const teamPath = '__hackdesk_local_vault__';
-    const other = note({ id: 'b.md', title: 'B', teamPath });
+    const other = note({ id: 'b.md', title: 'B', provider: 'vault', workspace: null });
     const options = createOptions({ localVaultId: 'vault-a', listedNotes: [other] });
     const { result } = renderHook(() => useHomeQuickOpen(options));
 
-    act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', teamPath, vaultId: 'vault-b' })); });
+    act(() => { result.current.openNoteTarget(recent({ noteId: 'b.md', provider: 'vault', workspace: null, vaultId: 'vault-b' })); });
     expect(options.requestSelectNote).toHaveBeenCalledExactlyOnceWith(other, expect.objectContaining({ trackRecent: true }));
 
-    act(() => { result.current.openNoteTarget(recent({ noteId: 'closed.md', teamPath, vaultId: 'vault-c' })); });
+    act(() => { result.current.openNoteTarget(recent({ noteId: 'closed.md', provider: 'vault', workspace: null, vaultId: 'vault-c' })); });
     expect(options.requestSelectNote).toHaveBeenCalledOnce();
+  });
+
+  it('queues a note of a plugin before its workspace opens, and opens a link in it directly', () => {
+    const box = { type: 'plugin', label: 'Box', provider: 'box' } as const;
+    setPluginProviders([{ scheme: 'box', title: 'Box', features: null }]);
+    const entry = recent({ noteId: 'a', provider: 'box' });
+    const options = createOptions();
+    const { result } = renderHook(() => useHomeQuickOpen(options));
+    act(() => result.current.openNoteTarget(entry));
+    expect(options.setWorkspaceScope).toHaveBeenCalledWith(box);
+    expect(options.requestSelectNote).not.toHaveBeenCalled();
+
+    const inBox = createOptions({ scope: box });
+    const { result: opened } = renderHook(() => useHomeQuickOpen(inBox));
+    act(() => opened.current.openNoteTarget(entry));
+    expect(inBox.requestSelectNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'a', provider: 'box' }), expect.anything());
+    expect(inBox.setWorkspaceScope).not.toHaveBeenCalled();
+    setPluginProviders([]);
   });
 
   it('queues a team recent note before switching scope', () => {
@@ -159,7 +179,8 @@ describe('useHomeQuickOpen', () => {
     act(() => {
       result.current.quickOpenProps.onSelectRecentNote(recent({
         noteId: 'team-note',
-        teamPath: 'team-one',
+        provider: 'hackmd',
+        workspace: 'team-one',
         title: 'Team note',
       }));
     });
@@ -179,7 +200,7 @@ describe('useHomeQuickOpen', () => {
 
     act(() => result.current.openNoteTarget(recent({ noteId: 'someone-else', shortId: 'abc', title: 'Shared plan' })));
     expect(options.requestSelectNote).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'someone-else', shortId: 'abc', title: 'Shared plan', teamPath: null }),
+      expect.objectContaining({ id: 'someone-else', shortId: 'abc', title: 'Shared plan', workspace: null }),
       { focusEditor: true, trackRecent: true },
     );
     expect(options.setWorkspaceScope).not.toHaveBeenCalled();

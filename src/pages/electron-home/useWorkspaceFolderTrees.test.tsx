@@ -29,7 +29,7 @@ const snapshot: LocalVaultSnapshot = {
     parentPath: null,
     createdAtMillis: null,
     updatedAtMillis: 1,
-    revision: { contentHash: 'hash', mtimeMs: 1 },
+    revision: 'hash',
   }],
   folders: [],
 };

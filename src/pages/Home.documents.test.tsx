@@ -104,9 +104,11 @@ describe('Home window close, import, export and saving', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -152,9 +154,11 @@ describe('Home window close, import, export and saving', () => {
       { ...note, id: 'note-design', title: 'Design Spec', shortId: 'design', updatedAtMillis: 2000 },
     ];
     const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
+      },
       hackmd: {
         ...createApi().hackmd,
-        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: notes })),
         getNote: vi.fn(async (noteId: string) => ({
           source: 'remote' as const,
           data: {
@@ -286,10 +290,12 @@ describe('Home window close, import, export and saving', () => {
       folderPaths: [folder],
     };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         createNote: vi.fn(async () => createdDocument),
         getNote: vi.fn(async () => ({ source: 'remote' as const, data: createdDocument })),
       },
@@ -347,10 +353,12 @@ describe('Home window close, import, export and saving', () => {
       folderPaths: [folder],
     };
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+      hackmd: {
+        ...createApi().hackmd,
         createNote: vi.fn(async () => importedDocument),
         getNote: vi.fn(async () => ({ source: 'remote' as const, data: importedDocument })),
       },
@@ -429,14 +437,9 @@ describe('Home window close, import, export and saving', () => {
   it('edits the selected folder from the shared action registry command', async () => {
     let commandHandler: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
-        updateFolder: vi.fn(async (_folderId: string, input: { name?: string }) => ({
-          ...folder,
-          name: input.name ?? folder.name,
-        })),
       },
       app: {
         confirm: vi.fn(async () => ({ confirmed: false })),
@@ -458,7 +461,7 @@ describe('Home window close, import, export and saving', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed Projects' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-    await waitFor(() => expect(api.hackmd.updateFolder).toHaveBeenCalledWith('folder-1', {
+    await waitFor(() => expect(api.providers.call).toHaveBeenCalledWith('hackmd', 'updateFolder', null, 'folder-1', {
       name: 'Renamed Projects',
       description: null,
       icon: null,
@@ -469,8 +472,7 @@ describe('Home window close, import, export and saving', () => {
   it('releases pointer lock after closing the folder edit dialog', async () => {
     let commandHandler: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
     const api = createApi({
-      hackmd: {
-        ...createApi().hackmd,
+      providers: {
         listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [] })),
         listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
       },
@@ -632,7 +634,7 @@ describe('Home window close, import, export and saving', () => {
       id: 'local-note-1',
       parentPath: null,
       relativePath: 'Test note.md',
-      revision: { contentHash: 'old-hash', mtimeMs: 1 },
+      revision: 'old-hash',
       title: 'Test note',
       updatedAtMillis: 1_700_000_000_000,
     };
@@ -646,7 +648,7 @@ describe('Home window close, import, export and saving', () => {
       ...localDocument,
       title: 'Keyboard note',
       relativePath: 'Keyboard note.md',
-      revision: { contentHash: 'saved-hash', mtimeMs: 2 },
+      revision: 'saved-hash',
       updatedAtMillis: 1_700_000_000_001,
     };
     const savedSnapshot = {
@@ -665,10 +667,8 @@ describe('Home window close, import, export and saving', () => {
       },
       localVault: {
         getSnapshot: vi.fn(async () => snapshot),
-        readNote: vi.fn(async () => localDocument),
-        writeNote,
       },
-    });
+    }, { read: async () => localDocument, write: writeNote });
 
     renderHome(api);
     await findRenderedNoteTitle();
@@ -679,7 +679,7 @@ describe('Home window close, import, export and saving', () => {
     await waitFor(() => expect(writeNote).toHaveBeenCalledWith({
       noteId: 'local-note-1',
       content: '# Test note saved',
-      expectedRevision: { contentHash: 'old-hash', mtimeMs: 1 },
+      expectedRevision: 'old-hash',
     }));
     await waitFor(() => expect(screen.getByLabelText('Sync state: Saved')).toBeInTheDocument());
     expect(screen.queryByText('File changed on disk. Your draft is still open.')).not.toBeInTheDocument();

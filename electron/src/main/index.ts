@@ -1,6 +1,8 @@
 import type { ElectronSafeSettings } from '../../../src/lib/electron-api';
 import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
+import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import type { QuickCaptureSettings } from '../../../src/lib/settings';
+import type { RunningPlugins } from '../../../src/lib/user-plugins';
 import { join } from 'node:path';
 import { app, dialog, shell, utilityProcess, type BrowserWindow } from 'electron';
 
@@ -21,9 +23,14 @@ import { initCrashReporter, initLogging, writeLog } from './logging';
 import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
 import { getHackDeskRootPath } from './paths';
+import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
+import type { NoteOpener } from '../../../src/core/documents/open-notes';
+import { readTerminalPath } from './ai/executable-locator';
 import { createPluginHost } from './plugins/plugin-host';
 import { locatePluginTools } from './plugins/plugin-tools';
+import { createTrayCommandRunner, listTrayCommands, type TrayCommand } from './plugins/tray-commands';
 import { createUserPlugins } from './plugins/user-plugins';
+import { createQuitWait } from './quit-wait';
 import { registerRendererProtocol } from './renderer-protocol';
 import { readStoredSettings, updateStoredSettings } from './settings';
 import { ensureReadableSettings } from './settings-recovery';
@@ -37,7 +44,11 @@ keepE2EWindowsInBackground();
 
 const windowManager = new WindowManager();
 let tray: Electron.Tray | null = null;
+let quickHackShortcut: string = DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT;
+let trayCommands: TrayCommand[] = [];
 let disposeIpcHandlers: (() => void) | null = null;
+let noteOpener: NoteOpener | null = null;
+let finishSaves: () => Promise<unknown> | null = () => null;
 // Windows must not open before settings are readable; the renderer depends on them.
 let startupComplete = false;
 let windowRequestedDuringStartup = false;
@@ -54,11 +65,20 @@ app.setAppUserModelId(APP_ID);
 initLogging();
 initCrashReporter();
 
+async function runInWindow(commandId: string, args: unknown) {
+  const outcome = await windowManager.requestForAgent('agent:run-command', { commandId, args });
+  if (outcome.status === 'no-window') throw new Error('No HackDesk window is open.');
+  if (outcome.status === 'timed-out') throw new Error(`${commandId} did not end in time.`);
+  if (outcome.ack.error !== null) throw new Error(outcome.ack.error);
+  return outcome.ack.value;
+}
+
 const pluginTools = locatePluginTools(app);
 const pluginHost = createPluginHost({
   fork: () => utilityProcess.fork(join(__dirname, 'plugin-host.cjs'), [], { serviceName: 'HackDesk Plugins' }),
   getMainPath: plugin => plugins.getMainPath(plugin),
   readData: () => plugins.data.readAll(),
+  readPath: readTerminalPath,
   setData: update => plugins.data.set(update),
   notify: (message, description) => {
     const command = { type: 'app:notify', message, description } as const;
@@ -67,15 +87,12 @@ const pluginHost = createPluginHost({
     // Without the system's notifications, it waits in the window used last.
     if (windowManager.getMainWindow()) windowManager.sendCommandToMainWindow(command, { focus: false });
   },
-  runInWindow: async (commandId, args) => {
-    const outcome = await windowManager.requestForAgent('agent:run-command', { commandId, args });
-    if (outcome.status === 'no-window') throw new Error('No HackDesk window is open.');
-    if (outcome.status === 'timed-out') throw new Error(`${commandId} did not end in time.`);
-    if (outcome.ack.error !== null) throw new Error(outcome.ack.error);
-    return outcome.ack.value;
-  },
+  // Plugins start later than it.
+  getNoteOpener: () => noteOpener!,
+  runInWindow,
   addToLog: entry => plugins.log(entry),
   onDidChange: () => { void plugins.refresh(); },
+  onDidChangeProviders: providers => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersPluginsChanged, providers),
   log: (message, error) => writeLog('plugins', message, error, 'warn'),
 });
 const plugins = createUserPlugins({
@@ -84,7 +101,10 @@ const plugins = createUserPlugins({
   askedForSafeMode: app.commandLine.hasSwitch('safe-mode'),
   esbuildPath: pluginTools.esbuild,
   trashItem: path => shell.trashItem(path),
-  onDidChange: running => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsChanged, running),
+  onDidChange: (running) => {
+    windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsChanged, running);
+    updateTrayCommands(running);
+  },
   onDidChangeData: change => {
     pluginHost.receiveData(change);
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change);
@@ -209,7 +229,29 @@ function refreshMenus(settings: Pick<ElectronSafeSettings, 'shortcuts' | 'keyboa
 const trayActions = {
   showMainWindow: () => windowManager.showAndFocusMainWindow(),
   showQuickCaptureWindow: () => windowManager.showQuickCaptureWindow(),
+  runPluginCommand: createTrayCommandRunner({
+    runInBackground: pluginHost.runInBackground,
+    showWindow: () => windowManager.showAndFocusMainWindow(),
+    runInWindow,
+    onError: ({ id, title }, error) => {
+      writeLog('plugins', `${id} failed from the tray`, error, 'warn');
+      showNotification({
+        title: `${title} failed`,
+        body: error instanceof Error ? error.message : String(error),
+        onClick: () => windowManager.showAndFocusMainWindow(),
+      });
+    },
+  }),
 };
+
+function refreshTrayMenu() {
+  if (tray) setApplicationTrayMenu(tray, trayActions, quickHackShortcut, trayCommands);
+}
+
+function updateTrayCommands({ plugins: running }: RunningPlugins) {
+  trayCommands = listTrayCommands([...BUILT_IN_MANIFESTS, ...running.map(({ manifest }) => manifest)]);
+  refreshTrayMenu();
+}
 
 const showTrayHintOnce = createTrayHint({
   readSettings: async () => (await readStoredSettings()).quickCapture,
@@ -230,10 +272,11 @@ function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
   windowManager.setKeepRunningInTray(settings.keepRunningInTray, trayBackground);
   windowManager.setQuickCaptureKeepOpen(settings.keepOpen);
   windowManager.setQuickCapturePinShortcut(settings.pinShortcut);
+  quickHackShortcut = settings.toggleShortcut;
   // At startup the hotkey and the tray wait until the main window is up.
   if (!startupComplete) return;
   registerQuickCaptureGlobalShortcut(windowManager, settings.toggleShortcut);
-  if (tray) setApplicationTrayMenu(tray, trayActions, settings.toggleShortcut);
+  refreshTrayMenu();
 }
 
 app.whenReady().then(async () => {
@@ -250,6 +293,8 @@ app.whenReady().then(async () => {
     },
   });
   disposeIpcHandlers = ipcHandlers.dispose;
+  finishSaves = ipcHandlers.finishSaves;
+  noteOpener = ipcHandlers.noteOpener;
   windowManager.onMenuStateChanged(rebuildMenus);
   if (!await ensureReadableSettings()) {
     writeLog('main', 'quit from settings recovery; settings file left unchanged');
@@ -263,7 +308,7 @@ app.whenReady().then(async () => {
   refreshMenus(storedSettings);
   updateDockMenu(storedSettings, openWorkspaceWindow);
   // The tray comes first, so a launch at login that starts in the background has one to wait for.
-  tray = createApplicationTray(trayActions, storedSettings.quickCapture.toggleShortcut);
+  tray = createApplicationTray(trayActions, quickHackShortcut);
   const openedAtLogin = wasOpenedAtLogin(process.argv, { app });
   const startInBackground = await shouldStartInBackground({
     openedAtLogin,
@@ -274,7 +319,7 @@ app.whenReady().then(async () => {
   if (openedAtLogin) writeLog('main', `opened at login; ${startInBackground ? 'started in the background' : 'opening a window'}`);
   if (!startInBackground || windowRequestedDuringStartup) windowManager.createMainWindow();
   startupComplete = true;
-  void plugins.startBackground();
+  void plugins.startBackground().then(updateTrayCommands);
   pathOpener.start(process.argv, process.cwd());
   if (app.commandLine.hasSwitch('quick-capture')) {
     windowManager.showQuickCaptureWindow();
@@ -305,7 +350,10 @@ app.on('before-quit', (event) => {
   windowManager.handleBeforeQuit(event);
 });
 
-app.on('will-quit', () => {
+const waitForSaves = createQuitWait({ getWork: () => finishSaves(), quit: () => app.quit() });
+
+app.on('will-quit', (event) => {
+  if (waitForSaves(event)) return;
   pluginHost.dispose();
   plugins.dispose();
   disposeIpcHandlers?.();

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 
+import { getFeatures } from '@/core/providers/features';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { FolderPathSummary, NoteSummary } from '@/lib/electron-api';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
@@ -56,7 +57,8 @@ function note(input: Partial<NoteSummary> & Pick<NoteSummary, 'id' | 'title'>): 
     shortId: input.shortId ?? input.id,
     tags: input.tags ?? [],
     tagsUpdatedAtMillis: input.tagsUpdatedAtMillis ?? null,
-    teamPath: input.teamPath ?? null,
+    provider: input.provider ?? 'hackmd',
+    workspace: input.workspace ?? null,
     title: input.title,
     titleUpdatedAtMillis: input.titleUpdatedAtMillis ?? null,
     updatedAtMillis: input.updatedAtMillis ?? null,
@@ -93,7 +95,7 @@ function renderFolderNavigator(overrides: FolderNavigatorPropsOverrides = {}) {
       updatedAtMillis: 1_700_000_000_000,
     }),
     note({ id: 'loose-note', title: 'Loose note' }),
-  ];
+  ].map((listed) => (overrides.scope?.type === 'plugin' ? { ...listed, provider: overrides.scope.provider } : listed));
   const tree = buildHackmdFolderTree(notes, [projectFolder]);
   const props: FolderNavigatorProps = {
     entries: tree.allNotes,
@@ -144,6 +146,7 @@ function renderFolderNavigator(overrides: FolderNavigatorPropsOverrides = {}) {
     status: {
       activeError: null,
       canCreate: true,
+      features: getFeatures((overrides.scope?.type === 'local') ? 'vault' : 'hackmd'),
       hasLocalVault: true,
       hasToken: true,
       isCreating: false,
@@ -638,23 +641,27 @@ describe('FolderNavigator', () => {
   });
 
   it('places History beside Trash and opens the history view', () => {
-    const onScopeChange = vi.fn();
-    renderFolderNavigator({ navigation: { onScopeChange }, trash: { onOpenNote: vi.fn(), scope: { type: 'personal', label: 'My Workspace' } } });
+    const { overlayStore } = renderFolderNavigator({ trash: { onOpenNote: vi.fn(), scope: { type: 'personal', label: 'My Workspace' } } });
     const history = screen.getByRole('button', { name: 'History' });
     expect(screen.getByTestId('sidebar-destinations')).toContainElement(history);
     expect(screen.getByTestId('sidebar-destinations')).toContainElement(screen.getByTestId('sidebar-trash-row'));
     fireEvent.click(history);
-    expect(onScopeChange).toHaveBeenCalledWith({ type: 'history', label: 'History' });
+    expect(overlayStore.getState().history).toBe(true);
   });
 
-  it('does not show History in a local vault', () => {
-    renderFolderNavigator({ scope: { type: 'local', label: 'Notes' } });
+  it('shows History and Trash only where a workspace has them', () => {
+    const scope = { type: 'local', label: 'Notes' } as const;
+    const { unmount } = renderFolderNavigator({ scope });
+    expect(screen.queryByTestId('sidebar-destinations')).not.toBeInTheDocument();
+    unmount();
+    renderFolderNavigator({ scope, trash: { onOpenNote: vi.fn(), scope } });
+    expect(screen.getByTestId('sidebar-trash-row')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'History' })).not.toBeInTheDocument();
   });
 
   it('shows History as a sidebar view with Back while keeping the workspace', async () => {
     window.hackdeskAPI = { hackmd: { listHistory: vi.fn(async () => ({ source: 'remote', data: [note({ id: 'recent', title: 'Recent note' }), note({ id: 'alpha', title: 'Alpha' })] })) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
-    const { navigation, overlayStore } = renderFolderNavigator({ history: true, overlays: { history: true } });
+    const { navigation, overlayStore } = renderFolderNavigator({ overlays: { history: true } });
     expect(screen.getByRole('button', { name: 'Switch workspace, current: My Workspace' })).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Recent note' })).toBeVisible();
     fireEvent.pointerDown(screen.getByRole('button', { name: 'View options' }));
@@ -745,6 +752,8 @@ describe('FolderNavigator', () => {
     expect(menu).toHaveTextContent('Sort');
     expect(menu).not.toHaveTextContent('Read Permission');
     expect(menu).not.toHaveTextContent('Write Permission');
+    expect(menu).not.toHaveTextContent('Group by Tag');
+    expect(menu).toHaveTextContent('Show hidden files and folders');
   });
 
   it('holds scope, sort, permissions and tags in View options, and counts what differs from the default', async () => {
@@ -759,6 +768,7 @@ describe('FolderNavigator', () => {
     fireEvent.pointerDown(trigger);
     const menu = await screen.findByRole('menu');
     for (const section of ['Search In', 'Sort', 'Read Permission', 'Write Permission', 'Tags']) expect(menu).toHaveTextContent(section);
+    expect(menu).not.toHaveTextContent('Show hidden files and folders');
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /^work/ }));
 
     expect(onFinderStateChange).toHaveBeenCalledWith({
@@ -1113,6 +1123,73 @@ describe('FolderNavigator', () => {
     expect(onDeleteNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'nested-note' }));
   });
 
+  describe('of a plugin', () => {
+    const scope = { type: 'plugin', label: 'Box', provider: 'box' } as const;
+    const menuItems = async (row: HTMLElement) => {
+      fireEvent.contextMenu(row);
+      const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+      fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+      await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+      return items;
+    };
+    const changes = () => ({
+      onCreate: vi.fn(), onCreateFolder: vi.fn(), onCreateNoteInside: vi.fn(), onCreateFolderInside: vi.fn(), onDeleteFolder: vi.fn(), onDeleteNote: vi.fn(),
+      onRenameFolder: vi.fn(), onRenameFolderInline: vi.fn(), onFolderDrop: vi.fn(), onNoteMove: vi.fn(), onMoveFolderRequest: vi.fn(), onMoveNoteRequest: vi.fn(), onDuplicateNote: vi.fn(),
+    });
+    const pressAll = (row: HTMLElement) => {
+      for (const key of [
+        { key: 'N', metaKey: true, shiftKey: true }, { key: 'F2' }, { key: 'Backspace', metaKey: true }, { key: 'ArrowUp', altKey: true }, { key: 'ArrowDown', altKey: true },
+      ]) fireEvent.keyDown(row, key);
+    };
+
+    it('offers only what the plugin can do', async () => {
+      const actions = changes();
+      const { container } = renderFolderNavigator({ scope, actions, status: { features: [] } });
+      expect(screen.getByRole('treeitem', { name: 'Box' })).toBeVisible();
+      expect(screen.queryByText('No date')).toBeNull();
+      for (const name of [/^New Note/, /^New Folder/, /^Drag /]) expect(screen.queryByRole('button', { name })).toBeNull();
+      const items = await menuItems(screen.getByRole('treeitem', { name: /^Nested note/ }));
+      expect(items.join()).not.toMatch(/Move|Delete|Duplicate|Trash|Copy Link|Finder/);
+      fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Projects' }));
+      expect(screen.queryByRole('menu')).toBeNull();
+      pressAll(focusTreeRow(container, 'folder:projects'));
+      const note = focusTreeRow(container, 'note:nested-note');
+      for (const key of [{ key: 'N', metaKey: true, shiftKey: true }, { key: 'Backspace', metaKey: true }]) fireEvent.keyDown(note, key);
+      for (const action of Object.values(actions)) expect(action).not.toHaveBeenCalled();
+    });
+
+    it('offers each thing it can do', async () => {
+      const actions = changes();
+      const { container } = renderFolderNavigator({ scope, actions, status: { features: ['newNotes', 'deleteNotes', 'renameFolders', 'deleteFolders'] } });
+      expect(screen.getAllByRole('button', { name: /^New Note/ })).not.toHaveLength(0);
+      expect(screen.queryByRole('button', { name: /^New Folder/ })).toBeNull();
+      const items = (await menuItems(screen.getByRole('treeitem', { name: 'Projects' }))).join();
+      expect(items).toMatch(/New Note Inside.*Rename.*Delete/);
+      expect(items).not.toMatch(/New Folder|Move|Edit/);
+      pressAll(focusTreeRow(container, 'folder:projects'));
+      expect(actions.onCreateNoteInside).toHaveBeenCalledWith('projects');
+      expect(actions.onRenameFolder).toHaveBeenCalledWith('projects');
+      expect(actions.onDeleteFolder).toHaveBeenCalledWith('projects');
+      expect(actions.onFolderDrop).not.toHaveBeenCalled();
+    });
+
+    it('offers to read the notes again when that failed, and no new one', () => {
+      const onRefresh = vi.fn();
+      renderFolderNavigator({ scope, tree: buildHackmdFolderTree([]), entries: [], actions: { onRefresh }, status: { features: ['newNotes'], canCreate: true, couldNotLoad: true } });
+      expect(screen.queryByRole('button', { name: 'Create Note' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      expect(onRefresh).toHaveBeenCalledOnce();
+    });
+
+    it('opens Settings while the plugin is off', () => {
+      const onOpenSettings = vi.fn();
+      renderFolderNavigator({ scope, tree: buildHackmdFolderTree([]), entries: [], actions: { onOpenSettings }, status: { features: [], isTurnedOff: true } });
+      expect(screen.queryByRole('button', { name: 'Refresh' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
+      expect(onOpenSettings).toHaveBeenCalledOnce();
+    });
+  });
+
   it('does not delete with bare Delete or Backspace', () => {
     const onDeleteFolder = vi.fn();
     const onDeleteNote = vi.fn();
@@ -1189,6 +1266,15 @@ describe('FolderNavigator', () => {
     fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Loose note' }));
     fireEvent.click(await screen.findByText('Move to…'));
     await waitFor(() => expect(onMoveNoteRequest).toHaveBeenCalledWith(expect.objectContaining({ id: 'loose-note' })));
+  });
+
+  it.each([['HackMD', 'hackmd', true], ['Local Vault', 'vault', false]])('offers in its row menu what a %s note has', async (_, provider, onHackmd) => {
+    const tree = buildHackmdFolderTree([note({ id: 'loose-note', title: 'Loose note', provider })], []);
+    renderFolderNavigator({ tree, entries: tree.allNotes });
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: 'Loose note' }));
+    const menu = await screen.findByRole('menu');
+    for (const label of ['Open in HackMD', 'Copy HackMD Link', 'Copy Markdown Link']) expect(within(menu).queryAllByText(label)).toHaveLength(onHackmd ? 1 : 0);
+    expect(within(menu).queryAllByText('Reveal in Finder')).toHaveLength(onHackmd ? 0 : 1);
   });
 
   it('does not show folder reveal actions for notes already rendered in the folder tree', async () => {
@@ -1303,18 +1389,6 @@ describe('FolderNavigator', () => {
     expect(screen.queryByRole('treeitem', { name: 'Projects' })).not.toBeInTheDocument();
     fireEvent.keyDown(root, { key: 'ArrowRight' });
     expect(screen.getByRole('treeitem', { name: 'Projects' })).toBeInTheDocument();
-  });
-
-  it('omits the workspace root on the history scope', () => {
-    const historyTree = buildHackmdFolderTree([note({ id: 'h1', title: 'Recent' })], []);
-    renderFolderNavigator({
-      scope: { type: 'history', label: 'History' },
-      tree: historyTree,
-      entries: historyTree.allNotes,
-    });
-    expect(screen.queryByRole('treeitem', { name: 'My Notes' })).not.toBeInTheDocument();
-    expect(screen.getByText('Recent notes')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'History' })).toHaveAttribute('aria-current', 'page');
   });
 });
 

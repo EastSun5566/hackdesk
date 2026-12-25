@@ -31,11 +31,14 @@ function releasePointerLockAfterClose() {
 
 export function RenameFolderDialog({
   state,
+  hasDetails,
   isRenaming,
   onStateChange,
   onRename,
 }: {
   state: RenameFolderDialogState;
+  /** The folder can have more than a name. */
+  hasDetails: boolean;
   isRenaming: boolean;
   onStateChange: (state: RenameFolderDialogState) => void;
   onRename: (folderId: string, input: UpdateFolderInput) => void;
@@ -70,7 +73,7 @@ export function RenameFolderDialog({
         <DialogHeader>
           <DialogTitle>Edit Folder</DialogTitle>
           <DialogDescription id={EDIT_FOLDER_FORM_DESCRIPTION_ID} className="sr-only">
-            Update the folder name, description, icon, and color.
+            {hasDetails ? 'Update the folder name, description, icon, and color.' : 'Update the folder name.'}
           </DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={handleSubmit}>
@@ -86,23 +89,25 @@ export function RenameFolderDialog({
               aria-describedby={EDIT_FOLDER_FORM_DESCRIPTION_ID}
             />
           </Field>
-          <Field>
-            <FieldLabel htmlFor={EDIT_FOLDER_DESCRIPTION_ID}>Description</FieldLabel>
-            <Textarea
-              id={EDIT_FOLDER_DESCRIPTION_ID}
-              name="description"
-              value={state.description}
-              onChange={(event) => onStateChange({ ...state, description: event.target.value })}
-              rows={3}
-              spellCheck
+          {hasDetails ? <>
+            <Field>
+              <FieldLabel htmlFor={EDIT_FOLDER_DESCRIPTION_ID}>Description</FieldLabel>
+              <Textarea
+                id={EDIT_FOLDER_DESCRIPTION_ID}
+                name="description"
+                value={state.description}
+                onChange={(event) => onStateChange({ ...state, description: event.target.value })}
+                rows={3}
+                spellCheck
+              />
+            </Field>
+            <FolderAppearanceFields
+              icon={state.icon}
+              color={state.color}
+              onIconChange={(icon) => onStateChange({ ...state, icon })}
+              onColorChange={(color) => onStateChange({ ...state, color })}
             />
-          </Field>
-          <FolderAppearanceFields
-            icon={state.icon}
-            color={state.color}
-            onIconChange={(icon) => onStateChange({ ...state, icon })}
-            onColorChange={(color) => onStateChange({ ...state, color })}
-          />
+          </> : null}
           <DialogFooter>
             <Button
               variant="secondary"

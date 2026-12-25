@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import type { ProviderFeature } from '@/core/providers/features';
 import type { FolderTreeNode } from '@/lib/hackmd-folders';
 import type { LocalVaultSkippedFile } from '@/lib/local-vault';
 
@@ -13,6 +14,7 @@ import type { useElectronNoteMutations } from './useElectronNoteMutations';
 
 export type ElectronHomeStatusOptions = {
   canCreate: boolean;
+  features: readonly ProviderFeature[];
   finderActive: boolean;
   hasLocalVault: boolean;
   hasToken: boolean;
@@ -24,10 +26,15 @@ export type ElectronHomeStatusOptions = {
   queries: ReturnType<typeof useElectronHackmdQueries>['queries'];
   scope: WorkspaceScope;
   selectedFolder: FolderTreeNode | null;
+  /** The workspace itself is still opening, before its notes load. */
+  isWorkspaceLoading?: boolean;
+  /** Why nothing in this workspace works now, if so. */
+  workspaceProblem?: string | null;
 };
 
 export function useElectronHomeStatus({
   canCreate,
+  features,
   finderActive,
   hasLocalVault,
   hasToken,
@@ -39,45 +46,55 @@ export function useElectronHomeStatus({
   queries,
   scope,
   selectedFolder,
+  isWorkspaceLoading = false,
+  workspaceProblem = null,
 }: ElectronHomeStatusOptions) {
+  // Turned off, or its plugin is.
+  const pluginProblem = scope.type === 'plugin' && !isWorkspaceLoading ? workspaceProblem : null;
   return useMemo(() => {
     const notesError = getRepositoryError(queries.notesQuery.data);
     const foldersError = getRepositoryError(queries.foldersQuery.data);
-    const folderOrderError = getRepositoryError(queries.folderOrderQuery.data);
     const userError = getRepositoryError(queries.userQuery.data);
     const teamsError = getRepositoryError(queries.teamsQuery.data);
     const activeError = scope.type === 'local'
       ? localVaultError ?? null
-      : notesError ?? foldersError ?? folderOrderError;
+      : notesError ?? foldersError;
     const showingCachedFallback =
       isShowingCachedFallback(queries.notesQuery.data)
-      || isShowingCachedFallback(queries.foldersQuery.data)
-      || isShowingCachedFallback(queries.folderOrderQuery.data);
+      || isShowingCachedFallback(queries.foldersQuery.data);
+    // Not the same as a workspace without notes.
+    const couldNotLoad = scope.type !== 'local' && !!notesError && !isShowingCachedFallback(queries.notesQuery.data);
     const accountError = userError ?? teamsError;
     const accountShowingCachedFallback =
       isShowingCachedFallback(queries.userQuery.data)
       || isShowingCachedFallback(queries.teamsQuery.data);
     const emptyTitle = scope.type === 'local' && !hasLocalVault
       ? 'Open a local folder'
-      : !hasToken
+      : pluginProblem
+      ? pluginProblem.replace(/\.$/, '')
+      : scope.type !== 'plugin' && !hasToken
       ? 'Connect HackMD'
+      : couldNotLoad
+      ? 'Could not load notes'
       : finderActive
         ? 'No matching notes'
-        : scope.type === 'history'
-          ? 'No history yet'
-          : selectedFolder
-            ? 'No notes in this folder'
-            : 'No notes in this workspace';
+        : selectedFolder
+          ? 'No notes in this folder'
+          : 'No notes in this workspace';
     const emptyDescription = scope.type === 'local' && !hasLocalVault
       ? 'Choose a folder to store plain Markdown notes on this device.'
-      : !hasToken
+      : pluginProblem
+      ? 'Turn it on in Settings.'
+      : scope.type !== 'plugin' && !hasToken
       ? 'Add an API token to load your notes and teams.'
+      : couldNotLoad
+      ? ''
       : finderActive
         ? 'Try a different search, sort, or filter.'
-        : scope.type === 'history'
-          ? 'Your HackMD history appears after your first successful sync.'
-          : selectedFolder
-            ? 'Create a note here or choose another folder.'
+        : selectedFolder
+          ? 'Create a note here or choose another folder.'
+          : scope.type === 'plugin'
+            ? ''
             : 'Create a note or refresh after another client changes HackMD.';
 
     return {
@@ -88,11 +105,14 @@ export function useElectronHomeStatus({
       navigatorStatus: {
         activeError,
         canCreate,
+        couldNotLoad,
+        features,
         hasLocalVault,
-        hasToken: scope.type === 'local' ? true : hasToken,
+        isTurnedOff: !!pluginProblem,
+        hasToken: scope.type === 'local' || scope.type === 'plugin' ? true : hasToken,
         isCreating: mutations.createNoteMutation.isPending || mutations.createFolderMutation.isPending,
-        isFetching: scope.type === 'local' ? isLocalVaultFetching : queries.notesQuery.isFetching || queries.foldersQuery.isFetching || queries.folderOrderQuery.isFetching,
-        isLoading: scope.type === 'local' ? isLocalVaultLoading : queries.notesQuery.isLoading || queries.foldersQuery.isLoading || queries.folderOrderQuery.isLoading,
+        isFetching: scope.type === 'local' ? isLocalVaultFetching : queries.notesQuery.isFetching || queries.foldersQuery.isFetching,
+        isLoading: scope.type === 'local' ? isLocalVaultLoading : isWorkspaceLoading || queries.notesQuery.isLoading || queries.foldersQuery.isLoading,
         isMovingFolder: mutations.moveFolderMutation.isPending,
         isMovingNote: mutations.moveNoteMutation.isPending,
         showingCachedFallback,
@@ -107,6 +127,9 @@ export function useElectronHomeStatus({
     };
   }, [
     canCreate,
+    features,
+    isWorkspaceLoading,
+    pluginProblem,
     finderActive,
     hasLocalVault,
     hasToken,
@@ -118,9 +141,6 @@ export function useElectronHomeStatus({
     mutations.createNoteMutation.isPending,
     mutations.moveFolderMutation.isPending,
     mutations.moveNoteMutation.isPending,
-    queries.folderOrderQuery.data,
-    queries.folderOrderQuery.isFetching,
-    queries.folderOrderQuery.isLoading,
     queries.foldersQuery.data,
     queries.foldersQuery.isFetching,
     queries.foldersQuery.isLoading,

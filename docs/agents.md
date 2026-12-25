@@ -51,6 +51,8 @@ These need HackDesk open with agent access on. Each prints JSON or Markdown, and
 | `hackdesk read <note id>` | Prints the note's Markdown; `--json` prints every field. |
 | `hackdesk editor` | The open tabs; `--content` prints the active tab's text, unsaved edits included. |
 | `hackdesk draft [<file>]` | Opens a new, unsaved draft with the file's text, or the text piped in. |
+| `hackdesk commands` | The commands of [your plugins](./plugins.md), and what each takes. |
+| `hackdesk run <command id>` | Runs one and prints what it gives. Give an argument as `--<name> <value>`. |
 | `hackdesk plugin new\|check\|apply <id>` | Makes, checks and runs [a plugin](./plugin-api.md#the-loop). `apply` waits for you to allow the plugin the first time. `logs` prints what went wrong while it ran, and `rollback` returns to the version before. `list`, `on`, `off`, `remove` and `docs` manage plugins and print the guide. |
 | `hackdesk propose --base <file> [<file>]` | Proposes new text for the active tab (`--tab <id>` for another); `--base` holds the text the change started from. It waits until you accept or discard the change and prints the outcome; `--no-wait` prints an id for `hackdesk proposal <id>` instead. |
 
@@ -63,8 +65,9 @@ These need HackDesk open with agent access on. Each prints JSON or Markdown, and
 | See what you are editing | The open tabs, and the active note's text with unsaved edits and your selection. |
 | Open a draft | The draft opens as a new, unsaved tab, the same way as [Quick Hack](./quick-hack.md). |
 | Propose a change | HackDesk shows the current text beside the agent's version. **Accept** puts the change in the editor, unsaved; **Discard** leaves the note as it was. You can undo an accepted change like typing. |
+| Run your plugins' commands | Only commands of plugins that are on. These can do what the plugin can, such as change a note. |
 
-Agents cannot save, rename, move or delete notes, and they cannot reach HackMD notes you have not opened in HackDesk. To let an agent work with all of your HackMD notes, use HackMD's own MCP server or `hackmd-cli`.
+Except through your plugins, agents cannot save, rename, move or delete notes, and they cannot reach HackMD notes you have not opened in HackDesk. To let an agent work with all of your HackMD notes, use HackMD's own MCP server or `hackmd-cli`.
 
 HackDesk refuses a proposal when the note changed after the agent read it, and shows one proposal at a time.
 

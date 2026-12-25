@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { getFeatures } from '@/core/providers/features';
 import { toast } from '@/components/ui/toast';
 import type { PickItem, PickOptions } from '@/core/plugin-api';
 import type { AppCommand } from '@/core/plugin-api-proposed';
@@ -22,10 +23,8 @@ const context: ElectronActionContext = {
   activePaneTabCount: 1,
   activePaneTabsToLeftCount: 0,
   activePaneTabsToRightCount: 0,
-  canCreate: true,
   canModifySelectedFolder: true,
   editorMode: 'standard',
-  hasToken: true,
   inspectorCollapsed: true,
   isSavingNote: false,
   navigationBackCount: 0,
@@ -35,7 +34,9 @@ const context: ElectronActionContext = {
   openTabCount: 1,
   paneCount: 1,
   recentlyClosedTabCount: 0,
-  scopeType: 'personal',
+  workspaceProblem: null,
+  workspaceFeatures: getFeatures('hackmd'),
+  noteFeatures: getFeatures('hackmd'),
   selectedFolderId: 'folder-alpha',
   selectedNoteId: 'exact',
   bookOpen: false,
@@ -298,11 +299,11 @@ describe('the command palette', () => {
   });
 
   it('says why a command cannot run, and does not run it', async () => {
-    const { runAction } = renderWorkbench({ context: { ...context, scopeType: 'local' } });
+    const { runAction } = renderWorkbench({ context: { ...context, noteFeatures: getFeatures('vault') } });
     await openPalette('share');
     const share = screen.getByRole('option', { name: /Share Note…/ });
     expect(share).toHaveAttribute('aria-disabled', 'true');
-    expect(share).toHaveTextContent('Sharing is only available for HackMD notes.');
+    expect(share).toHaveTextContent('Not available in this workspace.');
     fireEvent.click(share);
     expect(queryPalette()).toBeInTheDocument();
     expect(runAction).not.toHaveBeenCalled();

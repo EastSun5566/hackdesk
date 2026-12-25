@@ -34,14 +34,12 @@ import type {
   LocalVaultFolderMutationResult,
   LocalVaultImportAttachmentInput,
   LocalNoteSummary,
-  LocalRevision,
   LocalVaultCreateFolderInput,
   LocalVaultFolderTargetInput,
   LocalVaultCreateNoteInput,
   LocalVaultMoveFolderInput,
   LocalVaultMoveNoteInput,
   LocalVaultRenameFolderInput,
-  LocalVaultRenameNoteInput,
   LocalVaultRevealFolderInput,
   LocalVaultRevealNoteInput,
   LocalVaultSnapshot,
@@ -49,7 +47,7 @@ import type {
   LocalVaultTrashNoteInput,
   LocalVaultWriteInput,
 } from '../../../src/lib/local-vault';
-import { LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../src/lib/note-errors';
+import { LOCAL_NOTE_CHANGED_MESSAGE, LOCAL_NOTE_NOT_FOUND_MESSAGE } from '../../../src/lib/note-errors';
 import type { LocalImageRequest } from '../../../src/lib/local-image';
 import { getActiveLocalVaultPath as getActiveVaultPathFromSettings } from '../../../src/lib/settings';
 import { readStoredSettings } from './settings';
@@ -477,10 +475,7 @@ function createNoteSummary(
     parentPath: dirname(entry.relativePath) === '.' ? null : dirname(entry.relativePath).split(sep).join('/'),
     createdAtMillis: Number(fileStat.birthtimeNs) / 1e6,
     updatedAtMillis: Number(fileStat.mtimeNs) / 1e6,
-    revision: {
-      contentHash,
-      mtimeMs: Number(fileStat.mtimeNs) / 1e6,
-    },
+    revision: contentHash,
   };
 }
 
@@ -571,6 +566,30 @@ async function requireNoteVaultRoot(noteId: string) {
   return await findConfiguredVaultRoot((manifest) => (
     Object.values(manifest.notes).some((entry) => entry.id === noteId)
   )) ?? requireActiveLocalVaultPath();
+}
+
+/** Where a note is, by its id. Null when no folder has it. */
+export async function locateLocalNote(noteId: string): Promise<{ vaultId: string; relativePath: string } | null> {
+  let location: { vaultId: string; relativePath: string } | null = null;
+  await findConfiguredVaultRoot(({ vaultId, notes }) => {
+    const relativePath = Object.keys(notes).find((path) => notes[path].id === noteId);
+    if (relativePath !== undefined) location = { vaultId, relativePath };
+    return relativePath !== undefined;
+  });
+  return location;
+}
+
+/** The id of the note in a file, or null when its folder has no such note. */
+export async function findLocalNoteId({ vaultId, relativePath }: { vaultId: string; relativePath: string }): Promise<string | null> {
+  let noteId: string | undefined;
+  const root = await findConfiguredVaultRoot((manifest) => {
+    if (manifest.vaultId !== vaultId) return false;
+    noteId = Object.hasOwn(manifest.notes, relativePath) ? manifest.notes[relativePath].id : undefined;
+    return true;
+  });
+  if (!root || noteId !== undefined) return noteId ?? null;
+  // The file may be newer than the last scan.
+  return (await scanLocalVault(root)).notes.find((note) => note.relativePath === relativePath)?.id ?? null;
 }
 
 /** The configured folder whose manifest has `vaultId`, the id every snapshot and note carries. */
@@ -836,7 +855,10 @@ export async function readLocalVaultIdentity(path: string): Promise<{ rootPath: 
 
 /** The snapshot of the folder a window shows, by its manifest id; without one, the active folder's. */
 export async function getLocalVaultSnapshotFor(vaultId: string | undefined) {
-  if (!vaultId) return getActiveLocalVaultSnapshot();
+  return vaultId ? scanLocalVaultFolder(vaultId) : getActiveLocalVaultSnapshot();
+}
+
+export async function scanLocalVaultFolder(vaultId: string) {
   return scanLocalVault(await requireTargetVaultRoot(vaultId));
 }
 
@@ -1098,9 +1120,9 @@ async function atomicWriteFile(filePath: string, content: string) {
   }
 }
 
-function assertRevisionMatches(current: LocalRevision, expected: LocalRevision) {
-  if (current.contentHash !== expected.contentHash) {
-    throw new Error('File changed on disk. Reload it or save a copy before writing.');
+function assertRevisionMatches(current: string, expected: string) {
+  if (current !== expected) {
+    throw new Error(LOCAL_NOTE_CHANGED_MESSAGE);
   }
 }
 
@@ -1111,8 +1133,11 @@ export async function writeLocalNote(input: LocalVaultWriteInput): Promise<Local
     const note = await findNoteById(vaultRoot, input.noteId);
     const filePath = resolveInsideVault(vaultRoot, note.relativePath);
     const currentContent = await readFile(filePath, 'utf8');
-    assertRevisionMatches({ contentHash: hashContent(currentContent), mtimeMs: (await stat(filePath)).mtimeMs }, input.expectedRevision);
-    await atomicWriteFile(filePath, input.content);
+    // A file that has this very text already, from an earlier try or another app, is not in the way.
+    if (currentContent !== input.content) {
+      assertRevisionMatches(hashContent(currentContent), input.expectedRevision);
+      await atomicWriteFile(filePath, input.content);
+    }
 
     if (input.title !== undefined && input.title !== note.title) {
       const target = await createUniqueMarkdownPath(vaultRoot, note.parentPath, input.title);
@@ -1130,24 +1155,6 @@ export async function writeLocalNote(input: LocalVaultWriteInput): Promise<Local
       }
     }
 
-    const document = await readLocalNoteUnlocked(vaultRoot, input.noteId);
-    const snapshot = await scanLocalVaultUnlocked(vaultRoot);
-    return { document, snapshot };
-  });
-}
-
-export async function renameLocalNote(input: LocalVaultRenameNoteInput): Promise<LocalVaultDocumentMutationResult> {
-  const vaultRoot = await requireNoteVaultRoot(input.noteId);
-  return enqueueVaultOperation(vaultRoot, async () => {
-    const note = await findNoteById(vaultRoot, input.noteId);
-    if (input.expectedRevision) {
-      assertRevisionMatches(note.revision, input.expectedRevision);
-    }
-
-    const source = resolveInsideVault(vaultRoot, note.relativePath);
-    const target = await createUniqueMarkdownPath(vaultRoot, note.parentPath, input.title);
-    await rename(source, target);
-    await moveManifestNotePath(vaultRoot, note.relativePath, toVaultRelativePath(vaultRoot, target));
     const document = await readLocalNoteUnlocked(vaultRoot, input.noteId);
     const snapshot = await scanLocalVaultUnlocked(vaultRoot);
     return { document, snapshot };

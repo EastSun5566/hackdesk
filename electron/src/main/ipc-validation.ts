@@ -2,9 +2,10 @@ import { z } from 'zod';
 
 import { AI_PROVIDER_IDS, forEachAiProvider, MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_SOURCES } from '../../../src/lib/ai';
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
+import type { NoteProvider, WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { isPluginId, PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
 import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
-import { parseResourceUri } from '../../../src/core/resource-uri';
+import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
 import { MAX_NOTE_QUESTION_LENGTH, MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
@@ -235,11 +236,6 @@ export const askNotesInputSchema = z.strictObject({
   })).max(MAX_ASK_NOTES_HISTORY),
 });
 
-export const localVaultRevisionSchema = z.strictObject({
-  contentHash: nonEmptyStringSchema,
-  mtimeMs: z.number().finite().nonnegative(),
-});
-
 /** A folder's manifest id: which configured folder a folder-addressed call is for. */
 const optionalVaultIdSchema = z.string().trim().min(1).max(200).optional();
 
@@ -247,68 +243,8 @@ export const localVaultFolderTargetInputSchema = z.strictObject({
   vaultId: optionalVaultIdSchema,
 }).default({});
 
-export const localVaultCreateNoteInputSchema = z.strictObject({
-  title: optionalStringSchema,
-  parentPath: z.string().nullable().optional(),
-  content: optionalStringSchema,
-  vaultId: optionalVaultIdSchema,
-});
-
-export const localVaultWriteInputSchema = z.strictObject({
-  noteId: nonEmptyStringSchema,
-  title: nonEmptyStringSchema.optional(),
-  content: z.string().refine((value) => Buffer.byteLength(value, 'utf8') <= 10 * 1024 * 1024, 'Content exceeds 10 MiB'),
-  expectedRevision: localVaultRevisionSchema,
-});
-
-export const localVaultRenameNoteInputSchema = z.strictObject({
-  noteId: nonEmptyStringSchema,
-  title: nonEmptyStringSchema,
-  expectedRevision: localVaultRevisionSchema.optional(),
-});
-
-export const localVaultMoveNoteInputSchema = z.strictObject({
-  noteId: nonEmptyStringSchema,
-  parentPath: z.string().nullable(),
-  expectedRevision: localVaultRevisionSchema.optional(),
-});
-
-export const localVaultTrashNoteInputSchema = z.strictObject({
-  noteId: nonEmptyStringSchema,
-});
-
 export const localVaultRevealNoteInputSchema = z.strictObject({
   noteId: nonEmptyStringSchema,
-});
-
-export const localVaultImportAttachmentInputSchema = z.strictObject({
-  noteId: nonEmptyStringSchema,
-  fileName: nonEmptyStringSchema,
-  mimeType: z.string(),
-  bytes: z.instanceof(ArrayBuffer).refine((bytes) => bytes.byteLength <= 25 * 1024 * 1024, 'Attachment exceeds 25 MiB'),
-});
-
-export const localVaultCreateFolderInputSchema = z.strictObject({
-  name: nonEmptyStringSchema,
-  parentPath: z.string().nullable().optional(),
-  vaultId: optionalVaultIdSchema,
-});
-
-export const localVaultRenameFolderInputSchema = z.strictObject({
-  relativePath: nonEmptyStringSchema,
-  name: nonEmptyStringSchema,
-  vaultId: optionalVaultIdSchema,
-});
-
-export const localVaultMoveFolderInputSchema = z.strictObject({
-  relativePath: nonEmptyStringSchema,
-  parentPath: z.string().nullable(),
-  vaultId: optionalVaultIdSchema,
-});
-
-export const localVaultTrashFolderInputSchema = z.strictObject({
-  relativePath: nonEmptyStringSchema,
-  vaultId: optionalVaultIdSchema,
 });
 
 export const localVaultRevealFolderInputSchema = z.strictObject({
@@ -372,24 +308,6 @@ export const updateNoteInputSchema = z.strictObject({
   permalink: optionalStringSchema,
   parentFolderId: z.string().nullable().optional(),
 });
-
-export const createFolderInputSchema = z.strictObject({
-  name: nonEmptyStringSchema,
-  description: optionalStringSchema,
-  icon: folderIconSchema.optional(),
-  color: folderColorSchema.optional(),
-  parentFolderId: optionalStringSchema,
-});
-
-export const updateFolderInputSchema = z.strictObject({
-  name: optionalStringSchema,
-  description: nullableStringSchema.optional(),
-  icon: folderIconSchema.nullable().optional(),
-  color: folderColorSchema.nullable().optional(),
-  parentFolderId: nullableStringSchema.optional(),
-});
-
-export const folderOrderSchema = z.record(z.string(), z.array(z.string()));
 
 export const appFileFilterSchema = z.strictObject({
   name: nonEmptyStringSchema,
@@ -530,13 +448,15 @@ export const agentProposalDecisionSchema = z.strictObject({
 /** What the user allowed a plugin. */
 export const pluginPermissionsSchema = z.array(z.enum(PLUGIN_PERMISSIONS)).optional();
 
-const unsavedNoteDetailsSchema = z.strictObject({
+export const unsavedNoteDetailsSchema = z.strictObject({
   title: z.string(),
   baseTitle: z.string().optional(),
   baseContent: z.string().optional(),
-  baseRevision: localVaultRevisionSchema.optional(),
+  // Earlier versions kept more than the hash of a Local Vault's note.
+  baseRevision: z.union([nonEmptyStringSchema, z.object({ contentHash: nonEmptyStringSchema }).transform(({ contentHash }) => contentHash)]).optional(),
 });
-const unsavedNoteIdSchema = z.string().min(1).max(100);
+/** Also names the note's file. */
+export const unsavedNoteIdSchema = z.string().regex(/^[\w-]{1,100}$/);
 const unsavedNoteVersionSchema = z.number().int().nonnegative();
 
 export const unsavedNotesRequestSchema = z.discriminatedUnion('type', [
@@ -549,14 +469,59 @@ export const unsavedNotesRequestSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('hold'), id: unsavedNoteIdSchema }),
   z.strictObject({ type: z.literal('leave'), id: unsavedNoteIdSchema }),
   z.strictObject({ type: z.literal('discard'), id: unsavedNoteIdSchema, replicaId: unsavedNoteIdSchema, version: unsavedNoteVersionSchema }),
-  z.strictObject({
-    type: z.literal('saved'),
-    id: unsavedNoteIdSchema.nullable(),
-    saved: z.strictObject({
-      key: z.string().min(1), nextKey: z.string().min(1), title: z.string(), text: z.string(), details: unsavedNoteDetailsSchema, note: z.unknown(),
-    }),
-  }),
 ]);
+
+const nameOrNoneSchema = nonEmptyStringSchema.nullable();
+export const saveRequestSchema = z.strictObject({
+  key: z.string().min(1),
+  target: z.union([
+    z.strictObject({
+      note: z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: nonEmptyStringSchema }),
+      revision: nonEmptyStringSchema.optional(),
+    }),
+    z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, folder: z.string().nullable() }),
+  ]),
+  own: z.strictObject({ text: z.string(), details: unsavedNoteDetailsSchema }).optional(),
+});
+
+export const uploadNoteImageInputSchema = z.strictObject({
+  fileName: nonEmptyStringSchema,
+  mimeType: z.string(),
+  bytes: z.instanceof(ArrayBuffer).refine((bytes) => bytes.byteLength <= 25 * 1024 * 1024, 'Image exceeds 25 MiB'),
+});
+
+// Not trimmed: a Local Vault folder's id has its path, and a name can end in a space.
+const idSchema = z.string().min(1);
+const providerNoteSchema = z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: idSchema });
+const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<Parameters<Required<NoteProvider>[Method]>> } = {
+  read: z.tuple([providerNoteSchema]),
+  write: z.tuple([providerNoteSchema, z.strictObject({
+    title: z.string(),
+    content: z.string(),
+    base: z.strictObject({ title: optionalStringSchema, content: optionalStringSchema, revision: optionalStringSchema }),
+  })]),
+  create: z.tuple([z.strictObject({ workspace: nameOrNoneSchema, folder: idSchema.nullable() }), z.strictObject({ title: z.string(), content: z.string() })]),
+  moveNote: z.tuple([providerNoteSchema, idSchema.nullable()]),
+  deleteNote: z.tuple([providerNoteSchema]),
+  addImage: z.tuple([providerNoteSchema, uploadNoteImageInputSchema]),
+  createFolder: z.tuple([nameOrNoneSchema, z.strictObject({
+    name: nonEmptyStringSchema,
+    description: optionalStringSchema,
+    icon: folderIconSchema.optional(),
+    color: folderColorSchema.optional(),
+    parent: idSchema.nullable(),
+  })]),
+  updateFolder: z.tuple([nameOrNoneSchema, idSchema, z.strictObject({
+    name: nonEmptyStringSchema,
+    description: nullableStringSchema.optional(),
+    icon: folderIconSchema.nullable().optional(),
+    color: folderColorSchema.nullable().optional(),
+  })]),
+  moveFolder: z.tuple([nameOrNoneSchema, idSchema, z.strictObject({ from: idSchema.nullable(), to: idSchema.nullable(), siblings: z.array(idSchema).optional() })]),
+  deleteFolder: z.tuple([nameOrNoneSchema, idSchema]),
+};
+const forMethod = (method: WorkspaceMethod) => z.strictObject({ scheme: nonEmptyStringSchema, method: z.literal(method), args: providerMethodSchemas[method] });
+export const providerCallSchema = z.union((Object.keys(providerMethodSchemas) as WorkspaceMethod[]).map(forMethod));
 
 export const pluginDataUpdateSchema = z.strictObject({
   id: z.string().refine(isPluginId),
@@ -581,12 +546,6 @@ export const quickCaptureContentSchema = z.string().refine((value) => value.trim
 export const presentationDeckSchema = z.strictObject({
   title: z.string(),
   content: z.string(),
-});
-
-export const uploadNoteImageInputSchema = z.strictObject({
-  fileName: nonEmptyStringSchema,
-  mimeType: z.string(),
-  bytes: z.instanceof(ArrayBuffer).refine((bytes) => bytes.byteLength <= 25 * 1024 * 1024, 'Image exceeds 25 MiB'),
 });
 
 export const noteVersionsQuerySchema = z.strictObject({
@@ -625,19 +584,24 @@ export const noteVersionIdSchema = z.string().regex(/^[^\s/?#&]+$/);
 
 export const hackmdRequestOptionsSchema = z.strictObject({ requestId: z.uuid() }).optional();
 
+export const providerListSchema = z.tuple([nonEmptyStringSchema, z.enum(['listNotes', 'listFolders']), nameOrNoneSchema, hackmdRequestOptionsSchema]);
+
 /** `null` lists personal trash; otherwise a team path segment. */
 export const listTrashTeamPathSchema = z.string().min(1).max(200).nullable();
 
 /** A workspace a new window boots into; a team scope must name its team, and only a local scope may name a vault. */
 export const newWindowInputSchema = z.strictObject({
   workspace: z.strictObject({
-    type: z.enum(['local', 'personal', 'history', 'team']),
+    type: z.enum(['local', 'personal', 'team', 'plugin']),
     label: z.string().trim().min(1).max(200),
+    provider: z.string().refine(isPluginScheme).optional(),
     teamPath: z.string().trim().min(1).max(500).optional(),
     vaultId: z.string().trim().min(1).max(200).optional(),
     workspaceId: z.string().trim().min(1).max(200).optional(),
   }).refine((scope) => scope.type !== 'team' || scope.teamPath !== undefined, {
     message: 'A team workspace must name its team.',
+  }).refine((scope) => (scope.provider === undefined) === (scope.type !== 'plugin'), {
+    message: 'Only a plugin workspace must name its provider.',
   }).refine((scope) => scope.vaultId === undefined || scope.type === 'local', {
     message: 'Only a local workspace may name a vault.',
   }).refine((scope) => scope.workspaceId === undefined || scope.type === 'local', {

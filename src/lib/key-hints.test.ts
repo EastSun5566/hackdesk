@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
+import { getFeatures } from '@/core/providers/features';
 import type { ElectronActionContext } from './electron-actions';
 import { getKeyHints } from './key-hints';
 
 const actionContext: ElectronActionContext = {
   editorMode: 'standard',
-  hasToken: true,
-  canCreate: true,
-  scopeType: 'personal',
+  workspaceProblem: null,
+  workspaceFeatures: getFeatures('hackmd'),
+  noteFeatures: getFeatures('hackmd'),
   selectedFolderId: null,
   canModifySelectedFolder: false,
   selectedNoteId: 'note-1',

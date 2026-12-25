@@ -1,6 +1,9 @@
+import { readStoredLayout } from '@/core/documents/earlier-note-names';
 import { ELECTRON_RECENT_NOTES_STORAGE_KEY, normalizeRecentNotes } from '@/lib/electron-recent-notes';
-import { LOCAL_VAULT_TEAM_PATH } from './local-vault-adapter';
+import type { PersistedNoteWorkspaceLayout } from './note-workspace';
 import { LAST_WORKSPACE_SCOPE_KEY } from './ui-preferences';
+import type { UnsavedNotesConnection } from './unsaved-notes-connection';
+import { withKeptDrafts } from './workspace-storage';
 
 export const ACCOUNT_WORKSPACE_MIGRATION_KEY = 'hackdesk_account_workspace_migration_v1';
 export const ACCOUNT_WORKSPACE_BACKUP_KEY = 'hackdesk_account_workspace_backup_v1';
@@ -36,7 +39,7 @@ function storageKeys(storage: Storage) {
  * time an account is active after the update, that copy becomes the account's: only the account
  * that was active then can have made it. The original values are kept in a backup key.
  */
-export function migrateAccountWorkspaceStorage(storage: Storage, hackmdAccountId: string) {
+export function migrateAccountWorkspaceStorage(storage: Storage, hackmdAccountId: string, notes: UnsavedNotesConnection | null = null) {
   try {
     if (storage.getItem(ACCOUNT_WORKSPACE_MIGRATION_KEY)) return;
     const legacy = storageKeys(storage).flatMap((key) => {
@@ -57,10 +60,10 @@ export function migrateAccountWorkspaceStorage(storage: Storage, hackmdAccountId
       if (value !== null && storage.getItem(target) === null) {
         if (prefix === NOTE_WORKSPACE_PREFIX) {
           try {
-            const layout = JSON.parse(value);
+            const layout = readStoredLayout(value) as Partial<PersistedNoteWorkspaceLayout> | null;
             // A layout names its scope and is dropped when that does not match where it is read.
-            if (layout && typeof layout === 'object' && layout.scopeKey === scopeKey) {
-              storage.setItem(target, JSON.stringify({ ...layout, scopeKey: accountScopeKey }));
+            if (layout?.scopeKey === scopeKey) {
+              storage.setItem(target, JSON.stringify({ ...withKeptDrafts(notes, scopeKey, layout), scopeKey: accountScopeKey }));
             }
           } catch (error) {
             if (!(error instanceof SyntaxError)) throw error;
@@ -79,7 +82,7 @@ export function migrateAccountWorkspaceStorage(storage: Storage, hackmdAccountId
       let parsed: unknown;
       try { parsed = JSON.parse(recent); } catch { parsed = []; }
       storage.setItem(ELECTRON_RECENT_NOTES_STORAGE_KEY, JSON.stringify(normalizeRecentNotes(parsed).map((note) => (
-        note.teamPath !== LOCAL_VAULT_TEAM_PATH && !note.accountId ? { ...note, accountId: hackmdAccountId } : note
+        note.provider === 'hackmd' && !note.accountId ? { ...note, accountId: hackmdAccountId } : note
       ))));
     }
     storage.setItem(ACCOUNT_WORKSPACE_MIGRATION_KEY, hackmdAccountId);

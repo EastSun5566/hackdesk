@@ -16,6 +16,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
+  Blocks,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -23,7 +24,6 @@ import {
   FolderOpen,
   FolderPlus,
   GripVertical,
-  History,
   Layers,
   Lock,
   Pin,
@@ -37,6 +37,7 @@ import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip } from '@/components/ui/tooltip';
+import type { PluginProvider } from '@/core/providers/features';
 import type { TeamSummary, UserSummary } from '@/lib/electron-api';
 import { cn } from '@/lib/utils';
 
@@ -75,6 +76,8 @@ export type WorkspaceSidebarProps = {
   scope: WorkspaceScope;
   user?: WorkspaceUser;
   teams: TeamSummary[];
+  /** The notes that plugins provide; one row each. */
+  pluginProviders?: readonly PluginProvider[];
   accountStatus?: WorkspaceAccountStatus;
   /** Every known vault folder; the switcher lists each one to switch between them. */
   localVaults: LocalVaultSummary[];
@@ -471,7 +474,7 @@ function ScopeIcon({ scope, teams, user, isLocalWorkspace }: { scope: WorkspaceS
     if (team) return <TeamWorkspaceIcon team={team} className="size-5" testId="workspace-switcher-current-logo" />;
   }
   if (scope.type === 'local') return <IconBox>{isLocalWorkspace ? <Layers className="size-4" /> : <FolderOpen className="size-4" />}</IconBox>;
-  if (scope.type === 'history') return <IconBox><History className="size-4" /></IconBox>;
+  if (scope.type === 'plugin') return <IconBox><Blocks className="size-4" /></IconBox>;
   return <PersonalWorkspaceIcon user={user} className="size-5" testId="workspace-switcher-current-avatar" />;
 }
 
@@ -484,6 +487,7 @@ export function WorkspaceSwitcher() {
     scope,
     user,
     teams,
+    pluginProviders = [],
     localVaults,
     localWorkspaces = [],
     activeLocalVaultId = null,
@@ -616,6 +620,21 @@ export function WorkspaceSwitcher() {
                   openModifierHint={openModifierHint}
                 />
               </li>
+              {pluginProviders.map(({ scheme, title }) => {
+                const workspace: WorkspaceScope = { type: 'plugin', label: title, provider: scheme };
+                return (
+                  <li key={scheme} className="flex">
+                    <WorkspaceRow
+                      active={scope.type === 'plugin' && scope.provider === scheme}
+                      icon={<IconBox small><Blocks className="size-3.5" /></IconBox>}
+                      label={title}
+                      onClick={() => choose(workspace)}
+                      onOpenInNewWindow={openOut ? () => openOut(workspace) : undefined}
+                      openModifierHint={openModifierHint}
+                    />
+                  </li>
+                );
+              })}
             </ul>
             {/* Local folders are the workspace's places too, so they stay above the teams: a long
                 team list must not push the open folder out of reach. */}

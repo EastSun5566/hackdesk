@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 
 import { isSettingValue } from './plugin-settings';
+import { isPluginScheme } from './resource-uri';
 
 /**
  * `plugin.json`, as RFC 0001 describes it. Only the parts HackDesk can act on are accepted: a field
@@ -36,6 +37,16 @@ const listed = {
   icon: z.enum(PLUGIN_ICONS).optional(),
 };
 
+const description = z.string().trim().min(1).max(200).optional();
+
+/** An argument, in the part of JSON Schema that a command line can give as `--name value`. */
+const argSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('string'), description, enum: z.array(z.string().min(1).max(100)).min(1).max(50).optional() }),
+  z.strictObject({ type: z.literal('number'), description }),
+  z.strictObject({ type: z.literal('integer'), description }),
+  z.strictObject({ type: z.literal('boolean'), description }),
+]);
+
 const commandSchema = z.strictObject({
   ...listed,
   /** What the command needs. Without it, the command is dimmed and says why. */
@@ -45,7 +56,17 @@ const commandSchema = z.strictObject({
    * it needs one. More of HackDesk's categories are added when a plugin needs them.
    */
   category: z.literal('navigation').optional(),
+  /**
+   * What an agent can give the command, as JSON Schema. One with a `required` argument is for agents and other
+   * plugins only: the palette, keys and menus have no place to ask for it.
+   */
+  args: z.strictObject({
+    type: z.literal('object'),
+    properties: z.record(z.string(), argSchema),
+    required: z.array(z.string()).default([]),
+  }).optional(),
 });
+export type PluginCommand = z.infer<typeof commandSchema>;
 
 const keybindingSchema = z.strictObject({
   command: z.string(),
@@ -61,6 +82,8 @@ const slotEntrySchema = z.discriminatedUnion('slot', [
   z.strictObject({ slot: z.literal('details'), ...slotEntry }),
   /** An item in the line at the bottom of the window. A click runs `command`, one of the plugin's own. */
   z.strictObject({ slot: z.literal('statusLine'), ...slotEntry, command: z.string().min(1).optional() }),
+  /** An item in the menu of the tray icon (the menu bar on macOS), with the title of `command`, one of the plugin's own. */
+  z.strictObject({ slot: z.literal('menu.tray'), command: z.string().min(1) }),
 ]);
 
 /** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
@@ -77,6 +100,14 @@ const fenceSchema = z.strictObject({
   /** The word after the fence's backticks. HackDesk ignores its case. */
   language: z.string().max(40).regex(/^[a-z0-9_-]+$/, 'Use lowercase letters, digits, - and _.'),
   /** What it shows, as in "Rendering Mermaid…". */
+  title: z.string().trim().min(1).max(80),
+});
+
+/** A place with notes of its own. The plugin's `main.ts` reads and writes them (`hd.resources.registerProvider`). */
+const providerSchema = z.strictObject({
+  /** What the addresses of its notes start with, as in `gist://note/<id>`. */
+  scheme: z.string().refine(isPluginScheme, 'Use 2 to 20 lowercase letters, and not a name that means something else, like https.'),
+  /** What people see, such as "GitHub Gist". */
   title: z.string().trim().min(1).max(80),
 });
 
@@ -122,9 +153,10 @@ const manifestSchema = z.strictObject({
     views: z.array(viewSchema).max(50).default([]),
     fences: z.array(fenceSchema).max(50).default([]),
     editors: z.array(editorSchema).max(1).default([]),
+    providers: z.array(providerSchema).max(10).default([]),
     /** By the name the plugin reads each with. */
     settings: z.record(z.string(), settingSchema).default({}),
-  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], settings: {} }),
+  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], providers: [], settings: {} }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
 });
@@ -163,7 +195,9 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
 
   const ids = new Set<string>();
   for (const kind of ['commands', 'slots', 'views', 'editors'] as const) {
-    manifest.contributes[kind].forEach(({ id }, index) => {
+    manifest.contributes[kind].forEach((entry, index) => {
+      if (!('id' in entry)) return;
+      const { id } = entry;
       const name = id.startsWith(`${manifest.id}.`) ? id.slice(manifest.id.length + 1) : null;
       if (name === null || !CONTRIBUTION_NAME.test(name)) {
         throw issue(['contributes', kind, index, 'id'], `Name it ${manifest.id}.<name>, in lowercase kebab-case.`);
@@ -173,10 +207,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     });
   }
 
-  const languages = manifest.contributes.fences.map(({ language }) => language);
-  languages.forEach((language, index) => {
-    if (languages.indexOf(language) < index) throw issue(['contributes', 'fences', index, 'language'], `${language} is declared twice.`);
+  const checkOnce = (kind: 'fences' | 'providers', field: string, names: string[]) => names.forEach((name, index) => {
+    if (names.indexOf(name) < index) throw issue(['contributes', kind, index, field], `${name} is declared twice.`);
   });
+  checkOnce('fences', 'language', manifest.contributes.fences.map(({ language }) => language));
+  checkOnce('providers', 'scheme', manifest.contributes.providers.map(({ scheme }) => scheme));
 
   for (const [name, setting] of Object.entries(manifest.contributes.settings)) {
     const path = ['contributes', 'settings', name];
@@ -189,14 +224,30 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     if (!isSettingValue(setting, setting.default)) throw issue([...path, 'default'], 'It must be a value the setting can have.');
   }
 
-  const checkCommand = (command: string, path: (string | number)[]) => {
-    if (!manifest.contributes.commands.some(({ id }) => id === command)) {
-      throw issue([...path, 'command'], `${command} is not one of this plugin's commands.`);
-    }
+  manifest.contributes.commands.forEach(({ args }, index) => {
+    const path = ['contributes', 'commands', index, 'args'];
+    const names = Object.keys(args?.properties ?? {});
+    const wrong = names.find((name) => !SETTING_NAME.test(name));
+    if (wrong !== undefined) throw issue([...path, 'properties', wrong], 'Name it in camelCase, like dueDate.');
+    const missing = args?.required.find((name) => !names.includes(name));
+    if (missing !== undefined) throw issue([...path, 'required'], `${missing} is not in properties.`);
+  });
+
+  const checkCommand = (commandId: string, path: (string | number)[]) => {
+    const command = manifest.contributes.commands.find(({ id }) => id === commandId);
+    if (!command) throw issue([...path, 'command'], `${commandId} is not one of this plugin's commands.`);
+    if (command.args?.required.length) throw issue([...path, 'command'], `${commandId} has a required argument, which nothing gives it here.`);
+    return command;
   };
   manifest.contributes.keybindings.forEach(({ command }, index) => checkCommand(command, ['contributes', 'keybindings', index]));
+  const inTray = new Set<string>();
   manifest.contributes.slots.forEach((entry, index) => {
-    if (entry.slot === 'statusLine' && entry.command) checkCommand(entry.command, ['contributes', 'slots', index]);
+    if (!('command' in entry) || !entry.command) return;
+    const command = checkCommand(entry.command, ['contributes', 'slots', index]);
+    if (entry.slot !== 'menu.tray') return;
+    if (command.when) throw issue(['contributes', 'slots', index, 'command'], `${command.id} needs an open note, which the tray doesn't have.`);
+    if (inTray.has(command.id)) throw issue(['contributes', 'slots', index, 'command'], `${command.id} is in the tray twice.`);
+    inTray.add(command.id);
   });
 
   return manifest;
