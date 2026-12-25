@@ -182,7 +182,7 @@ describe('inline AI', () => {
     expect(view.hasFocus).toBe(true);
   });
 
-  it('works on the editor with the focus, and leaves the others alone', () => {
+  it('works on the editor with the focus, and leaves the others alone', async () => {
     const { ask, openEditor, openMenu } = setup();
     const [first, second] = [openEditor('First'), openEditor('Second')];
     openMenu();
@@ -194,9 +194,11 @@ describe('inline AI', () => {
     expect(menu(second)).toBeNull();
     expect(within(second.dom).getByRole('status')).toBeInTheDocument();
 
-    // A note closed mid-answer stops its CLI.
+    // A note closed mid-answer stops its CLI, and its menu goes with it.
     const { signal } = ask.mock.lastCall![1];
-    act(() => first.destroy());
+    const panel = menu(first)!.parentElement!;
+    await act(async () => first.destroy());
+    expect(panel).toBeEmptyDOMElement();
     expect(signal.aborted).toBe(false);
     act(() => second.destroy());
     expect(signal.aborted).toBe(true);

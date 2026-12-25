@@ -203,10 +203,15 @@ describe('the command palette', () => {
       throw new Error('Open a note first.');
     });
     const error = vi.spyOn(toast, 'error').mockReturnValue('');
-    await openPalette('ask ai');
-    await pick(/^Ask AI…/);
-    await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith('Open a note first.'));
-    expect(pickers).toEqual([null]);
+    // The second time its plugin is there already, so the command runs before the list would close by itself.
+    for (const times of [1, 2]) {
+      await openPalette('ask ai');
+      await pick(/^Ask AI…/);
+      await waitFor(() => expect(error).toHaveBeenCalledTimes(times));
+      await waitFor(() => expect(queryPalette()).not.toBeInTheDocument());
+    }
+    expect(error).toHaveBeenLastCalledWith('Open a note first.');
+    expect(pickers).toEqual([null, null]);
     expect(runAction).not.toHaveBeenCalled();
     error.mockRestore();
   });

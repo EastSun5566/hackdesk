@@ -13,6 +13,7 @@ import {
   getAiInlineState,
   getAiInlineEdit,
   getAiInlineTarget,
+  isDictatedRange,
   openAiComparison,
   startAiInlineRun,
 } from './state';
@@ -226,5 +227,20 @@ describe('inline AI editor extension', () => {
   it('targets the whole note when nothing is selected', () => {
     const state = EditorState.create({ doc: 'whole note', selection: { anchor: 3 } });
     expect(getAiInlineTarget(state)).toEqual({ from: 0, to: 10 });
+  });
+
+  it('remembers what dictation wrote last until it is edited', () => {
+    const { view } = createView('Notes:', { anchor: 6 });
+    view.dispatch({ changes: { from: 6, insert: ' Hello there.' }, selection: { anchor: 7, head: 19 }, userEvent: 'input.dictation' });
+    expect(isDictatedRange(view.state, 7, 19)).toBe(true);
+    expect(isDictatedRange(view.state, 7, 18)).toBe(false);
+
+    // Typing before it moves the range along.
+    view.dispatch({ changes: { from: 0, insert: '# ' } });
+    expect(view.state.sliceDoc(9, 21)).toBe('Hello there.');
+    expect(isDictatedRange(view.state, 9, 21)).toBe(true);
+
+    view.dispatch({ changes: { from: 14, insert: ',' } });
+    expect(isDictatedRange(view.state, 9, 22)).toBe(false);
   });
 });
