@@ -196,6 +196,17 @@ describe('the user\'s plugins', () => {
     expect(only(await service.reload(ID, ['shell']))).toMatchObject({ version: '0.2.0', allowed: ['files', 'shell'], error: null });
   });
 
+  it('forgets the plain text of a setting once it is saved as a secret', async () => {
+    await write();
+    const service = start();
+    await service.data.set({ id: ID, kind: 'settings', key: 'token', value: 'plain' });
+    await service.data.set({ id: ID, kind: 'settings', key: 'name', value: 'Ann' });
+    await service.secrets.set({ id: ID, name: 'token', value: 'abc' });
+    expect(await service.data.readAll()).toEqual({ [ID]: { settings: { name: 'Ann' }, storage: {} } });
+    expect(await readFile(join(root, 'plugin-data', `${ID}.json`), 'utf8')).not.toContain('plain');
+    expect(await service.secrets.get(ID, 'token')).toBe('abc');
+  });
+
   it('removes a plugin with its build and data, and asks again when one comes back', async () => {
     await write();
     const service = start();
