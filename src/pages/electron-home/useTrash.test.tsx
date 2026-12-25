@@ -17,13 +17,14 @@ function succeed(noteIds: string[]): RestoreTrashResult {
   return Object.fromEntries(noteIds.map((noteId) => [noteId, { status: 'success' as const }]));
 }
 
-function renderRestore(restoreNotes: (noteIds: string[]) => Promise<RestoreTrashResult>) {
+function renderRestore(restoreNotes: (noteIds: string[]) => Promise<RestoreTrashResult>, scope = personalScope) {
   const asked = vi.fn(restoreNotes);
-  window.hackdeskAPI = { providers: { call: callFakeHackmd({ restoreNotes: asked }) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+  const call = vi.fn(callFakeHackmd({ restoreNotes: asked }));
+  window.hackdeskAPI = { providers: { call } } as unknown as NonNullable<typeof window.hackdeskAPI>;
   const queryClient = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
-  const { result } = renderHook(() => useRestoreNotes(personalScope), { wrapper });
-  return { result, restoreNotes: asked };
+  const { result } = renderHook(() => useRestoreNotes(scope), { wrapper });
+  return { result, restoreNotes: asked, call };
 }
 
 describe('useTrashList', () => {
@@ -70,6 +71,12 @@ describe('useRestoreNotes', () => {
 
     expect(restoreNotes.mock.calls.map(([noteIds]) => noteIds.length)).toEqual([100, 100, 5]);
     expect(Object.keys(outcome!)).toHaveLength(205);
+  });
+
+  it('restores into the workspace whose trash is open', async () => {
+    const { result, call } = renderRestore(async (noteIds) => succeed(noteIds), { type: 'team', label: 'Demo', teamPath: 'demo-team' });
+    await act(() => result.current.mutateAsync(['note-1']));
+    expect(call).toHaveBeenCalledExactlyOnceWith('hackmd', 'restoreNotes', 'demo-team', ['note-1']);
   });
 
   it('keeps earlier batches when a later one fails', async () => {

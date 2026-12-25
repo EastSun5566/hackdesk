@@ -921,8 +921,12 @@ describe('registerIpcHandlers', () => {
     ] as [string, unknown[], string, ...unknown[]][]) {
       const answer = { from: name };
       service[name].mockResolvedValueOnce(answer);
-      expect(await callProvider('hackmd', method, ...args), method).toBe(answer);
-      expect(service[name].mock.lastCall!.slice(0, sent.length), method).toEqual(sent);
+      const event = { sender: Object.assign(new EventEmitter(), { isDestroyed: () => false }) };
+      const requestId = '930d83f6-a454-4a54-9d7c-0535ab682112';
+      expect(await ipcHandlers.get(ELECTRON_CHANNELS.providersCall)!(event, { scheme: 'hackmd', method, args }, { requestId }), method).toBe(answer);
+      // The window can stop waiting for all but a change.
+      const canStop = !['setCommentResolved', 'createVersion', 'updateVersion'].includes(method);
+      expect(service[name].mock.lastCall, method).toEqual(canStop ? [...sent, expect.any(AbortSignal)] : sent);
     }
     // None of these changes a list or a note.
     expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
