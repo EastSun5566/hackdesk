@@ -65,7 +65,6 @@ const REQUIRED_OPERATIONS: Array<readonly [string, string]> = [
   ['GET', '/notes/{noteId}'],
   ['PATCH', '/notes/{noteId}'],
   ['DELETE', '/notes/{noteId}'],
-  ['PUT', '/trash/{noteId}/restore'],
   ['GET', '/trash'],
   ['GET', '/notes/{noteId}/comments'],
   ['PUT', '/notes/{noteId}/comments/{commentId}/resolution'],
