@@ -2,6 +2,7 @@ import { pathToFileURL } from 'node:url';
 
 import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { PluginDocument } from '../../../../src/core/plugin-api';
+import type { CommandRun } from '../../../../src/core/plugin-main-api-proposed';
 import { getMethodFeatures, type PluginProvider } from '../../../../src/core/providers/features';
 import type { NoteProvider } from '../../../../src/core/providers/note-provider';
 import { createPluginProvider, type ProviderMethod } from '../../../../src/core/providers/plugin-provider';
@@ -37,6 +38,8 @@ type PluginHostOptions = {
   getNoteOpener: () => NoteOpener;
   /** Runs a command in a window. Fails when none is open. */
   runInWindow: (commandId: string, args: unknown) => Promise<unknown>;
+  /** Runs a command in the `main.ts` of a built-in plugin, which is not in this host. Null when none handles it. */
+  runBuiltIn: (commandId: string, args: unknown, follow?: CommandRun) => Promise<Answer | null>;
   addToLog: (entry: PluginLogEntry) => void;
   /** Called when a plugin that ran has a problem, or no longer has one. */
   onDidChange: () => void;
@@ -301,9 +304,9 @@ export function createPluginHost(options: PluginHostOptions) {
   }
 
   /** Runs a command in the `main.ts` of its plugin, which starts for it. Null when it has none, or doesn't handle it. */
-  async function runInBackground(commandId: string, args: unknown): Promise<Answer | null> {
+  async function runInBackground(commandId: string, args: unknown, follow?: CommandRun): Promise<Answer | null> {
     const plugin = ownerOf(commandId);
-    if (!plugin) return null;
+    if (!plugin) return options.runBuiltIn(commandId, args, follow);
     const run = runs.get(plugin.id) ?? start(plugin);
     await run.ready.promise;
     const done = await ask(run, (request) => ({ type: 'command', request, commandId, args }));
@@ -386,8 +389,8 @@ export function createPluginHost(options: PluginHostOptions) {
     runAnywhere,
     runInBackground,
     /** Runs a command for a window whose plugin doesn't handle it. */
-    async runCommand(commandId: string, args: unknown) {
-      const done = await runInBackground(commandId, args);
+    async runCommand(commandId: string, args: unknown, follow?: CommandRun) {
+      const done = await runInBackground(commandId, args, follow);
       if (!done) throw new Error(`No plugin handles ${commandId}.`);
       return done.value;
     },

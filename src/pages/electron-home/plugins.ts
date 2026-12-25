@@ -11,6 +11,7 @@ import { sanitizeFileName } from '@/lib/electron-note-portability';
 
 import { pluginData } from './plugin-data';
 import { reportPluginError } from './plugin-log';
+import { runInBackground } from './run-in-background';
 
 /** Something the workspace on screen provides, until the function `provide` returns is called. */
 function fromWorkspace<T>() {
@@ -119,7 +120,7 @@ const code = import.meta.glob('/plugins/*/ui.{ts,tsx}');
 /** The plugins in this repository's `plugins/` folder, bundled with the app. */
 plugins.add(Object.entries(import.meta.glob('/plugins/*/plugin.json', { eager: true, import: 'default' })).map(([path, manifest]) => {
   const root = path.slice(0, -'/plugin.json'.length);
-  return { folder: root.slice('/plugins/'.length), manifest, builtIn: true, load: code[`${root}/ui.ts`] ?? code[`${root}/ui.tsx`] };
+  return { folder: root.slice('/plugins/'.length), manifest, builtIn: true, runInBackground, load: code[`${root}/ui.ts`] ?? code[`${root}/ui.tsx`] };
 }));
 
 for (const failure of plugins.failures()) {

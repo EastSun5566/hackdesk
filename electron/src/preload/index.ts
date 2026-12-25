@@ -41,6 +41,7 @@ import type { NoteBacklinksInput, NotePassagesInput, NoteSearchInput, ResolveNot
 import type { PluginProvider } from '../../../src/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
+import { runInBackground } from './run-in-background';
 
 /** Passes a request's streamed dictation events to `onEvent` until the request settles. */
 function withDictationEvents<T>(requestId: string, onEvent: (event: DictationEvent) => void, invoke: () => Promise<T>) {
@@ -204,7 +205,8 @@ const api: HackDeskElectronAPI = {
     },
     answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
     log: (entry: PluginLogEntry) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsLog, entry),
-    runInBackground: (commandId: string, args: unknown) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRunInBackground, commandId, args),
+    runInBackground,
+    cancelRun: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsCancelRun, requestId),
     readData: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsReadData),
     setData: (update: PluginDataUpdate) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsSetData, update),
     onDidChangeData: (callback: (change: PluginDataChange) => void) => {

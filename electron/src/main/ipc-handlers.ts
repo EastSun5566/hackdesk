@@ -253,6 +253,8 @@ export function registerIpcHandlers(
   hackmd.setDurableFallback(noteIndex.hackmdFallback);
   const agentProposals = createAgentProposals();
   const { plugins, pluginTools, pluginHost } = options;
+  // A window that closes or reloads no longer waits for the commands it ran.
+  const commandRuns = createHackmdRequests('command');
   const pluginTypesFolder = join(getHackDeskRootPath(), 'plugin-types');
   const pluginQuestions = createPluginQuestions(question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsAsked, question));
   const agentBridge = createAgentBridge({
@@ -674,9 +676,22 @@ export function registerIpcHandlers(
     ipcMain.handle(ELECTRON_CHANNELS.pluginsLog, (_event, entry: unknown) => (
       plugins.log(validateIpcInput(ELECTRON_CHANNELS.pluginsLog, pluginLogEntrySchema, entry))
     ));
-    ipcMain.handle(ELECTRON_CHANNELS.pluginsRunInBackground, (_event, commandId: unknown, args: unknown) => (
-      pluginHost?.runCommand(validateNonEmptyString(ELECTRON_CHANNELS.pluginsRunInBackground, commandId), args)
-    ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsRunInBackground, ({ sender }, commandId: unknown, args: unknown, options: unknown) => {
+      const id = validateNonEmptyString(ELECTRON_CHANNELS.pluginsRunInBackground, commandId);
+      const followed = validateIpcInput(ELECTRON_CHANNELS.pluginsRunInBackground, requestOptionsSchema, options);
+      if (!followed) return pluginHost?.runCommand(id, args);
+      const report = (message: { value: unknown } | null) => {
+        if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.pluginsRunProgress, followed.requestId, message);
+      };
+      return commandRuns.run(sender, followed.requestId, async signal => pluginHost?.runCommand(id, args, {
+        signal,
+        progress: (value) => { if (!signal.aborted) report({ value }); },
+      // The answer can overtake what was reported, so the window waits for this as well.
+      })).finally(() => report(null));
+    });
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsCancelRun, (event, requestId: unknown) => {
+      commandRuns.cancel(event.sender, validateIpcInput(ELECTRON_CHANNELS.pluginsCancelRun, requestOptionsSchema, { requestId })!.requestId);
+    });
     ipcMain.handle(ELECTRON_CHANNELS.pluginsReadData, () => plugins.data.readAll());
     ipcMain.handle(ELECTRON_CHANNELS.pluginsSetData, (_event, update: unknown) => (
       plugins.data.set(validateIpcInput(ELECTRON_CHANNELS.pluginsSetData, pluginDataUpdateSchema, update))
@@ -717,6 +732,7 @@ export function registerIpcHandlers(
       agentBridge.dispose();
       requests.dispose();
       aiTurns.dispose();
+      commandRuns.dispose();
       ai.dispose();
       dictationRequests.dispose();
       dictation.dispose();

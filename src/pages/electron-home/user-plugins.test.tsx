@@ -162,7 +162,7 @@ describe('useUserPlugins', () => {
     await act(async () => answer({ plugins: [running('acme.a', '1', { codeUrl: null, hasMain: true })], safeMode: null }));
     await expect(ran).resolves.toBe('done');
     await expect(started).resolves.toBeNull();
-    expect(runInBackground).toHaveBeenCalledExactlyOnceWith('acme.a.run', { times: 2 });
+    expect(runInBackground).toHaveBeenCalledExactlyOnceWith('acme.a.run', { times: 2 }, undefined);
   });
 
   it('runs one that comes when they could not start, too', async () => {
