@@ -25,6 +25,10 @@ export function describeDictationLocale(locale: string) {
   }
 }
 
+function formatMegabytes(bytes: number) {
+  return `${Math.round(bytes / 1_000_000)} MB`;
+}
+
 type PendingDownload = { locale: string; requestId: string; fraction: number };
 
 export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: boolean; resetSignal?: number }) {
@@ -99,8 +103,10 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
     if (enabled) {
       const { confirmed } = await confirmDialog({
         title: 'Turn on dictation?',
-        message: 'HackDesk will ask macOS for microphone access the first time you dictate.',
-        detail: 'HackDesk listens only while you dictate. Speech is turned into text on this Mac; the audio is never saved or sent anywhere.',
+        message: status?.model
+          ? 'HackDesk will use your microphone while you dictate.'
+          : 'HackDesk will ask macOS for microphone access the first time you dictate.',
+        detail: 'HackDesk listens only while you dictate. Speech is turned into text on this computer; the audio is never saved or sent anywhere.',
         confirmLabel: 'Turn On',
         cancelLabel: 'Cancel',
       });
@@ -132,6 +138,19 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
     }
   };
 
+  const removeModel = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api?.dictation?.removeModel();
+      await loadStatus();
+    } catch (removeError) {
+      setError(getAiErrorMessage(removeError));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!api?.dictation) {
     return <p className="text-sm text-text-subtle">Dictation is available in the HackDesk desktop app.</p>;
   }
@@ -142,13 +161,16 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
     ...Object.fromEntries((status?.locales ?? []).map(id => [id, describeDictationLocale(id)])),
   };
   const sortedLocales = [...(status?.locales ?? [])].sort((a, b) => localeLabels[a]!.localeCompare(localeLabels[b]!));
-  const needsDownload = Boolean(status?.available && locale && !status.installed.includes(locale));
+  const model = status?.model;
+  const needsDownload = Boolean(status?.available && locale && (model ? !model.installed : !status.installed.includes(locale)));
+  const downloadTitle = model ? `The speech model needs a one-time download (${formatMegabytes(model.bytes)})` : `${describeDictationLocale(locale ?? '')} needs a one-time download`;
+  const downloading = download && (model || download.locale === locale) ? download : null;
 
   return (
     <SettingsPage>
       <SettingsSection
         title="Speech to text"
-        description="Speech stays on this Mac. Audio is not saved."
+        description="Speech stays on this computer. Audio is not saved."
         onRevert={revertSection}
         revertLabel="Turn dictation off and follow the system language"
       >
@@ -194,15 +216,19 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
             {settings.enabled && needsDownload && locale ? (
               <div className="flex items-center justify-between gap-3 text-sm">
                 <div className="min-w-0">
-                  <p className="font-medium">{describeDictationLocale(locale)} needs a one-time download</p>
+                  <p className="font-medium">{downloadTitle}</p>
+                  {model ? <p className="text-text-subtle">It comes from Hugging Face and recognizes every language in the list.</p> : null}
                 </div>
-                {download?.locale === locale ? (
-                  <Meter.Root value={Math.round(download.fraction * 100)} aria-label={`Downloading ${describeDictationLocale(locale)}`} className="flex items-center gap-3">
-                    <Meter.Track className="h-1.5 w-24 overflow-hidden rounded-full bg-background-selected">
-                      <Meter.Indicator className="h-full rounded-full bg-primary-solid" />
-                    </Meter.Track>
-                    <span className="w-10 text-right text-xs tabular-nums text-text-subtle">{Math.round(download.fraction * 100)}%</span>
-                  </Meter.Root>
+                {downloading ? (
+                  <div className="flex items-center gap-3">
+                    <Meter.Root value={Math.round(downloading.fraction * 100)} aria-label={`Downloading ${model ? 'the speech model' : describeDictationLocale(locale)}`} className="flex items-center gap-3">
+                      <Meter.Track className="h-1.5 w-24 overflow-hidden rounded-full bg-background-selected">
+                        <Meter.Indicator className="h-full rounded-full bg-primary-solid" />
+                      </Meter.Track>
+                      <span className="w-10 text-right text-xs tabular-nums text-text-subtle">{Math.round(downloading.fraction * 100)}%</span>
+                    </Meter.Root>
+                    {model ? <Button variant="secondary" size="sm" onClick={() => void api.dictation?.cancel(downloading.requestId)}>Cancel</Button> : null}
+                  </div>
                 ) : (
                   <Button variant="secondary" size="sm" disabled={Boolean(download)} onClick={() => void startDownload(locale)}>
                     {download
@@ -211,6 +237,13 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
                     Download
                   </Button>
                 )}
+              </div>
+            ) : null}
+
+            {model?.installed ? (
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <p className="font-medium">Speech model ({formatMegabytes(model.bytes)})</p>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={() => void removeModel()}>Delete</Button>
               </div>
             ) : null}
           </>

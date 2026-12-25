@@ -100,6 +100,8 @@ describe('Dictation in the open note', () => {
       }),
       stop: vi.fn(async () => undefined),
       cancel: vi.fn(async () => undefined),
+      sendAudio: vi.fn(async () => undefined),
+      removeModel: vi.fn(async () => undefined),
     };
     const get = vi.fn(async () => createSafeSettings({ dictation: { ...defaultSettings.dictation, enabled: true } }));
     const { view, run } = await openNote({ dictation, settings: { get } });

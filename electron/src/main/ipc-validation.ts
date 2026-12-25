@@ -4,6 +4,7 @@ import { MAX_ASK_NOTES_HISTORY, MAX_ASK_NOTES_SOURCE_CHARACTERS, MAX_ASK_NOTES_S
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
 import type { NoteProvider, WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { isPluginId, PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
+import { MAX_DICTATION_SAMPLES } from '../../../src/lib/dictation';
 import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
 import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
@@ -203,6 +204,11 @@ export const notePassagesInputSchema = z.strictObject({
 export const dictationStartInputSchema = z.strictObject({
   requestId: z.uuid(),
   locale: dictationLocaleSchema.nullable(),
+});
+
+export const dictationAudioInputSchema = z.strictObject({
+  requestId: z.uuid(),
+  samples: z.instanceof(Float32Array).refine(samples => samples.length > 0 && samples.length <= MAX_DICTATION_SAMPLES),
 });
 
 export const dictationInstallInputSchema = z.strictObject({
