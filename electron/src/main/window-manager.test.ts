@@ -180,6 +180,12 @@ vi.mock('./logging', () => ({
   writeLog: mockState.state.writeLog,
 }));
 
+// The buttons' order on each system is message-box.test.ts's to check.
+vi.mock('./message-box', async () => {
+  const { dialog } = await import('electron');
+  return { showMessageBox: (window: BrowserWindow, options: Electron.MessageBoxOptions) => dialog.showMessageBox(window, options) };
+});
+
 vi.mock('./renderer-url', () => ({
   isTrustedRendererUrl: (url: string) => url !== 'https://example.com',
 }));
