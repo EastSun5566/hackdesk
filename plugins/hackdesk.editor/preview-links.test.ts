@@ -52,10 +52,26 @@ describe('findOpenableLinkAt', () => {
     expect(linkAt('ref [text] here', 'text')).toBeNull();
   });
 
-  // Reference links are not followed (as with the open button), but their text is not opened instead.
-  it('opens no URL in brackets that a definition or an empty destination makes a link', () => {
-    expect(linkAt('see [https://a.com] here\n\n[https://a.com]: https://b.com', 'a.com] here')).toBeNull();
-    expect(linkAt('see [HTTPS://A.com] here\n\n[https://a.com]: https://b.com', 'A.com')).toBeNull();
+  it('goes where the definition of a reference link says', () => {
+    const definitions = '\n\n[Docs  page]: <https://example.com/docs> "Title"\n[docs page]: https://second.example\n[plan]: ./plan.md';
+    for (const link of ['[text][docs page]', '[Docs Page][]', '[docs page]', '[*text*][Docs page]', '[![alt](https://example.com/a.png)][docs page]']) {
+      expect(linkAt(`see ${link} here${definitions}`, link, 3)).toMatchObject({ url: 'https://example.com/docs', source: link });
+    }
+    expect(linkAt(`see [text][plan] here${definitions}`, 'text')?.url).toBe('./plan.md');
+    expect(linkAt(`see [text][docs page] here${definitions}`, 'docs page')?.url).toBe('https://example.com/docs');
+    // Not the URL in its text, and its definition's own URL opens as well.
+    expect(linkAt('see [HTTPS://A.com] here\n\n[https://a.com]: https://b.com', 'A.com')?.url).toBe('https://b.com/');
+    expect(linkAt('[a]\n\n[a]: https://b.com', 'b.com')?.url).toBe('https://b.com/');
+  });
+
+  it('opens no reference without a definition, to an unsafe address, or to a footnote', () => {
+    expect(linkAt('see [text][nope] here', 'text')).toBeNull();
+    expect(linkAt('see [text][bad] here\n\n[bad]: javascript:alert(1)', 'text')).toBeNull();
+    expect(linkAt('see [^1] here\n\n[^1]: https://a.com', '^1')).toBeNull();
+    expect(linkAt('see ![text][img] here\n\n[img]: https://a.com/a.png', 'text')).toBeNull();
+  });
+
+  it('opens no URL in brackets that an empty destination makes a link', () => {
     expect(linkAt('see [https://a.com]() here', 'a.com')).toBeNull();
   });
 
@@ -299,6 +315,15 @@ describe('hackmdLinkOpenAffordance', () => {
       Reflect.deleteProperty(document, 'elementFromPoint');
       dialog.remove();
     }
+  });
+
+  it('draws the open button for reference links, but not for plain brackets or footnotes', () => {
+    const { view } = mount('see [a][ref], [ref] and [nope] [^1]\n\n[ref]: ./b.md\n[^1]: note', 'see');
+    expect(view.contentDOM.querySelectorAll('.cm-hackmd-link-open')).toHaveLength(3); // The third is the definition's own address.
+    // Taking the definition away takes the buttons with it.
+    const from = view.state.doc.toString().indexOf('[ref]: ');
+    view.dispatch({ changes: { from, to: from + '[ref]: ./b.md'.length } });
+    expect(view.contentDOM.querySelectorAll('.cm-hackmd-link-open')).toHaveLength(0);
   });
 
   it('draws the open button for scheme-less autolinks too', () => {

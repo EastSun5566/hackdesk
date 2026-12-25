@@ -18,8 +18,9 @@ import {
 import type { EditorHost } from '@hackdesk/plugin/proposed';
 
 import { getActiveLines, revealInitialSelection } from './hfm-decoration-ranges';
-import { getReferenceLabels, normalizeReferenceLabel } from './reference-labels';
+import { getReferenceDefinitions, getReferenceLabel } from './reference-labels';
 import { isMac } from './shortcut-letters';
+import { treeGrowthEffect } from './tree-progress';
 
 export type OpenLinkHandler = (url: string) => void;
 
@@ -114,7 +115,7 @@ export function hackmdLinkOpenAffordance(onOpenLinkRef: OpenLinkRef, report: Rep
         }
 
         update(update: ViewUpdate) {
-          if (update.docChanged || update.selectionSet || update.viewportChanged || update.transactions.some((tr) => tr.effects.some((effect) => effect.is(revealInitialSelection)))) {
+          if (update.docChanged || update.selectionSet || update.viewportChanged || update.transactions.some((tr) => tr.effects.some((effect) => effect.is(revealInitialSelection) || effect.is(treeGrowthEffect)))) {
             this.decorations = buildLinkOpenDecorations(update.state, update.view.visibleRanges);
           }
         }
@@ -162,6 +163,7 @@ export function findClosestElement(target: EventTarget | null, selector: string)
 /**
  * Where a link node points: a bare URL is its own text, an autolink its `URL` child, and a Markdown
  * link the URL after its `](`, never a URL in its text (`[https://a.com](https://b.com)` goes to b).
+ * A link without a `](` goes where its definition says, if it has one.
  */
 function extractLinkUrl(state: EditorState, node: TreeNode): string {
   if (node.name === 'URL') return state.sliceDoc(node.from, node.to);
@@ -169,6 +171,7 @@ function extractLinkUrl(state: EditorState, node: TreeNode): string {
     const url = node.getChild('URL');
     return url ? state.sliceDoc(url.from, url.to) : '';
   }
+  if (!hasDestination(state, node)) return getReferenceUrl(state, node);
   let afterParen = false;
   for (let child = node.firstChild; child; child = child.nextSibling) {
     if (child.name === 'LinkMark' && state.sliceDoc(child.from, child.to) === '(') afterParen = true;
@@ -177,9 +180,15 @@ function extractLinkUrl(state: EditorState, node: TreeNode): string {
   return '';
 }
 
-/** Whether a Markdown link has a `](destination)`, as opposed to `[text]` or `[text][label]`. */
+/** Whether a Markdown link has a `](destination)`, even an empty one, as opposed to `[text]` or `[text][label]`. */
 function hasDestination(state: EditorState, link: TreeNode): boolean {
-  return extractLinkUrl(state, link) !== '';
+  return link.getChildren('LinkMark').some((mark) => state.sliceDoc(mark.from, mark.to) === '(');
+}
+
+function getReferenceUrl(state: EditorState, link: TreeNode): string {
+  const label = getReferenceLabel(state, link);
+  // `[^1]: https://a.com` is a footnote, though the parser reads it as a definition.
+  return label.startsWith('^') ? '' : getReferenceDefinitions(state).get(label) ?? '';
 }
 
 /**
@@ -197,17 +206,9 @@ function isBareUrl(state: EditorState, node: TreeNode): boolean {
   return true;
 }
 
-/**
- * Whether a Markdown link is only `[text]` brackets: no `(destination)`, even an empty one, no
- * `[label]`, and no `[text]: url` definition that would make it a shortcut reference link.
- */
+/** Whether a Markdown link is only brackets: it has no `(destination)`, and no definition makes it a reference link. */
 function isPlainBrackets(state: EditorState, link: TreeNode): boolean {
-  if (link.getChild('LinkLabel')) return false;
-  const marks = link.getChildren('LinkMark');
-  if (marks.some((mark) => state.sliceDoc(mark.from, mark.to) === '(')) return false;
-  if (marks.length < 2) return true;
-  const text = state.sliceDoc(marks[0]!.to, marks[1]!.from);
-  return !getReferenceLabels(state).has(normalizeReferenceLabel(text));
+  return !hasDestination(state, link) && !getReferenceDefinitions(state).has(getReferenceLabel(state, link));
 }
 
 /** Where a link may open: a web or mail address, or a relative link to a Markdown note. */
@@ -219,9 +220,9 @@ function resolveOpenableUrl(rawUrl: string): string | null {
 export type OpenableLink = { from: number; to: number; url: string };
 
 /**
- * The link at `pos` that a click may open: a Markdown link, an autolink (`<url>`) or a bare URL.
- * `side` says which side of `pos` the pointer is on, as in `hoverTooltip`. Plain images, reference
- * links (`[text][label]`, like the open button) and unsafe schemes such as `javascript:` give null.
+ * The link at `pos` that a click may open: a Markdown link, also by reference (`[text][label]`), an
+ * autolink (`<url>`) or a bare URL. `side` says which side of `pos` the pointer is on, as in
+ * `hoverTooltip`. Plain images and unsafe schemes such as `javascript:` give null.
  */
 export function findOpenableLinkAt(state: EditorState, pos: number, side: -1 | 0 | 1 = 0): OpenableLink | null {
   for (let node: TreeNode | null = syntaxTree(state).resolveInner(pos, side); node; node = node.parent) {
@@ -230,9 +231,9 @@ export function findOpenableLinkAt(state: EditorState, pos: number, side: -1 | 0
       while (node.parent && node.parent.name !== 'Link') node = node.parent;
       continue;
     }
-    if (node.name === 'Link' && !hasDestination(state, node)) continue;
     if (node.name !== 'Link' && node.name !== 'Autolink' && !isBareUrl(state, node)) continue;
     const rawUrl = extractLinkUrl(state, node);
+    if (!rawUrl) continue;
     const url = resolveOpenableUrl(node.name === 'Link' ? rawUrl : withAutolinkScheme(rawUrl));
     return url ? { from: node.from, to: node.to, url } : null;
   }

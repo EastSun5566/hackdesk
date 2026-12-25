@@ -197,11 +197,15 @@ test('Cmd-click (Ctrl-click off macOS) opens links in a note, and hovering one s
     await expect.poll(() => externalOpens(app)).toEqual(['https://example.com/page']);
     await expect(page.locator('[data-keyboard-navigation-overlay]')).toHaveCount(0);
 
+    // A reference link goes where its definition at the end of the note says.
+    await editor(page).locator('.cm-hackmd-link', { hasText: 'Docs' }).click({ modifiers: ['ControlOrMeta'] });
+    await expect.poll(() => externalOpens(app)).toEqual(['https://example.com/page', 'https://example.com/docs']);
+
     // A HackMD link opens the note in the app, as the open button does.
     await editor(page).locator('.cm-hackmd-link', { hasText: 'Gamma' }).first().click({ modifiers: ['ControlOrMeta'] });
     await expect(editor(page)).toContainText('Gamma body text.');
     expect(await lookups(app)).toEqual(['https://hackmd.io/@fixture/gamma']);
-    expect(await externalOpens(app)).toEqual(['https://example.com/page']);
+    expect(await externalOpens(app)).toEqual(['https://example.com/page', 'https://example.com/docs']);
   } finally {
     await killApp(app);
   }
