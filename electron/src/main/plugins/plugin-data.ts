@@ -6,7 +6,7 @@ import { z } from 'zod';
 
 import { isPluginId } from '../../../../src/core/plugin-manifest';
 import type { PluginData, PluginDataChange, PluginDataKind, PluginDataUpdate, PluginDataUpdateResult } from '../../../../src/lib/user-plugins';
-import { renameOver } from '../rename-over';
+import { renameOver } from '../../../../src/lib/rename-over';
 
 const MAX_BYTES = 1024 * 1024;
 

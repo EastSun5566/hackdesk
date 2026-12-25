@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 import type { PluginManifest, PluginPermission } from '../../../../src/core/plugin-manifest';
 import type { PluginDataChange, PluginLogEntry, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
-import { renameOver } from '../rename-over';
+import { renameOver } from '../../../../src/lib/rename-over';
 import { buildPlugin, hasChanged, readPluginManifest, type BuiltPlugin } from './build-plugin';
 import { createPluginData } from './plugin-data';
 import type { PluginHost } from './plugin-host';

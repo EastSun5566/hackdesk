@@ -49,7 +49,7 @@ import type { LocalImageRequest } from '../../../src/lib/local-image';
 import { getActiveLocalVaultPath as getActiveVaultPathFromSettings } from '../../../src/lib/settings';
 import { readStoredSettings } from './settings';
 import { writeLog } from './logging';
-import { renameOver } from './rename-over';
+import { renameOver } from '../../../src/lib/rename-over';
 
 type TrashItem = (path: string) => Promise<void>;
 type OpenPath = (path: string) => Promise<string>;
