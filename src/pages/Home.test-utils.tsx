@@ -13,7 +13,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { defaultSettings } from '@/lib/settings';
 import { connectUnsavedNotes } from './electron-home/unsaved-notes-connection';
 import { callProvider, type WorkspaceMethod } from '@/core/providers/note-provider';
-import type { VaultNotes } from '@/core/providers/vault-provider';
+import type { WorkspaceProvider } from '@/core/plugin-main-api-proposed';
 import { createMainProcess } from './electron-home/unsaved-notes.test-utils';
 import { Home } from './Home';
 
@@ -318,7 +318,7 @@ export function createSafeSettings(overrides: Partial<ElectronSafeSettings> = {}
 }
 
 /** `vault` answers for the Local Vault's notes. */
-export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: Partial<VaultNotes>): HackDeskElectronAPI {
+export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: Partial<WorkspaceProvider>): HackDeskElectronAPI {
   const base: HackDeskElectronAPI = {
     getRuntimeEnvironment: () => 'electron',
     platform: 'darwin',

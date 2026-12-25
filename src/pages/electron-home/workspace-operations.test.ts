@@ -1,23 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { toDocumentSummary, toVaultLists } from '@/core/providers/vault-lists';
+import type { ListedNote } from '@/core/providers/note-provider';
+import { toDocumentSummary } from '@/core/providers/vault-lists';
 import type { DocumentSummary, HackDeskElectronAPI } from '@/lib/electron-api';
-import type { LocalDocument } from '@/lib/local-vault';
 
 import type { WorkspaceScope } from './types';
 import { getNoteOperations, getWorkspaceCapabilities, getWorkspaceOperations } from './workspace-operations';
 
-const document: LocalDocument = {
-  content: '# Note',
-  createdAtMillis: 1,
-  id: 'local-1',
-  parentPath: null,
-  relativePath: 'Note.md',
-  revision: 'hash-1',
-  title: 'Note',
-  updatedAtMillis: 1,
-};
-const localNote = toDocumentSummary(document, toVaultLists({ vaultId: 'vault-1', rootPath: '/tmp/vault', folders: [], notes: [document] }));
+const note: ListedNote = { id: 'local-1', title: 'Note', path: 'Note.md', folder: null, createdAtMillis: 1, updatedAtMillis: 1, revision: 'hash-1' };
+const localNote = toDocumentSummary(note, '# Note', { workspace: 'vault-1', folders: [], notes: [note], skippedFiles: [] });
 
 const scopes = {
   local: { type: 'local', label: 'Local Vault' },

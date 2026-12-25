@@ -36,10 +36,10 @@ type OpenPathResolution = { kind: 'open'; target: HackDeskOpenTarget } | { kind:
 
 type ResolveOpenPathDependencies = {
   vaults: readonly LocalVaultEntry[];
-  /** The note at `relativePath` (with `/`) in the vault at `vaultRoot`, or null when the vault does not show it. */
-  findNote: (vaultRoot: string, relativePath: string) => Promise<{ vaultId: string; noteId: string } | null>;
+  /** The note at `relativePath` (with `/`) in a configured vault, by its id in Settings, or null when the vault does not show it. */
+  findNote: (vault: string, relativePath: string) => Promise<{ vaultId: string; noteId: string } | null>;
   /** The id a configured vault's folder keeps in its manifest, or null when it has none yet. */
-  readFolderId: (vaultRoot: string) => Promise<string | null>;
+  readFolderId: (vault: string) => Promise<string | null>;
 };
 
 const isInside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
@@ -74,10 +74,10 @@ async function resolveOpenPath(path: string, { vaults, findNote, readFolderId }:
     return { kind: 'open', target: isFile ? { kind: 'new-folder', path: folder, notePath: basename(real) } : { kind: 'new-folder', path: folder } };
   }
   if (!isFile) {
-    const folderId = await readFolderId(match.root);
+    const folderId = await readFolderId(match.vault.id);
     return { kind: 'open', target: folderId ? { kind: 'vault', vaultId: match.vault.id, folderId } : { kind: 'vault', vaultId: match.vault.id } };
   }
-  const note = await findNote(match.root, relative(match.root, real).split(sep).join('/'));
+  const note = await findNote(match.vault.id, relative(match.root, real).split(sep).join('/'));
   if (!note) {
     return { kind: 'refused', message: `HackDesk doesn’t show “${basename(real)}” in that vault: it may be in a hidden folder or reached through a link.` };
   }

@@ -15,11 +15,7 @@ const vaults = {
   ],
   activeVaultId: 'settings-b',
 };
-const identities: Record<string, { rootPath: string; vaultId: string } | null> = {
-  '/Users/me/Notes': { rootPath: '/Users/me/Notes', vaultId: 'vault-a' },
-  '/Users/me/Work': { rootPath: '/private/Users/me/Work', vaultId: 'vault-b' },
-  '/Volumes/Removed': null,
-};
+const ownIds: Record<string, string> = { 'settings-a': 'vault-a', 'settings-b': 'vault-b' };
 
 function stored(overrides: Partial<StoredNote>): StoredNote {
   return { source: 'local', workspace: 'vault-a', noteId: 'n1', title: 'Indexed title', content: 'indexed text', revision: null, meta: null, ...overrides };
@@ -30,14 +26,13 @@ const noteIndex = {
   getNote: vi.fn(),
   indexedWorkspaces: vi.fn(),
 };
-const readLocalNote = vi.fn();
+const read = vi.fn();
 
 function createNotes() {
   return createAgentBridgeNotes({
     noteIndex,
     readSettings: async () => ({ localVault: vaults }),
-    readVaultIdentity: async path => identities[path] ?? null,
-    readLocalNote,
+    vault: { getWorkspace: async id => ownIds[id] ?? null, read },
   });
 }
 
@@ -108,7 +103,7 @@ describe('agent bridge notes', () => {
 
   it('reads a vault note from its file once the index places it in that vault', async () => {
     noteIndex.getNote.mockReturnValue(stored({}));
-    readLocalNote.mockResolvedValue({ id: 'n1', title: 'On disk', content: '# On disk now', relativePath: 'plan.md' });
+    read.mockResolvedValue({ title: 'On disk', text: '# On disk now', revision: 'r' });
 
     await expect(createNotes().readNote('local:vault-a', 'n1')).resolves.toEqual({
       id: 'n1',
@@ -124,7 +119,7 @@ describe('agent bridge notes', () => {
     noteIndex.getNote.mockReturnValue(null);
 
     await expect(createNotes().readNote('local:vault-b', 'n1')).resolves.toBeNull();
-    expect(readLocalNote).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('reads a HackMD note from its offline copy, marked as cached', async () => {
@@ -138,6 +133,6 @@ describe('agent bridge notes', () => {
       cached: true,
     });
     expect(noteIndex.getNote).toHaveBeenCalledWith({ type: 'hackmd', teamPath: 'atlas' }, 'n1');
-    expect(readLocalNote).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
   });
 });

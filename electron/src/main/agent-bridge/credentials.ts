@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync, rmSync } from 'node:fs';
 import { mkdir, open, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { renameOver } from '../rename-over';
+import { renameOver } from '../../../../src/lib/rename-over';
 
 export const AGENT_BRIDGE_CREDENTIALS_NAME = 'agent-bridge.json';
 

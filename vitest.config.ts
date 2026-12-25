@@ -18,6 +18,7 @@ export default defineConfig({
             'scripts/**/*.test.ts',
             'docs/.vitepress/**/*.test.ts',
             'src/test/**/*.test.ts',
+            'plugins/hackdesk.vault/**/*.test.ts',
           ],
         },
       },
@@ -33,7 +34,7 @@ export default defineConfig({
           execArgv: ['--no-experimental-webstorage'],
           setupFiles: ['./src/test/setup.ts'],
           include: ['src/**/*.test.{ts,tsx}', 'plugins/**/*.test.{ts,tsx}'],
-          exclude: ['src/test/**'],
+          exclude: ['src/test/**', 'plugins/hackdesk.vault/**'],
         },
       },
     ],
@@ -54,6 +55,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@hackdesk/plugin/main/proposed': path.resolve(__dirname, './src/core/plugin-main-api-proposed.ts'),
       '@hackdesk/plugin/proposed': path.resolve(__dirname, './src/core/plugin-api-proposed.ts'),
       '@hackdesk/plugin': path.resolve(__dirname, './src/core/plugin-api.ts'),
     },

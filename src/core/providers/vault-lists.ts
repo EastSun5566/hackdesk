@@ -1,6 +1,5 @@
 import type { DocumentSummary, FolderSummary, NoteSummary } from '@/lib/electron-api';
 import { compareFolderNames } from '@/lib/hackmd-folders';
-import type { LocalDocument, LocalVaultSnapshot } from '@/lib/local-vault';
 
 import type { ListedFolder, ListedNote, WorkspaceLists } from './note-provider';
 
@@ -25,20 +24,6 @@ const toFolderIdOrNone = (relativePath: string | null) => (relativePath ? getFol
 export function getLocalFolderPathFromFolderId(folderId: string | null | undefined) {
   const prefix = getFolderId('');
   return folderId?.startsWith(prefix) ? folderId.slice(prefix.length) : null;
-}
-
-/** What a scan of a folder found, as windows get it. */
-export function toVaultLists({ vaultId, notes, folders, skippedFiles = [] }: LocalVaultSnapshot): WorkspaceLists {
-  return {
-    workspace: vaultId,
-    notes: notes.map(({ id, title, relativePath, parentPath, createdAtMillis, updatedAtMillis, revision }) => (
-      { id, title, path: relativePath, folder: toFolderIdOrNone(parentPath), createdAtMillis, updatedAtMillis, revision }
-    )),
-    folders: folders.map(({ id, name, parentPath, createdAtMillis, updatedAtMillis }) => (
-      { id, name, parent: toFolderIdOrNone(parentPath), createdAtMillis, updatedAtMillis }
-    )),
-    skippedFiles,
-  };
 }
 
 function toFolderSummary({ id, name, parent, createdAtMillis, updatedAtMillis }: ListedFolder): FolderSummary {
@@ -102,13 +87,9 @@ export function findVaultNote(lists: WorkspaceLists, id: string): LocalNoteListS
 }
 
 /** A note HackDesk has just written, with the lists of its folder from after that. */
-export function toDocumentSummary({ content, ...document }: LocalDocument, lists: WorkspaceLists): LocalDocumentSummary {
-  const note = {
-    id: document.id, title: document.title, path: document.relativePath, folder: toFolderIdOrNone(document.parentPath),
-    createdAtMillis: document.createdAtMillis, updatedAtMillis: document.updatedAtMillis, revision: document.revision,
-  };
-  return { ...toNoteSummary(note, lists.workspace, createFolderPaths(lists.folders)(note.folder)), content };
-}
+export const toDocumentSummary = (note: ListedNote, content: string, lists: WorkspaceLists): LocalDocumentSummary => (
+  { ...toNoteSummary(note, lists.workspace, createFolderPaths(lists.folders)(note.folder)), content }
+);
 
 /** The lists once a note in them was saved, which its folder's next lists confirm. */
 export const withSavedNote = (lists: WorkspaceLists, note: LocalDocumentSummary): WorkspaceLists => ({
