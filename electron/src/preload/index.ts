@@ -33,7 +33,7 @@ import type {
   LocalWorkspaceMutation,
   LocalVaultVaultIdInput,
 } from '../../../src/lib/local-vault';
-import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, RunningPlugins } from '../../../src/lib/user-plugins';
+import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
@@ -216,6 +216,8 @@ const api: HackDeskElectronAPI = {
         ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsDataChanged, listener);
       };
     },
+    listSecrets: (id: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsListSecrets, id),
+    setSecret: (update: PluginSecretUpdate) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsSetSecret, update),
   },
   providers: {
     call: (scheme, method, ...args) => ipcRenderer.invoke(ELECTRON_CHANNELS.providersCall, { scheme, method, args }) as never,

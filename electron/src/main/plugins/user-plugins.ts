@@ -11,6 +11,7 @@ import type { PluginDataChange, PluginLogEntry, RunningPlugin, RunningPlugins, S
 import { renameOver } from '../../../../src/lib/rename-over';
 import { buildPlugin, hasChanged, readPluginManifest, type BuiltPlugin } from './build-plugin';
 import { createPluginData } from './plugin-data';
+import { createPluginSecrets } from './plugin-secrets';
 import type { PluginHost } from './plugin-host';
 import { createPluginLogs } from './plugin-logs';
 import { getPluginFileUrl } from './plugin-url';
@@ -70,6 +71,7 @@ function message(error: unknown) {
  * - `plugins.json`: which plugins are on, and what the user allowed them.
  * - `plugin-builds/<id>/<build>/`: what runs, and a few that ran before. `source/` has the plugin's files as they were.
  * - `plugin-data/<id>.json`: its settings and what it stored.
+ * - `plugin-secrets/<id>.json`: the passwords and keys the user gave it, encrypted.
  * - `plugins-starting`: is there while plugins start, so also after HackDesk crashed doing that.
  */
 export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, onDidChangeData, background, log, home = homedir() }: UserPluginsOptions) {
@@ -78,13 +80,9 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   const statePath = join(root, 'plugins.json');
   const startingPath = join(root, 'plugins-starting');
 
-  const data = createPluginData({
-    folder: join(root, 'plugin-data'),
-    exists: (id) => id.startsWith('hackdesk.') || existsSync(join(pluginsFolder, id)),
-    trashItem,
-    onDidChange: onDidChangeData,
-    log,
-  });
+  const exists = (id: string) => id.startsWith('hackdesk.') || existsSync(join(pluginsFolder, id));
+  const data = createPluginData({ folder: join(root, 'plugin-data'), exists, trashItem, onDidChange: onDidChangeData, log });
+  const secrets = createPluginSecrets({ folder: join(root, 'plugin-secrets'), exists, trashItem, log });
   let safeMode: SafeMode | null = askedForSafeMode ? 'asked' : null;
   /** `failed`: a window crashed or hung as the plugins started, and has not come back. */
   let start: 'before' | 'starting' | 'failed' | 'done' = 'before';
@@ -351,6 +349,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
 
   return {
     data,
+    secrets,
     /** Where the plugins are, whether or not there are any. */
     folder: pluginsFolder,
     open: () => enqueue(open),
@@ -390,6 +389,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     remove: (id: string) => change(id, async (state) => {
       await trashItem(join(pluginsFolder, id));
       await data.remove(id).catch((error: unknown) => log(`the data of plugin ${id} could not be moved to the Trash`, error));
+      await secrets.remove(id).catch((error: unknown) => log(`the secrets of plugin ${id} could not be moved to the Trash`, error));
       delete state[id];
       buildErrors.delete(id);
       logs.remove(id);

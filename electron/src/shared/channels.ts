@@ -60,6 +60,8 @@ export const ELECTRON_CHANNELS = {
   pluginsReadData: 'plugins:read-data',
   pluginsSetData: 'plugins:set-data',
   pluginsDataChanged: 'plugins:data-changed',
+  pluginsListSecrets: 'plugins:list-secrets',
+  pluginsSetSecret: 'plugins:set-secret',
   unsavedNotesSend: 'unsaved-notes:send',
   providersCall: 'providers:call',
   providersCancelRequest: 'providers:cancel-request',

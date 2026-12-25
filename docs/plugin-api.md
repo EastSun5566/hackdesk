@@ -30,7 +30,7 @@ hackdesk plugin apply me.daily
 | `hackdesk plugin logs <id>` | Prints what the plugin wrote to its console, and its errors. |
 | `hackdesk plugin rollback <id>` | Goes back to the version from before the last change, and prints where its files are. Yours stay as they are. |
 | `hackdesk plugin on <id>`, `off <id>` | Turns it on or off. |
-| `hackdesk plugin remove <id>` | Moves it, its settings and what it stored to the Trash. |
+| `hackdesk plugin remove <id>` | Moves it, its settings, its secrets and what it stored to the Trash. |
 
 You need no Node.js. For an npm package, install it in the plugin's folder. Don't install React, CodeMirror or `@hackdesk/plugin`: they come from HackDesk.
 
@@ -256,7 +256,7 @@ export default definePlugin((hd) => {
 });
 ```
 
-Store `undefined` to remove a value. `hd.storage.onDidChange` tells when another window changed one. A plugin can store 1 MB, in `~/.hackdesk/plugin-data`, which anyone who can read your files can read: don't put a password there.
+Store `undefined` to remove a value. `hd.storage.onDidChange` tells when another window changed one. A plugin can store 1 MB, in `~/.hackdesk/plugin-data`, which anyone who can read your files can read: don't put a password there. Ask for a [secret](#ask-for-a-password-or-key) instead.
 
 ## Tell the user something
 
@@ -469,13 +469,52 @@ export default definePlugin((hd) => {
 });
 ```
 
-`main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.providers`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
+`main.ts` can use Node and npm packages, except those with native code. It can't draw. It has `hd.commands`, `hd.documents`, `hd.providers`, `hd.secrets`, `hd.settings`, `hd.storage`, `hd.ui.notify` and `hd.onStop`; the types are in `~/.hackdesk/plugin-types/hackdesk/src/core/plugin-main-api.d.ts`.
 
 - **Every window closed**: on Windows and Linux, HackDesk goes on only with **Keep running in the tray**. A command that needs a window then fails.
 - **Other programs**: with the `shell` permission, `main.ts` finds the programs a terminal finds, also when HackDesk was opened from the Dock.
 - **Clean up**: timers and servers end with the plugin. Use `hd.onStop` for what would stay, such as a file; it has 2 seconds.
 - **Start**: the function you export has 30 seconds. Don't wait in it for what takes longer.
 - **Errors**: one that nobody caught goes to the log and ends nothing. A `main.ts` that doesn't answer for 30 seconds, such as in an endless loop, is ended, and starts again with the next command.
+
+## Ask for a password or key
+
+A setting of the type `secret` is for an API token or a password. It needs a permission and a `main.ts`:
+
+```json
+{
+  "permissions": ["background", "network", "secrets"],
+  "contributes": {
+    "commands": [{ "id": "me.daily.account", "title": "Show GitHub Account" }],
+    "settings": {
+      "token": { "type": "secret", "title": "GitHub token" }
+    }
+  }
+}
+```
+
+The user fills it in on the Plugins page, and `main.ts` reads it:
+
+```ts
+import { definePlugin } from '@hackdesk/plugin/main';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.account', async () => {
+    const token = await hd.secrets.get('token');
+    if (!token) return hd.ui.notify('Add your GitHub token in Settings → Plugins.');
+    const answer = await fetch('https://api.github.com/user', { headers: { Authorization: `Bearer ${token}` } });
+    if (!answer.ok) throw new Error(`GitHub answered ${answer.status}.`);
+    const { login } = await answer.json() as { login: string };
+    hd.ui.notify(`Signed in as ${login}`);
+  });
+});
+```
+
+- **Not filled in yet**: `get` gives null.
+- **Kept encrypted** with the system's keyring. When that is locked, `get` fails.
+- **Only in `main.ts`**: `ui.tsx` can't read a secret. Don't put it in `hd.storage`, a command's result or the log.
+- **Ask each time** you need it, because the user can change it.
+- HackDesk never gives a plugin the user's HackMD token.
 
 ## A command in the tray
 
@@ -745,4 +784,4 @@ Errors nobody caught are there too, with their place in your files. Don't replac
 
 ## What a plugin can't do yet
 
-A plugin has no place for passwords. `ui.tsx` may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.
+`ui.tsx` may import only `@hackdesk/plugin`, the packages HackDesk provides, and what is in its own folder.

@@ -4,7 +4,7 @@ import type { EditorComponent } from './editor-host';
 import type { CommandHandler, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
 import type { BuiltInPluginApi, ProposedApi } from './plugin-api-proposed';
 import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
-import { readSetting } from './plugin-settings';
+import { readDeclaredSetting } from './plugin-settings';
 
 /** Keeps the values of plugins' settings and what they store, by the plugin's id. */
 export type PluginDataStore = {
@@ -268,7 +268,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
   }
 
   function createApi(run: Run): BuiltInPluginApi {
-    const { id: pluginId, requires, contributes } = run.manifest;
+    const { id: pluginId, requires } = run.manifest;
     /** A plugin draws only what its own `plugin.json` declares. */
     const registerIn = (declared: { id: string }[]) => (id: string, component: unknown) => {
       if (!declared.some((entry) => entry.id === id)) throw new Error(`${id} is not declared in ${pluginId}'s plugin.json.`);
@@ -324,11 +324,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
         },
       },
       settings: {
-        get: <Value,>(name: string) => {
-          const setting = Object.hasOwn(contributes.settings, name) ? contributes.settings[name] : null;
-          if (!setting) throw new Error(`${name} is not a setting in ${pluginId}'s plugin.json.`);
-          return readSetting(setting, data.get(pluginId, 'settings', name)) as Value;
-        },
+        get: <Value,>(name: string) => readDeclaredSetting(run.manifest, name, data.get(pluginId, 'settings', name)) as Value,
         onDidChange: watchData('settings'),
       },
       slots: { register: registerIn(run.slots) },

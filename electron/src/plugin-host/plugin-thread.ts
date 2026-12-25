@@ -4,7 +4,7 @@ import type { CommandHandler, PluginDocument, TextEdit } from '../../../src/core
 import { createPluginDataCopy } from '../../../src/core/plugin-data-copy';
 import { createLoggedConsole, describeForLog } from '../../../src/core/plugin-log-text';
 import * as mainApi from '../../../src/core/plugin-main-api';
-import { readSetting } from '../../../src/core/plugin-settings';
+import { readDeclaredSetting } from '../../../src/core/plugin-settings';
 import { MAX_PLUGIN_LOG_TEXT, PROVIDED_PACKAGES_KEY, type PluginDataKind, type PluginDataUpdateResult } from '../../../src/lib/user-plugins';
 import type { FromPluginThread, NoteEvent, PluginThreadData, ToPluginThread } from '../shared/plugin-host';
 
@@ -104,12 +104,15 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
         send({ type: 'provides', scheme, methods: PROVIDER_METHODS.filter((method) => typeof provider[method] === 'function') });
       },
     },
-    settings: {
-      get: <Value,>(name: string) => {
-        const settings = manifest.contributes.settings;
-        if (!Object.hasOwn(settings, name)) throw new Error(`${name} is not a setting in ${id}'s plugin.json.`);
-        return readSetting(settings[name], kept.store.get(id, 'settings', name)) as Value;
+    secrets: {
+      get: async (name) => {
+        const { settings } = manifest.contributes;
+        if (!Object.hasOwn(settings, name) || settings[name].type !== 'secret') throw new Error(`${name} is not a secret in ${id}'s plugin.json.`);
+        return ask((request) => ({ type: 'get-secret', request, name })) as Promise<string | null>;
       },
+    },
+    settings: {
+      get: <Value,>(name: string) => readDeclaredSetting(manifest, name, kept.store.get(id, 'settings', name)) as Value,
       onDidChange: watch('settings'),
     },
     storage: {

@@ -119,6 +119,13 @@ export type PluginMainApi = {
      */
     register: (scheme: string, provider: Provider) => void;
   };
+  secrets: {
+    /**
+     * Gives what the user filled in for a setting of the type `secret`, or null when that is nothing yet. Fails when
+     * the system's keyring is locked. Ask for it each time you need it: the user can change it.
+     */
+    get: (name: string) => Promise<string | null>;
+  };
   settings: PluginApi['settings'];
   storage: PluginApi['storage'];
   ui: {

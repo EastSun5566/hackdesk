@@ -122,6 +122,8 @@ describe('building a plugin', () => {
     await rm(join(folder, 'main.ts'));
     await write({ 'plugin.json': manifest({ contributes: { providers: [{ scheme: 'gist', title: 'Gists' }] } }), 'ui.ts': 'export default () => {};' });
     await expect(buildPlugin(folder, ID)).rejects.toThrow('plugin.json: contributes.providers: add main.ts, which registers them.');
+    await write({ 'plugin.json': manifest({ permissions: ['secrets'], contributes: { settings: { token: { type: 'secret', title: 'Token' } } } }) });
+    await expect(buildPlugin(folder, ID)).rejects.toThrow('plugin.json: contributes.settings.token: add main.ts, which can read a secret.');
   });
 
   it('keeps styles apart, and images inside them', async () => {

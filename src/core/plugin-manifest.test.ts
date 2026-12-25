@@ -101,6 +101,13 @@ describe('plugin manifests', () => {
     expect(settings({ type: 'string', default: '' }, 'show-seconds')).toThrow('camelCase');
   });
 
+  it('takes a secret from a plugin that says it uses one', () => {
+    const contributes = { settings: { token: { type: 'secret', title: 'API token' } } };
+    expect(parse({ contributes, permissions: ['secrets'] })().contributes.settings).toEqual(contributes.settings);
+    expect(parse({ contributes })).toThrow('permissions: add "secrets", which the setting token needs.');
+    expect(parse({ contributes: { settings: { token: { ...contributes.settings.token, default: 'abc' } } }, permissions: ['secrets'] })).toThrow(/default/);
+  });
+
   it('requires a <publisher>.<name> id in lowercase kebab-case', () => {
     for (const id of ['word-count', 'Acme.word-count', 'acme.word_count', 'acme.word-count.extra', 'acme.-word']) {
       expect(parse({ id }), id).toThrow(/^id: Use <publisher>\.<name>/);

@@ -7,11 +7,11 @@ import { createPluginThread } from './plugin-thread';
 
 const ID = 'acme.timer';
 const manifest = parsePluginManifest({
-  id: ID, version: '1.0.0', api: '1', title: 'Timer', permissions: ['background'],
+  id: ID, version: '1.0.0', api: '1', title: 'Timer', permissions: ['background', 'secrets'],
   contributes: {
     commands: [{ id: `${ID}.start`, title: 'Start' }, { id: `${ID}.other`, title: 'Other' }],
     providers: [{ scheme: 'timers', title: 'Timers' }],
-    settings: { minutes: { type: 'number', title: 'Minutes', default: 25, min: 1 } },
+    settings: { minutes: { type: 'number', title: 'Minutes', default: 25, min: 1 }, token: { type: 'secret', title: 'API token' } },
   },
 }, { builtIn: false });
 
@@ -79,6 +79,22 @@ describe('the thread of a plugin\'s main.ts', () => {
     expect(await opened).toBe(7);
     await expect(failed).rejects.toThrow('No HackDesk window is open.');
     await expect(hd.commands.run('hackdesk.search.quick-open', () => undefined)).rejects.toThrow('clone');
+  });
+
+  it('asks HackDesk for a secret each time, and only for one it declares', async () => {
+    let hd!: PluginMainApi;
+    const { receive, take } = await start((given) => { hd = given; });
+    take();
+    const [first, second, locked] = [hd.secrets.get('token'), hd.secrets.get('token'), hd.secrets.get('token')];
+    await vi.waitFor(() => expect(take()).toEqual([1, 2, 3].map((request) => ({ type: 'get-secret', request, name: 'token' }))));
+    await receive({ type: 'answer', request: 1, value: 'abc' });
+    await receive({ type: 'answer', request: 2, value: null });
+    await receive({ type: 'answer', request: 3, error: 'Could not unlock token.' });
+    expect([await first, await second]).toEqual(['abc', null]);
+    await expect(locked).rejects.toThrow('Could not unlock token.');
+    for (const name of ['minutes', 'password', 'toString']) await expect(hd.secrets.get(name), name).rejects.toThrow(`${name} is not a secret in ${ID}'s plugin.json.`);
+    expect(() => hd.settings.get('token')).toThrow('token is a secret.');
+    expect(take()).toEqual([]);
   });
 
   it('reads its settings and what it stored at once, and hears of changes', async () => {

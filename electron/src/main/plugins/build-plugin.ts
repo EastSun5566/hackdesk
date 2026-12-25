@@ -187,6 +187,10 @@ export async function buildPlugin(folder: string, id: string, { esbuildPath }: {
   if (!entries.main && manifest.contributes.providers.length > 0) {
     throw new Error(`${MANIFEST}: contributes.providers: add ${MAIN_ENTRY}, which registers them.`);
   }
+  const secret = Object.entries(manifest.contributes.settings).find(([, { type }]) => type === 'secret');
+  if (!entries.main && secret) {
+    throw new Error(`${MANIFEST}: contributes.settings.${secret[0]}: add ${MAIN_ENTRY}, which can read a secret.`);
+  }
 
   const packages = new Set<ProvidedPackage>();
   const ui = entries.ui ? await bundle(root, entries.ui, esbuildPath, {

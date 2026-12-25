@@ -43,6 +43,9 @@ export type PluginDataUpdateResult = { value: unknown; error?: string };
 /** An update, or only an id: that plugin was removed, and all it kept. */
 export type PluginDataChange = PluginDataUpdate | { id: string };
 
+/** A secret to keep, or to forget when it is null. */
+export type PluginSecretUpdate = { id: string; name: string; value: string | null };
+
 /** A line in a plugin's log. */
 export type PluginLogEntry = {
   id: string;

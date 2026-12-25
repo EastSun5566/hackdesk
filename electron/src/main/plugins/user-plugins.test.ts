@@ -8,7 +8,16 @@ import type { RunningPlugins, UserPlugins } from '../../../../src/lib/user-plugi
 import { parsePluginFileUrl } from './plugin-url';
 import { createUserPlugins } from './user-plugins';
 
-vi.mock('electron', () => ({ app: {} }));
+vi.mock('electron', () => ({
+  app: {},
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    getSelectedStorageBackend: () => 'gnome_libsecret',
+    encryptString: (text: string) => Buffer.from(text),
+    decryptString: (value: Buffer) => value.toString(),
+    decryptStringAsync: async (value: Buffer) => ({ result: value.toString() }),
+  },
+}));
 
 const ID = 'acme.hello';
 let home: string;
@@ -192,12 +201,16 @@ describe('the user\'s plugins', () => {
     const service = start();
     await service.turnOn(ID, []);
     await service.data.set({ id: ID, kind: 'storage', key: 'done', value: 1 });
+    await service.secrets.set({ id: ID, name: 'token', value: 'abc' });
     await service.turnOff(ID);
     expect(await service.data.readAll()).toHaveProperty([ID]);
+    expect(JSON.stringify([told, await service.data.readAll()])).not.toContain('token');
+    expect(await service.secrets.get(ID, 'token')).toBe('abc');
     expect(await service.remove(ID)).toEqual({ plugins: [], safeMode: null });
     expect(told.at(-1)?.plugins).toEqual([]);
     expect(await readdir(join(root, 'plugin-builds'))).toEqual([]);
     expect(await readdir(join(root, 'plugin-data'))).toEqual([]);
+    expect(await readdir(join(root, 'plugin-secrets'))).toEqual([]);
     expect(await service.data.set({ id: ID, kind: 'storage', key: 'done', value: 2 })).toEqual({ value: undefined });
 
     await write();

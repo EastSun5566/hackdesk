@@ -50,6 +50,7 @@ export type FromPluginThread =
   | { type: 'open-note'; request: number; uri: string }
   | { type: 'edit-note'; request: number; uri: string; opened: OpenedText; edits: TextEdit[] }
   | { type: 'set-data'; request: number; update: PluginDataUpdate }
+  | { type: 'get-secret'; request: number; name: string }
   | { type: 'pong' }
   | { type: 'stopped' };
 

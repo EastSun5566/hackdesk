@@ -130,6 +130,8 @@ const settingSchema = z.discriminatedUnion('type', [
     default: z.string(),
     options: z.array(z.strictObject({ value: z.string().min(1).max(100), title: z.string().trim().min(1).max(80) })).min(1).max(50),
   }),
+  /** A password or key, which HackDesk keeps encrypted. Only `main.ts` can read it, with `hd.secrets.get`. */
+  z.strictObject({ type: z.literal('secret'), ...settingText }),
 ]);
 
 /** An editor for notes. HackDesk uses the first one it has. */
@@ -239,6 +241,10 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
       const values = setting.options.map(({ value: option }) => option);
       const twice = values.find((option, index) => values.indexOf(option) < index);
       if (twice !== undefined) throw issue([...path, 'options'], `${twice} is declared twice.`);
+    }
+    if (setting.type === 'secret') {
+      if (!manifest.permissions.includes('secrets')) throw issue(['permissions'], `add "secrets", which the setting ${name} needs.`);
+      continue;
     }
     if (!isSettingValue(setting, setting.default)) throw issue([...path, 'default'], 'It must be a value the setting can have.');
   }

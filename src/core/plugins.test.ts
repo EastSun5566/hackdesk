@@ -621,7 +621,8 @@ describe('settings and storage', () => {
   const timer = {
     ...manifest('acme.timer', []),
     activation: ['startup'],
-    contributes: { settings: { minutes: { type: 'number', title: 'Minutes', default: 25, max: 90 } } },
+    permissions: ['secrets'],
+    contributes: { settings: { minutes: { type: 'number', title: 'Minutes', default: 25, max: 90 }, token: { type: 'secret', title: 'API token' } } },
   };
   async function startWith(data: ReturnType<typeof createData>) {
     const plugins = createPlugins({ ...services, data: data.store });
@@ -643,6 +644,7 @@ describe('settings and storage', () => {
     }
     expect(() => hd.settings.get('seconds')).toThrow("seconds is not a setting in acme.timer's plugin.json.");
     expect(() => hd.settings.get('toString')).toThrow('is not a setting');
+    expect(() => hd.settings.get('token')).toThrow('token is a secret. Read it in main.ts, with hd.secrets.get.');
   });
 
   it('stores values under the plugin, and tells it of changes until it stops', async () => {

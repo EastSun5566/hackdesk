@@ -1127,7 +1127,8 @@ describe('registerIpcHandlers', () => {
 
   it('passes on what the user decides about plugins, validated', async () => {
     const plugins = {
-      turnOn: vi.fn(async () => 'on'), reload: vi.fn(async () => 'reloaded'), data: { readAll: vi.fn(), set: vi.fn(async () => ({ value: 1 })) }, ensureFolder: vi.fn(async () => '/plugins'),
+      turnOn: vi.fn(async () => 'on'), reload: vi.fn(async () => 'reloaded'), data: { readAll: vi.fn(), set: vi.fn(async () => ({ value: 1 })) },
+      secrets: { list: vi.fn(async () => ['token']), set: vi.fn(async () => undefined), get: vi.fn() }, ensureFolder: vi.fn(async () => '/plugins'),
     } as unknown as UserPluginsService;
     register({ plugins });
     const call = (channel: string, ...args: unknown[]) => ipcHandlers.get(channel)?.({}, ...args);
@@ -1144,6 +1145,17 @@ describe('registerIpcHandlers', () => {
       expect(() => call(ELECTRON_CHANNELS.pluginsSetData, { ...update, ...wrong })).toThrow(/Invalid plugins:set-data payload/);
     }
     expect(() => call(ELECTRON_CHANNELS.pluginsReload, '')).toThrow(/Invalid plugins:reload payload/);
+
+    await expect(call(ELECTRON_CHANNELS.pluginsListSecrets, 'acme.a')).resolves.toEqual(['token']);
+    expect(() => call(ELECTRON_CHANNELS.pluginsListSecrets, '../settings')).toThrow(/Invalid plugins:list-secrets payload/);
+    const secret = { id: 'acme.a', name: 'token', value: 'abc' };
+    await call(ELECTRON_CHANNELS.pluginsSetSecret, secret);
+    await call(ELECTRON_CHANNELS.pluginsSetSecret, { ...secret, value: null });
+    expect(plugins.secrets.set).toHaveBeenNthCalledWith(1, secret);
+    expect(plugins.secrets.set).toHaveBeenNthCalledWith(2, { ...secret, value: null });
+    for (const wrong of [{ id: '../settings' }, { name: '' }, { value: '' }, { value: 'x'.repeat(10_001) }]) {
+      expect(() => call(ELECTRON_CHANNELS.pluginsSetSecret, { ...secret, ...wrong })).toThrow(/^Invalid plugins:set-secret payload: (?!.*xxx)/);
+    }
   });
 
   it('shares unsaved text between the windows, validated', async () => {
