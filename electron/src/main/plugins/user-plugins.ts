@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
 import type { PluginManifest, PluginPermission } from '../../../../src/core/plugin-manifest';
-import type { PluginDataChange, PluginLogEntry, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
+import type { PluginDataChange, PluginLogEntry, PluginSecretUpdate, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
 import { renameOver } from '../../../../src/lib/rename-over';
 import { buildPlugin, hasChanged, readPluginManifest, type BuiltPlugin } from './build-plugin';
 import { createPluginData } from './plugin-data';
@@ -349,7 +349,15 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
 
   return {
     data,
-    secrets,
+    secrets: {
+      ...secrets,
+      async set(update: PluginSecretUpdate) {
+        await secrets.set(update);
+        // An earlier version of the plugin may have had it as plain text.
+        const { id, name } = update;
+        if (Object.hasOwn((await data.readAll())[id]?.settings ?? {}, name)) await data.set({ id, kind: 'settings', key: name, value: undefined });
+      },
+    },
     /** Where the plugins are, whether or not there are any. */
     folder: pluginsFolder,
     open: () => enqueue(open),
