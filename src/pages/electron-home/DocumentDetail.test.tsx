@@ -1019,7 +1019,7 @@ describe('DocumentDetail', () => {
   });
 
   it.each([['HackMD', 'hackmd', true], ['Local Vault', 'vault', false]])('shows the dialogs and details of HackMD for a %s note: %s', async (_, provider, shown) => {
-    window.hackdeskAPI = { providers: { call: callFakeHackmd({ listNoteComments: async () => ({ page: 1, comments: [], hasNext: false }), listNoteVersions: async () => ({ page: 1, versions: [], totalPages: 1, total: 0 }) }) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
+    window.hackdeskAPI = { settings: { get: async () => ({}) }, providers: { call: callFakeHackmd({ listNoteComments: async () => ({ page: 1, comments: [], hasNext: false }), listNoteVersions: async () => ({ page: 1, versions: [], totalPages: 1, total: 0 }) }) } } as unknown as NonNullable<typeof window.hackdeskAPI>;
     const rest = { actions: { onNoteMetadataOpenChange: vi.fn(), onVersionsOpenChange: vi.fn() }, documentState: { document: documentSummary({ provider }) } };
     for (const [layout, name] of [[{ shareOpen: true }, /^Share/], [{ versionsOpen: true }, /Version/], [{ noteMetadataOpen: true }, /^Note Settings/]] as const) {
       const { unmount } = renderDocumentDetail({ ...rest, layout });
