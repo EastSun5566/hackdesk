@@ -39,7 +39,7 @@ export type PluginNote = {
 export type WorkspaceNote = PluginNote & {
   /** The id of its folder in `hd.folders.list`, or null when that list doesn't have it. */
   folder: string | null;
-  /** What it opens as. */
+  /** What it opens as. Read it when you draw: opening the note can change it, and `onDidChange` doesn't tell. */
   type: 'note' | 'slide' | 'book';
   tags: string[];
   /** When it last changed, in milliseconds since 1970; null when nothing says so. */
