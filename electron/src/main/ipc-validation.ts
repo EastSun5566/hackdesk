@@ -169,11 +169,6 @@ export const noteSearchInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
-export const dictationStartInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  locale: dictationLocaleSchema.nullable(),
-});
-
 export const microphoneSamplesSchema = z.strictObject({
   id: z.uuid(),
   samples: z.instanceof(Float32Array).refine(samples => samples.length > 0 && samples.length <= MAX_MICROPHONE_SAMPLES),
@@ -183,11 +178,6 @@ export const microphoneResultSchema = z.union([
   z.strictObject({ id: z.uuid(), end: z.enum(['stopped', 'disconnected']) }),
   z.strictObject({ id: z.uuid(), error: z.string().min(1).max(500) }),
 ]);
-
-export const dictationInstallInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  locale: dictationLocaleSchema,
-});
 
 const absolutePathSchema = z.string().trim().min(1).max(4096);
 

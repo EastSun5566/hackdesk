@@ -1,4 +1,4 @@
-import type { FromDictationEngine, ToDictationEngine } from '../shared/dictation-engine';
+import type { FromDictationEngine, ToDictationEngine } from './messages';
 import type { Recognizer } from './recognizer';
 import { Segmenter } from './segmenter';
 import { continueTranscript, writeInScript } from './transcript';

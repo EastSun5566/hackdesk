@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -15,12 +15,19 @@ test.skip(process.platform === 'darwin', 'On macOS the system recognizes speech;
  * Opens HackDesk on a one-note vault with dictation on. Chromium's fake microphone beeps once a second, and
  * the real recording code passes that to a stand-in for the engine.
  */
-async function launch({ model = 'stand-in.gguf' as string | null } = {}) {
+async function launch({ model = 'stand-in.gguf' as string | null, downloaded = false, standIn = true } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-dictation-engine-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
   await mkdir(vault);
   await writeFile(join(vault, 'Draft.md'), '# Draft\n\nNotes:\n');
+  const models = join(home, 'user-data', 'speech-models');
+  if (downloaded) {
+    await mkdir(models, { recursive: true });
+    // As large as the model, but empty.
+    await writeFile(join(models, 'Qwen3-ASR-0.6B-Q8_0.gguf'), '');
+    await truncate(join(models, 'Qwen3-ASR-0.6B-Q8_0.gguf'), 850_423_456);
+  }
   await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
     ...defaultSettings,
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
@@ -30,7 +37,7 @@ async function launch({ model = 'stand-in.gguf' as string | null } = {}) {
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
-  env.HACKDESK_DICTATION_ENGINE = join(import.meta.dirname, 'fixtures/dictation-engine.cjs');
+  if (standIn) env.HACKDESK_DICTATION_ENGINE = join(import.meta.dirname, 'fixtures/dictation-engine.cjs');
   if (model) env.HACKDESK_DICTATION_MODEL = model;
   const app = await electron.launch({
     args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`, '--use-fake-device-for-media-stream'],
@@ -39,7 +46,7 @@ async function launch({ model = 'stand-in.gguf' as string | null } = {}) {
   const page = await app.firstWindow();
   await page.locator('.cm-line', { hasText: 'Notes:' }).click();
   await page.keyboard.press('End');
-  return { app, page };
+  return { app, page, models };
 }
 
 test('records the microphone, shows each segment, then inserts them in one undoable edit', async () => {
@@ -152,6 +159,38 @@ test('says that the speech model has to be downloaded first', async () => {
     await page.keyboard.press(`${mod}+Shift+d`);
     await expect(page.getByLabel('Notifications', { exact: true })).toContainText('Download the speech model');
     await expect(page.locator('.cm-dictation-pill')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('runs the recognizer that comes with HackDesk', async () => {
+  const { app, page } = await launch({ model: null, standIn: false });
+  try {
+    await page.keyboard.press(`${mod}+,`);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: /Dictation/ }).click();
+    // It offers the model only after the recognizer has loaded.
+    await expect(settings.getByText('The speech model needs a one-time download (850 MB)')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('finds the speech model that was downloaded before, and deletes it', async () => {
+  const { app, page, models } = await launch({ model: null, downloaded: true });
+  try {
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
+    await page.keyboard.press('Escape');
+
+    await page.keyboard.press(`${mod}+,`);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: /Dictation/ }).click();
+    await expect(settings.getByText('Speech model (850 MB)')).toBeVisible();
+    await settings.getByRole('button', { name: 'Delete' }).click();
+    await expect(settings.getByText('The speech model needs a one-time download (850 MB)')).toBeVisible();
+    expect(await readdir(models)).toEqual([]);
   } finally {
     await app.close();
   }

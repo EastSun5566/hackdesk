@@ -34,6 +34,9 @@ beforeEach(async () => {
     proposed: {
       app: null as never,
       hackmd: null as never,
+      fetch: null as never,
+      microphone: null as never,
+      processes: null as never,
       files,
       folders: { list: async () => settings },
       log: vi.fn(),

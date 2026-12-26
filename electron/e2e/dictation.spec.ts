@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 
 import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
 import { defaultAiSettings } from '../../plugins/hackdesk.ai/settings';
-import { createFakeSpeechHelper } from '../src/main/dictation/fake-speech-helper';
+import { createFakeSpeechHelper } from '../../plugins/hackdesk.dictation/fake-speech-helper';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 

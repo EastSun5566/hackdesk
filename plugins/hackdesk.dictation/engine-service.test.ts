@@ -1,11 +1,11 @@
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DictationEvent } from '../../../../src/lib/dictation';
-import type { FromDictationEngine, ToDictationEngine } from '../../shared/dictation-engine';
-import type { MicrophoneOptions } from '../microphone';
-import type { MicrophoneEnd } from '../../../../src/lib/microphone';
-import { createEngineDictationService, matchDictationLocale } from './engine-dictation-service';
+import type { MicrophoneEnd, MicrophoneOptions } from '@hackdesk/plugin/main/proposed';
+
+import type { DictationEvent } from './dictation';
+import type { FromDictationEngine, ToDictationEngine } from './engine/messages';
+import { createEngineService, matchDictationLocale } from './engine-service';
 
 class FakeEngine extends EventEmitter {
   received: ToDictationEngine[] = [];
@@ -36,30 +36,31 @@ function setup({ installed = true, isIncluded = true, problem = null as string |
   const model = {
     bytes: 850, getPath: vi.fn(async () => (installed ? '/model.gguf' : null)), install: vi.fn(async () => true), remove: vi.fn(async () => undefined),
   };
-  const service = createEngineDictationService({
-    isIncluded, model, log: vi.fn(), getPreferredLanguages: () => ['xx', 'zh-Hant-TW', 'en-US'],
-    fork: () => {
+  const record = vi.fn((options: MicrophoneOptions) => new FakeMicrophone(options));
+  const service = createEngineService({
+    isIncluded, model, record, log: vi.fn(), getPreferredLanguages: () => ['xx', 'zh-Hant-TW', 'en-US'],
+    start: () => {
       const engine = new FakeEngine();
       engine.problem = problem;
       engines.push(engine);
       return engine;
     },
   });
-  const start = async (requestId: string, signal = new AbortController().signal, locale: string | null = 'en') => {
+  const start = async (id: string, signal = new AbortController().signal, locale: string | null = 'en') => {
     const events: DictationEvent[] = [];
-    let microphone: FakeMicrophone | undefined;
-    const transcript = service.start(requestId, locale, signal, event => events.push(event), options => (microphone = new FakeMicrophone(options)));
+    const transcript = service.start(id, locale, signal, event => events.push(event));
     transcript.catch(() => undefined);
-    await vi.waitFor(() => expect(microphone).toBeDefined());
-    return { events, transcript, microphone: microphone! };
+    const before = record.mock.results.length;
+    await vi.waitFor(() => expect(record.mock.results.length).toBeGreaterThan(before));
+    return { events, transcript, microphone: record.mock.results.at(-1)!.value as FakeMicrophone };
   };
-  return { service, engines, model, start };
+  return { service, engines, model, record, start };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); });
 afterEach(() => { vi.useRealTimers(); });
 
-describe('createEngineDictationService', () => {
+describe('createEngineService', () => {
   it('offers its languages and the model once the engine has shown that it runs', async () => {
     const { service, engines } = setup({ installed: false });
     expect(await service.status()).toMatchObject({ available: true, installed: [], suggested: 'zh-TW', model: { bytes: 850, installed: false } });
@@ -128,9 +129,8 @@ describe('createEngineDictationService', () => {
   });
 
   it('ends without a transcript when stopped before the microphone is asked for', async () => {
-    const { service, engines } = setup();
-    const record = vi.fn();
-    const transcript = service.start('a', 'en', new AbortController().signal, vi.fn(), record);
+    const { service, engines, record } = setup();
+    const transcript = service.start('a', 'en', new AbortController().signal, vi.fn());
     service.stop('a');
     await expect(transcript).resolves.toBeNull();
     expect(record).not.toHaveBeenCalled();
@@ -163,7 +163,7 @@ describe('createEngineDictationService', () => {
 
   it('asks for the model first', async () => {
     const { service, engines } = setup({ installed: false });
-    await expect(service.start('a', 'en', new AbortController().signal, vi.fn(), vi.fn())).rejects.toThrow('Download the speech model');
+    await expect(service.start('a', 'en', new AbortController().signal, vi.fn())).rejects.toThrow('Download the speech model');
     expect(engines).toHaveLength(0);
   });
 
@@ -198,7 +198,7 @@ describe('createEngineDictationService', () => {
     const { service, engines, model, start } = setup();
     const { transcript } = await start('a');
     engines[0]!.kill.mockReturnValue(true);
-    const removed = service.removeModel();
+    const removed = service.removeModel!();
     await expect(transcript).resolves.toBeNull();
     expect(model.remove).not.toHaveBeenCalled();
     engines[0]!.emit('exit', 0);

@@ -14,7 +14,7 @@
     "src/core/plugin-main-api.ts",
     "electron/src/plugin-host/host.ts",
     "electron/src/plugin-host/thread.ts",
-    "electron/src/dictation-engine/engine.ts",
+    "plugins/hackdesk.dictation/engine/engine.ts",
     "scripts/*.ts",
     "docs/.vitepress/config.ts",
     "docs/.vitepress/theme/env.d.ts",
