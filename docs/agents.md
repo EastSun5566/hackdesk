@@ -1,21 +1,21 @@
 ---
-description: "Let coding agents such as Claude Code or Codex search and read your HackDesk notes, open drafts, and propose edits you accept or discard."
+description: "Let coding agents such as Claude Code or Codex see what you have open in HackDesk, find and read your notes, and run commands."
 outline: deep
 ---
 
 # Work with coding agents
 
-Agent access is off by default. Turn it on to let local coding agents read notes, open drafts, and propose edits while HackDesk runs. You review proposals and save changes.
+Agent access is off by default. Turn it on to let local coding agents see what you have open, read notes, and run commands while HackDesk runs. Saving and deleting are left to you.
 
 ## Turn it on
 
 1. Open **Settings → AI → Agent access** and choose **Set Up Agent Access…**.
 2. Review the access summary, select any tools you want, and choose **Enable Agent Access**.
-3. Start a new agent session. For example, ask it to find and summarize your release notes in HackDesk.
+3. Start a new agent session. For example, select a paragraph in HackDesk and ask what it leaves out, or ask the agent to find your release notes and show them to you.
 
-Both tools are optional. The skill teaches the agent to connect through the local API or the `hackdesk` command. HackDesk installs the skill in `~/.agents/skills` and in the supported agent folders it finds. Choose **Update Skill** after installing another supported agent.
+Agents use HackDesk through the `hackdesk` command, and the skill tells them when to. HackDesk installs the skill in `~/.agents/skills` and in the supported agent folders it finds. Choose **Update Skill** after installing another supported agent.
 
-Keep a HackDesk window open for drafts and proposals. On macOS, agents can still read notes while HackDesk runs without a window.
+On macOS, agents can still find and read notes while HackDesk runs without a window.
 
 Turn off **Let coding agents use HackDesk** to stop access. HackDesk remembers your choice after restart.
 
@@ -41,35 +41,38 @@ On macOS, open a Markdown file through Finder’s **Open With** menu, or drop it
 
 ### Commands for agents
 
-These need HackDesk open with agent access on. Each prints JSON or Markdown, and an error prints HackDesk's message and exits with status 1.
+These need HackDesk open with agent access on. You can run them yourself, too. `hackdesk help` prints the guide that agents read.
 
 | Command | What it does |
 | --- | --- |
-| `hackdesk status` | HackDesk's version and agent API version. |
-| `hackdesk workspaces` | The workspaces agents can read. |
-| `hackdesk search <text>` | Searches the active workspace; `--workspace <id>` picks another, `--limit <n>` caps the results. |
-| `hackdesk read <note id>` | Prints the note's Markdown; `--json` prints every field. |
-| `hackdesk editor` | The open tabs; `--content` prints the active tab's text, unsaved edits included. |
-| `hackdesk draft [<file>]` | Opens a new, unsaved draft with the file's text, or the text piped in. |
-| `hackdesk commands` | The commands of [your plugins](./plugins.md), and what each takes. |
-| `hackdesk run <command id>` | Runs one and prints what it gives. Give an argument as `--<name> <value>`. |
+| `hackdesk state` | The active note, your selection, the open tabs and the workspaces, as JSON. |
+| `hackdesk search <text>` | Finds notes by their text. `--workspace <id>` searches one workspace, `--limit <n>` changes how many it gives. |
+| `hackdesk list` | Every note. It takes the same options. |
+| `hackdesk read [<uri>]` | A note's Markdown, or the active one's, unsaved edits included. `--json` adds its title and version. |
+| `hackdesk commands [<text>]` | What HackDesk and [your plugins](./plugins.md) can do, or only what matches the text. |
+| `hackdesk run <id> [--note <uri>]` | Runs one of those. Give an argument as `--<name> <value>`. |
 | `hackdesk plugin new\|check\|apply <id>` | Makes, checks and runs [a plugin](./plugin-api.md#the-loop). `apply` waits for you to allow the plugin the first time. `logs` prints what went wrong while it ran, and `rollback` returns to the version before. `list`, `on`, `off`, `remove` and `docs` manage plugins and print the guide. |
-| `hackdesk propose --base <file> [<file>]` | Proposes new text for the active tab (`--tab <id>` for another); `--base` holds the text the change started from. It waits until you accept or discard the change and prints the outcome; `--no-wait` prints an id for `hackdesk proposal <id>` instead. |
+
+A note is named by its URI, which `state`, `search` and `list` give. This shows a note at its tenth line:
+
+```sh
+hackdesk run open-note --note "vault://6f1c/Plans/Q3.md" --line 10
+```
+
+An error goes to standard error. The exit status is 1 when something could not be done, and 2 when the command was not used in the right way.
 
 ## What agents can do
 
 | Agents can | Details |
 | --- | --- |
-| List workspaces | The Local Vault folders in **Settings → Vault**, by folder name, and the HackMD workspaces whose notes you opened in HackDesk. |
-| Search and read notes | Search one workspace at a time, like **Search notes**. Vault notes are read from their files. HackMD notes are the offline copies HackDesk keeps of notes you opened, so they may be older than HackMD. |
-| See what you are editing | The open tabs, and the active note's text with unsaved edits and your selection. |
-| Open a draft | The draft opens as a new, unsaved tab, the same way as [Quick Hack](./quick-hack.md). |
-| Propose a change | HackDesk shows the current text beside the agent's version. **Accept** puts the change in the editor, unsaved; **Discard** leaves the note as it was. You can undo an accepted change like typing. |
-| Run your plugins' commands | Only commands of plugins that are on. These can do what the plugin can, such as change a note. |
+| See what you see | The active note with its unsaved edits, your selection, and the open tabs. |
+| Find and read notes | Every note in the Local Vault folders in **Settings → Vault**, and the HackMD notes you opened in HackDesk. HackDesk gives its copy of a HackMD note, which may be older than HackMD. |
+| Change what is on your screen | Show a note, split a pane, switch the workspace, turn on Hack Mode, and more. |
+| Run commands of your plugins | Only of plugins that are on. |
 
-Except through your plugins, agents cannot save, rename, move or delete notes, and they cannot reach HackMD notes you have not opened in HackDesk. To let an agent work with all of your HackMD notes, use HackMD's own MCP server or `hackmd-cli`.
+`hackdesk commands` says what each command does at most. Agents run those marked `read`, `view` or `edit`, and an edit stays unsaved until you save it. Those marked `save` or `confirm` are left to you: they save, rename, delete, or reach outside HackDesk, such as the clipboard.
 
-HackDesk refuses a proposal when the note changed after the agent read it, and shows one proposal at a time.
+Agents can't reach HackMD notes you haven't opened in HackDesk. To let an agent work with all of your HackMD notes, use HackMD's own MCP server or `hackmd-cli`.
 
 ## Security
 
