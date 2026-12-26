@@ -191,6 +191,22 @@ describe('useWorkbenchActionHandlers', () => {
     for (const stale of Object.values(first)) expect(stale).not.toHaveBeenCalled();
   });
 
+  it('opens the chapter beside the one on screen, and says when there is none', () => {
+    const base = createOptions();
+    const book: WorkbenchActionHandlersOptions['book'] = {
+      ...base.book,
+      book: { contents: { chapters: [{}, {}] } } as never,
+      positionOf: () => ({ chapterIndex: 0 }) as never,
+    };
+    const { result, rerender } = renderHook((props: WorkbenchActionHandlersOptions) => useWorkbenchActionHandlers(props), { initialProps: createOptions({ book }) });
+    expect(result.current.openAdjacentChapter(1)).toBe(true);
+    expect(book.openChapter).toHaveBeenCalledWith(1);
+    expect(result.current.openAdjacentChapter(-1)).toBe(false);
+    rerender(base);
+    expect(result.current.openAdjacentChapter(1)).toBe(false);
+    expect(book.openChapter).toHaveBeenCalledOnce();
+  });
+
   it('moves the active tab past its neighbour, and acts on the selected note', () => {
     const options = createOptions();
     const { result } = renderHook(() => useWorkbenchActionHandlers(options));

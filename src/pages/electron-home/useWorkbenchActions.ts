@@ -88,7 +88,8 @@ export type WorkbenchActionHandlers = {
   presentNote: () => void;
   createNoteFromTemplate: () => void;
   saveAsTemplate: () => void;
-  openAdjacentChapter: (step: -1 | 1) => void;
+  /** False when there is none. */
+  openAdjacentChapter: (step: -1 | 1) => boolean;
   refreshWorkspace: () => void;
   renameSelectedFolder: () => void;
   reopenLastClosedTab: () => void;
@@ -401,10 +402,10 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       handlers.presentNote();
       break;
     case 'previous-chapter':
-      handlers.openAdjacentChapter(-1);
+      if (!handlers.openAdjacentChapter(-1)) return 'unavailable';
       break;
     case 'next-chapter':
-      handlers.openAdjacentChapter(1);
+      if (!handlers.openAdjacentChapter(1)) return 'unavailable';
       break;
     case 'delete-note':
       handlers.deleteSelectedNote();
