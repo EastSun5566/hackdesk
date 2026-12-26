@@ -33,15 +33,16 @@ jobs:
       - run: pnpm run audit:prod
       - run: pnpm run audit:electron
 
-  # Whether this push touches what the Windows signing and installer test or the Linux auto-update
-  # test exercises; see scripts/signing-changes.ts and scripts/update-changes.ts. It runs beside
-  # `static`, so it adds no time to the run.
+  # Whether this push touches the app, or only documents, and whether it touches what the Windows
+  # signing and installer test or the Linux auto-update test exercises; see scripts/app-changes.ts,
+  # scripts/signing-changes.ts and scripts/update-changes.ts. The E2E jobs wait for it, a few seconds.
   changes:
     timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
+      app: ${{ steps.app.outputs.app }}
       signing: ${{ steps.signing.outputs.signing }}
       updates: ${{ steps.updates.outputs.updates }}
     steps:
@@ -51,6 +52,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      # Only for pull requests. A push to main ends the run of the push before it, so skipping here could
+      # leave that one's code untested.
+      - id: app
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/app-changes.ts "$BASE" "$GITHUB_SHA"
       - id: signing
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -79,6 +86,8 @@ jobs:
 
   e2e:
     name: e2e (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -146,6 +155,8 @@ jobs:
   # The E2E suite on Windows, where Electron, paths and processes behave differently from Linux.
   e2e-windows:
     name: e2e windows (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -180,49 +191,24 @@ jobs:
             test-results
           retention-days: 7
 
-  # The suite on macOS, including the macOS-only app-lifecycle spec. Each CI run asks for four macOS
-  # runners, these three and `package`; macOS runners are scarce, so runs at the same time may wait
-  # for them.
+  # The whole suite on macOS. An account gets five macOS runners at a time, and GitHub is often short
+  # of them, so a pull request runs only the specs about macOS itself, in `package`, unless it has the
+  # label `full-macos`. Every push to main runs them all.
   e2e-macos:
-    name: e2e macos (${{ matrix.shard }}/3)
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    runs-on: macos-latest
+    name: e2e macos
+    needs: changes
+    if: >-
+      needs.changes.outputs.app == 'true' &&
+      (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-macos'))
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      - run: pnpm run build
-      - run: pnpm exec playwright test --config electron/playwright.config.ts --shard="$SHARD/3"
-        env:
-          SHARD: ${{ matrix.shard }}
-      # Also after a run that passed only on retry: the failed attempt's trace is the only record of a
-      # flaky test, and the job is green then.
-      - name: Upload Playwright report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-macos-report-${{ matrix.shard }}
-          path: |
-            playwright-report
-            test-results
-          retention-days: 7
+    uses: ./.github/workflows/e2e-macos.yml
 
-  # Combine static, unit and E2E (Linux, Windows and macOS) results into one check.
+  # Combine static, unit and E2E (Linux, Windows and macOS) results into one check. An E2E job may be
+  # skipped, but only because `changes` succeeded and said so.
   quality:
     if: ${{ !cancelled() }}
-    needs: [static, unit, e2e, e2e-windows, e2e-macos]
+    needs: [changes, static, unit, e2e, e2e-windows, e2e-macos]
     timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions: {}
@@ -232,7 +218,7 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           for result in $RESULTS; do
-            if [ "$result" != "success" ]; then
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "::error::Every quality job must succeed; got: $RESULTS"
               exit 1
             fi
@@ -242,6 +228,7 @@ jobs:
     timeout-minutes: 45
     # Gated on the fast static checks only, so packaging runs beside the unit and E2E jobs.
     needs: [static, changes]
+    if: needs.changes.outputs.app == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -345,6 +332,17 @@ jobs:
           else
             pnpm exec playwright test --config electron/playwright.config.ts electron/e2e/bundled-updater.spec.ts
           fi
+      # What only macOS does: its menus, Dock, windows, Keychain, login items and speech recognition.
+      # `e2e-macos` covers these when it runs.
+      - name: E2E on macOS
+        if: >-
+          matrix.os == 'macos-latest' && github.event_name == 'pull_request' &&
+          !contains(github.event.pull_request.labels.*.name, 'full-macos')
+        run: >-
+          pnpm exec playwright test --config electron/playwright.config.ts
+          electron/e2e/app-lifecycle.spec.ts electron/e2e/dictation.spec.ts electron/e2e/open-at-login.spec.ts
+          electron/e2e/open-path.spec.ts electron/e2e/secure-token-storage.spec.ts electron/e2e/two-windows.spec.ts
+          electron/e2e/workspace-new-window.spec.ts
       - name: Upload package test reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
