@@ -1,3 +1,4 @@
+import { getEventListeners } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 
 import { parsePluginManifest } from '../../../src/core/plugin-manifest';
@@ -120,6 +121,12 @@ describe('the thread of a plugin\'s main.ts', () => {
 
     const controller = new AbortController();
     const running = hd.commands.run('hackdesk.ai.ask', 1, { signal: controller.signal, onProgress });
+    const second = hd.commands.run('hackdesk.ai.ask', 2, { signal: controller.signal });
+    const listening = getEventListeners(controller.signal, 'abort').length;
+    await receive({ type: 'answer', request: 2, value: 'Done' });
+    await expect(second).resolves.toBe('Done');
+    // Half of what listened for the two of them.
+    expect(getEventListeners(controller.signal, 'abort')).toHaveLength(listening / 2);
     await receive({ type: 'progress', request: 1, value: 'Hel' });
     expect(onProgress).toHaveBeenLastCalledWith('Hel');
     take();
