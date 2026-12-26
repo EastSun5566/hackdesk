@@ -7,13 +7,20 @@ import type { PluginDataUpdate, PluginDataUpdateResult } from '@/lib/user-plugin
 import { aiSettingsWith, createFakeAi, receiveAiSettings } from '@/test/fake-ai';
 
 import { describeAiProviderStatus } from '../../../plugins/hackdesk.ai/AiSettings';
-import type { AiSettings } from '../../../plugins/hackdesk.ai/settings';
-import { aiSettings } from './ai-plugin';
+import { openAiSettings, type AiSettings } from '../../../plugins/hackdesk.ai/settings';
+import { pluginData } from './plugin-data';
 import { plugins, usePluginContributions } from './plugins';
 import { PluginSettings } from './PluginSettings';
 
 const first = { id: '0b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: 'First', prompt: 'One', delivery: 'replace' as const };
 const second = { id: '1b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: 'Second', prompt: 'Two', delivery: 'insert-below' as const };
+
+/** The settings as the ⌘K menu has them. */
+const aiSettings = openAiSettings({
+  get: <Value,>(key: string) => pluginData.get('hackdesk.ai', 'storage', key) as Value | undefined,
+  set: (key, value) => pluginData.set('hackdesk.ai', 'storage', key, value),
+  onDidChange: listener => pluginData.onDidChange('hackdesk.ai', 'storage', listener),
+});
 
 function status(id: AiProviderId, overrides: Partial<AiProviderStatus> = {}): AiProviderStatus {
   return {
@@ -49,7 +56,7 @@ function openPage({ settings = aiSettingsWith(['claude'], { customCommands: [fir
   return {
     check,
     saved: () => ai,
-    failNextSave: (message: string) => setData.mockResolvedValueOnce({ value: undefined, error: message }),
+    failNextSave: (message: string) => setData.mockImplementationOnce(async ({ key }) => ({ value: ai[key as keyof AiSettings], error: message })),
     show: () => rerender(page(true)),
   };
 }
@@ -295,6 +302,26 @@ describe('the AI page in Settings', () => {
     fireEvent.click(chip);
     expect(await screen.findByRole('alert')).toHaveTextContent('Disk full');
     await waitFor(() => expect(chip).toBeEnabled());
+  });
+
+  it.each([
+    ['Command path', '/opt/claude'],
+    ['Translate into', 'Japanese'],
+  ])('keeps what was typed in %s while it is saved, and when that fails', async (label, value) => {
+    const { failNextSave, saved } = openPage();
+    const field = await screen.findByLabelText(label);
+    await waitFor(() => expect(field).toBeEnabled());
+    failNextSave('Disk full');
+    type(label, value);
+    expect(field).toHaveValue(value);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Disk full');
+    await waitFor(() => expect(field).toBeEnabled());
+    expect(field).toHaveValue(value);
+
+    // Leaving the field again tries again.
+    fireEvent.blur(field);
+    await waitFor(() => expect(JSON.stringify(saved())).toContain(value));
+    expect(field).toHaveValue(value);
   });
 
   it('puts everything back with the page\'s Reset, custom commands too', async () => {

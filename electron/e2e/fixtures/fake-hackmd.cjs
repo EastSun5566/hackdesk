@@ -6,7 +6,7 @@
 // launch. Every request is appended to <home>/fake-hackmd-requests.jsonl, and the status of each
 // response to <home>/fake-hackmd-responses.jsonl.
 const { app, safeStorage } = require('electron');
-const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
 // A reversible stand-in for the OS keyring whose ciphertext never contains the plaintext.
@@ -63,7 +63,17 @@ state.folderOrders ??= {};
 state.versions ??= {};
 /** The comments of each note, by its id. */
 state.comments ??= {};
-const persist = () => writeFileSync(statePath, JSON.stringify(state, null, 2));
+/** Replaces the file in one step, as a spec may be reading it. */
+const persist = () => {
+  const text = JSON.stringify(state, null, 2);
+  writeFileSync(`${statePath}.new`, text);
+  try {
+    renameSync(`${statePath}.new`, statePath);
+  } catch {
+    // Windows can refuse to replace a file while it is read.
+    writeFileSync(statePath, text);
+  }
+};
 persist();
 
 /** The folders a note is in, the outermost first. */

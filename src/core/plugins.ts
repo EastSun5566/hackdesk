@@ -19,6 +19,8 @@ type PluginServices = Omit<PluginApi, 'commands' | 'fences' | 'onStop' | 'plugin
   proposed: Omit<ProposedApi, 'commands' | 'editors' | 'settings'> & { commands: Omit<ProposedApi['commands'], 'run'> };
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
+  /** Puts the focus in the editor of the active note, in place of a view that shows it. Fails when there is none. */
+  showEditor: () => Promise<void>;
   /** A plugin could not start, run a command or clean up. */
   onError?: (source: PluginSource, error: unknown, whileStarting: boolean) => void;
 };
@@ -91,7 +93,7 @@ function message(error: unknown) {
  * plugin's code runs when something it declares is first used. Plugins can come, go and be replaced at
  * any time, and one that fails leaves the others alone.
  */
-export function createPlugins({ runAppCommand, proposed, data, onError, ...services }: PluginServices) {
+export function createPlugins({ runAppCommand, showEditor, proposed, data, onError, ...services }: PluginServices) {
   /** Every plugin by folder, in order, with what is wrong with its `plugin.json`. */
   const added = new Map<string, { source: PluginSource; manifest: PluginManifest | null; error: string | null }>();
   /** The ones that can run, by id, in the same order. */
@@ -375,6 +377,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     const run = ownerOf(commandId);
     if (!run) throw new Error(`Unknown command: ${commandId}`);
     await start(run);
+    if (run.manifest.contributes.commands.some(({ id, when }) => id === commandId && when === 'editor')) await showEditor();
     checkRunning(run);
     const handler = run.handlers.get(commandId);
     // The errors of a user's plugin are in its log already.
@@ -420,8 +423,6 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     manifests: () => [...runs.values()].map(({ manifest }) => manifest),
     runCommand,
     runAnyCommand,
-    /** `runAnyCommand` for a command that takes a while: it can report before it is done, and be cancelled. */
-    runAndFollow,
     slots: () => [...runs.values()].flatMap((run) => run.slots),
     settings: () => [...runs.values()].flatMap((run) => run.settings),
     views: () => [...runs.values()].flatMap((run) => run.views),

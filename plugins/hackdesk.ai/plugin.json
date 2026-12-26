@@ -4,9 +4,19 @@
   "api": "1",
   "title": "AI",
   "description": "Uses the AI tools on this computer, such as Claude Code and Codex.",
+  "activation": ["startup"],
+  "requires": ["hackdesk.editor"],
   "contributes": {
     "slots": [{ "slot": "settings", "id": "hackdesk.ai.settings", "title": "AI", "page": "ai" }],
     "commands": [
+      {
+        "id": "hackdesk.ai.menu",
+        "title": "Ask AI…",
+        "description": "Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.",
+        "keywords": ["ai", "assist", "summarize", "rewrite", "continue", "translate", "codex", "claude"],
+        "icon": "sparkles",
+        "when": "editor"
+      },
       {
         "id": "hackdesk.ai.ask",
         "title": "Ask AI",

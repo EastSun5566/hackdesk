@@ -133,14 +133,22 @@ test('a typed request can be saved as a command from its preview', async () => {
     await page.getByRole('dialog', { name: 'Ask AI' }).getByText(/Ask AI: make it formal/).click();
     await expect(page.locator('.cm-ai-inserted')).toHaveText('Hello');
 
+    // Dismissed, it gives the keyboard back to the note, where Enter accepts the answer.
+    await page.getByRole('button', { name: 'Save as command' }).click();
+    await expect(page.getByLabel('Name')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByLabel('Name')).toHaveCount(0);
+    await expect(page.locator('.cm-content')).toBeFocused();
+
     await page.getByRole('button', { name: 'Save as command' }).click();
     await expect(page.getByLabel('Name')).toHaveValue('make it formal');
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Saved "make it formal" to your AI commands.')).toBeVisible();
 
-    // Discard the preview, then the saved command is offered on the next ⌘K.
-    await page.locator('.cm-content').click();
+    // The keyboard is back in the note. Discard the preview, then the saved command is offered on the next ⌘K.
+    await expect(page.locator('.cm-content')).toBeFocused();
     await page.keyboard.press('Escape');
+    await expect(page.locator('.cm-ai-inserted')).toHaveCount(0);
     await selectDraftLine(page);
     await page.keyboard.press(`${mod}+k`);
     const menu = page.getByRole('dialog', { name: 'Ask AI' });

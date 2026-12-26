@@ -190,6 +190,12 @@ describe('plugin manifests', () => {
     expect(() => parsePluginManifest(editor('acme.pad'), { builtIn: false })).toThrow('contributes.editors: Only built-in plugins can have an editor for now.');
   });
 
+  it('takes a command for the editor only from a built-in plugin, for the same reason', () => {
+    const forEditor = (id: string) => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { commands: [{ id: `${id}.sort`, title: 'Sort Lines', when: 'editor' }] } });
+    expect(() => parsePluginManifest(forEditor('hackdesk.pad'), { builtIn: true })).not.toThrow();
+    expect(() => parsePluginManifest(forEditor('acme.pad'), { builtIn: false })).toThrow('contributes.commands.0.when: Only built-in plugins can have a command for the editor for now.');
+  });
+
   it('takes its own part of a Settings page only from a built-in plugin, for the same reason', () => {
     const settings = (id: string, page = 'ai') => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { slots: [{ slot: 'settings', id: `${id}.settings`, title: 'Pad', page }] } });
     expect(() => parsePluginManifest(settings('hackdesk.pad'), { builtIn: true })).not.toThrow();

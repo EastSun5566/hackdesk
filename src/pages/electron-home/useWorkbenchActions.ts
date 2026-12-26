@@ -63,7 +63,6 @@ export type WorkbenchActionHandlers = {
   /** Shows the active tab's note in a plugin's view, or back in the editor when it already is. */
   toggleView: (viewId: PluginCommandId) => void;
   attachImage: () => void;
-  aiAssist: () => void;
   dictate: () => void;
   findInNote: () => void;
   focusEditor: () => void;
@@ -379,9 +378,6 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
       break;
     case 'attach-image':
       handlers.attachImage();
-      break;
-    case 'ai-assist':
-      handlers.aiAssist();
       break;
     case 'dictate':
       handlers.dictate();

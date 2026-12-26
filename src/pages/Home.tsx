@@ -246,7 +246,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const transferInitialDrafts = noteWorkspace.transferInitialDrafts;
   useLayoutEffect(() => { beforeVaultChange.current = flushWorkspace; }, [flushWorkspace]);
   const activeTab = noteWorkspace.activeTab;
-  const { editorRequests, consumeEditorRequest, requestEditorFocus, requestEditorFocusOn, bumpEditorSearchRequest, bumpAttachImageRequest, bumpAiAssistRequest, bumpDictateRequest, bumpRenameRequest } = useWorkbenchEditorRequests(
+  const { editorRequests, consumeEditorRequest, requestEditorFocus, requestEditorFocusOn, bumpEditorSearchRequest, bumpAttachImageRequest, bumpDictateRequest, bumpRenameRequest, showEditor } = useWorkbenchEditorRequests(
     scopeStorageKey && activeTab ? {
       scopeKey: scopeStorageKey,
       paneId: noteWorkspace.state.activePaneId,
@@ -966,7 +966,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     activeTab,
     bumpAttachImageRequest,
     bumpRenameRequest,
-    bumpAiAssistRequest,
     bumpDictateRequest,
     bumpEditorSearchRequest,
     api,
@@ -1109,6 +1108,12 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       selectThemePreset: setPresetId,
     }),
     runAction: runPaletteAction,
+    showEditor: async () => {
+      // A blank tab and a note that could not be loaded have no editor.
+      const hasEditor = !activeTab || !(isBlankNoteTab(activeTab) || (getTabUnavailable(activeTab) && !workbenchDocuments.getTabDocument(activeTab)));
+      if (!hasEditor) throw new Error('Open a note first.');
+      await showEditor();
+    },
     showFinderResults: handleShowFinderResults,
   });
 

@@ -52,7 +52,7 @@ export const LEADER_KEYS: Record<string, LeaderEntry> = {
       c: 'toggle-book-contents', l: 'hackdesk.slides.view',
     },
   },
-  a: { label: 'AI', keys: { a: 'ai-assist', d: 'dictate' } },
+  a: { label: 'AI', keys: { a: 'hackdesk.ai.menu', d: 'dictate' } },
   f: { label: 'Folder', keys: { n: 'new-folder', r: 'rename-folder', x: 'delete-folder' } },
   k: 'hackdesk.palette.show',
   '?': 'show-keyboard-shortcuts',

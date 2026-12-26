@@ -20,18 +20,20 @@ import {
   renderHome,
   useHomeTestLifecycle,
   type HackDeskElectronAPIOverrides,
+  type TestApi,
 } from './Home.test-utils';
 
 vi.setConfig({ testTimeout: 15_000 });
 
 type UserPluginsAPI = NonNullable<HackDeskElectronAPI['plugins']>;
 
-/** Opens the note in the real editor, with a way to run HackDesk's commands as its menus do. */
-async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
+/** Opens the window, and gives a way to run HackDesk's commands as its menus do. */
+async function openHome(overrides: HackDeskElectronAPIOverrides = {}) {
   let runCommand: ((command: HackDeskCommandPaletteCommand) => void) | null = null;
   const api = createApi({
     ...overrides,
     app: {
+      ...overrides.app,
       onCommand: vi.fn((handler) => {
         runCommand = handler;
         return () => undefined;
@@ -39,12 +41,19 @@ async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
     },
   });
   renderHome(api);
+  await waitFor(() => expect(runCommand).not.toBeNull());
+  return (type: ElectronActionId) => act(() => runCommand!({ type }));
+}
+
+/** Opens the note in the real editor. */
+async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
+  const run = await openHome(overrides);
   await findRenderedNoteTitle();
   const editor = await screen.findByTestId('hackmd-markdown-editor', {}, { timeout: 5_000 });
   await waitFor(() => expect(editor.querySelector('.cm-editor')).not.toBeNull());
   return {
     view: () => EditorView.findFromDOM(screen.getByTestId('hackmd-markdown-editor').querySelector<HTMLElement>('.cm-editor')!)!,
-    run: (type: ElectronActionId) => act(() => runCommand!({ type })),
+    run,
   };
 }
 
@@ -60,7 +69,7 @@ describe('AI in the open note', () => {
   it('asks about the whole note from the command, and stops when the note is edited under it', async () => {
     const ai = createFakeAi();
     const { view, run } = await openNote(withAi(['claude'], ai));
-    run('ai-assist');
+    run('hackdesk.ai.menu');
 
     const menu = await screen.findByRole('dialog', { name: 'Ask AI' });
     fireEvent.click(within(menu).getByText('Fix spelling & grammar'));
@@ -77,12 +86,54 @@ describe('AI in the open note', () => {
     expect(within(view().dom).queryByRole('button', { name: /Stop|Cancel|Discard/ })).toBeNull();
   });
 
+  it('retries, copies and discards an answer, and stops the one still coming when the note closes', async () => {
+    const answers = ['One', 'Two'];
+    const ai = createFakeAi({ ask: async () => answers.shift() ?? await new Promise<string>(() => undefined) });
+    const writeClipboardText = vi.fn(async () => undefined);
+    const { view, run } = await openNote({ ...withAi(['claude'], ai), app: { writeClipboardText } });
+    const text = view().state.doc.toString();
+    run('hackdesk.ai.menu');
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Ask AI' })).getByText('Fix spelling & grammar'));
+    const result = async () => within(await within(view().dom).findByRole('toolbar', { name: 'AI result' }));
+    await result();
+    expect(view().dom.querySelector('.cm-ai-inserted')).toHaveTextContent('One');
+
+    fireEvent.click((await result()).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(view().dom.querySelector('.cm-ai-inserted')).toHaveTextContent('Two'));
+    expect(ai.ask.mock.calls[1]![0]).toEqual(ai.ask.mock.calls[0]![0]);
+    fireEvent.click((await result()).getByRole('button', { name: 'Copy' }));
+    await waitFor(() => expect(writeClipboardText).toHaveBeenCalledExactlyOnceWith('Two'));
+
+    fireEvent.click((await result()).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(ai.ask).toHaveBeenCalledTimes(3));
+    expect(view().state.doc.toString()).toBe(text);
+    expect(ai.cancel).not.toHaveBeenCalled();
+    run('close-tab');
+    await waitFor(() => expect(ai.cancel).toHaveBeenCalledOnce());
+  });
+
   it('says how to turn AI on when no provider is', async () => {
     const error = vi.spyOn(toast, 'error');
     const { run } = await openNote(withAi([]));
-    run('ai-assist');
+    run('hackdesk.ai.menu');
     await waitFor(() => expect(error).toHaveBeenCalledWith('Turn on an AI provider in Settings › AI to use AI in the editor.'));
     expect(screen.queryByRole('dialog', { name: 'Ask AI' })).toBeNull();
+  });
+
+  it('says to open a note when the open one could not be loaded, and does not open later by itself', async () => {
+    const error = vi.spyOn(toast, 'error').mockClear();
+    const getNote = vi.fn<TestApi['hackmd']['getNote']>(async () => ({ source: 'error', error: 'HackMD is down.' }));
+    const run = await openHome({ ...withAi(['claude']), hackmd: { getNote } });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    run('hackdesk.ai.menu');
+    await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith('Open a note first.'));
+
+    getNote.mockResolvedValue({ source: 'remote', data: document });
+    fireEvent.click(retry);
+    await screen.findByTestId('hackmd-markdown-editor', {}, { timeout: 5_000 });
+    run('hackdesk.ai.menu');
+    expect(await screen.findAllByRole('dialog', { name: 'Ask AI' })).toHaveLength(1);
+    expect(error).toHaveBeenCalledOnce();
   });
 });
 

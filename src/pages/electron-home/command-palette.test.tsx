@@ -59,6 +59,7 @@ function renderWorkbench(initial: Partial<WorkbenchState> = {}) {
   const { store, wrapper } = createOverlayWrapper();
   const calls = {
     runAction: vi.fn(),
+    showEditor: vi.fn(async () => undefined),
     showFinderResults: vi.fn(),
     connectHackmd: vi.fn(),
     disconnectHackmd: vi.fn(),
@@ -76,6 +77,7 @@ function renderWorkbench(initial: Partial<WorkbenchState> = {}) {
       ],
       listChoices: () => getChoiceCommands({ ...state, ...calls, themePresets: HACKDESK_THEME_PRESETS }),
       runAction: calls.runAction,
+      showEditor: calls.showEditor,
       showFinderResults: calls.showFinderResults,
     });
     return (
@@ -191,6 +193,27 @@ describe('the command palette', () => {
     await waitFor(() => expect(queryPalette()).not.toBeInTheDocument());
     expect(runAction.mock.calls).toEqual([['new-note']]);
     expect(pickers).toEqual([null]);
+  });
+
+  it('closes before it shows the editor for a command of the editor', async () => {
+    const { showEditor, runAction, store } = renderWorkbench();
+    const pickers: unknown[] = [];
+    showEditor.mockImplementation(async () => {
+      pickers.push(store.getState().picker);
+      throw new Error('Open a note first.');
+    });
+    const error = vi.spyOn(toast, 'error').mockReturnValue('');
+    // The second time its plugin is there already, so the command runs before the list would close by itself.
+    for (const times of [1, 2]) {
+      await openPalette('ask ai');
+      await pick(/^Ask AI…/);
+      await waitFor(() => expect(error).toHaveBeenCalledTimes(times));
+      await waitFor(() => expect(queryPalette()).not.toBeInTheDocument());
+    }
+    expect(error).toHaveBeenLastCalledWith('Open a note first.');
+    expect(pickers).toEqual([null, null]);
+    expect(runAction).not.toHaveBeenCalled();
+    error.mockRestore();
   });
 
   it('says so when HackDesk does not have the command', async () => {

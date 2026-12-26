@@ -1,4 +1,4 @@
-import { EditorState } from '@codemirror/state';
+import { EditorState, StateEffect, Transaction } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { undo, history } from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DictationEvent } from '@/lib/dictation';
 
-import { dictation, getDictationState, isDictatedRange, joinDictation, toggleDictation, type DictationHost } from './extension';
+import { dictation, getDictationState, joinDictation, toggleDictation, type DictationHost } from './extension';
 
 type Callbacks = Parameters<DictationHost['start']>[0];
 
@@ -119,30 +119,19 @@ describe('dictation', () => {
     view.destroy();
   });
 
-  it('remembers the inserted text for ⌘K until it is edited', () => {
+  it('says it wrote the text and selects it, so AI can offer to clean it up', () => {
     const { view, host, callbacks } = setup('Notes:');
-    const record = (text: string) => {
-      toggleDictation(view, host);
-      toggleDictation(view, host);
-      callbacks().onDone(text);
-    };
-    record('Hello there.');
-    const dictated = () => {
-      const { from, to } = view.state.selection.main;
-      return isDictatedRange(view.state, from, to);
-    };
-    expect(dictated()).toBe(true);
-
-    // Typing before it moves the range along.
-    view.dispatch({ changes: { from: 0, insert: '# ' } });
+    const events: (string | undefined)[] = [];
+    view.dispatch({ effects: StateEffect.appendConfig.of(EditorView.updateListener.of(({ docChanged, transactions }) => {
+      if (docChanged) events.push(...transactions.map(tr => tr.annotation(Transaction.userEvent)));
+    })) });
+    toggleDictation(view, host);
+    toggleDictation(view, host);
+    callbacks().onDone('Hello there.');
+    expect(events).toEqual(['input.dictation']);
     const { from, to } = view.state.selection.main;
+    expect(view.state.sliceDoc()).toBe('Notes: Hello there.');
     expect(view.state.sliceDoc(from, to)).toBe('Hello there.');
-    expect(isDictatedRange(view.state, from, to)).toBe(true);
-    expect(isDictatedRange(view.state, from, to - 1)).toBe(false);
-
-    // Editing inside it forgets it.
-    view.dispatch({ changes: { from: from + 5, insert: ',' } });
-    expect(isDictatedRange(view.state, from, to + 1)).toBe(false);
     view.destroy();
   });
 

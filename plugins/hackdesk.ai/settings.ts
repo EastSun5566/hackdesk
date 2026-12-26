@@ -118,6 +118,13 @@ export function openAiSettings(storage: PluginApi['storage']) {
   };
 }
 
+/** The providers that are on, and the one to use: the default when it is on, otherwise the first. */
+export function getAiProviders(settings: AiSettings) {
+  const providers = AI_PROVIDER_IDS.filter(id => settings.providers[id].enabled);
+  const { defaultProvider } = settings;
+  return { providers, preferred: defaultProvider && providers.includes(defaultProvider) ? defaultProvider : providers[0] ?? null };
+}
+
 export type AiSettingsStore = ReturnType<typeof openAiSettings>;
 
 export function createAiCustomCommand({ name, prompt, delivery }: AiCommandDraft): AiCustomCommand {

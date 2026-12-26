@@ -67,9 +67,10 @@ beforeEach(async () => {
 afterEach(() => stop());
 
 describe('the AI plugin', () => {
-  it('handles every command it declares, for every provider there is', () => {
-    expect([...handlers.keys()].sort()).toEqual(manifest.contributes.commands.map(({ id }) => id).sort());
-    for (const { args } of manifest.contributes.commands) expect(args.properties.provider.enum).toEqual(AI_PROVIDER_IDS);
+  it('handles every command that takes a provider, for every provider there is', () => {
+    const commands = manifest.contributes.commands.filter(({ args }) => args);
+    expect([...handlers.keys()].sort()).toEqual(commands.map(({ id }) => id).sort());
+    for (const { args } of commands) expect(args!.properties.provider.enum).toEqual(AI_PROVIDER_IDS);
   });
 
   it('asks a provider, gives its words as they come, and stops when it is cancelled', async () => {

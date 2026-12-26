@@ -817,6 +817,7 @@ export const defaultSettings: AppSettings = {
 
 /** Actions that became plugin commands: a shortcut saved for the old id moves to the new one. */
 const RENAMED_COMMANDS: Record<string, string> = {
+  'ai-assist': 'hackdesk.ai.menu',
   'export-note-markdown': 'hackdesk.export.markdown',
   'open-command-palette': 'hackdesk.palette.show',
   'open-quick-open': 'hackdesk.search.quick-open',

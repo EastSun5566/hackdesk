@@ -22,7 +22,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
 
 /** The icons HackDesk has for plugins. A new one is added when a plugin needs it. */
-const PLUGIN_ICONS = ['download', 'outline', 'search', 'slides'] as const;
+const PLUGIN_ICONS = ['download', 'outline', 'search', 'slides', 'sparkles'] as const;
 export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
 /** What a plugin can say it uses, as HackDesk shows it before the plugin first runs. One with a `main.ts` must say `background`. */
@@ -51,8 +51,11 @@ const argSchema = z.discriminatedUnion('type', [
 
 const commandSchema = z.strictObject({
   ...listed,
-  /** What the command needs. Without it, the command is dimmed and says why. */
-  when: z.literal('note').optional(),
+  /**
+   * What the command needs. Without it, the command is dimmed and says why. `editor` also takes a draft, and HackDesk
+   * puts the focus in the note's editor before the command runs, in place of a view that shows the note.
+   */
+  when: z.enum(['note', 'editor']).optional(),
   /**
    * Where Settings lists the command. Without it, that is with the app's commands, or the note's when
    * it needs one. More of HackDesk's categories are added when a plugin needs them.
@@ -217,6 +220,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   const settingsSlot = manifest.contributes.slots.findIndex(({ slot }) => slot === 'settings');
   if (settingsSlot >= 0 && !builtIn) {
     throw issue(['contributes', 'slots', settingsSlot, 'slot'], 'Only built-in plugins can draw their own settings for now.');
+  }
+
+  const forEditor = manifest.contributes.commands.findIndex(({ when }) => when === 'editor');
+  if (forEditor >= 0 && !builtIn) {
+    throw issue(['contributes', 'commands', forEditor, 'when'], 'Only built-in plugins can have a command for the editor for now.');
   }
 
   const ids = new Set<string>();

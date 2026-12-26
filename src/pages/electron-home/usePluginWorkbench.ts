@@ -13,25 +13,31 @@ import type { OverlayStore } from './WorkbenchOverlaysContext';
  * Gives plugins the window's commands and its list to pick from, as `hd.proposed.commands`,
  * `hd.commands.run` and `hd.ui.pick`. Returns what to call once that list has closed.
  */
-export function usePluginWorkbench({ overlayStore, listActions, listChoices, runAction, showFinderResults }: {
+export function usePluginWorkbench({ overlayStore, listActions, listChoices, runAction, showEditor, showFinderResults }: {
   overlayStore: OverlayStore;
   listActions: () => AppCommand[];
   listChoices: () => ChoiceCommand[];
   runAction: (actionId: ElectronActionId) => void;
+  showEditor: () => Promise<void>;
   showFinderResults: (query: string) => void;
 }) {
   const runOnceClosed = useRef<(() => void) | null>(null);
 
+  /** Closes the list a command was picked from in the same step, so only what the command shows is seen. */
+  function closePickedList() {
+    const { picker } = overlayStore.getState();
+    if (picker?.mode !== 'plugin' || !picker.request.picked) return false;
+    overlayStore.controls.close('picker');
+    return true;
+  }
+
   function runCommand(commandId: string, args?: unknown) {
     const run = getRunner(commandId, (args ?? {}) as { query?: unknown });
-    const { picker } = overlayStore.getState();
-    if (picker?.mode !== 'plugin' || !picker.request.picked) {
+    if (!closePickedList()) {
       run();
       return;
     }
 
-    // The list this was picked from closes in the same step, so only what the command shows is seen.
-    overlayStore.controls.close('picker');
     const context = isElectronAction(commandId) && getElectronAction(commandId).keyboardContext;
     // These act on the focused part of the workbench, which can't take the focus while the list is there.
     if (context === 'region' || context === 'scroll') runOnceClosed.current = run;
@@ -51,6 +57,10 @@ export function usePluginWorkbench({ overlayStore, listActions, listChoices, run
     pick: (options) => pickFromList(overlayStore, options),
     listCommands: () => [...listActions(), ...listChoices()],
     runCommand,
+    showEditor: () => {
+      closePickedList();
+      return showEditor();
+    },
   }));
 
   return () => {

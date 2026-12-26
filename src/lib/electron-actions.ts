@@ -395,17 +395,6 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     getDisabledReason: requireSelectedNote,
   },
   {
-    id: 'ai-assist',
-    label: 'Ask AI…',
-    description: 'Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.',
-    keywords: ['ai', 'assist', 'summarize', 'rewrite', 'continue', 'translate', 'codex', 'claude'],
-    category: 'note',
-    effect: 'never',
-    notForAgents: 'It waits for the user to say what they want.',
-    scope: 'editor',
-    getDisabledReason: requireOpenTab,
-  },
-  {
     id: 'dictate',
     label: 'Start Dictation',
     description: 'Dictate at the cursor. Press again or Enter to insert the text; Escape cancels. Speech is recognized on this computer.',
@@ -1198,6 +1187,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
  * that changes text (RFC 0002).
  */
 const BUILT_IN_EFFECTS: Partial<Record<string, ElectronActionEffect>> = {
+  'hackdesk.ai.menu': { effect: 'never', notForAgents: 'It waits for the user to say what they want.' },
   'hackdesk.export.markdown': { effect: 'confirm', target: 'note' },
   'hackdesk.palette.show': { effect: 'never', notForAgents: 'It waits for the user to type what to find.' },
   'hackdesk.search.quick-open': { effect: 'never', notForAgents: 'It waits for the user to type what to find.' },
@@ -1218,13 +1208,13 @@ export function getPluginActions({ contributes }: PluginManifest): ElectronActio
       keywords,
       icon,
       // A command that needs a note sits with the note's other commands.
-      category: category ?? (when === 'note' ? 'note' : 'app'),
-      ...(BUILT_IN_EFFECTS[id] ?? { effect: 'edit', target: when === 'note' ? 'note' : undefined, args }),
-      scope: when === 'note' ? 'editor' : 'global',
+      category: category ?? (when ? 'note' : 'app'),
+      ...(BUILT_IN_EFFECTS[id] ?? { effect: 'edit', target: when ? 'note' : undefined, args }),
+      scope: when ? 'editor' : 'global',
       defaultKeybinding: keys.join(',') || undefined,
       // Keys a plugin declares reach the page first, so a focused editor can use them.
       rendererShortcut: keys.length > 0,
-      getDisabledReason: when === 'note' ? requireSelectedNote : undefined,
+      getDisabledReason: when && { note: requireSelectedNote, editor: requireOpenTab }[when],
     } satisfies ElectronActionDefinition;
   });
   const views = contributes.views.map(({ id, title, description, keywords, icon }) => ({

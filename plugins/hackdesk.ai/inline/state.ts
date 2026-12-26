@@ -1,7 +1,7 @@
 import { Annotation, StateEffect, StateField, Transaction, type EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
-import type { AiDelivery } from '@/lib/ai';
+import type { AiDelivery } from '../ai';
 
 /** `menu`: choosing a command; `running`: the answer is streaming; `preview`: waiting for Accept or Discard. */
 export type AiInlinePhase = 'idle' | 'menu' | 'running' | 'preview' | 'error';
@@ -94,6 +94,27 @@ export const aiInlineField = StateField.define<AiInlineState>({
     return next;
   },
 });
+
+/** What dictation wrote last, so ⌘K can offer to clean it up; forgotten once it is edited. */
+export const dictatedField = StateField.define<{ from: number; to: number } | null>({
+  create: () => null,
+  update(range, tr) {
+    if (!tr.docChanged) return range;
+    if (tr.isUserEvent('input.dictation')) {
+      // Dictation selects what it writes.
+      const { from, to } = tr.newSelection.main;
+      return { from, to };
+    }
+    if (!range || touchesRange(tr, range.from, range.to)) return null;
+    return { from: tr.changes.mapPos(range.from, 1), to: tr.changes.mapPos(range.to, -1) };
+  },
+});
+
+/** Whether `from..to` is exactly what dictation wrote last. */
+export function isDictatedRange(state: EditorState, from: number, to: number) {
+  const range = state.field(dictatedField, false);
+  return Boolean(range && to > from && range.from === from && range.to === to);
+}
 
 export function getAiInlineState(state: EditorState) {
   return state.field(aiInlineField, false) ?? IDLE_AI_INLINE;

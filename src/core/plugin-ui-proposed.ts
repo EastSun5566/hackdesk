@@ -4,11 +4,14 @@
  * them loads them.
  */
 export { confirmDialog } from '@/components/ConfirmDialogHost';
+export { NoteComparisonView } from '@/components/NoteComparisonView';
 export { SettingsSection } from '@/components/SettingsPrimitives';
 export { Button } from '@/components/ui/button';
+export { Command, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 export { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 export { Field, FieldLabel, Input, Textarea } from '@/components/ui/field';
 export { RadioGroup, RadioGroupDot, RadioGroupItem } from '@/components/ui/radio-group';
 export { Select, SelectContent, SelectItem, SelectLabelValue, SelectTrigger } from '@/components/ui/select';
 export { Switch } from '@/components/ui/switch';
 export { toast } from '@/components/ui/toast';
+export { copyText } from '@/lib/clipboard';
