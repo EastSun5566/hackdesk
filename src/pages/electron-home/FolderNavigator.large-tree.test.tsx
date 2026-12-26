@@ -1,5 +1,5 @@
-import { act, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -10,7 +10,7 @@ import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { FolderNavigator, type FolderNavigatorProps } from './FolderNavigator';
-import { TREE_ROW_PITCH_PX } from './LazyTreeChildren';
+import { TREE_ROW_PITCH_PX } from './VirtualTreeRows';
 import { NoteKindIcon } from './note-kind';
 import { createOverlayWrapper } from './test-overlays';
 import { WorkspaceNavigationProvider } from './WorkspaceNavigationContext';
@@ -22,10 +22,8 @@ vi.mock('./note-kind', async (importOriginal) => {
 });
 
 const ROW_SELECTOR = '[data-folder-tree-row-id]';
-const PENDING_SELECTOR = '[data-tree-pending-children]';
-const pendingHeight = (placeholder: HTMLElement) => parseFloat(placeholder.style.getPropertyValue('--tree-pending-height'));
 
-/** 30 folders, each with 3 subfolders of 8 notes and 4 notes of its own: 1,050 rows when all open. */
+/** 30 folders, each with 3 subfolders of 8 notes and 4 notes of its own: 960 rows when all open. */
 function buildLargeTree() {
   const folders: FolderPathSummary[] = [];
   const notes: NoteSummary[] = [];
@@ -56,40 +54,6 @@ function buildLargeTree() {
   return buildHackmdFolderTree(notes, folders);
 }
 
-/**
- * jsdom has no layout. This lays the tree out as the app does, one row per 34px, in a window as
- * tall as jsdom's: a not yet built folder is as tall as the rows it stands for.
- */
-function stubTreeLayout() {
-  const original = HTMLElement.prototype.getBoundingClientRect;
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    if (this === document.documentElement) return new DOMRect(0, 0, 1024, window.innerHeight);
-    if (!this.matches(PENDING_SELECTOR)) return original.call(this);
-    let rows = 0;
-    for (const element of document.querySelectorAll<HTMLElement>(`${ROW_SELECTOR}, ${PENDING_SELECTOR}`)) {
-      if (element === this) break;
-      if (element.closest('[hidden]')) continue;
-      rows += element.matches(PENDING_SELECTOR) ? pendingHeight(element) / TREE_ROW_PITCH_PX : 1;
-    }
-    return new DOMRect(0, rows * TREE_ROW_PITCH_PX, 280, pendingHeight(this));
-  });
-}
-
-/** Placeholders observed for scrolling into view, and a way to scroll one there. */
-const observed = new Map<Element, IntersectionObserverCallback>();
-class IntersectionObserverStub {
-  constructor(private readonly callback: IntersectionObserverCallback) {}
-  observe(element: Element) { observed.set(element, this.callback); }
-  disconnect() { for (const [element, callback] of observed) if (callback === this.callback) observed.delete(element); }
-  unobserve(element: Element) { observed.delete(element); }
-  takeRecords() { return []; }
-}
-function scrollIntoReach(element: Element) {
-  const callback = observed.get(element);
-  expect(callback).toBeDefined();
-  act(() => callback?.([{ isIntersecting: true, target: element } as unknown as IntersectionObserverEntry], {} as IntersectionObserver));
-}
-
 function renderLargeNavigator({ expanded = false, selectedNoteId = null }: { expanded?: boolean; selectedNoteId?: string | null } = {}) {
   const tree = buildLargeTree();
   const noop = vi.fn();
@@ -109,6 +73,7 @@ function renderLargeNavigator({ expanded = false, selectedNoteId = null }: { exp
         layout={{ collapsed: false, collapsedFolderIds: collapsed, width: 320 }}
         actions={{
           ...actions,
+          onRenameNoteInline: noop,
           onExpandAllFolders: () => setCollapsed(new Set()),
           onCollapseAllFolders: () => setCollapsed(new Set(tree.nodesById.keys())),
         }}
@@ -139,57 +104,71 @@ function renderLargeNavigator({ expanded = false, selectedNoteId = null }: { exp
   const clickToggleAll = (label: 'Expand all folders' | 'Collapse all folders') => {
     act(() => { fireEvent.click(view.container.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!); });
   };
-  return { ...view, tree, clickToggleAll, selectNote: (noteId: string) => act(() => select(noteId)) };
+  /** Scrolls the sidebar so the tree's nth row (from 0, below the workspace row) is at its top. */
+  const scrollToRow = (index: number) => act(() => {
+    const scroller = view.container.querySelector<HTMLElement>('.scroll-edges-source')!;
+    scroller.scrollTop = index * TREE_ROW_PITCH_PX;
+    fireEvent.scroll(scroller);
+  });
+  return { ...view, tree, clickToggleAll, scrollToRow, selectNote: (noteId: string) => act(() => select(noteId)) };
 }
 
 const rowIds = (container: HTMLElement) => Array.from(container.querySelectorAll<HTMLElement>(ROW_SELECTOR), (row) => row.dataset.folderTreeRowId);
 
 describe('FolderNavigator on a large tree', () => {
-  beforeEach(() => {
-    stubTreeLayout();
-    vi.stubGlobal('IntersectionObserver', IntersectionObserverStub);
-  });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    observed.clear();
-  });
-
   it('expands all folders by building only the rows near the view', () => {
     const { container, clickToggleAll } = renderLargeNavigator();
     expect(container.querySelectorAll(ROW_SELECTOR)).toHaveLength(31);
 
     clickToggleAll('Expand all folders');
-    // 1,050 rows are open, but only those within reach of the 768px view are built: the rest wait
-    // in placeholders as tall as the rows they stand for.
+    // 960 rows are open, in a list as tall as all of them; those near the 768px view are built.
     const built = container.querySelectorAll(ROW_SELECTOR).length;
     expect(built).toBeGreaterThan(30);
-    expect(built).toBeLessThan(150);
-    const pending = Array.from(container.querySelectorAll<HTMLElement>(PENDING_SELECTOR));
-    expect(pending.length).toBeGreaterThan(0);
-    expect(pending.every((placeholder) => pendingHeight(placeholder) > 0)).toBe(true);
+    expect(built).toBeLessThan(60);
+    expect(container.querySelector<HTMLElement>('[style*="--tree-rows-height"]')!.style.getPropertyValue('--tree-rows-height'))
+      .toBe(`${960 * TREE_ROW_PITCH_PX}px`);
     expect(rowIds(container)).toContain('note:folder-00-0-note-0');
     expect(rowIds(container)).not.toContain('note:folder-29-2-note-7');
 
-    // Collapsing leaves the built rows hidden, not rebuilt or removed, and drops the placeholders.
     clickToggleAll('Collapse all folders');
-    expect(container.querySelectorAll(ROW_SELECTOR)).toHaveLength(built);
-    expect(container.querySelectorAll(PENDING_SELECTOR)).toHaveLength(0);
+    expect(container.querySelectorAll(ROW_SELECTOR)).toHaveLength(31);
   });
 
-  it('builds a waiting folder as it scrolls near the view', () => {
-    const { container, clickToggleAll } = renderLargeNavigator();
-    clickToggleAll('Expand all folders');
-    const last = container.querySelector<HTMLElement>(`${PENDING_SELECTOR}[data-tree-pending-children="folder-29"]`);
-    expect(last).not.toBeNull();
-
-    scrollIntoReach(last!);
-    expect(container.querySelector('[data-tree-pending-children="folder-29"]')).toBeNull();
-    expect(rowIds(container)).toContain('folder:folder-29-2');
-    // Its subfolders' rows come in with it once they are near the view too.
-    const nested = container.querySelector<HTMLElement>('[data-tree-pending-children="folder-29-2"]');
-    if (nested) scrollIntoReach(nested);
+  it('builds the rows scrolled to and drops the ones left behind', () => {
+    const { container, scrollToRow } = renderLargeNavigator({ expanded: true });
+    scrollToRow(940);
     expect(rowIds(container)).toContain('note:folder-29-2-note-7');
+    expect(rowIds(container)).not.toContain('note:folder-00-0-note-0');
+    expect(container.querySelectorAll(ROW_SELECTOR).length).toBeLessThan(60);
+    // Tab still reaches the tree: its tab stop is built wherever it is.
+    expect(container.querySelectorAll('[role="treeitem"][tabindex="0"]')).toHaveLength(1);
+  });
+
+  it('keeps the focused row, and a name being typed in it, while it is scrolled out of view', async () => {
+    const { container, scrollToRow } = renderLargeNavigator({ expanded: true });
+    const row = container.querySelector<HTMLElement>('[data-folder-tree-row-id="note:folder-00-0-note-0"] [role="treeitem"]')!;
+    fireEvent.contextMenu(row);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }));
+    const input = await screen.findByRole('textbox', { name: 'Rename note' });
+    fireEvent.change(input, { target: { value: 'Half a na' } });
+
+    scrollToRow(940);
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('Half a na');
+  });
+
+  it('says where a row belongs, though most of its siblings are not built', () => {
+    const { container, scrollToRow } = renderLargeNavigator({ expanded: true });
+    scrollToRow(940);
+    const item = (id: string) => container.querySelector(`[data-folder-tree-row-id="${id}"] [role="treeitem"]`);
+    expect(item('folder:folder-29')).toHaveAttribute('aria-level', '2');
+    expect(item('folder:folder-29')).toHaveAttribute('aria-posinset', '30');
+    expect(item('folder:folder-29')).toHaveAttribute('aria-setsize', '30');
+    // Three subfolders come before the folder's own four notes.
+    expect(item('note:folder-29-note-3')).toHaveAttribute('aria-level', '3');
+    expect(item('note:folder-29-note-3')).toHaveAttribute('aria-posinset', '7');
+    expect(item('note:folder-29-note-3')).toHaveAttribute('aria-setsize', '7');
   });
 
   it('builds the rows the keyboard moves to, however far down the tree', async () => {

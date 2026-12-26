@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, realpath, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
@@ -225,6 +225,81 @@ test('a row in another folder of the set opens that folder first, then does what
     await expect(page.getByRole('button', { name: /^Switch workspace, current: Work/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Hide B notes', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open A', exact: true })).toBeVisible();
+  } finally {
+    await stop(app);
+  }
+});
+
+test('long folders of a set show their rows wherever the list is scrolled to', async () => {
+  test.setTimeout(120_000);
+  const home = await mkdtemp(join(tmpdir(), 'hackdesk-local-workspace-long-'));
+  await mkdir(join(home, '.hackdesk'), { recursive: true });
+  for (const folder of ['A', 'B']) await mkdir(join(home, folder, 'Plans'), { recursive: true });
+  const vaultA = await realpath(join(home, 'A'));
+  const vaultB = await realpath(join(home, 'B'));
+  // Notes list by when they last changed, newest first: 00 is each folder's first row and 79 its last.
+  await Promise.all([vaultA, vaultB].flatMap((vault) => ['', 'Plans'].flatMap((folder) => Array.from({ length: 80 }, async (_, index) => {
+    const name = `${folder || 'Top'} ${String(index).padStart(2, '0')}`;
+    const file = join(vault, folder, `${name}.md`);
+    await writeFile(file, `# ${name}\n`);
+    // Plans 00 is the newest of all, so it is the note that opens.
+    const changedAt = new Date(Date.UTC(2026, 0, folder ? 2 : 1, 12, 0, -index));
+    await utimes(file, changedAt, changedAt);
+  }))));
+  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
+    ...defaultSettings,
+    localVault: {
+      vaults: [{ id: 'vault-a', path: vaultA }, { id: 'vault-b', path: vaultB }],
+      activeVaultId: 'vault-a',
+      workspaces: [{ id: 'work', name: 'Work', vaultIds: ['vault-a', 'vault-b'] }],
+      activeWorkspaceId: 'work',
+    },
+    onboarding: { hackmdTokenSetupDeferred: true },
+  }));
+
+  const { app, page } = await launch(home);
+  try {
+    const scroller = page.locator('aside .scroll-edges-source');
+    const scrollTo = (top: number) => scroller.evaluate((element, offset) => { element.scrollTop = offset; }, top);
+    // The tallest stretch of the list on screen with no row in it.
+    const largestGap = () => scroller.evaluate((element) => {
+      const view = element.getBoundingClientRect();
+      const rows = [...element.querySelectorAll('.group\\/entity-row')].map((row) => row.getBoundingClientRect())
+        .filter((row) => row.height > 0 && row.bottom > view.top && row.top < view.bottom).sort((left, right) => left.top - right.top);
+      let filledTo = view.top;
+      let gap = 0;
+      for (const row of rows) {
+        gap = Math.max(gap, row.top - filledTo);
+        filledTo = Math.max(filledTo, row.bottom);
+      }
+      return Math.max(gap, view.bottom - filledTo);
+    });
+    const height = () => scroller.evaluate((element) => element.scrollHeight);
+
+    await page.getByRole('button', { name: 'Expand all folders', exact: true }).click();
+    // Two folders of 160 notes and a subfolder each.
+    await expect.poll(height).toBeGreaterThan(320 * 34);
+    const total = await height();
+    for (const fraction of [0.1, 0.45, 0.5, 0.55, 0.9]) {
+      await scrollTo(total * fraction);
+      await expect.poll(largestGap, `scrolled to ${fraction}`).toBeLessThan(34);
+    }
+    await expect(page.getByRole('button', { name: 'Top 00', exact: true })).toHaveCount(0);
+
+    // Closing A moves B's rows up without a scroll.
+    await scrollTo(0);
+    await page.getByRole('button', { name: 'Collapse A', exact: true }).click();
+    await expect.poll(largestGap).toBeLessThan(34);
+    await expect(page.getByRole('button', { name: 'Plans 00', exact: true })).toBeInViewport();
+    // A row with focus keeps it while it is scrolled out of view.
+    const plans = page.getByRole('button', { name: 'Open Plans in B', exact: true });
+    await plans.focus();
+    await scrollTo(total);
+    // The list ends in some blank space.
+    await expect.poll(largestGap).toBeLessThan(80);
+    await expect(plans).not.toBeInViewport();
+    await expect(plans).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Top 79', exact: true })).toBeInViewport();
   } finally {
     await stop(app);
   }

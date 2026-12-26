@@ -892,7 +892,7 @@ describe('FolderNavigator', () => {
     expect(screen.getByRole('list', { name: 'Search results' })).toBeInTheDocument();
   });
 
-  it('announces hierarchy and expanded state with owned child groups', () => {
+  it('announces hierarchy, place among siblings and expanded state', () => {
     // The flat root notes, so the levels below are the folder tree's alone.
     window.localStorage.setItem('hackdesk_tag_grouping', 'false');
     renderFolderNavigator();
@@ -908,12 +908,17 @@ describe('FolderNavigator', () => {
     const owned = projects.getAttribute('aria-owns')!.split(' ').map(id => document.getElementById(id)!);
     expect(owned[0]).toHaveAccessibleName('Collapse Projects');
     expect(owned[1]).toHaveAccessibleName('Drag Projects');
-    const group = owned[2];
-    expect(group).toHaveAttribute('role', 'group');
-    const nested = within(group!).getByRole('treeitem', { name: 'Nested note' });
+    // The rows are a flat list, so each says its own level and place.
+    expect(projects).toHaveAttribute('aria-posinset', '1');
+    expect(projects).toHaveAttribute('aria-setsize', '2');
+    const nested = within(tree).getByRole('treeitem', { name: 'Nested note' });
     expect(nested).toHaveAttribute('aria-level', '3');
+    expect(nested).toHaveAttribute('aria-posinset', '1');
+    expect(nested).toHaveAttribute('aria-setsize', '1');
     expect(nested).not.toHaveAttribute('aria-expanded');
-    expect(within(tree).getByRole('treeitem', { name: 'Loose note' })).toHaveAttribute('aria-level', '2');
+    const loose = within(tree).getByRole('treeitem', { name: 'Loose note' });
+    expect(loose).toHaveAttribute('aria-level', '2');
+    expect(loose).toHaveAttribute('aria-posinset', '2');
   });
 
   it('returns a hidden child focus to its collapsed parent', () => {
@@ -925,6 +930,16 @@ describe('FolderNavigator', () => {
     expect(parent).toHaveAttribute('tabindex', '0');
     expect(parent).toHaveAttribute('aria-expanded', 'false');
     expect(props.actions.onNoteSelect).not.toHaveBeenCalled();
+  });
+
+  it('returns from the search box to the closed folder that hides the open note', () => {
+    const { container, props, rerender } = renderFolderNavigator({ selection: { selectedFolderId: 'projects', selectedNoteId: 'nested-note' } });
+    focusTreeRow(container, 'note:nested-note');
+    rerender(<TooltipProvider><FolderNavigator {...props} layout={{ ...props.layout, collapsedFolderIds: new Set(['projects']) }} /></TooltipProvider>);
+    const search = container.querySelector<HTMLInputElement>('input[name="noteSearch"]')!;
+    act(() => search.focus());
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(getFocusedTreeRowId()).toBe('folder:projects');
   });
 
   it('places the roving tree node before its keyboard-accessible row controls', () => {
@@ -1335,25 +1350,20 @@ describe('FolderNavigator', () => {
     expect(screen.queryByRole('treeitem', { name: 'Projects' })).not.toBeInTheDocument();
   });
 
-  it('mounts a folder\'s rows when first opened, then keeps them hidden while it is closed', () => {
+  it('builds a folder\'s rows only while it is open', () => {
     window.localStorage.clear();
     const { container, props, rerender } = renderFolderNavigator({ layout: { collapsedFolderIds: new Set(['projects']) } });
     const nestedRow = () => container.querySelector('[data-folder-tree-row-id="note:nested-note"]');
-    // Never opened: nothing is built for it.
     expect(nestedRow()).toBeNull();
 
     const view = (collapsed: boolean) => (
       <TooltipProvider><FolderNavigator {...props} layout={{ ...props.layout, collapsedFolderIds: new Set(collapsed ? ['projects'] : []) }} /></TooltipProvider>
     );
     rerender(view(false));
-    const row = nestedRow();
-    expect(row).not.toBeNull();
     expect(screen.getByRole('treeitem', { name: 'Nested note' })).toBeVisible();
 
     rerender(view(true));
-    expect(nestedRow()).toBe(row);
-    expect(row!.closest('[hidden]')).not.toBeNull();
-    expect(screen.queryByRole('treeitem', { name: 'Nested note' })).not.toBeInTheDocument();
+    expect(nestedRow()).toBeNull();
   });
 
   it('keeps the rows mounted while the root is collapsed, so opening it is cheap', () => {
@@ -1389,6 +1399,9 @@ describe('FolderNavigator', () => {
     const root = focusTreeRow(container, 'workspace:root');
     fireEvent.keyDown(root, { key: 'ArrowLeft' });
     expect(screen.queryByRole('treeitem', { name: 'Projects' })).not.toBeInTheDocument();
+    // The rows it hides are out of the keyboard's way too.
+    fireEvent.keyDown(root, { key: 'End' });
+    expect(root).toHaveFocus();
     fireEvent.keyDown(root, { key: 'ArrowRight' });
     expect(screen.getByRole('treeitem', { name: 'Projects' })).toBeInTheDocument();
   });

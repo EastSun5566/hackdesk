@@ -25,8 +25,8 @@ import {
   Upload,
   Users,
 } from 'lucide-react';
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEventHandler, type PointerEventHandler, type ReactNode } from 'react';
-import { useDndContext, useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEventHandler, type PointerEventHandler, type ReactNode } from 'react';
+import { useDndMonitor, useDraggable, useDroppable } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
@@ -50,16 +50,16 @@ import { ActionMenuShortcut, useActionShortcut } from './ActionShortcutContext';
 import { EntityRow } from './interaction-primitives';
 import { NoteSummaryCard } from './NoteSummaryCard';
 import { COLLAPSE_ICON_CLASS, FOCUS_RING_INSET_CLASS, formatCompactDate, formatDate } from './ui';
-import { buildFolderContentDropId, isRootFolderDropTarget, parseFolderContentDropId, ROOT_FOLDER_DROP_ID } from '@/lib/hackmd-folder-dnd';
+import { isRootFolderDropTarget, ROOT_FOLDER_DROP_ID } from '@/lib/hackmd-folder-dnd';
 import { FolderGlyph } from './FolderNavigatorGlyph';
-import { countVisibleTreeRows, LazyTreeChildren } from './LazyTreeChildren';
+import { VirtualTreeRows } from './VirtualTreeRows';
 import { useRowOverlays } from './row-overlays';
 import { readStringArrayStorage, writeStringArrayStorage } from './ui-preferences';
 import { NoteKindIcon, useNoteKind, type NoteKind } from './note-kind';
 import { NoteMatchSnippet } from './NoteMatchSnippet';
 
-import { WORKSPACE_ROOT_FOCUS_ID } from './folder-tree-focus';
-import { useFolderTreeControlId, useFolderTreeGroupId, useFolderTreeItem } from './FolderTreeFocusContext';
+import { getFolderTreeFocusItems, WORKSPACE_ROOT_FOCUS_ID, type TreeFocusItem } from './folder-tree-focus';
+import { useFolderTreeControlId, useFolderTreeItem } from './FolderTreeFocusContext';
 import type { WorkspaceScope } from './types';
 
 export const RowOperationsContext = createContext<{
@@ -88,11 +88,6 @@ function RowMenuButton({ label, tabIndex }: { label: string; tabIndex?: number }
 const SEARCH_HIGHLIGHT_CLASS = '[.note-navigator:has(input[name=noteSearch]:focus)_&]:ring-2 [.note-navigator:has(input[name=noteSearch]:focus)_&]:ring-inset [.note-navigator:has(input[name=noteSearch]:focus)_&]:ring-focus-ring/80';
 const TREE_ROW_FOCUS_CLASS = 'focus-within:bg-background-primary-subtler focus-within:text-text-emphasize focus-within:ring-2 focus-within:ring-inset focus-within:ring-focus-ring/80';
 /**
- * Children indent 20px; each guide runs 6px before the row, under the parent icon's centre. An
- * indented item reaches back over its indent and down over the 2px gap below it, so its guide
- * shows and meets the next one: lazy rows (content-visibility) paint only inside their own box.
- */
-/**
  * Where a folder dragged with the pointer will land, set by FolderNavigator as
  * data-drop-placement on the target folder's row: inside lights the row up, before and after draw
  * a line in the gap above or below it.
@@ -104,12 +99,8 @@ const FOLDER_DROP_MARK_CLASS = cn(
   'data-[drop-placement=after]:after:absolute data-[drop-placement=after]:after:inset-x-0 data-[drop-placement=after]:after:-bottom-0.5 data-[drop-placement=after]:after:h-0.5 data-[drop-placement=after]:after:rounded-full data-[drop-placement=after]:after:bg-primary-default',
 );
 
+/** The folders of a working set sit this far in from its name, and so do another folder's rows. */
 export const TREE_CHILDREN_INDENT_CLASS = 'pl-5';
-export function treeItemClassName(indented: boolean, lazy = false) {
-  return cn('relative min-w-0', indented && '-mb-0.5 -ml-5 pb-0.5 pl-5', lazy && 'tree-row-lazy');
-}
-export const TREE_GUIDE_CLASS = 'pointer-events-none absolute inset-y-0 left-3.5 w-px bg-border-subtle';
-
 
 /**
  * Note rows re-render only when their data changes. Lists hold hundreds of them, each with a menu,
@@ -799,7 +790,8 @@ export function WorkspaceFolderSection({
         <ul
           role="group"
           aria-label={`${label} notes`}
-          className={cn('m-0 grid min-w-0 list-none gap-0.5 p-0', TREE_CHILDREN_INDENT_CLASS)}
+          // The open folder's rows indent themselves, with their guides in the indent (see FolderTreeRow).
+          className={cn('m-0 grid min-w-0 list-none gap-0.5 p-0', !active && TREE_CHILDREN_INDENT_CLASS)}
         >
           {children}
         </ul>
@@ -808,7 +800,12 @@ export function WorkspaceFolderSection({
   );
 }
 
-function PreviewNoteRow({ entry, onOpenNote }: { entry: FolderTreeNote; onOpenNote: (note: NoteSummary) => void }) {
+/** The rows are a flat list, so a row in a folder says which. */
+function describeParent(parentName: string | undefined) {
+  return parentName ? { 'aria-description': `In ${parentName}` } : undefined;
+}
+
+function PreviewNoteRow({ entry, parentName, onOpenNote }: { entry: FolderTreeNote; parentName?: string; onOpenNote: (note: NoteSummary) => void }) {
   const kind = useNoteKind(entry.note);
   return (
     <EntityRow
@@ -824,6 +821,7 @@ function PreviewNoteRow({ entry, onOpenNote }: { entry: FolderTreeNote; onOpenNo
       trailingClassName="note-row-date max-w-20 truncate text-right"
       contentOnClick={() => onOpenNote(entry.note)}
       contentAriaLabel={entry.note.title || 'Untitled'}
+      contentButtonProps={describeParent(parentName)}
       contentFocusTarget
       className={TREE_ROW_FOCUS_CLASS}
     />
@@ -832,8 +830,8 @@ function PreviewNoteRow({ entry, onOpenNote }: { entry: FolderTreeNote; onOpenNo
 
 type PreviewFolderAction = 'create-note' | 'create-folder' | 'rename' | 'move' | 'delete' | 'reveal';
 
-function PreviewFolderRow({ node, expanded, folderLabel, onOpen, onToggle, onAction }: {
-  node: FolderTreeNode; expanded: boolean; folderLabel: string; onOpen: () => void; onToggle: () => void;
+function PreviewFolderRow({ node, parentName, expanded, folderLabel, onOpen, onToggle, onAction }: {
+  node: FolderTreeNode; parentName?: string; expanded: boolean; folderLabel: string; onOpen: () => void; onToggle: () => void;
   onAction: (action: PreviewFolderAction, name?: string) => void;
 }) {
   const [renaming, setRenaming] = useState(false);
@@ -853,73 +851,10 @@ function PreviewFolderRow({ node, expanded, folderLabel, onOpen, onToggle, onAct
       variant="compact" tone="quiet"
       leadingControls={hasChildren ? <button type="button" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.name}`} aria-expanded={expanded} onClick={(event) => { event.stopPropagation(); onToggle(); }} className={cn('flex h-6 w-5 shrink-0 items-center justify-center rounded-sm text-icon-subtle hover:text-text-default', FOCUS_RING_INSET_CLASS)}><ChevronRight aria-hidden="true" className={cn('size-3.5 transition-transform', expanded && 'rotate-90')} /></button> : <span className="h-6 w-5 shrink-0" aria-hidden="true" />}
       icon={<FolderGlyph icon={node.icon} color={node.color} open={expanded} />} title={node.name}
-      contentOnClick={onOpen} contentAriaLabel={`Open ${node.name} in ${folderLabel}`} contentFocusTarget className={TREE_ROW_FOCUS_CLASS}
+      contentOnClick={onOpen} contentAriaLabel={`Open ${node.name} in ${folderLabel}`} contentButtonProps={describeParent(parentName)} contentFocusTarget className={TREE_ROW_FOCUS_CLASS}
       menu={<span className="flex"><Tooltip content="New Note"><button type="button" aria-label={`New note in ${node.name}`} className={cn('flex size-6 items-center justify-center rounded text-icon-subtle hover:text-text-default', FOCUS_RING_INSET_CLASS)} onClick={(event) => { event.stopPropagation(); onAction('create-note'); }}><Plus className="size-3.5" /></button></Tooltip><Tooltip content="New Folder"><button type="button" aria-label={`New folder in ${node.name}`} className={cn('flex size-6 items-center justify-center rounded text-icon-subtle hover:text-text-default', FOCUS_RING_INSET_CLASS)} onClick={(event) => { event.stopPropagation(); onAction('create-folder'); }}><FolderPlus className="size-3.5" /></button></Tooltip><RowMenuButton label={`Folder actions for ${node.name}`} /></span>}
     />}
   </div>;
-}
-
-function PreviewNodes({
-  expandedFolderIds,
-  depth,
-  folderLabel,
-  nodes,
-  notes,
-  onOpenFolder,
-  onOpenNote,
-  onToggleFolder,
-  onFolderAction,
-}: {
-  expandedFolderIds: Set<string>;
-  depth: number;
-  folderLabel: string;
-  nodes: FolderTreeNode[];
-  notes: FolderTreeNote[];
-  onOpenFolder: (folderId: string, folderIds: string[]) => void;
-  onOpenNote: (note: NoteSummary) => void;
-  onToggleFolder: (folderId: string) => void;
-  onFolderAction: (folderIds: string[], action: PreviewFolderAction, name?: string) => void;
-}) {
-  return (
-    <>
-      {nodes.map((node) => {
-        const expanded = expandedFolderIds.has(node.id);
-        const folderIds = node.folderPath.map((folder) => folder.id);
-        return (
-          <li key={node.id} className="grid min-w-0 gap-0.5">
-            <div className="pl-(--preview-indent)" style={{ '--preview-indent': `${depth * 12}px` } as CSSProperties}>
-              <PreviewFolderRow node={node} expanded={expanded} folderLabel={folderLabel} onOpen={() => onOpenFolder(node.id, folderIds)} onToggle={() => onToggleFolder(node.id)} onAction={(action, name) => onFolderAction(folderIds, action, name)} />
-            </div>
-            {expanded ? (
-              <ul role="group" aria-label={node.name} className="m-0 grid min-w-0 list-none gap-0.5 p-0">
-                <PreviewNodes
-                  expandedFolderIds={expandedFolderIds}
-                  depth={depth + 1}
-                  folderLabel={folderLabel}
-                  nodes={node.children}
-                  notes={node.notes}
-                  onOpenFolder={onOpenFolder}
-                  onOpenNote={onOpenNote}
-                  onToggleFolder={onToggleFolder}
-                  onFolderAction={onFolderAction}
-                />
-              </ul>
-            ) : null}
-          </li>
-        );
-      })}
-      {notes.map((entry) => (
-        <li
-          key={`note:${entry.note.id}`}
-          data-workspace-note-id={entry.note.id}
-          className="grid min-w-0 gap-0.5 pl-(--preview-indent)"
-          style={{ '--preview-indent': `${depth * 12}px` } as CSSProperties}
-        >
-          <PreviewNoteRow entry={entry} onOpenNote={onOpenNote} />
-        </li>
-      ))}
-    </>
-  );
 }
 
 /**
@@ -936,6 +871,7 @@ export function WorkspaceFolderPreview({
   onOpenNote,
   onFolderAction,
   tree,
+  scroller,
 }: {
   error: string | null;
   /** Where the live tree keeps this folder's expanded sub-folders; the preview shares it. */
@@ -947,6 +883,7 @@ export function WorkspaceFolderPreview({
   onOpenNote: (note: NoteSummary) => void;
   onFolderAction: (folderIds: string[], action: PreviewFolderAction, name?: string) => void;
   tree: FolderTree;
+  scroller: HTMLElement | null;
 }) {
   // Sub-folders start closed, like the live tree, and keep whatever the folder showed while open.
   const [expanded, setExpanded] = useState(() => ({
@@ -968,6 +905,10 @@ export function WorkspaceFolderPreview({
       ids: expandedStorageKey ? readStringArrayStorage(expandedStorageKey) : new Set<string>(),
     });
   }
+  const rows = useMemo(
+    () => getFolderTreeFocusItems(tree, new Set([...tree.nodesById.keys()].filter((id) => !expanded.ids.has(id)))),
+    [expanded.ids, tree],
+  );
   if (isLoading) {
     return <li role="presentation" className="py-0.5 pl-1"><NoteListSkeleton /></li>;
   }
@@ -977,26 +918,40 @@ export function WorkspaceFolderPreview({
   if (tree.roots.length === 0 && tree.unfiled.notes.length === 0) {
     return <li role="presentation" className="px-2 py-1 text-xs text-text-subtle">No notes yet.</li>;
   }
+  const toggleFolder = (folderId: string) => {
+    setExpanded((current) => {
+      const ids = new Set(current.ids);
+      if (ids.has(folderId)) ids.delete(folderId);
+      else ids.add(folderId);
+      if (current.key) writeStringArrayStorage(current.key, ids);
+      return { ...current, ids };
+    });
+  };
+  const renderRow = ({ depth, node, note, parentFolderId }: TreeFocusItem) => {
+    const parentName = parentFolderId ? tree.nodesById.get(parentFolderId)?.name : undefined;
+    const folderIds = node?.folderPath.map((folder) => folder.id) ?? [];
+    return (
+      <div
+        data-workspace-note-id={note?.note.id}
+        className="pl-(--preview-indent)"
+        style={{ '--preview-indent': `${depth * 12}px` } as CSSProperties}
+      >
+        {node ? (
+          <PreviewFolderRow
+            node={node}
+            parentName={parentName}
+            expanded={expanded.ids.has(node.id)}
+            folderLabel={folderLabel}
+            onOpen={() => onOpenFolder(node.id, folderIds)}
+            onToggle={() => toggleFolder(node.id)}
+            onAction={(action, name) => onFolderAction(folderIds, action, name)}
+          />
+        ) : note ? <PreviewNoteRow entry={note} parentName={parentName} onOpenNote={onOpenNote} /> : null}
+      </div>
+    );
+  };
   return (
-    <PreviewNodes
-      expandedFolderIds={expanded.ids}
-      depth={0}
-      folderLabel={folderLabel}
-      nodes={tree.roots}
-      notes={tree.unfiled.notes}
-      onOpenFolder={onOpenFolder}
-      onOpenNote={onOpenNote}
-      onFolderAction={onFolderAction}
-      onToggleFolder={(folderId) => {
-        setExpanded((current) => {
-          const ids = new Set(current.ids);
-          if (ids.has(folderId)) ids.delete(folderId);
-          else ids.add(folderId);
-          if (current.key) writeStringArrayStorage(current.key, ids);
-          return { ...current, ids };
-        });
-      }}
-    />
+    <VirtualTreeRows rows={rows} scroller={scroller} renderRow={renderRow} />
   );
 }
 
@@ -1237,15 +1192,6 @@ export function SidebarHistoryRow({ selected, onOpen }: { selected: boolean; onO
   return <div className="min-w-0"><EntityRow selected={selected} leadingControls={<span aria-hidden="true" className="-mx-0.75 -my-2 flex h-10 w-5 shrink-0 items-center justify-center text-icon-subtle"><History className="h-3.5 w-3.5" /></span>} title="History" variant="compact" tone="quiet" contentAriaLabel="History" contentOnClick={onOpen} contentAriaCurrent={selected ? 'page' : undefined} className={TREE_ROW_FOCUS_CLASS} /></div>;
 }
 
-/** The folder a dragged note would drop into: its row, or the area of its notes. */
-function useNoteDropFolderId() {
-  const { active, over } = useDndContext();
-  const { features } = useContext(RowOperationsContext);
-  if (!active || !over || !features.includes('moveNotes') || parseNoteDragId(String(active.id)) === null) return null;
-  const overId = String(over.id);
-  return parseFolderContentDropId(overId) ?? overId;
-}
-
 /** A note dragged over no row or folder, but within the tree's width, drops at the top level. */
 export function isNoteDropOnTreeRoot(
   { activatorEvent, delta }: { activatorEvent: Event | null; delta: { x: number } },
@@ -1402,198 +1348,6 @@ export function TagGroupRow({
   );
 }
 
-export function FolderTreeView({
-  nodes,
-  notes = [],
-  parentFolderId,
-  selectedFolderId,
-  selectedNoteId,
-  collapsedFolderIds,
-  activeFolderId,
-  activeNoteId,
-  depth,
-  onFolderSelect,
-  onFolderToggle,
-  onCreateFolderInside,
-  onCreateNoteInside,
-  onRenameFolder,
-  onDeleteFolder,
-  onFolderRevealInFinder,
-  onNoteSelect,
-  onNoteOpen,
-  onNoteCopyLink,
-  onNoteCopyMarkdownLink,
-  onNoteDuplicate,
-  onNoteExportMarkdown,
-  onNoteDelete,
-  onNoteRevealFolder,
-  onNoteRevealInFinder,
-  onNoteMoveToSelectedFolder,
-  selectedFolderForNoteMove,
-  isMovingNote,
-  isMovingFolder,
-  topLevelGuides = false,
-}: {
-  nodes: FolderTreeNode[];
-  notes?: FolderTreeNote[];
-  parentFolderId?: string;
-  selectedFolderId: string | null;
-  selectedNoteId: string | null;
-  collapsedFolderIds: Set<string>;
-  activeFolderId: string | null;
-  activeNoteId: string | null;
-  depth: number;
-  onFolderSelect: (folderId: string) => void;
-  onFolderToggle: (folderId: string) => void;
-  onCreateFolderInside: (folderId: string) => void;
-  onCreateNoteInside: (folderId: string) => void;
-  onRenameFolder: (folderId: string) => void;
-  onDeleteFolder: (folderId: string) => void;
-  onFolderRevealInFinder?: (folderId: string) => void;
-  onNoteSelect: (note: NoteSummary) => void;
-  onNoteOpen: (note: NoteSummary) => void;
-  onNoteCopyLink: (note: NoteSummary) => void;
-  onNoteCopyMarkdownLink: (note: NoteSummary) => void;
-  onNoteDuplicate: (note: NoteSummary) => void;
-  onNoteExportMarkdown: (note: NoteSummary) => void;
-  onNoteDelete: (note: NoteSummary) => void;
-  onNoteRevealFolder: (entry: FolderTreeNote) => void;
-  onNoteRevealInFinder?: (note: NoteSummary) => void;
-  onNoteMoveToSelectedFolder: (entry: FolderTreeNote) => void;
-  selectedFolderForNoteMove: FolderTreeNode | null;
-  isMovingNote: boolean;
-  isMovingFolder: boolean;
-  /** Draws guides on top-level rows too, when they sit under the workspace root. */
-  topLevelGuides?: boolean;
-}) {
-  const groupId = useFolderTreeGroupId(parentFolderId ?? '');
-  // The top level has no notes area of its own: a note dropped there moves to the root instead.
-  const { setNodeRef: setContentDropRef } = useDroppable({
-    id: buildFolderContentDropId(parentFolderId ?? ''),
-    disabled: !parentFolderId || !activeNoteId,
-  });
-  const noteDropFolderId = useNoteDropFolderId();
-  const movesNotes = useContext(RowOperationsContext).features.includes('moveNotes');
-  if (nodes.length === 0 && notes.length === 0) {
-    return null;
-  }
-
-  const items = nodes.map((node, index) => {
-    const lastChild = index === nodes.length - 1 && notes.length === 0;
-    const collapsed = collapsedFolderIds.has(node.id);
-    const isActiveFolder = activeFolderId === node.id;
-
-    return (
-      <li role="presentation" key={node.id} className={treeItemClassName(depth > 0 || topLevelGuides)}>
-        {/* Guides run the full height of each child, last one included, so a folder's line covers
-            everything it contains. A half-height end would need a horizontal stroke to read. */}
-        {depth > 0 || topLevelGuides ? <span aria-hidden="true" data-tree-guide={lastChild ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} /> : null}
-        {/* The whole folder, its row and everything in it, lights up as the drop target, so a drop
-            beside its rows reads as a drop into it. */}
-        {noteDropFolderId === node.id ? (
-          <span aria-hidden="true" data-testid="note-drop-folder-highlight" className={cn('pointer-events-none absolute inset-y-0 right-0 rounded-md bg-background-primary-subtler/60', depth > 0 || topLevelGuides ? 'left-5' : 'left-0')} />
-        ) : null}
-        <div className="relative min-w-0">
-        <FolderButton
-          node={node}
-          // The open note's folder is the selected folder too; only the note row shows it, so one
-          // selection never lights up two rows.
-          selected={selectedFolderId === node.id && !(selectedNoteId && node.notes.some((entry) => entry.note.id === selectedNoteId))}
-          focusTarget={selectedFolderId === node.id && !selectedNoteId}
-          collapsed={collapsed}
-          active={isActiveFolder}
-          noteDropTarget={Boolean(activeNoteId) && movesNotes}
-          disabledDrag={isMovingFolder}
-          onSelect={onFolderSelect}
-          onToggle={onFolderToggle}
-          onCreateFolderInside={onCreateFolderInside}
-          onCreateNoteInside={onCreateNoteInside}
-          onRenameFolder={onRenameFolder}
-          onDeleteFolder={onDeleteFolder}
-          onRevealInFinder={onFolderRevealInFinder}
-        />
-        </div>
-        <LazyTreeChildren id={node.id} open={!collapsed && !isActiveFolder} rowCount={() => countVisibleTreeRows(node, collapsedFolderIds)}><div className="grid overflow-hidden">
-          <div className="min-h-0 overflow-hidden">
-            <div className="mt-0.5 min-w-0">
-              <FolderTreeView
-                parentFolderId={node.id}
-                nodes={node.children}
-                notes={node.notes}
-                selectedFolderId={selectedFolderId}
-                selectedNoteId={selectedNoteId}
-                collapsedFolderIds={collapsedFolderIds}
-                activeFolderId={activeFolderId}
-                activeNoteId={activeNoteId}
-                depth={depth + 1}
-                onFolderSelect={onFolderSelect}
-                onFolderToggle={onFolderToggle}
-                onCreateFolderInside={onCreateFolderInside}
-                onCreateNoteInside={onCreateNoteInside}
-                onRenameFolder={onRenameFolder}
-                onDeleteFolder={onDeleteFolder}
-                onFolderRevealInFinder={onFolderRevealInFinder}
-                onNoteSelect={onNoteSelect}
-                onNoteOpen={onNoteOpen}
-                onNoteCopyLink={onNoteCopyLink}
-                onNoteCopyMarkdownLink={onNoteCopyMarkdownLink}
-                onNoteDuplicate={onNoteDuplicate}
-                onNoteExportMarkdown={onNoteExportMarkdown}
-                onNoteDelete={onNoteDelete}
-                onNoteRevealFolder={onNoteRevealFolder}
-                onNoteRevealInFinder={onNoteRevealInFinder}
-                onNoteMoveToSelectedFolder={onNoteMoveToSelectedFolder}
-                selectedFolderForNoteMove={selectedFolderForNoteMove}
-                isMovingNote={isMovingNote}
-                isMovingFolder={isMovingFolder}
-              />
-            </div>
-          </div>
-        </div></LazyTreeChildren>
-      </li>
-    );
-  });
-
-  const noteItems = notes.map((entry, index) => (
-    <li role="presentation" key={`note:${entry.note.id}`} className={treeItemClassName(depth > 0 || topLevelGuides, true)}>
-      {depth > 0 || topLevelGuides ? <span aria-hidden="true" data-tree-guide={index === notes.length - 1 ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} /> : null}
-      <NoteRow
-        entry={entry}
-        // The open note shows as selected only while its folder is the selection; clicking another
-        // folder moves the one highlight there.
-        selected={entry.note.id === selectedNoteId && (!selectedFolderId || selectedFolderId === parentFolderId)}
-        focusTarget={entry.note.id === selectedNoteId}
-        onSelect={onNoteSelect}
-        onOpen={onNoteOpen}
-        onCopyLink={onNoteCopyLink}
-        onCopyMarkdownLink={onNoteCopyMarkdownLink}
-        onDuplicate={onNoteDuplicate}
-        onExportMarkdown={onNoteExportMarkdown}
-        onDelete={onNoteDelete}
-        onRevealFolder={onNoteRevealFolder}
-        onRevealInFinder={onNoteRevealInFinder}
-        onMoveToSelectedFolder={onNoteMoveToSelectedFolder}
-        selectedFolder={selectedFolderForNoteMove}
-        draggable={movesNotes}
-        disabledDrag={isMovingNote}
-        active={activeNoteId === entry.note.id}
-        compact
-      />
-    </li>
-  ));
-
-  if (depth === 0) {
-    return <>{items}{noteItems}</>;
-  }
-
-  return (
-    <ul ref={setContentDropRef} role="group" id={parentFolderId ? groupId : undefined} data-tree-children="true" className={cn('relative m-0 grid min-w-0 list-none gap-0.5 p-0', TREE_CHILDREN_INDENT_CLASS)}>
-      {items}
-      {noteItems}
-    </ul>
-  );
-}
-
 // Title widths for the placeholder rows, uneven like real titles.
 const SKELETON_TITLE_WIDTHS = ['w-3/4', 'w-1/2', 'w-4/5', 'w-2/5', 'w-2/3', 'w-3/5', 'w-3/4', 'w-1/2'];
 const SKELETON_BAR_CLASS = 'animate-pulse rounded-sm bg-background-hover motion-reduce:animate-none';
@@ -1620,4 +1374,4 @@ export const NoteRow = memo(NoteRowView, areNoteRowPropsEqual) as typeof NoteRow
 export { NoteSummaryCard } from './NoteSummaryCard';
 
 // Folder rows re-render only when their data changes (callbacks compare as equal; see NoteRow).
-const FolderButton = memo(FolderButtonView, areNoteRowPropsEqual) as typeof FolderButtonView;
+export const FolderButton = memo(FolderButtonView, areNoteRowPropsEqual) as typeof FolderButtonView;

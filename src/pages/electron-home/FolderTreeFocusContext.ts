@@ -42,11 +42,6 @@ export const FolderTreeFocusContext = createContext<{
   onFocus: (id: string) => void;
 } | null>(null);
 
-export function useFolderTreeGroupId(folderId: string) {
-  const context = useContext(FolderTreeFocusContext);
-  return context ? `${context.treeId}-children-${encodeURIComponent(folderId)}` : undefined;
-}
-
 export function useFolderTreeControlId(id: string, control: 'drag' | 'toggle') {
   const context = useContext(FolderTreeFocusContext);
   return context ? `${context.treeId}-${encodeURIComponent(id)}-${control}` : undefined;
@@ -62,24 +57,24 @@ export function useFolderTreeItem(id: string, selected: boolean, expanded?: bool
     const state = store.getState();
     const item = state.items.get(id);
     if (!item) return '';
-    return `${state.focusedId === id ? 1 : 0}|${state.selectedId === id ? 1 : 0}|${item.depth}|${item.hasChildren ? 1 : 0}|${item.kind}|${item.folderId ?? ''}`;
+    return `${state.focusedId === id ? 1 : 0}|${state.selectedId === id ? 1 : 0}|${item.depth}|${item.hasChildren ? 1 : 0}|${item.kind}|${item.position}|${item.siblingCount}`;
   });
   if (!context || !slice) return undefined;
-  const [focused, isSelectedRow, depth, hasChildren, kind, folderId] = slice.split('|');
+  const [focused, isSelectedRow, depth, hasChildren, kind, position, siblingCount] = slice.split('|');
 
   // Own sibling controls without nesting native buttons. Only treeitems/groups
   // belong directly to a tree group in the accessibility tree.
   const ownedIds = controls.map(control => `${context.treeId}-${encodeURIComponent(id)}-${control}`);
-  if ((kind === 'folder' || kind === 'tag-group') && expanded && hasChildren === '1') {
-    ownedIds.push(`${context.treeId}-children-${encodeURIComponent(folderId ?? '')}`);
-  }
   if (kind === 'root' && expanded) {
     ownedIds.push(`${context.treeId}-workspace-children`);
   }
   return {
     role: 'treeitem',
     tabIndex: focused === '1' ? 0 : -1,
+    // The rows are one flat list with only those near the view in it, so each says where it belongs.
     'aria-level': Number(depth) + 1,
+    'aria-posinset': Number(position),
+    'aria-setsize': Number(siblingCount),
     'aria-selected': selected && isSelectedRow === '1',
     'aria-expanded': (kind === 'folder' || kind === 'root' || kind === 'tag-group') && hasChildren === '1' ? expanded : undefined,
     'aria-owns': ownedIds.length ? ownedIds.join(' ') : undefined,

@@ -76,6 +76,18 @@ describe('folder tree focus model', () => {
     ]);
   });
 
+  it('numbers a row among its siblings, folders before notes', () => {
+    const places = Object.fromEntries(getFolderTreeFocusItems(createTree(), new Set())
+      .map(({ label, position, siblingCount }) => [label, `${position}/${siblingCount}`]));
+    expect(places).toEqual({
+      Projects: '1/2',
+      Design: '1/2',
+      'Design Note': '1/1',
+      Planning: '2/2',
+      'Daily Log': '2/2',
+    });
+  });
+
   it('skips collapsed children without expanding folders', () => {
     expect(getFolderTreeFocusItems(createTree(), new Set(['projects'])).map((item) => item.id)).toEqual([
       createFolderFocusId('projects'),
@@ -106,21 +118,10 @@ describe('folder tree focus model', () => {
     const ids = buildFolderNavigatorFocusItems({
       tree: createTree(),
       collapsedFolderIds: new Set(),
-      rootSectionExpanded: true,
       rootLabel: 'My Notes',
     }).map((item) => item.id);
     expect(ids[0]).toBe(WORKSPACE_ROOT_FOCUS_ID);
     expect(ids).toContain(createFolderFocusId('projects'));
-  });
-
-  it('omits tree items while the root section is collapsed', () => {
-    const ids = buildFolderNavigatorFocusItems({
-      tree: createTree(),
-      collapsedFolderIds: new Set(),
-      rootSectionExpanded: false,
-      rootLabel: 'My Notes',
-    }).map((item) => item.id);
-    expect(ids).toEqual([WORKSPACE_ROOT_FOCUS_ID]);
   });
 
   describe('with tag groups', () => {
@@ -139,7 +140,7 @@ describe('folder tree focus model', () => {
       ]);
       const groupItem = items.find((item) => item.kind === 'tag-group');
       expect(groupItem?.label).toBe('Untagged');
-      expect(groupItem?.groupTag).toBe('');
+      expect(groupItem?.group?.tag).toBe('');
       expect(groupItem?.hasChildren).toBe(true);
     });
 
@@ -161,17 +162,6 @@ describe('folder tree focus model', () => {
       expect(daily?.kind).toBe('note');
       expect(daily?.parentFolderId).toBe(createTagGroupFocusId(''));
       expect(daily?.depth).toBe(2);
-    });
-
-    it('keeps group rows visible under a collapsed root section', () => {
-      const ids = buildFolderNavigatorFocusItems({
-        tree: createTree(),
-        collapsedFolderIds: new Set(),
-        rootSectionExpanded: false,
-        rootLabel: 'My Notes',
-        grouping: { collapsed: new Set(), groups: groupNotesByFirstTag(createTree().unfiled.notes, 'a-z') },
-      }).map((item) => item.id);
-      expect(ids).toEqual([WORKSPACE_ROOT_FOCUS_ID]);
     });
   });
 });

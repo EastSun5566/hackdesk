@@ -1,4 +1,4 @@
-import { isRootFolderDropTarget, parseFolderContentDropId } from './hackmd-folder-dnd';
+import { isRootFolderDropTarget } from './hackmd-folder-dnd';
 import { UNFILED_FOLDER_ID, type FolderTree, type FolderTreeNote } from './hackmd-folders';
 
 const NOTE_DRAG_ID_PREFIX = 'note:';
@@ -23,6 +23,7 @@ export function getNoteCurrentFolderId(note: FolderTreeNote) {
   return note.folderPath.at(-1)?.id ?? null;
 }
 
+/** Where a note goes when dropped on a folder, on another note (into that note's folder) or on the workspace row. */
 export function buildNoteDropOperation({
   tree,
   activeId,
@@ -51,7 +52,9 @@ export function buildNoteDropOperation({
     };
   }
 
-  const targetFolder = tree.nodesById.get(parseFolderContentDropId(overId) ?? overId);
+  const overNoteId = parseNoteDragId(overId);
+  const overNote = overNoteId ? tree.allNotes.find((entry) => entry.note.id === overNoteId) : undefined;
+  const targetFolder = tree.nodesById.get((overNote && getNoteCurrentFolderId(overNote)) ?? overId);
   if (!targetFolder) {
     return null;
   }

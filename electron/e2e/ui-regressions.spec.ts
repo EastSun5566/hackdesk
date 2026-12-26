@@ -194,7 +194,7 @@ function treeParentOf(page: Page, kind: 'note' | 'folder', name: string) {
     const level = (row: typeof rows[number]) => Number(row.item.getAttribute('aria-level'));
     const index = rows.findIndex((row) => row.kind === rowKind && row.item.getAttribute('aria-label') === rowName);
     if (index < 0) return 'missing';
-    const parent = rows.slice(0, index).findLast((row) => level(row) === level(rows[index]) - 1);
+    const parent = rows.slice(0, index).reverse().find((row) => level(row) === level(rows[index]) - 1);
     return parent?.kind === 'folder' ? parent.item.getAttribute('aria-label') : null;
   }, [kind, name] as const);
 }
@@ -1203,11 +1203,13 @@ test('folders and notes move with the keyboard', async () => {
       await expect(row).not.toHaveAttribute('data-hackdesk-dragging');
     };
 
-    // The row above the first note at the top level is the closed folder Projects, which the move opens.
+    // Picked up, the first note at the top level is already over the folder above it, Projects; one
+    // more up is Folders only.
     await moveUp('note', 'Alpha');
-    await expect.poll(() => treeParentOf(page, 'note', 'Alpha')).toBe('Projects');
+    await expect.poll(() => treeParentOf(page, 'note', 'Alpha')).toBe('Folders only');
 
     // Up from Projects' first subfolder is Projects' own place, at the top level.
+    await page.getByRole('button', { name: 'Expand Projects', exact: true }).click();
     expect(await treeParentOf(page, 'folder', 'Sub')).toBe('Projects');
     await moveUp('folder', 'Sub');
     await expect.poll(() => treeParentOf(page, 'folder', 'Sub')).toBeNull();

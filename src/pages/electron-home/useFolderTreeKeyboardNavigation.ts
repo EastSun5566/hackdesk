@@ -9,7 +9,6 @@ import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import type { TagGroup as FolderTreeTagGroup } from '@/lib/electron-tag-groups';
 
 import { createFolderTreeFocusStore } from './FolderTreeFocusContext';
-import { createPendingTreeChildren } from './LazyTreeChildren';
 
 import {
   buildFolderNavigatorFocusItems,
@@ -56,9 +55,6 @@ export type UseFolderTreeKeyboardNavigationOptions = {
   tagGrouping?: FolderTreeKeyboardTagGrouping;
 };
 
-const NO_COLLAPSED_FOLDERS = new Set<string>();
-const NO_COLLAPSED_TAG_GROUPS = new Set<string>();
-
 export function useFolderTreeKeyboardNavigation({
   features,
   treeId,
@@ -80,15 +76,15 @@ export function useFolderTreeKeyboardNavigation({
     () => tagGrouping ? { collapsed: tagGrouping.collapsed, groups: tagGrouping.groups } : null,
     [tagGrouping],
   );
+  // The workspace row and every row in an open folder, which is what the tree draws. Collapsing the
+  // workspace row hides the others; the keyboard then skips them.
+  const treeItems = useMemo(
+    () => buildFolderNavigatorFocusItems({ tree, collapsedFolderIds, rootLabel, grouping: groupingOption }),
+    [collapsedFolderIds, groupingOption, rootLabel, tree],
+  );
   const focusItems = useMemo(
-    () => buildFolderNavigatorFocusItems({
-      tree,
-      collapsedFolderIds,
-      rootSectionExpanded,
-      rootLabel,
-      grouping: groupingOption,
-    }),
-    [collapsedFolderIds, groupingOption, rootLabel, rootSectionExpanded, tree],
+    () => rootSectionExpanded ? treeItems : treeItems.slice(0, 1),
+    [rootSectionExpanded, treeItems],
   );
   const [focusedId, setFocusedId] = useState(selectedRowId);
   // The tree's tab stop follows the selection: opening a note elsewhere (a tab, the palette) makes
@@ -98,22 +94,7 @@ export function useFolderTreeKeyboardNavigation({
     setPreviousSelectedRowId(selectedRowId);
     if (selectedRowId) setFocusedId(selectedRowId);
   }
-  // What each row reads: every row of the tree, as if every folder and the root were open. Closing a
-  // folder or the root hides its rows without unmounting them; built from the tree alone, no row's
-  // entry changes on a toggle, so no row re-renders for one.
-  const rowItems = useMemo(
-    () => buildFolderNavigatorFocusItems({
-      tree,
-      collapsedFolderIds: NO_COLLAPSED_FOLDERS,
-      rootSectionExpanded: true,
-      rootLabel,
-      // Row data assumes every group open, like every folder open: collapsing hides rows.
-      grouping: groupingOption ? { collapsed: NO_COLLAPSED_TAG_GROUPS, groups: groupingOption.groups } : null,
-    }),
-    [groupingOption, rootLabel, tree],
-  );
-  const itemsById = useMemo(() => new Map(rowItems.map(item => [item.id, item])), [rowItems]);
-  // What the keyboard can reach: rows under a collapsed root are skipped.
+  const itemsById = useMemo(() => new Map(treeItems.map(item => [item.id, item])), [treeItems]);
   const reachableIds = useMemo(() => new Set(focusItems.map(item => item.id)), [focusItems]);
   const previousItemsRef = useRef(focusItems);
   const lastFocusedElementRef = useRef<HTMLElement | null>(null);
@@ -127,43 +108,35 @@ export function useFolderTreeKeyboardNavigation({
     }
   }, []);
 
-  // Open folders far from view have no rows yet (see LazyTreeChildren); this builds them on demand.
-  const [pendingChildren] = useState(createPendingTreeChildren);
-  // Read when a row is needed, so withTreeRow stays the same function as the tree changes.
-  const itemsByIdRef = useRef(itemsById);
+  // Read when a row is asked for, so focusTreeItem stays the same function as the tree changes.
+  const latestRef = useRef({ reachableIds, tabStopId: effectiveFocusedId });
   useLayoutEffect(() => {
-    itemsByIdRef.current = itemsById;
-  }, [itemsById]);
+    latestRef.current = { reachableIds, tabStopId: effectiveFocusedId };
+  }, [effectiveFocusedId, reachableIds]);
+  const rowFrameRef = useRef(0);
+  useEffect(() => () => window.cancelAnimationFrame(rowFrameRef.current), []);
   /**
-   * Calls `withRow` with a row, first building the open folders around it if they have not been (then
-   * a few frames later). False when there is no such row to wait for.
+   * Calls `withRow` with a row, now or within a few frames: a row out of view is built once it is the
+   * tab stop or the selection, and one in a closed folder once the folder opens. A later call replaces a waiting one.
    */
-  const withTreeRow = useCallback((itemId: string, withRow: (row: HTMLElement) => void): boolean => {
-    const findRow = () => Array.from(treeRef.current?.querySelectorAll<HTMLElement>('[data-folder-tree-row-id]') ?? [])
-      .find((candidate) => candidate.dataset.folderTreeRowId === itemId);
-    const row = findRow();
-    if (row) {
-      withRow(row);
-      return true;
-    }
-    const ancestors: string[] = [];
-    const items = itemsByIdRef.current;
-    for (let parent = items.get(itemId)?.parentFolderId; parent; parent = items.get(getParentFocusId(parent))?.parentFolderId) {
-      ancestors.unshift(parent);
-    }
-    if (!pendingChildren.reveal(ancestors)) return false;
+  const withTreeRow = useCallback((itemId: string, withRow: (row: HTMLElement) => void) => {
+    window.cancelAnimationFrame(rowFrameRef.current);
     let frames = 0;
-    const retry = () => {
-      const built = findRow();
-      if (built) withRow(built);
-      else if (++frames < 10) window.requestAnimationFrame(retry);
+    const find = () => {
+      const row = Array.from(treeRef.current?.querySelectorAll<HTMLElement>('[data-folder-tree-row-id]') ?? [])
+        .find((candidate) => candidate.dataset.folderTreeRowId === itemId);
+      if (row) withRow(row);
+      else if (++frames < 10) rowFrameRef.current = window.requestAnimationFrame(find);
     };
-    window.requestAnimationFrame(retry);
-    return true;
-  }, [pendingChildren, treeRef]);
+    find();
+  }, [treeRef]);
 
+  /** Focuses a row, wherever it is in the tree; the tab stop if a closed folder hides it. */
   const focusTreeItem = useCallback((itemId: string) => {
-    withTreeRow(itemId, (row) => {
+    const { reachableIds: ids, tabStopId } = latestRef.current;
+    const targetId = ids.has(itemId) ? itemId : tabStopId ?? WORKSPACE_ROOT_FOCUS_ID;
+    setFocusedId(targetId);
+    withTreeRow(targetId, (row) => {
       const target = row.querySelector<HTMLElement>('[data-folder-tree-primary="true"]')
         ?? row.querySelector<HTMLElement>('button:not([disabled])');
 
@@ -365,8 +338,8 @@ export function useFolderTreeKeyboardNavigation({
 
     if (!event.ctrlKey && isPlainKey && event.key === 'ArrowRight' && currentItem?.kind === 'tag-group') {
       event.preventDefault();
-      if (tagGrouping && currentItem.groupTag !== undefined && currentItem.hasChildren && tagGrouping.collapsed.has(currentItem.groupTag)) {
-        tagGrouping.onToggle(currentItem.groupTag);
+      if (tagGrouping && currentItem.group && currentItem.hasChildren && tagGrouping.collapsed.has(currentItem.group.tag)) {
+        tagGrouping.onToggle(currentItem.group.tag);
         return;
       }
 
@@ -401,8 +374,8 @@ export function useFolderTreeKeyboardNavigation({
 
     if (!event.ctrlKey && isPlainKey && event.key === 'ArrowLeft' && currentItem?.kind === 'tag-group') {
       event.preventDefault();
-      if (tagGrouping && currentItem.groupTag !== undefined && !tagGrouping.collapsed.has(currentItem.groupTag)) {
-        tagGrouping.onToggle(currentItem.groupTag);
+      if (tagGrouping && currentItem.group && !tagGrouping.collapsed.has(currentItem.group.tag)) {
+        tagGrouping.onToggle(currentItem.group.tag);
         return;
       }
 
@@ -451,8 +424,8 @@ export function useFolderTreeKeyboardNavigation({
       }
 
       // A tag group can't be selected; Enter toggles it, like pressing the chevron.
-      if (currentItem.kind === 'tag-group' && currentItem.groupTag !== undefined && tagGrouping) {
-        tagGrouping.onToggle(currentItem.groupTag);
+      if (currentItem.kind === 'tag-group' && currentItem.group && tagGrouping) {
+        tagGrouping.onToggle(currentItem.group.tag);
         return;
       }
 
@@ -499,5 +472,5 @@ export function useFolderTreeKeyboardNavigation({
     };
   }, [handleTreeKeyDown, onFocus, treeRef]);
 
-  return { focusContext, pendingChildren, withTreeRow };
+  return { focusContext, treeItems, tabStopId: effectiveFocusedId, focusTreeItem, withTreeRow };
 }
