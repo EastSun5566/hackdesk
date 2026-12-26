@@ -120,6 +120,7 @@ type MainWindowRequestAcks = {
   'agent:editor-snapshot': Extract<AgentRequestAck, { type: 'agent:editor-snapshot' }>;
   'agent:list-problems': Extract<AgentRequestAck, { type: 'agent:list-problems' }>;
   'agent:run-action': Extract<AgentRequestAck, { type: 'agent:run-action' }>;
+  'agent:open-tab': Extract<AgentRequestAck, { type: 'agent:open-tab' }>;
   'agent:start-plugin': Extract<AgentRequestAck, { type: 'agent:start-plugin' }>;
   'agent:run-command': Extract<AgentRequestAck, { type: 'agent:run-command' }>;
 };
@@ -839,6 +840,7 @@ export class WindowManager {
     let answered: boolean;
     if (ack.type === 'agent:editor-snapshot') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else if (ack.type === 'agent:list-problems') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    else if (ack.type === 'agent:open-tab') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else if (ack.type === 'agent:start-plugin') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else if (ack.type === 'agent:run-command') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);

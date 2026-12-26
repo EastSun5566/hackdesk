@@ -6,6 +6,7 @@ import type { AgentEditorSnapshot } from '../../../../src/lib/agent-bridge';
 import type { PluginCommands } from '../plugins/plugin-commands';
 import { CliError } from './cli';
 import { createAgentCommands, type AgentWindow } from './commands';
+import type { AgentEditor } from './editor';
 import { getTextVersion, type AgentNotes } from './notes';
 
 const journal = parsePluginManifest({
@@ -42,6 +43,7 @@ const notes = {
   checkReadable: vi.fn<AgentNotes['checkReadable']>(),
   open: vi.fn<AgentNotes['open']>(),
 };
+const editor = { change: vi.fn<AgentEditor['change']>(), create: vi.fn<AgentEditor['create']>() };
 const appWindow = {
   snapshot: vi.fn<AgentWindow['snapshot']>(),
   listProblems: vi.fn<AgentWindow['listProblems']>(),
@@ -51,7 +53,7 @@ const plugins = Object.fromEntries((['list', 'create', 'check', 'apply', 'turnOn
   .map((name) => [name, vi.fn()])) as unknown as { [Name in keyof PluginCommands]: ReturnType<typeof vi.fn<PluginCommands[Name]>> };
 const runPluginCommand = vi.fn<(id: string, args: unknown) => Promise<unknown>>();
 
-const cli = createAgentCommands({ notes, window: appWindow, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal, pad], runPluginCommand });
+const cli = createAgentCommands({ notes, editor, window: appWindow, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal, pad], runPluginCommand });
 const run = (...args: string[]) => cli({ args });
 
 beforeEach(() => {
@@ -90,6 +92,62 @@ describe('state', () => {
     expect(JSON.parse((await run('state')).output)).toEqual({ window: false, workspaces });
     appWindow.snapshot.mockResolvedValueOnce({ status: 'timed-out' });
     expect(await run('state')).toEqual(failed(1, 'did not answer in time'));
+  });
+});
+
+describe('editing', () => {
+  const TEXT = '# Plan\n\nShip it.\nShip it all.\n';
+  let changed: string;
+  beforeEach(() => {
+    notes.getVaultSettingsId.mockResolvedValue('s1');
+    editor.change.mockImplementation(async (_uri, _vault, change) => {
+      const edits = change(TEXT);
+      changed = [...edits].reverse().reduce((text, { from, to, insert }) => text.slice(0, from) + insert + text.slice(to), TEXT);
+      return { edits, onScreen: true };
+    });
+  });
+
+  it('replaces a piece of a note, or of the active one', async () => {
+    expect(await run('edit', PLAN, '--old', 'Ship it all.\r\n', '--new', 'Ship nothing.\n')).toEqual({
+      exit: 0, output: 'Edited line 4. It is not saved: the user sees it in HackDesk, and can undo it.\n',
+    });
+    expect(changed).toBe('# Plan\n\nShip it.\nShip nothing.\n');
+    expect(editor.change).toHaveBeenLastCalledWith(PLAN, { vaultId: 'v1', settingsId: 's1' }, expect.any(Function));
+    expect(notes.checkReadable).toHaveBeenCalledWith(PLAN, expect.any(Function));
+    expect(await run('edit', '--old=# Plan\n\n', '--new=')).toMatchObject({ exit: 0 });
+    expect(changed).toBe('Ship it.\nShip it all.\n');
+    editor.change.mockResolvedValueOnce({ edits: [{ from: 0, to: 0, insert: 'x' }], onScreen: false });
+    expect(await run('edit', OTHER, '--old', 'a', '--new', 'b')).toMatchObject({ output: expect.stringContaining('another workspace') as string });
+    expect(editor.change).toHaveBeenLastCalledWith(OTHER, null, expect.any(Function));
+  });
+
+  it('needs the text to be there once', async () => {
+    expect(await run('edit', '--old', 'Ship', '--new', 'x')).toEqual(failed(1, '2 places'));
+    expect(await run('edit', '--old', 'gone', '--new', 'x')).toEqual(failed(1, 'doesn’t have the text'));
+    expect(await run('edit', '--old', 'Plan', '--new', 'Plan')).toEqual({ exit: 0, output: 'The note already has that text.\n' });
+    for (const args of [['--old', 'a'], ['--old', '', '--new', 'a'], [PLAN, OTHER, '--old', 'a', '--new', 'b']]) expect((await run('edit', ...args)).exit).toBe(2);
+    appWindow.snapshot.mockResolvedValueOnce({ status: 'answered', value: { workspace: null, tabs: [], activeTab: null } });
+    expect(await run('edit', '--old', 'a', '--new', 'b')).toEqual(failed(1, 'No note is open'));
+  });
+
+  it('replaces all of the version that was read', async () => {
+    const args = ['write', PLAN, '--version', getTextVersion(TEXT)];
+    expect(await cli({ args })).toMatchObject({ needsStdin: true });
+    expect(editor.change).not.toHaveBeenCalled();
+    expect(await cli({ args, stdin: '# Plan\r\n\r\nWait.\r\n' })).toMatchObject({ exit: 0, output: expect.stringContaining('Replaced') as string });
+    expect(changed).toBe('# Plan\n\nWait.\n');
+    expect(await cli({ args: ['write', PLAN, '--version', 'old'], stdin: 'x' })).toEqual(failed(1, 'has changed since'));
+    expect(await cli({ args, stdin: ' \n' })).toEqual(failed(2, 'no text'));
+    expect(await cli({ args: ['write', PLAN], stdin: 'x' })).toEqual(failed(2, '--version'));
+  });
+
+  it('makes a note', async () => {
+    editor.create.mockResolvedValue('draft://d1');
+    expect(await cli({ args: ['new', '--title', 'Plan'] })).toMatchObject({ needsStdin: true });
+    expect(await cli({ args: ['new', '--title', 'Plan'], stdin: 'a\r\nb' })).toEqual({ exit: 0, output: 'draft://d1\n' });
+    expect(await cli({ args: ['new'], stdin: 'a' })).toMatchObject({ exit: 0 });
+    expect(editor.create.mock.calls).toEqual([['Plan', 'a\nb'], ['Untitled', 'a']]);
+    expect(await cli({ args: ['new', 'x'], stdin: 'a' })).toEqual(failed(2, '--title'));
   });
 });
 
@@ -255,7 +313,7 @@ describe('help', () => {
     expect(exit).toBe(0);
     expect(await run()).toEqual({ exit, output });
     const named = [...output.matchAll(/^hackdesk (\S+)/gm)].map(([, name]) => name);
-    expect(named).toEqual(['state', 'search', 'list', 'read', 'commands', 'run', 'plugin', 'help']);
+    expect(named).toEqual(['state', 'search', 'list', 'read', 'edit', 'write', 'new', 'commands', 'run', 'plugin', 'help']);
     for (const name of named) expect(await run('help', name), name).toMatchObject({ exit: 0, output: expect.stringContaining(`hackdesk ${name}`) as string });
   });
 
@@ -297,6 +355,6 @@ describe('plugin', () => {
 
 it('says what to run instead of a command that is gone, or not there', async () => {
   expect(await run('editor')).toEqual(failed(2, 'hackdesk editor is gone. Run: hackdesk state'));
-  expect(await run('propose', '--base', 'a.md')).toEqual(failed(2, 'Run: hackdesk help'));
+  expect(await run('propose', '--base', 'a.md')).toEqual(failed(2, 'Run: hackdesk edit'));
   for (const name of ['sing', 'constructor']) expect(await run(name)).toEqual(failed(2, `no command ${name}`));
 });

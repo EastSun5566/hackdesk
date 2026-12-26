@@ -91,9 +91,9 @@ Today ⌘Z takes back only what was typed in that view, so it would skip an agen
   plugin's edit of such a note at once; for an agent that would leave nothing to undo.
 - **Both:** the tab says that an agent edited it, in every pane. From there the user sees the changes and can undo them
   all. That keeps what the user typed since. Where the user changed the agent's own words, those stay, and HackDesk says
-  so. The mark goes away when the note is saved, the changes are undone, or the user dismisses it.
+  so. The mark goes away when the note is saved, the changes are undone, or the user chooses to keep them.
 - **At most 10 notes** that the user didn't have open can wait with an agent's edits. The next edit of another one fails
-  until the user saves or undoes some, so a note that tells an agent to change every note can't fill the window with tabs.
+  until the user saves, undoes or keeps some, so a note that tells an agent to change every note can't fill the window with tabs.
 
 ## What each command may do
 
