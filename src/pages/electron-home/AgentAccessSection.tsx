@@ -17,7 +17,7 @@ import type { AgentBridgeInfo, AgentSkillTarget, HackDeskCommandInfo } from '@/l
 import { getAiErrorMessage } from '@/lib/ai';
 import { writeClipboardText } from '@/lib/clipboard';
 import { getHackDeskAPI } from '@/lib/electron-api';
-import { defaultAgentBridgeSettings } from '@/lib/settings';
+import { defaultAgentBridgeSettings, type AgentBridgeSettings } from '@/lib/settings';
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 
@@ -60,7 +60,7 @@ function canInstallCommand(command: HackDeskCommandInfo | null) {
 /** Whether coding agents on this computer may use HackDesk, and the skill that shows them how. */
 export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolean; resetSignal?: number }) {
   const api = getHackDeskAPI();
-  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [settings, setSettings] = useState<AgentBridgeSettings | null>(null);
   const [info, setInfo] = useState<AgentBridgeInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
 
   useEffect(() => {
     if (!active || !api?.agentBridge) return;
-    void api.settings.get().then(saved => setEnabled((saved.agentBridge ?? defaultAgentBridgeSettings).enabled)).catch(() => undefined);
+    void api.settings.get().then(saved => setSettings(saved.agentBridge ?? defaultAgentBridgeSettings)).catch(() => undefined);
     void api.agentBridge.getInfo().then(setInfo).catch(() => undefined);
   }, [active, api]);
 
@@ -88,24 +88,26 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
     }
   }, [api]);
 
-  const setAccess = useCallback((next: boolean) => {
-    if (!api) return;
-    void run(async () => {
-      const saved = await api.settings.update({ agentBridge: { enabled: next } });
-      setEnabled((saved.agentBridge ?? { enabled: next }).enabled);
-    });
-  }, [api, run]);
+  const save = useCallback(async (change: Partial<AgentBridgeSettings>) => {
+    const { agentBridge } = await api!.settings.update({ agentBridge: change });
+    setSettings(agentBridge ?? { ...defaultAgentBridgeSettings, ...change });
+  }, [api]);
+
+  const change = useCallback((next: Partial<AgentBridgeSettings>) => {
+    if (api) void run(() => save(next));
+  }, [api, run, save]);
 
   // The header Reset button reaches this self-saving section through the page.
   useEffect(() => {
     if (!resetSignal || resetSignal === lastResetSignal.current) return;
     lastResetSignal.current = resetSignal;
-    setAccess(defaultAgentBridgeSettings.enabled);
-  }, [resetSignal, setAccess]);
+    change(defaultAgentBridgeSettings);
+  }, [change, resetSignal]);
 
   if (!api?.agentBridge) return null;
   const bridge = api.agentBridge;
-  const on = enabled ?? defaultAgentBridgeSettings.enabled;
+  const { enabled: on, save: canSave, unopenedNotes } = settings ?? defaultAgentBridgeSettings;
+  const isLoading = settings === null;
   const anyInstalled = info?.skills.some(target => target.installed) ?? false;
   const missing = info ? hasMissingSkill(info.skills) : true;
   const command = info?.command ?? null;
@@ -122,8 +124,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
       let current = await bridge.getInfo();
       if (!current.running) {
         try {
-          const saved = await api.settings.update({ agentBridge: { enabled: true } });
-          setEnabled((saved.agentBridge ?? { enabled: true }).enabled);
+          await save({ enabled: true });
           current = await bridge.getInfo();
           setInfo(current);
         } catch (cause) {
@@ -158,7 +159,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   return (
     <SettingsSection
       title="Agent access"
-      onRevert={() => setAccess(defaultAgentBridgeSettings.enabled)}
+      onRevert={() => change(defaultAgentBridgeSettings)}
       revertLabel="Turn agent access off"
     >
       {error && !setup ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
@@ -169,7 +170,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
             ref={setupButton}
             variant="primary"
             size="sm"
-            disabled={busy || enabled === null || !info}
+            disabled={busy || isLoading || !info}
             onClick={() => {
               setError(null);
               setSetup({ skill: skillAvailable, command: commandAvailable });
@@ -182,24 +183,42 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
       <SettingsSwitchRow
         id="settings-agent-access"
         label="Let coding agents use HackDesk"
-        description="Coding agents and other programs can read and edit your notes, run commands and write plugins. You approve each new plugin, and only you can save or delete notes."
+        description="Coding agents and other programs can read and edit your notes, run commands and write plugins. HackDesk asks you before they delete a note or add a plugin."
         checked={on}
-        disabled={busy || enabled === null}
-        onCheckedChange={setAccess}
+        disabled={busy || isLoading}
+        onCheckedChange={enabled => change({ enabled })}
       />
       {on ? (
-        <SettingsActionRow
-          label="Access"
-          descriptionRole="status"
-          description={info?.running
-            ? 'Active while HackDesk is open. Reset Access replaces the token.'
-            : 'Could not start access. Turn it off and on again.'}
-          action={(
-            <Button variant="secondary" size="sm" disabled={busy || !info?.running} onClick={() => void run(() => bridge.resetAccess())}>
-              Reset Access
-            </Button>
-          )}
-        />
+        <>
+          <SettingsSwitchRow
+            id="settings-agent-save"
+            label="Let agents save"
+            description="Agents can also save, rename and move notes, and make folders."
+            checked={canSave}
+            disabled={busy}
+            onCheckedChange={next => change({ save: next })}
+          />
+          <SettingsSwitchRow
+            id="settings-agent-unopened-notes"
+            label="Let agents use HackMD notes you haven’t opened"
+            description="Without this, they only get those you opened in HackDesk."
+            checked={unopenedNotes}
+            disabled={busy}
+            onCheckedChange={next => change({ unopenedNotes: next })}
+          />
+          <SettingsActionRow
+            label="Access"
+            descriptionRole="status"
+            description={info?.running
+              ? 'Active while HackDesk is open. Reset Access replaces the token.'
+              : 'Could not start access. Turn it off and on again.'}
+            action={(
+              <Button variant="secondary" size="sm" disabled={busy || !info?.running} onClick={() => void run(() => bridge.resetAccess())}>
+                Reset Access
+              </Button>
+            )}
+          />
+        </>
       ) : null}
       <SettingsActionRow
         label="Agent skill"
@@ -261,7 +280,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
               <AlertDialogTitle>Set Up Agent Access</AlertDialogTitle>
               <AlertDialogDescription>
                 Coding agents and other programs can read and edit your notes, run commands and write plugins.
-                You approve each new plugin, and only you can save or delete notes.
+                HackDesk asks you before they delete a note or add a plugin.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <div className="grid gap-3 text-sm">

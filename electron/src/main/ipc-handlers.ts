@@ -14,7 +14,7 @@ import type {
   RequestOptions,
 } from '../../../src/lib/electron-api';
 import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
-import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
+import { callProvider, requireProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import type { DictationEvent } from '../../../src/lib/dictation';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -219,7 +219,13 @@ export function registerIpcHandlers(
   const agentBridge = createAgentBridge({
     credentialsPath: join(getHackDeskRootPath(), AGENT_BRIDGE_CREDENTIALS_NAME),
     run: createAgentCommands({
-      notes: createAgentNotes({ noteIndex, readSettings: readStoredSettings, vault, getOpener: () => unsavedNotes.opener }),
+      notes: createAgentNotes({
+        noteIndex,
+        readSettings: readStoredSettings,
+        vault,
+        hackmd: { listTeams: () => hackmd.account.listTeams(), listNotes: workspace => requireProvider(providers, 'hackmd').listNotes(workspace) },
+        getOpener: () => unsavedNotes.opener,
+      }),
       window: {
         snapshot: async () => {
           const outcome = await windowManager.requestForAgent('agent:editor-snapshot', {});
@@ -333,7 +339,7 @@ export function registerIpcHandlers(
     // Another token may mean another account: nothing cached for the old one may remain.
     if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) hackmd.clearCache();
     if (update.offline) noteIndex.setKeepHackmdNotes(update.offline.keepHackmdNotes);
-    if (update.agentBridge) void agentBridge.setEnabled(update.agentBridge.enabled);
+    if (update.agentBridge?.enabled !== undefined) void agentBridge.setEnabled(update.agentBridge.enabled);
     options.onSettingsUpdated?.(nextSettings);
     return nextSettings;
   });

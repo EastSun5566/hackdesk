@@ -116,7 +116,9 @@ export const settingsUpdateSchema = z.strictObject({
     keepHackmdNotes: z.boolean(),
   }).optional(),
   agentBridge: z.strictObject({
-    enabled: z.boolean(),
+    enabled: z.boolean().optional(),
+    save: z.boolean().optional(),
+    unopenedNotes: z.boolean().optional(),
   }).optional(),
   // Each Quick Hack setting saves on its own, from different Settings tabs.
   quickCapture: z.strictObject({

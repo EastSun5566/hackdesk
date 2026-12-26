@@ -76,9 +76,9 @@ describe('settings helpers', () => {
   });
 
   it('keeps agent access off by default and drops a damaged agent bridge section', () => {
-    expect(defaultSettings.agentBridge).toEqual({ enabled: false });
+    expect(defaultSettings.agentBridge).toEqual({ enabled: false, save: false, unopenedNotes: false });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', agentBridge: { enabled: true } })).agentBridge)
-      .toEqual({ enabled: true });
+      .toEqual({ enabled: true, save: false, unopenedNotes: false });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', agentBridge: { enabled: 'yes' } })).agentBridge)
       .toEqual(defaultSettings.agentBridge);
   });
@@ -595,7 +595,9 @@ describe('settings helpers', () => {
     "keepHackmdNotes": true
   },
   "agentBridge": {
-    "enabled": false
+    "enabled": false,
+    "save": false,
+    "unopenedNotes": false
   },
   "quickCapture": {
     "keepOpen": false,
