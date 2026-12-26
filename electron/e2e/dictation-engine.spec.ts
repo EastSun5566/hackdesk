@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test } from '@playwright/test';
+import { _electron as electron, expect, test, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -78,6 +78,69 @@ test('Escape cancels, and dictation starts again', async () => {
       await expect(page.locator('.cm-dictation-pill')).toHaveCount(0);
       await expect(page.locator('.cm-line', { hasText: 'Notes:' })).toHaveText('Notes:');
     }
+  } finally {
+    await app.close();
+  }
+});
+
+/** Keeps the microphone's track where the test can reach it. */
+async function watchMicrophone(page: Page) {
+  await page.evaluate(() => {
+    const devices = navigator.mediaDevices;
+    const getUserMedia = devices.getUserMedia.bind(devices);
+    devices.getUserMedia = async (constraints) => {
+      const stream = await getUserMedia(constraints);
+      Object.assign(window, { microphoneTrack: stream.getAudioTracks()[0] });
+      return stream;
+    };
+  });
+  return {
+    state: () => page.evaluate(() => (window as unknown as { microphoneTrack: MediaStreamTrack }).microphoneTrack.readyState),
+    /** What Chromium does when the microphone is unplugged. */
+    disconnect: () => page.evaluate(() => { (window as unknown as { microphoneTrack: MediaStreamTrack }).microphoneTrack.dispatchEvent(new Event('ended')); }),
+  };
+}
+
+test('inserts what it heard when the microphone is disconnected, and says so', async () => {
+  const { app, page } = await launch();
+  try {
+    const microphone = await watchMicrophone(page);
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
+    await microphone.disconnect();
+    await expect(page.getByLabel('Notifications', { exact: true })).toContainText('The microphone was disconnected');
+    await expect(page.locator('.cm-line', { hasText: 'Notes:' })).toHaveText('Notes: Hello world. Second line.');
+
+    await page.keyboard.press(`${mod}+z`);
+    await expect(page.locator('.cm-line', { hasText: 'Notes:' })).toHaveText('Notes:');
+  } finally {
+    await app.close();
+  }
+});
+
+test('lets go of the microphone when cancelled', async () => {
+  const { app, page } = await launch();
+  try {
+    const microphone = await watchMicrophone(page);
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
+    expect(await microphone.state()).toBe('live');
+    await page.keyboard.press('Escape');
+    await expect.poll(microphone.state).toBe('ended');
+  } finally {
+    await app.close();
+  }
+});
+
+test('says why it cannot record', async () => {
+  const { app, page } = await launch();
+  try {
+    await page.evaluate(() => {
+      navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('', 'NotFoundError'));
+    });
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.getByLabel('Notifications', { exact: true })).toHaveText(/^No microphone was found\./);
+    await expect(page.locator('.cm-dictation-pill')).toHaveCount(0);
   } finally {
     await app.close();
   }
