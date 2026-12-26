@@ -49,6 +49,18 @@ const argSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('boolean'), description }),
 ]);
 
+/**
+ * What running a command does. One that does several counts as the last of them here:
+ *
+ * - `read` only gives something back.
+ * - `view` changes only what HackDesk shows.
+ * - `edit` changes a note's text or starts a note, unsaved, so undo takes it back.
+ * - `save` writes to where the notes are kept.
+ * - `confirm` can't be undone, or reaches outside HackDesk: the clipboard, the microphone, an AI provider or another app.
+ */
+const COMMAND_EFFECTS = ['read', 'view', 'edit', 'save', 'confirm'] as const;
+export type CommandEffect = (typeof COMMAND_EFFECTS)[number];
+
 const commandSchema = z.strictObject({
   ...listed,
   /**
@@ -61,6 +73,8 @@ const commandSchema = z.strictObject({
    * it needs one. More of HackDesk's categories are added when a plugin needs them.
    */
   category: z.literal('navigation').optional(),
+  /** What it does at most, which decides whether an agent may run it without asking (RFC 0002). */
+  effect: z.enum(COMMAND_EFFECTS).default('edit'),
   /**
    * What an agent can give the command, as JSON Schema. One with a `required` argument is for agents and other
    * plugins only: the palette, keys and menus have no place to ask for it.

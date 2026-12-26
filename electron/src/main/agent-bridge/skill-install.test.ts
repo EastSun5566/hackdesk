@@ -96,10 +96,8 @@ describe('agent skill install', () => {
 });
 
 describe('agent skill text', () => {
-  it('is a skill named hackdesk that documents every bridge endpoint', () => {
+  it('is a skill named hackdesk that leads to the guide', () => {
     expect(AGENT_SKILL).toMatch(/^---\nname: hackdesk\ndescription: .+\n---\n/);
-    for (const endpoint of ['/v1/status', '/v1/workspaces', '/v1/search', '/v1/notes/', '/v1/editor', '/v1/drafts', '/v1/proposals', 'agent-bridge.json']) {
-      expect(AGENT_SKILL, endpoint).toContain(endpoint);
-    }
+    expect(AGENT_SKILL).toContain('\nhackdesk help\n');
   });
 });

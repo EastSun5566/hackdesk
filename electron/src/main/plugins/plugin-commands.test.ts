@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { buildPluginTools } from '../../../../scripts/plugin-tools';
 import type { PluginQuestion } from '../../../../src/lib/user-plugins';
-import type { AgentBridgeWindowResult } from '../agent-bridge/router';
+import type { AgentWindowResult } from '../agent-bridge/commands';
 import { createPluginCommands } from './plugin-commands';
 import { createPluginQuestions } from './plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugin-tools';
@@ -20,7 +20,7 @@ let tools: PluginTools;
 let home: string;
 let root: string;
 let asked: (PluginQuestion | null)[];
-let startInWindow: ReturnType<typeof vi.fn<(id: string) => Promise<AgentBridgeWindowResult<string | null>>>>;
+let startInWindow: ReturnType<typeof vi.fn<(id: string) => Promise<AgentWindowResult<string | null>>>>;
 let startInBackground: ReturnType<typeof vi.fn<(id: string) => Promise<{ problem: string | null } | null>>>;
 const hasWindow = vi.fn(() => true);
 

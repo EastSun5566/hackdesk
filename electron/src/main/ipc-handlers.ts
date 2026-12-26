@@ -23,9 +23,7 @@ import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateSt
 import { getActiveLocalVault, type AppSettings, type LocalVaultEntry } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentCommands } from './agent-bridge/commands';
-import { createAgentBridgeNotes } from './agent-bridge/notes';
-import { createAgentProposals } from './agent-bridge/proposals';
-import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
+import { createAgentNotes } from './agent-bridge/notes';
 import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
@@ -85,7 +83,6 @@ import {
   quickCapturePinnedSchema,
   quickCaptureSubmissionAckSchema,
   agentRequestAckSchema,
-  agentProposalDecisionSchema,
   notifyInputSchema,
   saveTextFileInputSchema,
   settingsUpdateSchema,
@@ -213,7 +210,6 @@ export function registerIpcHandlers(
     log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
   });
   hackmd.setDurableFallback(noteIndex.hackmdFallback);
-  const agentProposals = createAgentProposals();
   const { plugins, pluginTools, pluginHost } = options;
   // A window that closes or reloads no longer waits for the commands it ran.
   const commandRuns = createHackmdRequests('command');
@@ -221,49 +217,42 @@ export function registerIpcHandlers(
   const pluginQuestions = createPluginQuestions(question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsAsked, question));
   const agentBridge = createAgentBridge({
     credentialsPath: join(getHackDeskRootPath(), AGENT_BRIDGE_CREDENTIALS_NAME),
-    getStatus: () => ({ app: 'HackDesk', version: app.getVersion(), apiVersion: AGENT_BRIDGE_API_VERSION }),
-    editor: {
-      snapshot: async () => {
-        const outcome = await windowManager.requestForAgent('agent:editor-snapshot', {});
-        return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.snapshot } : outcome;
+    run: createAgentCommands({
+      notes: createAgentNotes({ noteIndex, readSettings: readStoredSettings, vault, getOpener: () => unsavedNotes.opener }),
+      window: {
+        snapshot: async () => {
+          const outcome = await windowManager.requestForAgent('agent:editor-snapshot', {});
+          return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.snapshot } : outcome;
+        },
+        listProblems: async () => {
+          const outcome = await windowManager.requestForAgent('agent:list-problems', {});
+          return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problems } : outcome;
+        },
+        runAction: async (input) => {
+          const outcome = await windowManager.requestForAgent('agent:run-action', input);
+          return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack } : outcome;
+        },
       },
-      createDraft: async (content) => {
-        const outcome = await windowManager.requestForAgent('agent:create-draft', { content });
-        if (outcome.status !== 'answered') return outcome;
-        const { ack } = outcome;
-        return { status: 'answered', value: ack.accepted ? { accepted: true } : { accepted: false, error: ack.error } };
-      },
-      propose: async (input) => {
-        const outcome = await windowManager.requestForAgent('agent:propose-edit', input);
-        if (outcome.status !== 'answered') return outcome;
-        const { ack } = outcome;
-        return { status: 'answered', value: ack.shown ? { shown: true } : { shown: false, reason: ack.reason, error: ack.error } };
-      },
-    },
-    proposals: agentProposals,
-    commands: plugins && pluginHost && createAgentCommands({
       listPlugins: async () => {
-        const { plugins: running, off } = await plugins.listRunning();
+        const { plugins: running, off } = await plugins?.listRunning() ?? { plugins: [], off: [] };
         return [...listBuiltInManifests(off), ...running.map(({ manifest }) => manifest)];
       },
-      runCommand: pluginHost.runAnywhere,
-    }),
-    plugins: plugins && pluginTools && createPluginCommands({
-      plugins,
-      questions: pluginQuestions,
-      tools: pluginTools,
-      typesFolder: pluginTypesFolder,
-      hasWindow: () => windowManager.getMainWindows().length > 0,
-      startInBackground: async pluginId => await pluginHost?.start(pluginId) ?? null,
-      startInWindow: async (pluginId) => {
-        const outcome = await windowManager.requestForAgent('agent:start-plugin', { pluginId });
-        return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problem } : outcome;
+      runPluginCommand: async (commandId, args) => {
+        if (!pluginHost) throw new Error('This HackDesk has no plugins.');
+        return pluginHost.runAnywhere(commandId, args);
       },
-    }),
-    notes: createAgentBridgeNotes({
-      noteIndex,
-      readSettings: readStoredSettings,
-      vault,
+      plugins: plugins && pluginTools && createPluginCommands({
+        plugins,
+        questions: pluginQuestions,
+        tools: pluginTools,
+        typesFolder: pluginTypesFolder,
+        hasWindow: () => windowManager.getMainWindows().length > 0,
+        startInBackground: async pluginId => await pluginHost?.start(pluginId) ?? null,
+        startInWindow: async (pluginId) => {
+          const outcome = await windowManager.requestForAgent('agent:start-plugin', { pluginId });
+          return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problem } : outcome;
+        },
+      }),
     }),
     log: (message, error) => writeLog('main', message, error, error ? 'warn' : 'info'),
   });
@@ -535,10 +524,6 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.appResolveAgentRequest, (_event, ack: unknown) => {
     windowManager.resolveAgentRequest(validateIpcInput(ELECTRON_CHANNELS.appResolveAgentRequest, agentRequestAckSchema, ack));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.appReportAgentProposal, (_event, decision: unknown) => {
-    const { proposalId, status } = validateIpcInput(ELECTRON_CHANNELS.appReportAgentProposal, agentProposalDecisionSchema, decision);
-    agentProposals.settle(proposalId, status);
   });
   ipcMain.handle(ELECTRON_CHANNELS.appOpenPresentation, (_event, deck: PresentationDeck) => {
     windowManager.showPresentationWindow(validateIpcInput(ELECTRON_CHANNELS.appOpenPresentation, presentationDeckSchema, deck));

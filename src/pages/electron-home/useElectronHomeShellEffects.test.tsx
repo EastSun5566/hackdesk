@@ -12,7 +12,7 @@ import { FOLDER_EXPANDED_PREFIX, readStringArrayStorage } from './ui-preferences
 import { getQuickCaptureDraftError, useElectronHomeShellEffects } from './useElectronHomeShellEffects';
 
 const emptySnapshot = () => ({ workspace: null, tabs: [], activeTab: null });
-const noProposal = () => ({ shown: false as const, reason: 'missing' as const, error: 'No tab.' });
+const agentActions = { listProblems: () => ({ 'close-book': 'No book is open.' }), run: vi.fn(async () => ({ said: 'Done.' })) };
 
 function createApiMock() {
   let commandListener: Parameters<NonNullable<HackDeskElectronAPI['app']['onCommand']>>[0] | null = null;
@@ -42,8 +42,8 @@ function createApiMock() {
       | { type: 'agent:editor-snapshot' }
       | { type: 'agent:start-plugin'; pluginId: string }
       | { type: 'agent:run-command'; commandId: string; args: unknown }
-      | { type: 'agent:create-draft'; content: string }
-      | { type: 'agent:propose-edit'; proposalId: string; tabId: string; baseContent: string; content: string }, expiresAt = Date.now() + 1000) => (
+      | { type: 'agent:list-problems' }
+      | { type: 'agent:run-action'; commandId: string; note: string | null; args: Record<string, unknown> }, expiresAt = Date.now() + 1000) => (
       commandListener?.({ ...command, requestId: 'agent-request', expiresAt })
     ),
     unsubscribe,
@@ -63,7 +63,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(['folder-a']),
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: scopeStorageKey,
@@ -80,7 +80,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -110,7 +110,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -137,7 +137,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -168,7 +168,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -192,7 +192,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -220,7 +220,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -247,7 +247,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: () => snapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -261,68 +261,29 @@ describe('useElectronHomeShellEffects', () => {
     expect(runAction).not.toHaveBeenCalled();
   });
 
-  it('opens an agent draft through the Quick Hack draft path and reports a refusal', async () => {
+  it('runs a command for an agent, and says which can’t run now', async () => {
     const { api, emitAgentCommand } = createApiMock();
-    const openQuickCaptureDraft = vi.fn()
-      .mockResolvedValueOnce({ accepted: true as const })
-      .mockResolvedValueOnce({ accepted: false as const, error: 'Choose a local vault before capturing here.' });
-    renderHook(() => useElectronHomeShellEffects({
-      api,
-      expandedFolderIds: new Set(),
-      openQuickCaptureDraft,
-      getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
-      openPath: vi.fn(),
-      runAction: vi.fn(),
-      folderStateKey: 'personal',
-    }));
-
-    await act(async () => {
-      emitAgentCommand({ type: 'agent:create-draft', content: '# From the agent' });
-      emitAgentCommand({ type: 'agent:create-draft', content: '# Refused' });
-    });
-
-    expect(openQuickCaptureDraft).toHaveBeenNthCalledWith(1, '# From the agent');
-    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(1, { requestId: 'agent-request', type: 'agent:create-draft', accepted: true });
-    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(2, {
-      requestId: 'agent-request',
-      type: 'agent:create-draft',
-      accepted: false,
-      error: 'Choose a local vault before capturing here.',
-    });
-  });
-
-  it('offers an agent proposal to the user and answers whether it was shown', () => {
-    const { api, emitAgentCommand } = createApiMock();
-    const showAgentProposal = vi.fn()
-      .mockReturnValueOnce({ shown: true })
-      .mockReturnValueOnce({ shown: false, reason: 'stale', error: 'The tab text changed.' });
+    const runAction = vi.fn();
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal,
+      agentActions,
       openPath: vi.fn(),
-      runAction: vi.fn(),
+      runAction,
       folderStateKey: 'personal',
     }));
-    const proposal = { type: 'agent:propose-edit' as const, proposalId: 'p1', tabId: 't1', baseContent: 'old', content: 'new' };
 
-    act(() => {
-      emitAgentCommand(proposal);
-      emitAgentCommand(proposal);
+    await act(async () => {
+      emitAgentCommand({ type: 'agent:list-problems' });
+      emitAgentCommand({ type: 'agent:run-action', commandId: 'open-note', note: 'draft://d1', args: { line: 2 } });
     });
 
-    expect(showAgentProposal).toHaveBeenCalledWith({ proposalId: 'p1', tabId: 't1', baseContent: 'old', content: 'new' });
-    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(1, { requestId: 'agent-request', type: 'agent:propose-edit', shown: true });
-    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(2, {
-      requestId: 'agent-request',
-      type: 'agent:propose-edit',
-      shown: false,
-      reason: 'stale',
-      error: 'The tab text changed.',
-    });
+    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(1, { requestId: 'agent-request', type: 'agent:list-problems', problems: { 'close-book': 'No book is open.' } });
+    expect(agentActions.run).toHaveBeenCalledWith({ commandId: 'open-note', note: 'draft://d1', args: { line: 2 } });
+    expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(2, { requestId: 'agent-request', type: 'agent:run-action', said: 'Done.' });
+    expect(runAction).not.toHaveBeenCalled();
   });
 
   it('tells an agent whether the plugin it turned on starts', async () => {
@@ -332,7 +293,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: vi.fn(() => ({ shown: true as const })),
+      agentActions,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -350,7 +311,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: vi.fn(() => ({ shown: true as const })),
+      agentActions,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -383,7 +344,7 @@ describe('useElectronHomeShellEffects', () => {
       expandedFolderIds: new Set(),
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath,
       runAction,
       folderStateKey: 'personal',
@@ -399,14 +360,14 @@ describe('useElectronHomeShellEffects', () => {
 
   it('ignores agent requests that expired before they arrived', () => {
     const { api, emitAgentCommand } = createApiMock();
-    const openQuickCaptureDraft = vi.fn(async () => ({ accepted: true as const }));
+    agentActions.run.mockClear();
     const getAgentEditorSnapshot = vi.fn(emptySnapshot);
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft,
+      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot,
-      showAgentProposal: noProposal,
+      agentActions,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -414,11 +375,11 @@ describe('useElectronHomeShellEffects', () => {
 
     act(() => {
       emitAgentCommand({ type: 'agent:editor-snapshot' }, Date.now() - 1);
-      emitAgentCommand({ type: 'agent:create-draft', content: '# Late' }, Date.now() - 1);
+      emitAgentCommand({ type: 'agent:run-action', commandId: 'toggle-theme', note: null, args: {} }, Date.now() - 1);
     });
 
     expect(getAgentEditorSnapshot).not.toHaveBeenCalled();
-    expect(openQuickCaptureDraft).not.toHaveBeenCalled();
+    expect(agentActions.run).not.toHaveBeenCalled();
     expect(api.app.resolveAgentRequest).not.toHaveBeenCalled();
   });
 

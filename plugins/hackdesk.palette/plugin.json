@@ -12,7 +12,8 @@
         "title": "Command Palette",
         "description": "Search and run HackDesk commands.",
         "keywords": ["commands", "search"],
-        "category": "navigation"
+        "category": "navigation",
+        "effect": "view"
       }
     ],
     "keybindings": [

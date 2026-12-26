@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { SaveRequest } from '../../../src/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import type { PluginPermission } from '../../../src/core/plugin-manifest';
-import type { AgentProposalDecision, AgentRequestAck } from '../../../src/lib/agent-bridge';
+import type { AgentRequestAck } from '../../../src/lib/agent-bridge';
 import type {
   ConfirmDialogOptions,
   ElectronSettingsUpdate,
@@ -276,7 +276,6 @@ const api: HackDeskElectronAPI = {
       ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveQuickCaptureSubmission, ack)
     ),
     resolveAgentRequest: (ack: AgentRequestAck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveAgentRequest, ack),
-    reportAgentProposal: (decision: AgentProposalDecision) => ipcRenderer.invoke(ELECTRON_CHANNELS.appReportAgentProposal, decision),
     openPresentation: (deck: PresentationDeck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appOpenPresentation, deck),
     onCommand: (callback: (command: HackDeskCommandPaletteCommand) => void) => {
       commandListeners.add(callback);

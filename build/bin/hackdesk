@@ -1,12 +1,12 @@
 #!/bin/sh
-# The hackdesk command: opens folders and Markdown files in HackDesk, and lets people and coding
-# agents use HackDesk's agent bridge without writing JSON or handling its token themselves.
+# The hackdesk command: opens folders and Markdown files in HackDesk, and passes everything else on to HackDesk,
+# which reads the arguments and answers. So new commands need no change here.
 # HackDesk ships this file and links it as ~/.local/bin/hackdesk from Settings → AI → Agent access.
 # It needs only a POSIX shell, awk, sed and curl.
 
 set -u
 unset CDPATH
-# Bytes in, bytes out: notes are UTF-8 and the JSON helpers below only touch ASCII.
+# Bytes in, bytes out: notes are UTF-8, and nothing here has to know its characters.
 LC_ALL=C
 export LC_ALL
 
@@ -17,46 +17,10 @@ usage() {
   cat <<'EOF'
 Usage:
   hackdesk [<path>]       Open a folder as a vault, or a Markdown file, in HackDesk
-  hackdesk open <path>    The same, for a path named like a command below
+  hackdesk open <path>    The same, for a path named like a command
   hackdesk --safe-mode    Start HackDesk without your plugins, if it is not open yet
-
-Agent commands (HackDesk open, with Settings → AI → Agent access on):
-  hackdesk status                       HackDesk's version and agent API version (JSON)
-  hackdesk workspaces                   The workspaces you can read (JSON)
-  hackdesk search [--workspace <id>] [--limit <n>] <text>
-                                        Search one workspace, the active one by default (JSON)
-  hackdesk read [--workspace <id>] [--json] <note id>
-                                        Print a note's Markdown
-  hackdesk editor [--content]           The open tabs (JSON), or the active tab's text
-  hackdesk draft [<file>]               Open a new, unsaved draft with the file's text
-                                        (or standard input)
-  hackdesk propose --base <file> [--tab <id>] [--no-wait] [<file>]
-                                        Propose the file's text (or standard input) for the
-                                        active tab, or the tab given. <base> holds the text you
-                                        changed. Waits until the user accepts or discards it,
-                                        then prints accepted, discarded or expired.
-  hackdesk proposal <id>                What became of a proposal made with --no-wait:
-                                        pending, accepted, discarded or expired
-
-Commands your plugins have (HackDesk open, as above):
-  hackdesk commands                     The commands and what each takes (JSON)
-  hackdesk run <command id> [--<argument> <value>]...
-                                        Run one and print what it gives. It may wait for the
-                                        user, who sees what it asks in HackDesk.
-
-Commands about your plugins, which are in ~/.hackdesk/plugins (HackDesk open, as above):
-  hackdesk plugin list                  The plugins and what is wrong with them (JSON)
-  hackdesk plugin new <id>              Make a small plugin to start from; <id> is like me.daily
-                                        --with main makes one that works without a window.
-  hackdesk plugin check <id>            Find errors, without running the plugin
-  hackdesk plugin apply <id>            Check the plugin, then run it as its files are now. The
-                                        first time, and when it says it uses more than before,
-                                        this waits until the user allows it in HackDesk.
-  hackdesk plugin logs <id>             What the plugin wrote to its console, and its errors
-  hackdesk plugin rollback <id>         Go back to the version from before the last change
-  hackdesk plugin on|off <id>           Turn a plugin on or off
-  hackdesk plugin remove <id>           Move a plugin to the Trash
-  hackdesk plugin docs                  Print the guide to writing plugins (Markdown)
+  hackdesk help           What you and coding agents can do in HackDesk from here, while it is
+                          open and Settings → AI → Agent access is on
 EOF
 }
 
@@ -66,166 +30,22 @@ fail() {
 }
 
 # ---------------------------------------------------------------------------------------------
-# JSON, with awk. HackDesk's answers come from JSON.stringify, so a string only escapes ", \ and
-# control characters; everything else, non-ASCII text included, is as it is in the note.
+# Running commands in HackDesk.
 
-JSON_AWK='
-function hexval(h,    i, v) {
-  v = 0
-  for (i = 1; i <= length(h); i++) v = v * 16 + index("0123456789abcdef", tolower(substr(h, i, 1))) - 1
-  return v
-}
-function emit_code(code) {
-  if (code < 128) printf "%c", code
-  else if (code < 2048) printf "%c%c", 192 + int(code / 64), 128 + code % 64
-  else if (code >= 55296 && code < 57344) printf "%c%c%c", 239, 191, 189
-  else printf "%c%c%c", 224 + int(code / 4096), 128 + int(code / 64) % 64, 128 + code % 64
-}
-# Prints one piece of a JSON string, between two quotes, without its escapes.
-function decode(s,    n, q, k, c) {
-  n = split(s, q, "\\")
-  printf "%s", q[1]
-  for (k = 2; k <= n; k++) {
-    if (q[k] == "") {
-      # Two backslashes in a row: an escaped backslash, and the piece after it is plain text.
-      printf "\\"
-      if (k < n) printf "%s", q[++k]
-      continue
-    }
-    c = substr(q[k], 1, 1)
-    if (c == "u") {
-      emit_code(hexval(substr(q[k], 2, 4)))
-      printf "%s", substr(q[k], 6)
-      continue
-    }
-    if (c == "n") printf "\n"
-    else if (c == "t") printf "\t"
-    else if (c == "r") printf "\r"
-    else if (c == "b") printf "\b"
-    else if (c == "f") printf "\f"
-    else printf "%s", c
-    printf "%s", substr(q[k], 2)
-  }
-}
-# Whether a piece ends in an odd number of backslashes, so the quote after it is escaped.
-function escapes_quote(s) {
-  return match(s, /\\+$/) && RLENGTH % 2 == 1
-}
-# Prints the string that starts at part[first], without its escapes.
-function print_string(first,    m) {
-  for (m = first; m < n && escapes_quote(part[m]); m++) {
-    decode(substr(part[m], 1, length(part[m]) - 1))
-    printf "\""
-  }
-  decode(part[m])
-}
-BEGIN { RS = "\001" }
-{
-  n = split($0, part, "\"")
-  k = 2
-  while (k <= n) {
-    # A string runs from part[k] to part[j]; part[j + 1] is what follows it.
-    raw = part[k]
-    for (j = k; j < n && escapes_quote(part[j]); j++) raw = raw "\"" part[j + 1]
-    after = part[j + 1]
-    if (after ~ /^[ \t\r\n]*:/) {
-      if (raw == idkey && after ~ /^[ \t\r\n]*:[ \t\r\n]*$/) {
-        id = j + 2
-      } else if (mode == "active" && raw == "active" && id && after ~ /^[ \t\r\n]*:[ \t\r\n]*true/) {
-        print_string(id)
-        found = 1
-        exit
-      } else if (mode == "get" && raw == key && after ~ /^[ \t\r\n]*:[ \t\r\n]*$/) {
-        print_string(j + 2)
-        found = 1
-        exit
-      }
-    }
-    k = j + 2
-  }
-}
-END { exit found ? 0 : 1 }
-'
-
-# json_get <key>: prints the first string value named <key> in the JSON on standard input.
-json_get() {
-  awk -v mode=get -v key="$1" -v idkey= "$JSON_AWK"
-}
-
-# json_active <key>: prints <key> of the first object whose "active" is true (the key comes first).
-json_active() {
-  awk -v mode=active -v idkey="$1" "$JSON_AWK"
-}
-
-# json_encode: prints standard input as the inside of a JSON string. The input must end in the
-# line "x" without a newline, so the last line's own newline (or its absence) survives awk.
-json_encode() {
-  awk '
-    BEGIN {
-      esc["\\"] = "\\\\"; esc["\""] = "\\\""; esc["\t"] = "\\t"; esc["\r"] = "\\r"
-      special = "\\\\\""
-      for (i = 1; i < 32; i++) {
-        if (i == 10) continue
-        c = sprintf("%c", i)
-        special = special c
-        if (!(c in esc)) esc[c] = sprintf("\\u%04x", i)
-      }
-      special = "[" special "]"
-    }
-    function put(line) {
-      while (match(line, special)) {
-        printf "%s%s", substr(line, 1, RSTART - 1), esc[substr(line, RSTART, 1)]
-        line = substr(line, RSTART + 1)
-      }
-      printf "%s", line
-    }
-    NR > 1 { put(previous); printf "\\n" }
-    { previous = $0 }
-    END { put(substr(previous, 1, length(previous) - 1)) }
-  '
-}
-
-# encode_text <file or ->: the file (or standard input) as the inside of a JSON string.
-encode_text() {
-  if [ "$1" = - ]; then
-    { cat; printf x; } | json_encode
-  else
-    [ -f "$1" ] && [ -r "$1" ] || fail "can't read $1"
-    { cat -- "$1"; printf x; } | json_encode
-  fi
-}
-
-# url_encode <text>: percent-encodes everything but unreserved characters, for a URL path.
-url_encode() {
-  printf '%s' "$1" | awk '
-    BEGIN { for (i = 0; i < 256; i++) code[sprintf("%c", i)] = i; RS = "\001" }
-    {
-      for (i = 1; i <= length($0); i++) {
-        c = substr($0, i, 1)
-        if (c ~ /[A-Za-z0-9._~-]/) printf "%s", c
-        else printf "%%%02X", code[c]
-      }
-    }
-  '
-}
-
-# ---------------------------------------------------------------------------------------------
-# The agent bridge.
-
+CREDENTIALS="$HOME/.hackdesk/agent-bridge.json"
 PORT=
 TOKEN=
 
 load_bridge() {
-  file="$HOME/.hackdesk/agent-bridge.json"
-  if [ ! -f "$file" ]; then
+  if [ ! -f "$CREDENTIALS" ]; then
     fail "HackDesk is not open, or agent access is off. Open HackDesk and turn on Settings → AI → Agent access."
   fi
-  [ -r "$file" ] || fail "can't read $file."
-  flat=$(tr -d '\r\n' < "$file")
+  [ -r "$CREDENTIALS" ] || fail "can't read $CREDENTIALS."
+  flat=$(tr -d '\r\n' < "$CREDENTIALS")
   PORT=$(printf '%s' "$flat" | sed -n 's/.*"port"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
   TOKEN=$(printf '%s' "$flat" | sed -n 's/.*"token"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-][A-Za-z0-9_-]*\)".*/\1/p')
   if [ -z "$PORT" ] || [ -z "$TOKEN" ]; then
-    fail "$file is not what HackDesk writes. Turn agent access off and on again in HackDesk."
+    fail "$CREDENTIALS is not what HackDesk writes. Turn agent access off and on again in HackDesk."
   fi
   command -v curl >/dev/null 2>&1 || fail "agent commands need curl."
   # The token goes to curl as a header file on a file descriptor: -H @file is curl 7.55 or later.
@@ -240,205 +60,62 @@ load_bridge() {
   [ -d /dev/fd ] || fail "agent commands need /dev/fd, which this system does not have."
 }
 
-# call <path> [curl options...]: sends one request and prints the answer's body. An error answer
-# prints HackDesk's message and exits. The token goes to curl on a file descriptor, never on its
-# command line, where other users of the computer could see it.
-call() {
-  path=$1
-  shift
-  answer=$(curl -sS -w '\n%{http_code}' -H @/dev/fd/3 "$@" "http://127.0.0.1:$PORT$path" 3<<EOF
+# What send exits with when HackDesk did not answer, or wants standard input. HackDesk's own are below.
+NO_ANSWER=101
+NEEDS_STDIN=102
+
+# Prints an answer: to standard output, or to standard error when it says that the command failed, and exits as the
+# answer says. Headers come first. After the body comes one character: x, or y when the answer broke off.
+PRINT_ANSWER='
+function put(text, end) { if (exit_status == 0) printf "%s%s", text, end; else printf "%s%s", text, end > "/dev/stderr" }
+BEGIN { exit_status = 1 }
+!in_body {
+  sub(/\r$/, "")
+  if (NR == 1 && $0 ~ /^HTTP\//) answered = 1
+  else if (tolower($0) ~ /^hackdesk-exit:/) exit_status = substr($0, 15) + 0
+  else if (tolower($0) ~ /^hackdesk-stdin:/) { needs_stdin = 1; exit }
+  else if ($0 == "") {
+    in_body = 1
+    if (exit_status != 0) put("hackdesk: ", "")
+  }
+  next
+}
+# One line behind, as the last one ends in that character.
+has_line { put(line, "\n") }
+{ line = $0; has_line = 1 }
+END {
+  if (needs_stdin) exit needs_stdin_status
+  if (!answered || !in_body) exit no_answer_status
+  put(substr(line, 1, length(line) - 1), "")
+  exit substr(line, length(line)) == "x" ? exit_status : no_answer_status
+}
+'
+
+# send [curl options...]: the token goes to curl on a file descriptor, never on its command line, where other users of
+# the computer could see it.
+send() {
+  {
+    curl -s -D - -H 'Expect:' -H @/dev/fd/3 "$@" "http://127.0.0.1:$PORT/run" 3<<EOF && printf x || printf y
 Authorization: Bearer $TOKEN
 EOF
-  ) || fail "HackDesk is not answering. Open HackDesk and check Settings → AI → Agent access."
-  status=${answer##*"
-"}
-  body=${answer%"
-"*}
-  case $status in
-    2??) printf '%s\n' "$body" ;;
-    *)
-      message=$(printf '%s' "$body" | json_get message) || message="HackDesk answered $status."
-      fail "$message"
-      ;;
-  esac
+  } | awk -v needs_stdin_status=$NEEDS_STDIN -v no_answer_status=$NO_ANSWER "$PRINT_ANSWER"
 }
 
-active_workspace() {
-  answer=$(call /v1/workspaces) || exit 1
-  printf '%s' "$answer" | json_active id || fail "no workspace is open in HackDesk. Pass --workspace; hackdesk workspaces lists them."
-}
-
-need_value() {
-  [ $# -ge 2 ] || fail "$1 needs a value."
-}
-
-cmd_search() {
-  workspace=
-  limit=
-  query=
-  while [ $# -gt 0 ]; do
-    case $1 in
-      --workspace) need_value "$@"; workspace=$2; shift 2 ;;
-      --limit) need_value "$@"; limit=$2; shift 2 ;;
-      --) shift; query="$query${query:+ }$*"; break ;;
-      -*) fail "search: unknown option $1" ;;
-      *) query="$query${query:+ }$1"; shift ;;
-    esac
-  done
-  [ -n "$query" ] || fail "search: what should HackDesk look for?"
+run_command() {
   load_bridge
-  [ -n "$workspace" ] || workspace=$(active_workspace) || exit 1
-  if [ -n "$limit" ]; then
-    call /v1/search -G --data-urlencode "q=$query" --data-urlencode "workspace=$workspace" --data-urlencode "limit=$limit"
-  else
-    call /v1/search -G --data-urlencode "q=$query" --data-urlencode "workspace=$workspace"
+  # Every argument becomes a field of a form, which keeps each character as it is.
+  for arg do
+    set -- "$@" --form-string "arg=$arg"
+    shift
+  done
+  send "$@"
+  status=$?
+  if [ $status -eq $NEEDS_STDIN ]; then
+    send "$@" -F 'stdin=<-'
+    status=$?
   fi
-}
-
-cmd_read() {
-  workspace=
-  json=
-  note=
-  while [ $# -gt 0 ]; do
-    case $1 in
-      --workspace) need_value "$@"; workspace=$2; shift 2 ;;
-      --json) json=1; shift ;;
-      -*) fail "read: unknown option $1" ;;
-      *) [ -z "$note" ] || fail "read: one note id at a time."; note=$1; shift ;;
-    esac
-  done
-  [ -n "$note" ] || fail "read: give a note id from hackdesk search."
-  load_bridge
-  [ -n "$workspace" ] || workspace=$(active_workspace) || exit 1
-  answer=$(call "/v1/notes/$(url_encode "$note")" -G --data-urlencode "workspace=$workspace") || exit 1
-  if [ -n "$json" ]; then
-    printf '%s\n' "$answer"
-  else
-    printf '%s' "$answer" | json_get content
-  fi
-}
-
-cmd_editor() {
-  case ${1:-} in
-    '') load_bridge; call /v1/editor ;;
-    --content)
-      load_bridge
-      answer=$(call /v1/editor) || exit 1
-      printf '%s' "$answer" | json_get content || fail "no note is open in HackDesk."
-      ;;
-    *) fail "editor: unknown option $1" ;;
-  esac
-}
-
-cmd_draft() {
-  [ $# -le 1 ] || fail "draft: one file at a time."
-  source=${1:--}
-  load_bridge
-  body=$(printf '{"content":"'; encode_text "$source"; printf '"}') || exit 1
-  printf '%s' "$body" | call /v1/drafts -H 'Content-Type: application/json' --data-binary @- >/dev/null || exit 1
-  printf 'HackDesk opened a new draft.\n'
-}
-
-cmd_propose() {
-  base=
-  tab=
-  wait=1
-  source=
-  while [ $# -gt 0 ]; do
-    case $1 in
-      --base) need_value "$@"; base=$2; shift 2 ;;
-      --tab) need_value "$@"; tab=$2; shift 2 ;;
-      --no-wait) wait=; shift ;;
-      -) [ -z "$source" ] || fail "propose: one file at a time."; source=-; shift ;;
-      -*) fail "propose: unknown option $1" ;;
-      *) [ -z "$source" ] || fail "propose: one file at a time."; source=$1; shift ;;
-    esac
-  done
-  [ -n "$base" ] || fail "propose: --base <file> must hold the text you changed, as hackdesk editor --content printed it."
-  [ "$base" != - ] || [ "${source:--}" != - ] || fail "propose: the base and the new text can't both come from standard input."
-  load_bridge
-  if [ -z "$tab" ]; then
-    answer=$(call /v1/editor) || exit 1
-    tab=$(printf '%s' "$answer" | json_active tabId) || fail "no tab is open in HackDesk."
-  fi
-  body=$(
-    printf '{"tabId":"'
-    printf '%s' "$tab" | { cat; printf x; } | json_encode
-    printf '","baseContent":"'
-    encode_text "$base"
-    printf '","content":"'
-    encode_text "${source:--}"
-    printf '"}'
-  ) || exit 1
-  answer=$(printf '%s' "$body" | call /v1/proposals -H 'Content-Type: application/json' --data-binary @-) || exit 1
-  id=$(printf '%s' "$answer" | json_get proposalId) || fail "HackDesk did not take the proposal."
-  if [ -z "$wait" ]; then
-    printf '%s\n' "$id"
-    return
-  fi
-  printf 'Waiting for you to accept or discard the change in HackDesk…\n' >&2
-  while :; do
-    status=$(proposal_status "$id") || exit 1
-    [ "$status" = pending ] || break
-    sleep 1
-  done
-  printf '%s\n' "$status"
-}
-
-proposal_status() {
-  answer=$(call "/v1/proposals/$(url_encode "$1")") || exit 1
-  printf '%s' "$answer" | json_get status || fail "HackDesk did not say what became of the proposal."
-}
-
-cmd_proposal() {
-  [ $# -eq 1 ] || fail "proposal: give the id hackdesk propose --no-wait printed."
-  load_bridge
-  status=$(proposal_status "$1") || exit 1
-  printf '%s\n' "$status"
-}
-
-cmd_run() {
-  [ $# -ge 1 ] && [ -n "$1" ] || fail "run: give a command's id from hackdesk commands."
-  command=$1
-  shift
-  body=
-  while [ $# -gt 0 ]; do
-    case $1 in --?*) ;; *) fail "run: give each argument as --<argument> <value>." ;; esac
-    need_value "$@"
-    pair=$(printf '"'; printf '%sx' "${1#--}" | json_encode; printf '":"'; printf '%sx' "$2" | json_encode; printf '"')
-    body="$body${body:+,}$pair"
-    shift 2
-  done
-  load_bridge
-  answer=$(printf '{"args":{%s}}' "$body" | call "/v1/commands/$(url_encode "$command")" -H 'Content-Type: application/json' --data-binary @-) || exit 1
-  result=$(printf '%s' "$answer" | json_get result) || fail "HackDesk did not say what the command gave."
-  [ -z "$result" ] || printf '%s\n' "$result"
-}
-
-cmd_plugin() {
-  action=${1:-}
-  case $action in
-    list|docs) [ $# -eq 1 ] || fail "plugin $action: nothing goes after it." ;;
-    new)
-      case $#:${3:-}:${4:-} in 2::|4:--with:main) ;; *) fail "plugin new: give the plugin's id, like me.daily, and --with main if you want." ;; esac
-      [ -n "$2" ] || fail "plugin new: give the plugin's id, like me.daily." ;;
-    check|apply|logs|rollback|on|off|remove) [ $# -eq 2 ] && [ -n "$2" ] || fail "plugin $action: give the plugin's id, like me.daily." ;;
-    '') fail "plugin: list, new, check, apply, logs, rollback, on, off, remove or docs? Run hackdesk --help." ;;
-    *) fail "plugin: unknown command $action. Run hackdesk --help." ;;
-  esac
-  load_bridge
-  case $action in
-    list) call /v1/plugins; return ;;
-    docs) answer=$(call /v1/plugin-guide) || exit 1; printf '%s' "$answer" | json_get content; return ;;
-    new)
-      body=$(printf '{"id":"'; printf '%s' "$2" | { cat; printf x; } | json_encode; printf '"'; [ $# -eq 2 ] || printf ',"with":"main"'; printf '}')
-      answer=$(printf '%s' "$body" | call /v1/plugins -H 'Content-Type: application/json' --data-binary @-) || exit 1
-      ;;
-    logs) answer=$(call "/v1/plugins/$(url_encode "$2")/logs") || exit 1 ;;
-    *) answer=$(call "/v1/plugins/$(url_encode "$2")/$action" -X POST) || exit 1 ;;
-  esac
-  printf '%s' "$answer" | json_get message
-  printf '\n'
+  [ $status -ne $NO_ANSWER ] || fail "HackDesk is not answering. Open HackDesk and check Settings → AI → Agent access."
+  exit $status
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -534,21 +211,23 @@ start_app() {
   esac
 }
 
+is_path() {
+  [ -e "$1" ] && return
+  case $1 in */* | *.[mM][dD]) return 0 ;; esac
+  return 1
+}
+
 case ${1:-} in
-  -h | --help | help) usage ;;
+  -h | --help) usage ;;
+  help) if [ -f "$CREDENTIALS" ]; then run_command "$@"; else usage; fi ;;
   --safe-mode) [ $# -eq 1 ] || fail "--safe-mode goes alone."; start_app --safe-mode ;;
   open) shift; [ $# -eq 1 ] || fail "open: give one folder or Markdown file."; open_path "$1" ;;
-  status) load_bridge; call /v1/status ;;
-  workspaces) load_bridge; call /v1/workspaces ;;
-  search) shift; cmd_search "$@" ;;
-  read) shift; cmd_read "$@" ;;
-  editor) shift; cmd_editor "$@" ;;
-  draft) shift; cmd_draft "$@" ;;
-  commands) [ $# -eq 1 ] || fail "commands: nothing goes after it."; load_bridge; call /v1/commands ;;
-  run) shift; cmd_run "$@" ;;
-  plugin) shift; cmd_plugin "$@" ;;
-  propose) shift; cmd_propose "$@" ;;
-  proposal) shift; cmd_proposal "$@" ;;
+  # HackDesk's commands, some for later and some gone, which it says itself. A path with such a name needs open.
+  state | list | search | read | commands | run | plugin | edit | write | new | answer | watch | status | workspaces | editor | draft | propose | proposal)
+    run_command "$@" ;;
   -*) fail "unknown option $1. Run hackdesk --help." ;;
-  *) open_path "$@" ;;
+  '') open_path "$@" ;;
+  *)
+    # A new command, or a mistake in the name of one or of a folder.
+    if is_path "$1" || [ ! -f "$CREDENTIALS" ]; then open_path "$@"; else run_command "$@"; fi ;;
 esac

@@ -1,25 +1,11 @@
-import { execFile } from 'node:child_process';
 import { access, readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
 import { defaultAiSettings } from '../../plugins/hackdesk.ai/settings';
+import { hackdeskCommand } from './fixtures/agent';
 import { expect, primary, runCommand, test } from './fixtures/hackdesk';
 import { turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
-
-const BIN = resolve(import.meta.dirname, '../../build/bin');
-
-/** Runs the hackdesk command HackDesk ships, as a coding agent does. */
-function hackdeskCommand(home: string, ...args: string[]) {
-  const [command, ...first] = process.platform === 'win32'
-    ? ['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(BIN, 'hackdesk.ps1')]
-    : ['sh', join(BIN, 'hackdesk')];
-  return new Promise<{ code: number; out: string; error: string }>((done) => {
-    execFile(command, [...first, ...args], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' }, (error, stdout, stderr) => {
-      done({ code: error ? 1 : 0, out: stdout.trim(), error: stderr.trim() });
-    }).stdin!.end();
-  });
-}
 
 test('a coding agent writes a plugin, which runs once the user allows it', async ({ hackdesk }) => {
   test.slow(process.platform === 'win32', 'PowerShell takes seconds to start.');
@@ -65,7 +51,7 @@ test('a coding agent writes a plugin, which runs once the user allows it', async
   expect((await run('apply', 'me.daily')).out).toBe('Daily 0.1.0 is on and works.');
   await runCommand(page, 'Say Hello from Daily');
   await expect(page.getByText('Cannot read properties of null')).toBeVisible();
-  expect((await run('logs', 'me.daily')).out.split('\n').slice(-4)).toEqual([
+  await expect.poll(async () => (await run('logs', 'me.daily')).out.split('\n').slice(-4)).toEqual([
     expect.stringMatching(/^\d\d:\d\d:\d\d log {3}HackDesk built 0\.1\.0\.$/),
     expect.stringMatching(/ log {3}greeting \{"count":1\}$/),
     expect.stringMatching(/ error ui\.tsx:7:\d+ Cannot read properties of null \(reading 'title'\)$/),
@@ -126,29 +112,29 @@ test('a coding agent runs the commands of plugins', async ({ hackdesk }) => {
       });`,
   });
   await turnOnPlugin(app, 'Journal');
-  const list = await hackdeskCommand(home, 'commands');
-  expect((JSON.parse(list.out) as { commands: { id: string }[] }).commands.map(({ id }) => id)).toEqual(expect.arrayContaining(['hackdesk.export.markdown', 'me.journal.add']));
+  expect((await hackdeskCommand(home, 'commands', 'journal')).out.split('\n').map((line) => line.split('\t')[0])).toEqual([
+    'me.journal.add --text <text> [--times <integer>]', 'me.journal.open', 'me.journal.ask',
+  ]);
 
   // In main.ts, with the types plugin.json gives.
   const said = '和 Ann 開會 "2"';
   expect(await hackdeskCommand(home, 'run', 'me.journal.add', '--text', said, '--times', '2')).toEqual({ code: 0, out: JSON.stringify([said, said]), error: '' });
-  expect(await hackdeskCommand(home, 'run', 'me.journal.add')).toEqual({ code: 1, out: '', error: 'hackdesk: me.journal.add needs the argument text.' });
+  expect(await hackdeskCommand(home, 'run', 'me.journal.add')).toEqual({ code: 2, out: '', error: expect.stringContaining('hackdesk: me.journal.add needs the argument text.') });
   // In the window, where one may ask the user.
   expect((await hackdeskCommand(home, 'run', 'me.journal.open')).out).toBe('Note');
   const asked = hackdeskCommand(home, 'run', 'me.journal.ask');
   await page.getByRole('option', { name: 'Monday' }).click();
   expect((await asked).out).toBe('mon');
-  // None of HackDesk's own.
-  expect((await hackdeskCommand(home, 'run', 'delete-note')).error).toContain('No plugin that is on has a command delete-note.');
 
   // People can't give an argument, so the palette leaves it out.
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.keyboard.press(`${primary}+Shift+p`);
   await page.keyboard.type('Journal');
   await expect(page.getByRole('option', { name: 'Journal open' })).toBeVisible();
   await expect(page.getByRole('option', { name: 'Journal add' })).toHaveCount(0);
 });
 
-test('a coding agent asks an AI provider only when it is on', async ({ hackdesk }) => {
+test('a coding agent sees which AI providers are ready, and leaves asking them to the user', async ({ hackdesk }) => {
   test.slow(process.platform === 'win32', 'PowerShell takes seconds to start.');
   const { executable } = await createFakeCli('claude');
   const { claude } = defaultAiSettings.providers;
@@ -160,7 +146,9 @@ test('a coding agent asks an AI provider only when it is on', async ({ hackdesk 
     },
   });
   await expect.poll(() => access(join(home, '.hackdesk/agent-bridge.json')).then(() => true, () => false)).toBe(true);
-  const ask = (provider: string) => hackdeskCommand(home, 'run', 'hackdesk.ai.ask', '--provider', provider, '--prompt', 'Helo');
-  expect(await ask('claude')).toEqual({ code: 0, out: 'Hello', error: '' });
-  expect(await ask('codex')).toEqual({ code: 1, out: '', error: expect.stringContaining('Turn on Codex in Settings › AI before using it.') });
+  const check = (provider: string) => hackdeskCommand(home, 'run', 'hackdesk.ai.check', '--provider', provider);
+  expect(await check('claude')).toMatchObject({ code: 0, out: expect.stringContaining('ready') });
+  expect(await check('codex')).toMatchObject({ code: 0, out: expect.not.stringContaining('ready') });
+  // Asking one uses the user's account.
+  expect(await hackdeskCommand(home, 'run', 'hackdesk.ai.ask', '--provider', 'claude', '--prompt', 'Helo')).toMatchObject({ code: 1, out: '', error: expect.stringContaining('left to the user') });
 });

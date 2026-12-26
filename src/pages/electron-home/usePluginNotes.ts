@@ -164,4 +164,6 @@ export function usePluginNotes({ api, listed, tree, recentNotes, workspaceName, 
   // Every render, so a plugin always reads what the window shows now.
   useLayoutEffect(() => providePluginNotes({ list: () => list().notes, recent: recent.list, backlinks, search, show }));
   useEffect(() => tellPluginsNotesChanged(), [list, recent]);
+
+  return { showNote: (uri: string) => show(uri) };
 }

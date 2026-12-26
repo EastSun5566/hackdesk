@@ -273,9 +273,12 @@ export function useWorkbenchActionHandlers({
       const position = book.positionOf(selectedDocument, activeTab?.tabId);
       if (!position) {
         toast.info('Open a book and one of its chapters first.');
-        return;
+        return false;
       }
-      book.openChapter((position.chapterIndex ?? -1) + step);
+      const index = (position.chapterIndex ?? -1) + step;
+      if (!book.book?.contents.chapters[index]) return false;
+      book.openChapter(index);
+      return true;
     },
     showNoteVersions: () => {
       if (selectedDocument) overlayControls.set('versions', true);

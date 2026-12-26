@@ -55,7 +55,8 @@ Opening a Local Vault keeps its files on your computer.
   that changes each time HackDesk starts. HackDesk rejects requests from web
   pages. An agent can list workspaces, search and read Local Vault notes and
   cached HackMD notes, and see your open tabs. It can also read the active note,
-  including unsaved text and your selection, open drafts, and propose edits. HackDesk
+  including unsaved text and your selection, and run HackDesk's commands, except
+  those that save, delete, or reach outside HackDesk. HackDesk
   sends nothing to the network for this; what an agent reads goes to that agent and
   its provider under your terms with them. The optional `hackdesk` command uses the
   same local API with the same token; installing it only adds a link (on Linux, a

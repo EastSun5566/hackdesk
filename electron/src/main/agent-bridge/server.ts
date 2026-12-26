@@ -8,29 +8,29 @@ import {
   removeLeftoverAgentBridgeCredentials,
   writeAgentBridgeCredentials,
 } from './credentials';
-import { handleAgentBridgeRequest, type AgentBridgeDependencies } from './router';
+import { errorResponse, handleAgentBridgeRequest, type AgentBridgeDependencies, type AgentBridgeResponse } from './router';
 
 type RunningBridge = { server: Server; port: number; token: string };
 
-/** Enough for a proposal's two longest texts, in UTF-8, with room for the JSON around them. */
-const MAX_BODY_BYTES = 8 * MAX_AGENT_NOTE_LENGTH + 1024;
+/** Enough for the longest note in UTF-8, with room for the arguments. */
+const MAX_BODY_BYTES = 3 * MAX_AGENT_NOTE_LENGTH + 1024 * 1024;
 
-/** The body as text, or null once it passes the limit; the rest is drained, not kept. */
+/** The body, or null once it passes the limit; the rest is drained, not kept. */
 function readBody(request: IncomingMessage) {
-  return new Promise<string | null>((resolve, reject) => {
+  return new Promise<Buffer<ArrayBuffer> | null>((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
     request.on('data', (chunk: Buffer) => {
       size += chunk.length;
       if (size <= MAX_BODY_BYTES) chunks.push(chunk);
     });
-    request.on('end', () => resolve(size > MAX_BODY_BYTES ? null : Buffer.concat(chunks).toString('utf8')));
+    request.on('end', () => resolve(size > MAX_BODY_BYTES ? null : Buffer.concat(chunks)));
     request.on('error', reject);
   });
 }
 
 /**
- * HackDesk's local API for coding agents. It listens only on 127.0.0.1, on a port the system picks,
+ * What the hackdesk command talks to. It listens only on 127.0.0.1, on a port the system picks,
  * and only while the setting is on; each start writes a new token to the credentials file, and
  * stopping closes every connection and removes that file.
  */
@@ -48,27 +48,21 @@ export function createAgentBridge({ credentialsPath, log, ...dependencies }: Age
     const token = createAgentBridgeToken();
     let port = 0;
     const server = createServer((request, response) => {
-      const send = ({ status, body }: { status: number; body: unknown }) => {
-        response.writeHead(status, {
-          'content-type': 'application/json; charset=utf-8',
-          'cache-control': 'no-store',
-        });
-        response.end(JSON.stringify(body));
+      const url = request.url ?? '/';
+      const send = ({ status, headers, body }: AgentBridgeResponse) => {
+        // By its length, the hackdesk command knows an answer that broke off.
+        response.writeHead(status, { ...headers, 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) });
+        response.end(body);
       };
       void readBody(request).then((body) => {
         if (body === null) {
-          send({ status: 413, body: { error: { code: 'too_large', message: 'The request body is too large.' } } });
+          send(errorResponse(url, 413, 'too_large', 'That is more than HackDesk takes at once.'));
           return;
         }
-        return handleAgentBridgeRequest({
-          method: request.method ?? 'GET',
-          url: request.url ?? '/',
-          headers: request.headers,
-          body,
-        }, { port, token }, dependencies).then(send);
+        return handleAgentBridgeRequest({ method: request.method ?? 'GET', url, headers: request.headers, body }, { port, token }, dependencies).then(send);
       }).catch((error: unknown) => {
         log('Agent bridge: request failed.', error);
-        if (!response.headersSent) send({ status: 500, body: { error: { code: 'failed', message: 'HackDesk could not answer.' } } });
+        if (!response.headersSent) send(errorResponse(url, 500, 'failed', 'HackDesk could not answer.'));
         else response.end();
       });
     });

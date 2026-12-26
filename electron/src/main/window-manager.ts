@@ -49,8 +49,12 @@ const QUICK_CAPTURE_SIZE = { width: 480, height: 320 };
 const QUICK_CAPTURE_PRESENTATION_TIMEOUT_MS = 1000;
 const QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS = 15_000;
 const AGENT_REQUEST_TIMEOUT_MS = 10_000;
-/** A command can wait for the user to pick something. */
-const COMMAND_TIMEOUT_MS = 10 * 60_000;
+const SLOW_AGENT_REQUESTS_MS: Partial<Record<AgentRequestAck['type'], number>> = {
+  // A command can wait for the user to pick something.
+  'agent:run-command': 10 * 60_000,
+  // Longer than the window waits for a note or a workspace to show, so it can say what went wrong.
+  'agent:run-action': 20_000,
+};
 
 // Channels only the Quick Hack and presentation windows may call; the main window may call the rest.
 const QUICK_CAPTURE_CHANNELS = new Set<string>([
@@ -114,8 +118,8 @@ type MainWindowRequestType = MainWindowRequestCommand['type'];
 type MainWindowRequestAcks = {
   'quick-capture:create-draft': QuickCaptureSubmissionAck;
   'agent:editor-snapshot': Extract<AgentRequestAck, { type: 'agent:editor-snapshot' }>;
-  'agent:create-draft': Extract<AgentRequestAck, { type: 'agent:create-draft' }>;
-  'agent:propose-edit': Extract<AgentRequestAck, { type: 'agent:propose-edit' }>;
+  'agent:list-problems': Extract<AgentRequestAck, { type: 'agent:list-problems' }>;
+  'agent:run-action': Extract<AgentRequestAck, { type: 'agent:run-action' }>;
   'agent:start-plugin': Extract<AgentRequestAck, { type: 'agent:start-plugin' }>;
   'agent:run-command': Extract<AgentRequestAck, { type: 'agent:run-command' }>;
 };
@@ -825,7 +829,7 @@ export class WindowManager {
   requestForAgent<T extends AgentRequestType>(type: T, input: MainWindowRequestInput<T>): Promise<AgentRequestOutcome<T>> {
     if (!this.getMainWindow()) return Promise.resolve({ status: 'no-window' });
     return new Promise((resolve) => {
-      this.requestFromMainWindow(type, input, type === 'agent:run-command' ? COMMAND_TIMEOUT_MS : AGENT_REQUEST_TIMEOUT_MS, (outcome) => {
+      this.requestFromMainWindow(type, input, SLOW_AGENT_REQUESTS_MS[type] ?? AGENT_REQUEST_TIMEOUT_MS, (outcome) => {
         resolve(outcome.status === 'cancelled' ? { status: 'no-window' } : outcome);
       });
     });
@@ -834,7 +838,7 @@ export class WindowManager {
   resolveAgentRequest(ack: AgentRequestAck) {
     let answered: boolean;
     if (ack.type === 'agent:editor-snapshot') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
-    else if (ack.type === 'agent:create-draft') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
+    else if (ack.type === 'agent:list-problems') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else if (ack.type === 'agent:start-plugin') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else if (ack.type === 'agent:run-command') answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);
     else answered = this.answerMainWindowRequest(ack.type, ack.requestId, ack);

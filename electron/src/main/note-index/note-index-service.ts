@@ -126,6 +126,14 @@ export function createNoteIndexService({ path, readNotes, keepHackmdNotes = true
         : store.getNote('hackmd', scope.teamPath ?? PERSONAL_WORKSPACE, noteId);
     },
 
+    /** The notes of the scope this computer has, by title; HackMD copies only while they are kept. */
+    listNotes(scope: NoteSearchScope) {
+      if (scope.type === 'hackmd' && !keepHackmd) return [];
+      const { store } = open();
+      if (!store) return [];
+      return scope.type === 'local' ? store.listNotes('local', scope.vaultId) : store.listNotes('hackmd', scope.teamPath ?? PERSONAL_WORKSPACE);
+    },
+
     /** How many notes each vault and each HackMD workspace has indexed; HackMD only while notes are kept. */
     indexedWorkspaces() {
       const { store } = open();

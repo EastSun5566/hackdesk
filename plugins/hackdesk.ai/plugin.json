@@ -15,12 +15,14 @@
         "description": "Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.",
         "keywords": ["ai", "assist", "summarize", "rewrite", "continue", "translate", "codex", "claude"],
         "icon": "sparkles",
-        "when": "editor"
+        "when": "editor",
+        "effect": "view"
       },
       {
         "id": "hackdesk.ai.ask",
         "title": "Ask AI",
         "description": "Gives the answer of an AI provider that is on in Settings › AI.",
+        "effect": "confirm",
         "args": {
           "type": "object",
           "properties": {
@@ -35,6 +37,7 @@
         "id": "hackdesk.ai.check",
         "title": "Check AI Provider",
         "description": "Says whether an AI provider is installed, on and ready.",
+        "effect": "read",
         "args": {
           "type": "object",
           "properties": {
@@ -47,6 +50,7 @@
         "id": "hackdesk.ai.prepare",
         "title": "Prepare AI Provider",
         "description": "Starts an AI provider, so its next answer comes sooner.",
+        "effect": "confirm",
         "args": {
           "type": "object",
           "properties": {

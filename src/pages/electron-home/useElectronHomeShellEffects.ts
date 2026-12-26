@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { toast } from '@/components/ui/toast';
 import { workspaceHas } from '@/core/providers/features';
-import type { AgentEditorSnapshot, AgentProposalInput, AgentProposalShown } from '@/lib/agent-bridge';
+import type { AgentActionInput, AgentActionResult, AgentEditorSnapshot } from '@/lib/agent-bridge';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI, HackDeskOpenTarget } from '@/lib/electron-api';
 
 import type { WorkspaceScope } from './types';
@@ -45,8 +45,8 @@ export type ElectronHomeShellEffectsOptions = {
   openQuickCaptureDraft: (content: string) => Promise<QuickCaptureDraftResult>;
   /** What the window shows, for a coding agent that asks through the agent bridge. */
   getAgentEditorSnapshot: () => AgentEditorSnapshot;
-  /** Offers a coding agent's proposed text for an open tab to the user. */
-  showAgentProposal: (input: AgentProposalInput) => AgentProposalShown;
+  /** Runs HackDesk's commands for a coding agent, and says which can't run now. */
+  agentActions: { listProblems: () => Record<string, string>; run: (input: AgentActionInput) => Promise<AgentActionResult> };
   /** Opens a folder or note asked for from outside (the hackdesk command, Finder). */
   openPath: (target: HackDeskOpenTarget) => void;
   runAction: (actionId: ElectronActionId, options?: { quiet?: boolean }) => unknown;
@@ -67,7 +67,7 @@ export function useElectronHomeShellEffects({
   expandedFolderIds,
   openQuickCaptureDraft,
   getAgentEditorSnapshot,
-  showAgentProposal,
+  agentActions,
   openPath,
   runAction,
   folderStateKey,
@@ -138,27 +138,24 @@ export function useElectronHomeShellEffects({
         return;
       }
 
-      if (command.type === 'agent:editor-snapshot' || command.type === 'agent:create-draft' || command.type === 'agent:propose-edit') {
+      if (command.type === 'agent:editor-snapshot' || command.type === 'agent:list-problems' || command.type === 'agent:run-action') {
         // Past its expiry the agent has already been told the window did not answer.
         if (command.expiresAt <= Date.now()) return;
+        const { requestId } = command;
         if (command.type === 'agent:editor-snapshot') {
-          void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, snapshot: getAgentEditorSnapshot() });
+          void api.app.resolveAgentRequest?.({ requestId, type: command.type, snapshot: getAgentEditorSnapshot() });
           return;
         }
-        if (command.type === 'agent:propose-edit') {
-          const { proposalId, tabId, baseContent, content } = command;
-          const shown = showAgentProposal({ proposalId, tabId, baseContent, content });
-          void api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...shown });
+        if (command.type === 'agent:list-problems') {
+          void api.app.resolveAgentRequest?.({ requestId, type: command.type, problems: agentActions.listProblems() });
           return;
         }
-        void openQuickCaptureDraft(command.content).then((result) => {
-          if (result.accepted) toast.info('A coding agent opened a new draft.');
-          return api.app.resolveAgentRequest?.({ requestId: command.requestId, type: command.type, ...result });
-        });
+        const { type, commandId, note, args } = command;
+        void agentActions.run({ commandId, note, args }).then((result) => api.app.resolveAgentRequest?.({ requestId, type, ...result }));
         return;
       }
 
       runAction(command.type, { quiet: command.fromShortcut });
     });
-  }, [answerQuickCapture, api, captureReady, getAgentEditorSnapshot, openPath, openQuickCaptureDraft, runAction, showAgentProposal]);
+  }, [agentActions, answerQuickCapture, api, captureReady, getAgentEditorSnapshot, openPath, runAction]);
 }

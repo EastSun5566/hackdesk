@@ -1040,10 +1040,10 @@ describe('registerIpcHandlers', () => {
     register();
     const handler = ipcHandlers.get(ELECTRON_CHANNELS.appResolveAgentRequest);
 
-    handler?.({}, { requestId: 'agent-request', type: 'agent:create-draft', accepted: true });
+    handler?.({}, { requestId: 'agent-request', type: 'agent:run-action', said: 'Done.' });
 
-    expect(windowManager.resolveAgentRequest).toHaveBeenCalledWith({ requestId: 'agent-request', type: 'agent:create-draft', accepted: true });
-    expect(() => handler?.({}, { requestId: 'agent-request', type: 'agent:create-draft' })).toThrow(/Invalid app:resolve-agent-request payload/);
+    expect(windowManager.resolveAgentRequest).toHaveBeenCalledWith({ requestId: 'agent-request', type: 'agent:run-action', said: 'Done.' });
+    expect(() => handler?.({}, { requestId: 'agent-request', type: 'agent:run-action' })).toThrow(/Invalid app:resolve-agent-request payload/);
   });
 
   it('reports agent access and installs, removes and resets it in the home folder', async () => {
@@ -1065,38 +1065,35 @@ describe('registerIpcHandlers', () => {
     agentBridgeMock.getPort.mockReturnValue(null);
   });
 
-  it('records what the user decided on a proposal, validated', () => {
+  it('asks the window for what agents run', async () => {
     register();
-    const { proposals } = createAgentBridgeMock.mock.calls.at(-1)![0] as { proposals: import('./agent-bridge/proposals').AgentProposals };
-    proposals.add('p1');
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appReportAgentProposal);
-
-    expect(() => handler?.({}, { proposalId: 'p1', status: 'pending' })).toThrow(/Invalid app:report-agent-proposal payload/);
-    handler?.({}, { proposalId: 'p1', status: 'accepted' });
-
-    expect(proposals.status('p1')).toBe('accepted');
-  });
-
-  it('asks the window for the agent bridge and passes on only what it answered', async () => {
-    register();
-    const { editor } = createAgentBridgeMock.mock.calls.at(-1)![0] as { editor: import('./agent-bridge/router').AgentBridgeEditor };
-    const snapshot = { workspace: null, tabs: [], activeTab: null };
+    const { run } = createAgentBridgeMock.mock.calls.at(-1)![0] as import('./agent-bridge/router').AgentBridgeDependencies;
+    const snapshot = { workspace: null, tabs: [], activeTab: { uri: 'draft://d1', title: 'Plan', unsaved: true, active: true, content: '# Plan', selection: null } };
 
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:editor-snapshot', snapshot } });
-    await expect(editor.snapshot()).resolves.toEqual({ status: 'answered', value: snapshot });
+    await expect(run({ args: ['read'] })).resolves.toEqual({ exit: 0, output: '# Plan' });
     expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:editor-snapshot', {});
 
-    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:create-draft', accepted: false, error: 'No vault.' } });
-    await expect(editor.createDraft('# Draft')).resolves.toEqual({ status: 'answered', value: { accepted: false, error: 'No vault.' } });
-    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:create-draft', { content: '# Draft' });
+    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:run-action', error: 'No book is open.' } });
+    await expect(run({ args: ['run', 'close-book'] })).resolves.toEqual({ exit: 1, output: 'No book is open.\n' });
+    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:run-action', { commandId: 'close-book', note: null, args: {} });
+
+    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:list-problems', problems: { 'close-book': 'No book is open.' } } });
+    await expect(run({ args: ['commands', 'close-book'] })).resolves.toMatchObject({ exit: 0, output: expect.stringContaining('Not now: No book is open.') });
 
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'no-window' });
-    await expect(editor.createDraft('# Draft')).resolves.toEqual({ status: 'no-window' });
+    await expect(run({ args: ['run', 'close-book'] })).resolves.toMatchObject({ exit: 1, output: expect.stringContaining('No HackDesk window is open.') });
+  });
 
-    const proposal = { proposalId: 'p1', tabId: 't1', baseContent: 'old', content: 'new' };
-    windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:propose-edit', shown: false, reason: 'busy', error: 'Busy.' } });
-    await expect(editor.propose(proposal)).resolves.toEqual({ status: 'answered', value: { shown: false, reason: 'busy', error: 'Busy.' } });
-    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:propose-edit', proposal);
+  it('gives agents no command of a built-in plugin that is off', async () => {
+    const off: string[] = [];
+    const plugins = { listRunning: async () => ({ plugins: [], off, safeMode: null }) } as Partial<UserPluginsService> as UserPluginsService;
+    register({ plugins });
+    const { run } = createAgentBridgeMock.mock.calls.at(-1)![0] as import('./agent-bridge/router').AgentBridgeDependencies;
+    windowManager.requestForAgent.mockResolvedValue({ status: 'no-window' });
+    await expect(run({ args: ['help', 'hackdesk.ai.check'] })).resolves.toMatchObject({ exit: 0 });
+    off.push('hackdesk.ai');
+    await expect(run({ args: ['help', 'hackdesk.ai.check'] })).resolves.toMatchObject({ exit: 2, output: expect.stringContaining('no command hackdesk.ai.check') });
   });
 
   it('passes on what the user decides about plugins, validated', async () => {

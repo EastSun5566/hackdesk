@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
 import { mustAsk, type UserPlugin, type UserPlugins } from '../../../../src/lib/user-plugins';
-import type { AgentBridgeWindowResult } from '../agent-bridge/router';
+import type { AgentWindowResult } from '../agent-bridge/commands';
 import { checkPlugin } from './check-plugin';
 import type { PluginQuestions } from './plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugin-tools';
@@ -19,7 +19,7 @@ type PluginCommandsOptions = {
   /** Starts the plugin's `main.ts`, and gives what is wrong with it. Null when it has none. */
   startInBackground: (id: string) => Promise<{ problem: string | null } | null>;
   /** Starts the plugin's code in a window, and gives what is wrong with it. */
-  startInWindow: (id: string) => Promise<AgentBridgeWindowResult<string | null>>;
+  startInWindow: (id: string) => Promise<AgentWindowResult<string | null>>;
 };
 
 /** The files `hackdesk plugin new` makes: the smallest plugin that does something, in a window or without one. */

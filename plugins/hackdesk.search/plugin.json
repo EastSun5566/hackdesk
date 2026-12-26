@@ -13,6 +13,7 @@
         "description": "Search notes and folders.",
         "keywords": ["notes", "folders", "files", "search", "open"],
         "category": "navigation",
+        "effect": "view",
         "icon": "search"
       }
     ],

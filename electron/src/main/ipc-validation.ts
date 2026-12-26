@@ -283,11 +283,7 @@ export const quickCaptureSubmissionAckSchema = z.discriminatedUnion('accepted', 
 ]);
 
 const agentEditorTabSchema = z.strictObject({
-  tabId: nonEmptyStringSchema,
-  kind: z.enum(['note', 'draft', 'blank']),
-  noteId: z.string().min(1).max(200).nullable(),
   uri: z.string().refine((uri) => parseResourceUri(uri) !== null, 'Expected a resource URI.').nullable(),
-  workspace: z.string().min(1).max(300).nullable(),
   title: z.string().max(MAX_AGENT_TAB_TITLE_LENGTH),
   unsaved: z.boolean(),
   active: z.boolean(),
@@ -312,25 +308,17 @@ export const agentRequestAckSchema = z.union([
   }),
   z.strictObject({
     requestId: nonEmptyStringSchema,
-    type: z.literal('agent:create-draft'),
-    accepted: z.literal(true),
+    type: z.literal('agent:list-problems'),
+    problems: z.record(z.string(), z.string()),
   }),
   z.strictObject({
     requestId: nonEmptyStringSchema,
-    type: z.literal('agent:create-draft'),
-    accepted: z.literal(false),
-    error: nonEmptyStringSchema,
+    type: z.literal('agent:run-action'),
+    said: z.string(),
   }),
   z.strictObject({
     requestId: nonEmptyStringSchema,
-    type: z.literal('agent:propose-edit'),
-    shown: z.literal(true),
-  }),
-  z.strictObject({
-    requestId: nonEmptyStringSchema,
-    type: z.literal('agent:propose-edit'),
-    shown: z.literal(false),
-    reason: z.enum(['missing', 'stale', 'busy']),
+    type: z.literal('agent:run-action'),
     error: nonEmptyStringSchema,
   }),
   z.strictObject({
@@ -345,11 +333,6 @@ export const agentRequestAckSchema = z.union([
     error: z.string().nullable(),
   }),
 ]);
-
-export const agentProposalDecisionSchema = z.strictObject({
-  proposalId: nonEmptyStringSchema,
-  status: z.enum(['accepted', 'discarded', 'expired']),
-});
 
 /** What the user allowed a plugin. */
 export const pluginPermissionsSchema = z.array(z.enum(PLUGIN_PERMISSIONS)).optional();

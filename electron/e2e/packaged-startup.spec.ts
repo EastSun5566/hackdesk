@@ -6,6 +6,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import { defaultSettings } from '../../src/lib/settings';
+import { connectAgent } from './fixtures/agent';
 import { LOCAL_IMAGE_PNG } from './fixtures/local-image';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
@@ -250,14 +251,12 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await page.keyboard.press('Escape');
 
     // The TypeScript it ships checks them for a coding agent.
-    const bridge = JSON.parse(await readFile(join(home, '.hackdesk', 'agent-bridge.json'), 'utf8')) as { port: number; token: string };
-    const apply = async () => (await fetch(`http://127.0.0.1:${bridge.port}/v1/plugins/acme.hello/apply`, {
-      method: 'POST', headers: { authorization: `Bearer ${bridge.token}` },
-    })).json();
+    const agent = await connectAgent(home);
+    const apply = () => agent('plugin', 'apply', 'acme.hello');
     await writeFile(join(plugin, 'ui.ts'), "import { definePlugin } from '@hackdesk/plugin';\nexport default definePlugin((hd) => hd.ui.notify(1));");
-    expect(await apply()).toEqual({ error: { code: 'plugin_failed', message: expect.stringMatching(/^ui\.ts:2:\d+ .*\(TS\d+\)$/) } });
+    expect(await apply()).toEqual({ code: 1, out: expect.stringMatching(/^ui\.ts:2:\d+ .*\(TS\d+\)\n$/) });
     await writeFile(join(plugin, 'ui.ts'), "import { definePlugin } from '@hackdesk/plugin';\nexport default definePlugin((hd) => { hd.ui.notify('Hello again'); });");
-    expect(await apply()).toEqual({ message: 'Hello 0.1.0 is on and works.' });
+    expect(await apply()).toEqual({ code: 0, out: 'Hello 0.1.0 is on and works.\n' });
     await expect(page.getByText('Hello again')).toBeVisible();
 
     // The first window must use the packaged renderer, not a dev-server URL.

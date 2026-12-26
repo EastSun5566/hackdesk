@@ -58,6 +58,9 @@ describe('note index service', () => {
     expect(index.getNote({ type: 'hackmd', teamPath: null }, 'n1')).toMatchObject({ title: 'Mine', content: 'mine text' });
     expect(index.getNote({ type: 'hackmd', teamPath: null }, 'n2')).toBeNull();
     expect(index.getNote({ type: 'hackmd', teamPath: 'atlas' }, 'n2')).toMatchObject({ title: 'Team' });
+    expect(index.listNotes({ type: 'local', vaultId: 'vault-1' }).map(({ noteId }) => noteId)).toEqual(['a.md', 'b.md']);
+    expect(index.listNotes({ type: 'hackmd', teamPath: null })).toEqual([expect.objectContaining({ noteId: 'n1', title: 'Mine' })]);
+    expect(index.listNotes({ type: 'hackmd', teamPath: 'other' })).toEqual([]);
     expect(index.indexedWorkspaces()).toEqual({
       local: [{ vaultId: 'vault-1', noteCount: 2 }],
       hackmd: [{ teamPath: 'atlas', noteCount: 1 }, { teamPath: null, noteCount: 1 }],
@@ -65,6 +68,7 @@ describe('note index service', () => {
 
     index.setKeepHackmdNotes(false);
     expect(index.getNote({ type: 'hackmd', teamPath: null }, 'n1')).toBeNull();
+    expect(index.listNotes({ type: 'hackmd', teamPath: null })).toEqual([]);
     expect(index.indexedWorkspaces().hackmd).toEqual([]);
     await index.close();
   });
