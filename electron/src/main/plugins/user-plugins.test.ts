@@ -66,7 +66,7 @@ const isStarting = () => existsSync(join(root, 'plugins-starting'));
 describe('the user\'s plugins', () => {
   it('lists what is in the folder, and runs nothing the user has not turned on', async () => {
     const service = start();
-    expect(await service.list()).toEqual({ plugins: [], safeMode: null });
+    expect(await service.list()).toEqual({ plugins: [], off: [], safeMode: null });
     await write({ manifest: { description: 'Says hello.', permissions: ['network'] } });
     await mkdir(join(root, 'plugins/.git'));
     await mkdir(join(root, 'plugins/node_modules'));
@@ -76,9 +76,9 @@ describe('the user\'s plugins', () => {
         id: ID, title: 'Hello', description: 'Says hello.', version: '0.1.0', path: join('~', '.hackdesk/plugins', ID),
         on: false, allowed: null, files: { version: '0.1.0', permissions: ['network'] }, canGoBack: false, changed: false, error: null, problem: null,
       }],
-      safeMode: null,
+      off: [], safeMode: null,
     });
-    expect(await service.open()).toEqual({ plugins: [], safeMode: null });
+    expect(await service.open()).toEqual({ plugins: [], off: [], safeMode: null });
     expect(isStarting()).toBe(false);
   });
 
@@ -99,7 +99,7 @@ describe('the user\'s plugins', () => {
     expect(only(await next.list())).toMatchObject({ version: '0.1.0', files: { version: '0.2.0' }, changed: true });
 
     expect(only(await next.turnOff(ID))).toMatchObject({ on: false, allowed: ['notes.read'] });
-    expect(told.at(-1)).toEqual({ plugins: [], safeMode: null });
+    expect(told.at(-1)).toEqual({ plugins: [], off: [], safeMode: null });
     // It was allowed before, so turning it on again needs no answer, and runs what ran.
     await next.turnOn(ID);
     expect(told.at(-1)).toEqual(running);
@@ -217,7 +217,7 @@ describe('the user\'s plugins', () => {
     expect(await service.data.readAll()).toHaveProperty([ID]);
     expect(JSON.stringify([told, await service.data.readAll()])).not.toContain('token');
     expect(await service.secrets.get(ID, 'token')).toBe('abc');
-    expect(await service.remove(ID)).toEqual({ plugins: [], safeMode: null });
+    expect(await service.remove(ID)).toEqual({ plugins: [], off: [], safeMode: null });
     expect(told.at(-1)?.plugins).toEqual([]);
     expect(await readdir(join(root, 'plugin-builds'))).toEqual([]);
     expect(await readdir(join(root, 'plugin-data'))).toEqual([]);
@@ -241,6 +241,24 @@ describe('the user\'s plugins', () => {
     await write({ manifest: { permissions: ['shell'] } });
     expect(only(await service.list())).toMatchObject({ on: false, allowed: null });
     expect(only(await service.turnOn(ID, ['shell']))).toMatchObject({ on: true, allowed: ['shell'], error: null });
+  });
+
+  it('keeps which plugin of HackDesk is off, also without the user\'s plugins', async () => {
+    const service = start();
+    expect(await service.turnOff('hackdesk.ai')).toEqual({ plugins: [], off: ['hackdesk.ai'], safeMode: null });
+    expect(told).toEqual([{ plugins: [], off: ['hackdesk.ai'], safeMode: null }]);
+    await write();
+    await service.turnOn(ID, []);
+    service.dispose();
+
+    const next = start({ askedForSafeMode: true });
+    expect(await next.open()).toEqual({ plugins: [], off: ['hackdesk.ai'], safeMode: 'asked' });
+    expect(await next.listRunning()).toEqual({ plugins: [], off: ['hackdesk.ai'], safeMode: 'asked' });
+    expect(await next.turnOn('hackdesk.ai')).toMatchObject({ plugins: [{ id: ID, on: true }], off: [] });
+    expect(told.at(-1)).toMatchObject({ off: [] });
+    expect(await start().open()).toMatchObject({ plugins: [{ id: ID }], off: [] });
+    // HackDesk needs the others.
+    await expect(next.turnOff('hackdesk.editor')).rejects.toThrow('There is no plugin in hackdesk.editor any more.');
   });
 
   it('acts only on folders that are there', async () => {
@@ -276,12 +294,12 @@ describe('safe mode', () => {
     expect(isStarting()).toBe(true);
 
     const next = start();
-    expect(await next.open()).toEqual({ plugins: [], safeMode: 'crashed' });
+    expect(await next.open()).toEqual({ plugins: [], off: [], safeMode: 'crashed' });
     expect(isStarting()).toBe(false);
     // A choice made there is kept, and nothing runs yet.
-    expect(await next.turnOff(ID)).toMatchObject({ plugins: [{ on: false }], safeMode: 'crashed' });
-    expect(await next.turnOn(ID)).toMatchObject({ plugins: [{ on: true }], safeMode: 'crashed' });
-    expect(told.at(-1)).toEqual({ plugins: [], safeMode: 'crashed' });
+    expect(await next.turnOff(ID)).toMatchObject({ plugins: [{ on: false }], off: [], safeMode: 'crashed' });
+    expect(await next.turnOn(ID)).toMatchObject({ plugins: [{ on: true }], off: [], safeMode: 'crashed' });
+    expect(told.at(-1)).toEqual({ plugins: [], off: [], safeMode: 'crashed' });
     expect(isStarting()).toBe(false);
 
     expect(await next.startPlugins()).toMatchObject({ safeMode: null });
@@ -310,7 +328,7 @@ describe('safe mode', () => {
     const service = start();
     await service.open();
     service.windowFailed();
-    expect(await service.open()).toEqual({ plugins: [], safeMode: 'crashed' });
+    expect(await service.open()).toEqual({ plugins: [], off: [], safeMode: 'crashed' });
     // It quits before the user has seen that, so the next start is without plugins too.
     service.dispose();
     expect(isStarting()).toBe(true);
@@ -365,16 +383,16 @@ describe('safe mode', () => {
 
     const next = start();
     background = [];
-    expect(await next.startBackground()).toMatchObject({ plugins: [{ id: ID }], safeMode: null });
+    expect(await next.startBackground()).toMatchObject({ plugins: [{ id: ID }], off: [], safeMode: null });
     expect(background).toEqual([[[ID, true]]]);
     expect(isStarting()).toBe(false);
     // It crashes as a window opens.
     await next.open();
     const crashed = start();
     background = [];
-    expect(await crashed.startBackground()).toEqual({ plugins: [], safeMode: 'crashed' });
+    expect(await crashed.startBackground()).toEqual({ plugins: [], off: [], safeMode: 'crashed' });
     expect(background).toEqual([[]]);
-    expect(await crashed.open()).toEqual({ plugins: [], safeMode: 'crashed' });
+    expect(await crashed.open()).toEqual({ plugins: [], off: [], safeMode: 'crashed' });
     await crashed.startPlugins();
     expect(background.at(-1)).toEqual([[ID, true]]);
   });
@@ -392,8 +410,8 @@ describe('safe mode', () => {
 
   it('starts without plugins when asked to, and says so only when there are some', async () => {
     const service = start({ askedForSafeMode: true });
-    expect(await service.open()).toEqual({ plugins: [], safeMode: 'asked' });
+    expect(await service.open()).toEqual({ plugins: [], off: [], safeMode: 'asked' });
     await service.turnOff(ID);
-    expect(await start({ askedForSafeMode: true }).open()).toEqual({ plugins: [], safeMode: null });
+    expect(await start({ askedForSafeMode: true }).open()).toEqual({ plugins: [], off: [], safeMode: null });
   });
 });

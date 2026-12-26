@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
+import { BUILT_IN_MANIFESTS, listBuiltInManifests } from '@/core/built-in-manifests';
 import { getFeatures } from '@/core/providers/features';
-import { getElectronActions, type ElectronActionContext } from './electron-actions';
+import { getElectronActions, setPluginsWithActions, type ElectronActionContext } from './electron-actions';
 import { getLeaderLevel, leaderSequences } from './leader-keys';
 
 const actionContext = {
@@ -15,6 +16,8 @@ const actionContext = {
 const options = { actionContext, shortcuts: undefined, platform: 'darwin', characterShortcutsEnabled: true };
 
 describe('leader keys', () => {
+  afterEach(() => setPluginsWithActions(BUILT_IN_MANIFESTS));
+
   it('runs each action from one sequence, none a prefix of another, all real actions', () => {
     const sequences = leaderSequences();
     const ids = new Set(getElectronActions().map(action => action.id));
@@ -42,6 +45,13 @@ describe('leader keys', () => {
     const view = getLeaderLevel(['v'], { ...options, actionContext: { ...actionContext, keyHintsVisible: false } })!;
     expect(view.items.find(item => item.key === 'k')?.label).toBe('Show Key Hints');
     expect(view.items.find(item => item.key === 'f')).toMatchObject({ actionId: 'toggle-hack-mode', label: 'Enter Hack Mode', shortcut: '⌘.' });
+  });
+
+  it('leaves out the commands of a plugin that is off', () => {
+    const ai = () => getLeaderLevel(['a'], options)!.items.map(({ actionId }) => actionId);
+    expect(ai()).toEqual(['hackdesk.ai.menu', 'dictate']);
+    setPluginsWithActions(listBuiltInManifests(['hackdesk.ai']));
+    expect(ai()).toEqual(['dictate']);
   });
 
   it('has no level past an action or for an unknown letter', () => {

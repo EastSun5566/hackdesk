@@ -16,6 +16,8 @@ vi.mock('./url-policy', () => ({
   openExternalUrl: vi.fn(),
 }));
 
+import { BUILT_IN_MANIFESTS, listBuiltInManifests } from '../../../src/core/built-in-manifests';
+import { setPluginsWithActions } from '../../../src/lib/electron-actions';
 import {
   attachWindowMenu,
   buildMenuTemplate,
@@ -76,6 +78,19 @@ describe('createApplicationMenu', () => {
     });
     expect(findMenuItem('Quick Open')?.accelerator).toBeUndefined();
     expect(menuMock.setApplicationMenu).toHaveBeenCalledOnce();
+  });
+
+  it('leaves out the commands of a plugin that is off', () => {
+    createApplicationMenu(defaultOptions());
+    expect(findMenuItem('Ask AI…')).toBeDefined();
+    setPluginsWithActions(listBuiltInManifests(['hackdesk.ai']));
+    try {
+      createApplicationMenu(defaultOptions());
+      expect(findMenuItem('Ask AI…')).toBeUndefined();
+      expect(findMenuItem('New Note')).toBeDefined();
+    } finally {
+      setPluginsWithActions(BUILT_IN_MANIFESTS);
+    }
   });
 
   it('leaves the command palette shortcut to the renderer so the editor can use ⌘K first', () => {

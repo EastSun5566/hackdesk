@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { BuiltInMainApi, HackmdRequestInit } from '../../../../src/core/plugin-main-api-proposed';
+import type { BuiltInMainApi, CommandRun, HackmdRequestInit } from '../../../../src/core/plugin-main-api-proposed';
 import type { PluginData, PluginDataUpdate, PluginDataUpdateResult } from '../../../../src/lib/user-plugins';
 import { startBuiltInPlugins, type BuiltInPlugins } from './built-in-plugins';
 
@@ -98,6 +98,36 @@ describe('the built-in plugins of the main process', () => {
     // An agent only waits for the answer.
     expect(await plugins.runCommand('hackdesk.vault.ask', 2)).toEqual({ handled: true, value: 2 });
     expect(() => commands.handle('hackdesk.vault.other', () => 1)).toThrow("hackdesk.vault.other is not a command in hackdesk.vault's plugin.json.");
+  });
+
+  it('stop one that is turned off, with what it was doing, and start it again', async () => {
+    const { commands, onStop } = vaultApi.hd!;
+    const first = vaultApi.hd;
+    const onStopped = vi.fn();
+    onStop(onStopped);
+    const handler = vi.fn((_args: unknown, { signal }: CommandRun) => new Promise((_resolve, reject) => { signal.addEventListener('abort', () => reject(signal.reason)); }));
+    commands.handle('hackdesk.vault.ask', handler);
+    const ask = () => expect(plugins.runCommand('hackdesk.vault.ask', 1)).rejects.toThrow('hackdesk.vault was turned off.');
+    const asked = [ask()];
+    await vi.waitFor(() => expect(handler).toHaveBeenCalledOnce());
+    // One that has not started yet.
+    asked.push(ask());
+
+    plugins.setOff(['hackdesk.vault']);
+    await Promise.all(asked);
+    expect(handler).toHaveBeenCalledOnce();
+    expect(onStopped).toHaveBeenCalledOnce();
+    expect(await plugins.runCommand('hackdesk.vault.ask', 1)).toBeNull();
+    plugins.setOff(['hackdesk.vault']);
+    expect(onStopped).toHaveBeenCalledOnce();
+
+    plugins.setOff([]);
+    const second = vaultApi.hd!;
+    expect(second === first).toBe(false);
+    second.commands.handle('hackdesk.vault.ask', () => 'back');
+    plugins.setOff([]);
+    expect(vaultApi.hd === second).toBe(true);
+    expect(await plugins.runCommand('hackdesk.vault.ask', 1)).toEqual({ handled: true, value: 'back' });
   });
 
   it('have what they stored once a command runs, with what changed since, and follow it', async () => {

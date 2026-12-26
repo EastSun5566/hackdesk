@@ -17,3 +17,10 @@ import { parsePluginManifest } from './plugin-manifest';
  * its bundler can't list a folder, so each plugin in `plugins/` is named here.
  */
 export const BUILT_IN_MANIFESTS = [aiPlugin, backlinksPlugin, editorPlugin, exportPlugin, hackmdPlugin, markdownPlugin, outlinePlugin, palettePlugin, searchPlugin, slidesPlugin, vaultPlugin].map((manifest) => parsePluginManifest(manifest, { builtIn: true }));
+
+/** The built-in plugins the user can turn off. HackDesk's own menus leave out what those add. */
+const CAN_BE_OFF: readonly string[] = ['hackdesk.ai'];
+export const canBeOff = (pluginId: string) => CAN_BE_OFF.includes(pluginId);
+
+/** What the built-in plugins declare that are on. */
+export const listBuiltInManifests = (off: readonly string[]) => BUILT_IN_MANIFESTS.filter(({ id }) => !off.includes(id));

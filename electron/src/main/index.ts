@@ -24,7 +24,8 @@ import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
 import { findNativeHelper } from './native-helper';
 import { getHackDeskRootPath } from './paths';
-import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
+import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
+import { setPluginsWithActions } from '../../../src/lib/electron-actions';
 import { readTerminalPath } from '../../../src/lib/terminal-path';
 import type { NoteOpener } from '../../../src/core/documents/open-notes';
 import { createHackmd } from './hackmd/hackmd';
@@ -109,7 +110,7 @@ const plugins = createUserPlugins({
   trashItem: path => shell.trashItem(path),
   onDidChange: (running) => {
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsChanged, running);
-    updateTrayCommands(running);
+    followPlugins(running);
   },
   onDidChangeData: change => {
     pluginHost.receiveData(change);
@@ -289,9 +290,14 @@ function refreshTrayMenu() {
   if (tray) setApplicationTrayMenu(tray, trayActions, quickHackShortcut, trayCommands);
 }
 
-function updateTrayCommands({ plugins: running }: RunningPlugins) {
-  trayCommands = listTrayCommands([...BUILT_IN_MANIFESTS, ...running.map(({ manifest }) => manifest)]);
+/** Makes the menus and the plugins in this process follow which plugins are on. */
+function followPlugins({ plugins: running, off }: RunningPlugins) {
+  const builtIn = listBuiltInManifests(off);
+  trayCommands = listTrayCommands([...builtIn, ...running.map(({ manifest }) => manifest)]);
   refreshTrayMenu();
+  builtInPlugins.setOff(off);
+  setPluginsWithActions(builtIn);
+  rebuildMenus();
 }
 
 const showTrayHintOnce = createTrayHint({
@@ -363,7 +369,7 @@ app.whenReady().then(async () => {
   if (openedAtLogin) writeLog('main', `opened at login; ${startInBackground ? 'started in the background' : 'opening a window'}`);
   if (!startInBackground || windowRequestedDuringStartup) windowManager.createMainWindow();
   startupComplete = true;
-  void plugins.startBackground().then(updateTrayCommands);
+  void plugins.startBackground().then(followPlugins);
   pathOpener.start(process.argv, process.cwd());
   if (app.commandLine.hasSwitch('quick-capture')) {
     windowManager.showQuickCaptureWindow();

@@ -36,7 +36,6 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
   const listeners = new Set<(scheme: string, lists: WorkspaceLists) => void>();
   const notesListeners = new Set<(scheme: string, change: WorkspaceChange) => void>();
   const handlers = new Map<string, CommandHandler>();
-  const stopCallbacks: Parameters<BuiltInMainApi['onStop']>[0][] = [];
   const kept = createPluginDataCopy(data.set);
   let reading: Promise<void> | null = null;
   /** Changes that come while it is read. */
@@ -55,25 +54,46 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
     return reading;
   }
 
-  for (const { id, activate } of PLUGINS) {
+  /** The plugins that run, by id, each with what ends it. */
+  const running = new Map<string, () => void>();
+
+  function start({ id, activate }: typeof PLUGINS[number]) {
     const { commands, providers: declaredProviders } = BUILT_IN_MANIFESTS.find((manifest) => manifest.id === id)!.contributes;
     const requireDeclared = (scheme: string) => {
       if (declaredProviders.some((declared) => declared.scheme === scheme)) return;
       throw new Error(`${scheme} is not a provider in ${id}'s plugin.json.`);
     };
+    const stopCallbacks: Parameters<BuiltInMainApi['onStop']>[0][] = [];
+    const stopped = new AbortController();
+    running.set(id, () => {
+      running.delete(id);
+      for (const { id: commandId } of commands) handlers.delete(commandId);
+      stopped.abort(new Error(`${id} was turned off.`));
+      for (const callback of stopCallbacks) void callback();
+    });
     activate({
       onStop: (callback) => { stopCallbacks.push(callback); },
       storage: {
         get: <Value,>(key: string) => kept.store.get(id, 'storage', key) as Value | undefined,
         set: (key, value) => kept.store.set(id, 'storage', key, value),
-        onDidChange: (listener) => kept.store.onDidChange(id, 'storage', listener),
+        onDidChange: (listener) => {
+          const stopListening = kept.store.onDidChange(id, 'storage', listener);
+          stopCallbacks.push(stopListening);
+          return stopListening;
+        },
       },
       commands: {
         handle: (commandId, handler) => {
           if (!commands.some((declared) => declared.id === commandId)) throw new Error(`${commandId} is not a command in ${id}'s plugin.json.`);
-          handlers.set(commandId, handler);
+          // Whoever waits for it hears that the plugin was turned off.
+          const run: CommandHandler = (args, { signal: cancelled, progress }) => {
+            const signal = AbortSignal.any([cancelled, stopped.signal]);
+            signal.throwIfAborted();
+            return handler(args, { signal, progress });
+          };
+          handlers.set(commandId, run);
           return () => {
-            if (handlers.get(commandId) === handler) handlers.delete(commandId);
+            if (handlers.get(commandId) === run) handlers.delete(commandId);
           };
         },
       },
@@ -102,6 +122,8 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
     });
   }
 
+  for (const plugin of PLUGINS) start(plugin);
+
   return {
     /** The Local Vault, which HackDesk's settings, search and images need by name. */
     vault: providers.get('vault')!,
@@ -123,7 +145,14 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
       if (meanwhile) meanwhile.push(change);
       else if (reading) kept.receive(change);
     },
-    stop: () => { for (const callback of stopCallbacks) void callback(); },
+    /** Runs all of them except these, which the user turned off. */
+    setOff: (off: readonly string[]) => {
+      for (const plugin of PLUGINS) {
+        if (off.includes(plugin.id)) running.get(plugin.id)?.();
+        else if (!running.has(plugin.id)) start(plugin);
+      }
+    },
+    stop: () => { for (const end of [...running.values()]) end(); },
   };
 }
 

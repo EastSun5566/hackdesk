@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
-import { SettingsPage, SettingsSection } from '@/components/SettingsPrimitives';
+import { SettingsPage, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
+import { BUILT_IN_MANIFESTS, canBeOff } from '@/core/built-in-manifests';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { mustAsk, type UserPlugin, type UserPlugins } from '@/lib/user-plugins';
 import { cn } from '@/lib/utils';
@@ -86,7 +87,7 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
   };
 
   const withSettings = windowPlugins.manifests().filter(({ contributes }) => Object.keys(contributes.settings).length > 0);
-  const builtIns = windowPlugins.manifests().filter(({ id }) => id.startsWith('hackdesk.')).map(({ title }) => title).sort();
+  const alwaysOn = BUILT_IN_MANIFESTS.filter(({ id }) => !canBeOff(id)).map(({ title }) => title).sort();
 
   return (
     <SettingsPage>
@@ -144,8 +145,18 @@ export function PluginsSettingsPanel({ active }: { active: boolean }) {
       {withSettings.map((manifest) => <PluginSettingsSection key={manifest.id} plugin={manifest} />)}
 
       <SettingsSection title="Comes with HackDesk">
+        {BUILT_IN_MANIFESTS.filter(({ id }) => canBeOff(id)).map(({ id, title }) => (
+          <SettingsSwitchRow
+            key={id}
+            id={`plugin-${id}`}
+            label={title}
+            checked={!list?.off.includes(id)}
+            disabled={!list || busy !== null}
+            onCheckedChange={(on) => { void run(id, () => (on ? api.turnOn(id) : api.turnOff(id))); }}
+          />
+        ))}
         <p className="text-xs leading-5 text-text-subtle">
-          {builtIns.join(', ')}
+          {alwaysOn.join(', ')}
         </p>
       </SettingsSection>
 

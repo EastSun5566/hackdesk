@@ -76,6 +76,8 @@ export type SafeMode = 'crashed' | 'asked';
 
 export type RunningPlugins = {
   plugins: RunningPlugin[];
+  /** The plugins that come with HackDesk and that the user turned off. */
+  off: string[];
   safeMode: SafeMode | null;
 };
 
@@ -106,6 +108,8 @@ export type UserPlugin = {
 
 export type UserPlugins = {
   plugins: UserPlugin[];
+  /** The plugins that come with HackDesk and that the user turned off. */
+  off: string[];
   safeMode: SafeMode | null;
 };
 

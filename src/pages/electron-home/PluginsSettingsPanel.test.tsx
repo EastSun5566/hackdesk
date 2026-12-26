@@ -21,7 +21,7 @@ const writeClipboardText = vi.fn(async () => undefined);
 
 beforeEach(() => {
   calls = [];
-  list = { plugins: [], safeMode: null };
+  list = { plugins: [], off: [], safeMode: null };
   window.hackdeskAPI = {
     getRuntimeEnvironment: () => 'electron',
     app: { writeClipboardText },
@@ -34,7 +34,7 @@ beforeEach(() => {
 afterEach(() => { delete window.hackdeskAPI; vi.clearAllMocks(); });
 
 async function open(shown: UserPlugin[] | UserPlugins = []) {
-  list = Array.isArray(shown) ? { plugins: shown, safeMode: null } : shown;
+  list = Array.isArray(shown) ? { plugins: shown, off: [], safeMode: null } : shown;
   render(<><PluginsSettingsPanel active /><Toaster /></>);
   await act(async () => undefined);
 }
@@ -48,7 +48,7 @@ describe('the Plugins page', () => {
   it('says how to get a plugin when there is none, and what comes with HackDesk', async () => {
     await open();
     expect(screen.getByText('No plugins yet')).toBeInTheDocument();
-    expect(screen.getByText('AI, Backlinks, Command Palette, Editor, Export, HackMD, Local Vault, Markdown, Outline, Quick Open, Slides')).toBeInTheDocument();
+    expect(screen.getByText('Backlinks, Command Palette, Editor, Export, HackMD, Local Vault, Markdown, Outline, Quick Open, Slides')).toBeInTheDocument();
     await click(button('Open Folder'));
     expect(openFolder).toHaveBeenCalledOnce();
     openFolder.mockRejectedValueOnce(new Error('No file manager.'));
@@ -57,14 +57,14 @@ describe('the Plugins page', () => {
   });
 
   it('looks at the files when it opens, and again when another window changes them', async () => {
-    list = { plugins: [plugin()], safeMode: null };
+    list = { plugins: [plugin()], off: [], safeMode: null };
     const { rerender } = render(<PluginsSettingsPanel active={false} />);
     await act(async () => undefined);
     expect(screen.queryByText('Daily Note')).toBeNull();
     rerender(<PluginsSettingsPanel active />);
     await act(async () => undefined);
     expect(toggle()).toBeChecked();
-    list = { plugins: [plugin({ on: false })], safeMode: null };
+    list = { plugins: [plugin({ on: false })], off: [], safeMode: null };
     await act(async () => tell());
     expect(toggle()).not.toBeChecked();
   });
@@ -94,7 +94,7 @@ describe('the Plugins page', () => {
   it('turns a plugin the user allowed on and off without asking', async () => {
     await open([plugin({ on: false })]);
     await click(toggle());
-    list = { plugins: [plugin()], safeMode: null };
+    list = { plugins: [plugin()], off: [], safeMode: null };
     await act(async () => tell());
     await click(toggle());
     expect(calls).toEqual([['turnOn', 'acme.daily'], ['turnOff', 'acme.daily']]);
@@ -107,7 +107,7 @@ describe('the Plugins page', () => {
     expect(calls).toEqual([['reload', 'acme.daily']]);
 
     calls = [];
-    list = { plugins: [plugin({ changed: true, files: { version: '0.2.0', permissions: ['notes.read', 'notes.write', 'shell'] } })], safeMode: null };
+    list = { plugins: [plugin({ changed: true, files: { version: '0.2.0', permissions: ['notes.read', 'notes.write', 'shell'] } })], off: [], safeMode: null };
     await click(button('Reload Daily Note'));
     const dialog = screen.getByRole('alertdialog', { name: 'Reload “Daily Note”?' });
     expect(dialog).toHaveTextContent('Version 0.2.0 uses more than 0.1.0.');
@@ -120,9 +120,9 @@ describe('the Plugins page', () => {
     await open([plugin()]);
     const name = 'Go back to the last version of Daily Note';
     expect(screen.queryByRole('button', { name })).toBeNull();
-    list = { plugins: [plugin({ canGoBack: true, changed: true })], safeMode: null };
+    list = { plugins: [plugin({ canGoBack: true, changed: true })], off: [], safeMode: null };
     await act(async () => tell());
-    list = { plugins: [plugin({ version: '0.0.9', changed: true })], safeMode: null };
+    list = { plugins: [plugin({ version: '0.0.9', changed: true })], off: [], safeMode: null };
     await click(button(name));
     expect(calls).toEqual([['goBack', 'acme.daily']]);
     expect(screen.getByText('0.0.9')).toBeInTheDocument();
@@ -142,7 +142,7 @@ describe('the Plugins page', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('The new files have an error. 0.1.0 keeps running.');
     await click(button('Copy'));
     expect(writeClipboardText).toHaveBeenCalledWith('acme.daily: ui.tsx:14:9 Unexpected ";"');
-    list = { plugins: [plugin({ on: false, error: 'ui.tsx:14:9 Unexpected ";"' })], safeMode: null };
+    list = { plugins: [plugin({ on: false, error: 'ui.tsx:14:9 Unexpected ";"' })], off: [], safeMode: null };
     await act(async () => tell());
     expect(screen.getByRole('alert')).toHaveTextContent('The new files have an error.');
   });
@@ -175,13 +175,25 @@ describe('the Plugins page', () => {
   });
 
   it('starts the plugins again from safe mode, where the switches still work', async () => {
-    await open({ plugins: [plugin()], safeMode: 'crashed' });
+    await open({ plugins: [plugin()], off: [], safeMode: 'crashed' });
     expect(screen.getByText(/crashed while starting them.* Turn off the one you suspect, then start the others\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload Daily Note' })).toBeNull();
     expect(toggle()).toBeChecked();
     await click(toggle());
     await click(button('Start Plugins'));
     expect(calls).toEqual([['turnOff', 'acme.daily'], ['start']]);
+  });
+
+  it('turns AI off and on', async () => {
+    const ai = () => screen.getByRole('switch', { name: 'AI' });
+    await open();
+    expect(ai()).toBeChecked();
+    vi.mocked(window.hackdeskAPI!.plugins!.turnOff).mockImplementationOnce(async (id) => { calls.push(['turnOff', id]); return { plugins: [], off: [id], safeMode: null }; });
+    await click(ai());
+    expect(ai()).not.toBeChecked();
+    await click(ai());
+    expect(ai()).toBeChecked();
+    expect(calls).toEqual([['turnOff', 'hackdesk.ai'], ['turnOn', 'hackdesk.ai']]);
   });
 
   it('says why a change failed', async () => {

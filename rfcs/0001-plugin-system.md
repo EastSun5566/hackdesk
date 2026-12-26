@@ -456,6 +456,8 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.quick-hack` | Quick Hack. |
 | `hackdesk.export` | The Export Note as Markdown command. |
 
+The user can turn off `hackdesk.ai`: its commands leave the menus, too, and what it stored stays.
+
 When a built-in plugin needs something the API doesn't have, we add proposed API rather than reach into the core.
 
 `hackdesk.hackmd` needs one, because the core keeps the HackMD tokens:

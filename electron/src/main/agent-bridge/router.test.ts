@@ -300,9 +300,9 @@ describe('agent bridge router: plugins', () => {
   );
 
   it('lists the plugins and gives the guide', async () => {
-    plugins.list.mockResolvedValue({ plugins: [], safeMode: null });
+    plugins.list.mockResolvedValue({ plugins: [], off: [], safeMode: null });
     plugins.readGuide.mockResolvedValue('# Guide');
-    await expect(get('/v1/plugins')).resolves.toEqual({ status: 200, body: { plugins: [], safeMode: null } });
+    await expect(get('/v1/plugins')).resolves.toEqual({ status: 200, body: { plugins: [], off: [], safeMode: null } });
     await expect(get('/v1/plugin-guide')).resolves.toEqual({ status: 200, body: { content: '# Guide' } });
   });
 
