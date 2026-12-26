@@ -47,7 +47,6 @@ describe('settings helpers', () => {
       shortcuts: defaultSettings.shortcuts,
       keyboardNavigation: defaultSettings.keyboardNavigation,
       workspaceNavigation: defaultSettings.workspaceNavigation,
-      dictation: defaultSettings.dictation,
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
@@ -124,19 +123,13 @@ describe('settings helpers', () => {
       .toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
   });
 
-  it('keeps dictation off until turned on and drops a damaged dictation section', () => {
-    expect(defaultSettings.dictation).toEqual({ enabled: false, locale: null });
-    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', dictation: { enabled: true, locale: 'zh-TW' } })).dictation)
-      .toEqual({ enabled: true, locale: 'zh-TW' });
-    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', dictation: { enabled: 'yes' } })).dictation)
-      .toEqual(defaultSettings.dictation);
-  });
-
-  it('keeps what AI had here as it was, for an older HackDesk', () => {
-    const ai = { providers: { claude: { enabled: true } }, customCommands: ['damaged'], later: 1 };
-    expect(parseStoredSettings(JSON.stringify({ title: 'HackDesk', ai })).ai).toEqual(ai);
-    expect(parseSettings(JSON.stringify({ title: 'HackDesk', ai })).ai).toEqual(ai);
-    expect(defaultSettings).not.toHaveProperty('ai');
+  it.each([
+    ['ai', { providers: { claude: { enabled: true } }, customCommands: ['damaged'], later: 1 }],
+    ['dictation', { enabled: 'damaged', locale: 'zh-TW', later: 1 }],
+  ] as const)('keeps what %s had here as it was, for an older HackDesk', (name, value) => {
+    expect(parseStoredSettings(JSON.stringify({ title: 'HackDesk', [name]: value }))[name]).toEqual(value);
+    expect(parseSettings(JSON.stringify({ title: 'HackDesk', [name]: value }))[name]).toEqual(value);
+    expect(defaultSettings).not.toHaveProperty(name);
   });
 
   it('parses appearance settings when present', () => {
@@ -158,7 +151,6 @@ describe('settings helpers', () => {
       shortcuts: defaultSettings.shortcuts,
       keyboardNavigation: defaultSettings.keyboardNavigation,
       workspaceNavigation: defaultSettings.workspaceNavigation,
-      dictation: defaultSettings.dictation,
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
@@ -586,10 +578,6 @@ describe('settings helpers', () => {
   },
   "workspaceNavigation": {
     "pinnedTeamIds": null
-  },
-  "dictation": {
-    "enabled": false,
-    "locale": null
   },
   "offline": {
     "keepHackmdNotes": true

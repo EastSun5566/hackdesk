@@ -27,7 +27,9 @@ test('the AI settings from before it was a plugin are copied once, and stay wher
     translateLanguage: 'Japanese',
     customCommands: [command],
   };
-  let app = await hackdesk({ vault: { 'Note.md': '# Note' }, settings: { ai } });
+  // Dictation became a plugin the same way; dictation-engine.spec.ts covers its settings.
+  const dictation = { enabled: true, locale: 'ja' };
+  let app = await hackdesk({ vault: { 'Note.md': '# Note' }, settings: { ai, dictation } });
   let settings = await openAiPage(app);
   await expect(settings.getByRole('switch', { name: 'Claude' })).toBeChecked();
   await expect(settings.getByText('Meeting notes', { exact: true })).toBeVisible();
@@ -41,7 +43,7 @@ test('the AI settings from before it was a plugin are copied once, and stay wher
   await settings.getByRole('tab', { name: 'General' }).click();
   await settings.getByRole('textbox', { name: 'Window title' }).fill('Mine');
   await expect.poll(async () => (await app.readSettings()).title).toBe('Mine');
-  expect((await app.readSettings()).ai).toEqual(ai);
+  expect(await app.readSettings()).toMatchObject({ ai, dictation });
 
   app = await app.restart();
   settings = await openAiPage(app);
