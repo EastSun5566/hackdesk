@@ -42,6 +42,20 @@ beforeEach(() => {
   }));
 });
 
+describe('a preview', () => {
+  it('shows what an edit would make, and follows the note', async () => {
+    const editor = createEditor();
+    const look = await editor.preview(uri('A'), append('!'));
+    expect(await look()).toEqual({ title: 'A', before: 'A\ntext', after: 'A\ntext!' });
+    files['A.md'] = 'New';
+    expect(await look()).toEqual({ title: 'A', before: 'New', after: 'New!' });
+    expect(unsavedText('A')).toBeNull();
+    expect(openTab).not.toHaveBeenCalled();
+    await editor.change(uri('A'), vault, append('?'));
+    expect(await look()).toMatchObject({ before: 'New?', after: 'New?!' });
+  });
+});
+
 describe('an agent’s edit', () => {
   it('makes unsaved text of a saved note, in a tab', async () => {
     const editor = createEditor();

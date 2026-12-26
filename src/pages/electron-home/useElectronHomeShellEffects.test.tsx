@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setPluginProviders } from '@/core/providers/features';
 import { toast } from '@/components/ui/toast';
-import type { AgentTab, AgentTabInput } from '@/lib/agent-bridge';
+import type { AgentTab, AgentActionInput, AgentTabInput } from '@/lib/agent-bridge';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 
 import { plugins } from './plugins';
@@ -46,7 +46,7 @@ function createApiMock() {
       | { type: 'agent:start-plugin'; pluginId: string }
       | { type: 'agent:run-command'; commandId: string; args: unknown }
       | { type: 'agent:list-problems' }
-      | { type: 'agent:run-action'; commandId: string; note: string | null; args: Record<string, unknown> }, expiresAt = Date.now() + 1000) => (
+      | ({ type: 'agent:run-action' } & AgentActionInput), expiresAt = Date.now() + 1000) => (
       commandListener?.({ ...command, requestId: 'agent-request', expiresAt })
     ),
     unsubscribe,
@@ -310,11 +310,11 @@ describe('useElectronHomeShellEffects', () => {
 
     await act(async () => {
       emitAgentCommand({ type: 'agent:list-problems' });
-      emitAgentCommand({ type: 'agent:run-action', commandId: 'open-note', note: 'draft://d1', args: { line: 2 } });
+      emitAgentCommand({ type: 'agent:run-action', commandId: 'open-note', note: 'draft://d1', args: { line: 2 }, confirmed: null });
     });
 
     expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(1, { requestId: 'agent-request', type: 'agent:list-problems', problems: { 'close-book': 'No book is open.' } });
-    expect(agentActions.run).toHaveBeenCalledWith({ commandId: 'open-note', note: 'draft://d1', args: { line: 2 } });
+    expect(agentActions.run).toHaveBeenCalledWith({ commandId: 'open-note', note: 'draft://d1', args: { line: 2 }, confirmed: null });
     expect(api.app.resolveAgentRequest).toHaveBeenNthCalledWith(2, { requestId: 'agent-request', type: 'agent:run-action', said: 'Done.' });
     expect(runAction).not.toHaveBeenCalled();
   });
@@ -412,7 +412,7 @@ describe('useElectronHomeShellEffects', () => {
 
     act(() => {
       emitAgentCommand({ type: 'agent:editor-snapshot' }, Date.now() - 1);
-      emitAgentCommand({ type: 'agent:run-action', commandId: 'toggle-theme', note: null, args: {} }, Date.now() - 1);
+      emitAgentCommand({ type: 'agent:run-action', commandId: 'toggle-theme', note: null, args: {}, confirmed: null }, Date.now() - 1);
     });
 
     expect(getAgentEditorSnapshot).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@ import { confirmDialog } from '@/components/ConfirmDialogHost';
 import type { MutableRefObject } from 'react';
 import { toast } from '@/components/ui/toast';
 
-import type { NoteSummary } from '@/lib/electron-api';
+import type { ConfirmDialogOptions, NoteSummary } from '@/lib/electron-api';
 import type { FolderTreeNote } from '@/lib/hackmd-folders';
 
 import type { DocumentSyncState } from './DocumentDetail';
@@ -28,6 +28,18 @@ export type WorkbenchTabLifecycleOptions = {
   visibleEntries: FolderTreeNote[];
   selectTab: (paneId: string, tabId: string) => void;
 };
+
+type TabsToClose = 'tab' | 'others' | 'right';
+
+async function confirmClose(question: ConfirmDialogOptions) {
+  try {
+    const { confirmed } = await confirmDialog(question);
+    return confirmed;
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : 'Failed to confirm close.');
+    return false;
+  }
+}
 
 export function useWorkbenchTabLifecycle({
   autoSelectSuppressionRef,
@@ -60,12 +72,11 @@ export function useWorkbenchTabLifecycle({
     });
   }, [getTabSyncState, isTabDirty, tabs]);
 
-  const confirmCloseUnsafeTabs = useCallback(async (candidateTabs: OpenNoteTab[], title: string, confirmLabel: string, draftDisposition: 'discard' | 'retain' = 'discard') => {
+  /** What to ask before these tabs close, or null when nothing would be lost. */
+  const getCloseQuestion = useCallback((candidateTabs: OpenNoteTab[], title: string, confirmLabel: string, draftDisposition: 'discard' | 'retain' = 'discard'): ConfirmDialogOptions | null => {
     const unsafeTabs = getUnsafeTabs(candidateTabs)
       .filter((tab) => draftDisposition === 'retain' || !isTabOpenElsewhere(tab));
-    if (unsafeTabs.length === 0) {
-      return true;
-    }
+    if (unsafeTabs.length === 0) return null;
 
     const firstTitle = getTabTitle(unsafeTabs[0]) || 'Untitled';
     const failedCount = unsafeTabs.filter((tab) => getTabSyncState(tab) === 'save_failed').length;
@@ -75,36 +86,26 @@ export function useWorkbenchTabLifecycle({
       failedCount > 0 ? `${failedCount} note${failedCount === 1 ? ' has' : 's have'} a failed save` : null,
     ].filter(Boolean);
 
-    try {
-      const { confirmed } = await confirmDialog({
-        title,
-        message: draftDisposition === 'retain'
-          ? 'Close HackDesk with unsaved changes?'
-          : unsafeTabs.length === 1 ? `Close “${firstTitle}”?` : `Close ${unsafeTabs.length} unsaved notes?`,
-        detail: `${detailParts.join(' and ')}. ${draftDisposition === 'retain'
-          ? 'Closing keeps your unsaved changes as drafts. They will reopen when you return to this workspace.'
-          : 'Closing will discard drafts that have not been saved.'}`,
-        confirmLabel,
-        cancelLabel: 'Keep Editing',
-        destructive: draftDisposition === 'discard',
-      });
-      return confirmed;
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed to confirm close.');
-      return false;
-    }
+    return {
+      title,
+      message: draftDisposition === 'retain'
+        ? 'Close HackDesk with unsaved changes?'
+        : unsafeTabs.length === 1 ? `Close “${firstTitle}”?` : `Close ${unsafeTabs.length} unsaved notes?`,
+      detail: `${detailParts.join(' and ')}. ${draftDisposition === 'retain'
+        ? 'Closing keeps your unsaved changes as drafts. They will reopen when you return to this workspace.'
+        : 'Closing will discard drafts that have not been saved.'}`,
+      confirmLabel,
+      cancelLabel: 'Keep Editing',
+      destructive: draftDisposition === 'discard',
+    };
   }, [getTabSyncState, getTabTitle, getUnsafeTabs, isTabOpenElsewhere]);
 
-  const requestCloseTab = useCallback(async (tabId: string) => {
-    const tab = tabs[tabId];
-    if (!tab) {
-      return false;
-    }
+  const confirmCloseUnsafeTabs = useCallback(async (...args: Parameters<typeof getCloseQuestion>) => {
+    const question = getCloseQuestion(...args);
+    return !question || await confirmClose(question);
+  }, [getCloseQuestion]);
 
-    if (!isBlankNoteTab(tab) && !await confirmCloseUnsafeTabs([tab], 'Close Tab', 'Close Tab')) {
-      return false;
-    }
-
+  const closeTabNow = useCallback((tabId: string) => {
     if (Object.keys(tabs).length <= 1) {
       const nextNote = visibleEntries[0]?.note ?? null;
       manualEmptyWorkspaceRef.current = true;
@@ -112,51 +113,38 @@ export function useWorkbenchTabLifecycle({
     }
 
     closeTab(tabId);
+  }, [autoSelectSuppressionRef, closeTab, getAutoSelectSuppressionKey, manualEmptyWorkspaceRef, tabs, visibleEntries]);
+
+  /** Closing a tab, or those beside it in its pane: what to ask first, or null, and doing it. */
+  const planClose = useCallback((which: TabsToClose, paneId: string, tabId: string) => {
+    const tabIds = panes.find((candidate) => candidate.paneId === paneId)?.tabIds ?? [];
+    const closingIds = {
+      tab: [tabId],
+      others: tabIds.filter((candidate) => candidate !== tabId),
+      right: tabIds.includes(tabId) ? tabIds.slice(tabIds.indexOf(tabId) + 1) : [],
+    }[which];
+    const closing = closingIds.map((candidate) => tabs[candidate]).filter((tab): tab is OpenNoteTab => Boolean(tab) && !isBlankNoteTab(tab));
+    const [title, confirmLabel] = { tab: ['Close Tab', 'Close Tab'], others: ['Close Other Tabs', 'Close Other Tabs'], right: ['Close Tabs to Right', 'Close Tabs'] }[which];
+    return {
+      question: getCloseQuestion(closing, title, confirmLabel),
+      close() {
+        if (which === 'tab') closeTabNow(tabId);
+        else (which === 'others' ? closeOtherTabs : closeTabsToRight)(paneId, tabId);
+      },
+    };
+  }, [closeOtherTabs, closeTabNow, closeTabsToRight, getCloseQuestion, panes, tabs]);
+
+  const requestClose = useCallback(async (which: TabsToClose, paneId: string, tabId: string) => {
+    if (!tabs[tabId]) return false;
+    const { question, close } = planClose(which, paneId, tabId);
+    if (question && !await confirmClose(question)) return false;
+    close();
     return true;
-  }, [
-    autoSelectSuppressionRef,
-    closeTab,
-    confirmCloseUnsafeTabs,
-    getAutoSelectSuppressionKey,
-    manualEmptyWorkspaceRef,
-    tabs,
-    visibleEntries,
-  ]);
+  }, [planClose, tabs]);
 
-  const requestCloseOtherTabs = useCallback(async (paneId: string, keepTabId: string) => {
-    const pane = panes.find((candidate) => candidate.paneId === paneId);
-    if (!pane) {
-      return;
-    }
-
-    const closingTabs = pane.tabIds
-      .filter((tabId) => tabId !== keepTabId)
-      .map((tabId) => tabs[tabId])
-      .filter((tab): tab is OpenNoteTab => Boolean(tab));
-    if (!await confirmCloseUnsafeTabs(closingTabs, 'Close Other Tabs', 'Close Other Tabs')) {
-      return;
-    }
-
-    closeOtherTabs(paneId, keepTabId);
-  }, [closeOtherTabs, confirmCloseUnsafeTabs, panes, tabs]);
-
-  const requestCloseTabsToRight = useCallback(async (paneId: string, tabId: string) => {
-    const pane = panes.find((candidate) => candidate.paneId === paneId);
-    const tabIndex = pane?.tabIds.indexOf(tabId) ?? -1;
-    if (!pane || tabIndex < 0) {
-      return;
-    }
-
-    const closingTabs = pane.tabIds
-      .slice(tabIndex + 1)
-      .map((candidate) => tabs[candidate])
-      .filter((tab): tab is OpenNoteTab => Boolean(tab));
-    if (!await confirmCloseUnsafeTabs(closingTabs, 'Close Tabs to Right', 'Close Tabs')) {
-      return;
-    }
-
-    closeTabsToRight(paneId, tabId);
-  }, [closeTabsToRight, confirmCloseUnsafeTabs, panes, tabs]);
+  const requestCloseTab = useCallback((tabId: string) => requestClose('tab', activePaneId, tabId), [activePaneId, requestClose]);
+  const requestCloseOtherTabs = useCallback((paneId: string, keepTabId: string) => requestClose('others', paneId, keepTabId), [requestClose]);
+  const requestCloseTabsToRight = useCallback((paneId: string, tabId: string) => requestClose('right', paneId, tabId), [requestClose]);
 
   const focusTabAtIndex = useCallback((tabIndex: number) => {
     const activePane = panes.find((pane) => pane.paneId === activePaneId);
@@ -178,6 +166,7 @@ export function useWorkbenchTabLifecycle({
   return {
     confirmCloseUnsafeTabs,
     focusTabAtIndex,
+    planClose,
     requestCloseOtherTabs,
     requestCloseTab,
     requestCloseTabsToRight,

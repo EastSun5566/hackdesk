@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_MANIFESTS } from '../../../../src/core/built-in-manifests';
 import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
-import type { AgentEditorSnapshot } from '../../../../src/lib/agent-bridge';
+import type { AgentActionResult, AgentEditorSnapshot } from '../../../../src/lib/agent-bridge';
 import type { PluginCommands } from '../plugins/plugin-commands';
 import { CliError } from './cli';
 import { createAgentCommands, type AgentWindow } from './commands';
@@ -41,7 +41,7 @@ const notes = {
   checkReadable: vi.fn<AgentNotes['checkReadable']>(),
   open: vi.fn<AgentNotes['open']>(),
 };
-const editor = { change: vi.fn<AgentEditor['change']>(), create: vi.fn<AgentEditor['create']>() };
+const editor = { preview: vi.fn<AgentEditor['preview']>(), change: vi.fn<AgentEditor['change']>(), create: vi.fn<AgentEditor['create']>() };
 const appWindow = {
   snapshot: vi.fn<AgentWindow['snapshot']>(),
   listProblems: vi.fn<AgentWindow['listProblems']>(),
@@ -52,7 +52,9 @@ const plugins = Object.fromEntries((['list', 'create', 'check', 'apply', 'turnOn
 const runPluginCommand = vi.fn<(id: string, args: unknown) => Promise<unknown>>();
 
 const questions = createAgentQuestions({ onDidChange: () => undefined, hasWindow: () => true });
-const cli = createAgentCommands({ notes, editor, window: appWindow, questions, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal], runPluginCommand });
+const canSave = vi.fn<() => Promise<boolean>>();
+const save = vi.fn<(uri: string) => Promise<boolean>>();
+const cli = createAgentCommands({ notes, editor, window: appWindow, questions, canSave, save, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal], runPluginCommand });
 const run = (...args: string[]) => cli({ args });
 
 beforeEach(() => {
@@ -60,8 +62,17 @@ beforeEach(() => {
   notes.listWorkspaces.mockResolvedValue(workspaces);
   appWindow.snapshot.mockResolvedValue({ status: 'answered', value: snapshot });
   appWindow.listProblems.mockResolvedValue({ status: 'answered', value: { 'close-book': 'No book is open.' } });
-  appWindow.runAction.mockResolvedValue({ status: 'answered', value: { said: 'Done.' } });
+  appWindow.runAction.mockResolvedValue(did({ said: 'Done.' }));
 });
+
+const WINDOW = 7;
+const did = (result: AgentActionResult) => ({ status: 'answered' as const, value: { ...result, windowId: WINDOW } });
+/** Answers the next question, and gives it. */
+async function answerNext(agrees: boolean) {
+  const { id, ...question } = await vi.waitFor(() => { const current = questions.current(); expect(current).not.toBeNull(); return current!; });
+  questions.answer(id, agrees);
+  return question;
+}
 
 const failed = (exit: number, text: string) => ({ exit, output: expect.stringContaining(text) as string });
 
@@ -118,6 +129,28 @@ describe('editing', () => {
     editor.change.mockResolvedValueOnce({ edits: [{ from: 0, to: 0, insert: 'x' }], onScreen: false });
     expect(await run('edit', OTHER, '--old', 'a', '--new', 'b')).toMatchObject({ output: expect.stringContaining('another workspace') as string });
     expect(editor.change).toHaveBeenLastCalledWith(OTHER, null, expect.any(Function));
+  });
+
+  it('shows the user the change first with --review, and makes it when they accept', async () => {
+    const look = vi.fn(async () => ({ title: 'Plan', before: 'a', after: 'b' }));
+    editor.preview.mockResolvedValue(look);
+    const rejected = run('edit', PLAN, '--old', 'Ship it all.', '--new', 'x', '--review');
+    expect(await answerNext(false)).toEqual({ kind: 'review', title: 'Plan', before: 'a', after: 'b' });
+    expect(await rejected).toEqual(failed(1, 'The user rejected the change.'));
+    expect(editor.change).not.toHaveBeenCalled();
+
+    const accepted = cli({ args: ['write', PLAN, '--review', '--version', getTextVersion(TEXT)], stdin: 'New' });
+    await answerNext(true);
+    expect(await accepted).toMatchObject({ exit: 0 });
+    expect(changed).toBe('New');
+
+    // The note changes while the question is open.
+    const expired = run('edit', PLAN, '--old', 'Ship it all.', '--new', 'x', '--review');
+    await vi.waitFor(() => expect(questions.current()).not.toBeNull());
+    look.mockResolvedValue({ title: 'Plan', before: 'b', after: 'b' });
+    await questions.check();
+    expect(await expired).toEqual(failed(1, 'expired: The note already has that text.'));
+    expect(editor.change).toHaveBeenCalledOnce();
   });
 
   it('needs the text to be there once', async () => {
@@ -210,7 +243,8 @@ describe('commands', () => {
     expect(lines['split-pane-right']).toMatch(/^split-pane-right \[--note <uri>\]\tview\t[^\t]+$/);
     expect(lines['close-book']).toMatch(/\tNot now: No book is open\.$/);
     expect(lines['find-in-note']).toContain('Only the user can run it.');
-    expect(lines['delete-note']).toContain('left to the user');
+    expect(lines['delete-note']).toMatch(/^delete-note \[--note <uri>\]\tconfirm\t[^\t]+$/);
+    expect(lines['rename-folder']).toMatch(/^rename-folder \[--folder <path>\] --name <text>\tsave\t.*Agents may not save\..*Let agents save.*Settings → AI → Agent access/);
     expect(lines['me.journal.add']).toBe('me.journal.add --text <text> [--times <integer>]\tedit\tAdds a line.');
     // One that has no description says what it is called.
     expect(lines['me.journal.show']).toBe('me.journal.show [--note <uri>]\tview\tMark in Journal');
@@ -231,17 +265,17 @@ describe('commands', () => {
 
 describe('run', () => {
   it('runs a command of HackDesk in the window', async () => {
-    appWindow.runAction.mockResolvedValue({ status: 'answered', value: { said: 'Done: Split Pane Right.' } });
+    appWindow.runAction.mockResolvedValue(did({ said: 'Done: Split Pane Right.' }));
     expect(await run('run', 'split-pane-right')).toEqual({ exit: 0, output: 'Done: Split Pane Right.\n' });
     await run('run', 'split-pane-right', '--note', OTHER);
     await run('run', 'open-note', `--note=${PLAN}`, '--line', '3');
     // The outline is a view, which the window shows.
     await run('run', 'hackdesk.outline.view');
     expect(appWindow.runAction.mock.calls.map(([input]) => input)).toEqual([
-      { commandId: 'split-pane-right', note: null, args: {} },
-      { commandId: 'split-pane-right', note: OTHER, args: {} },
-      { commandId: 'open-note', note: PLAN, args: { line: 3 } },
-      { commandId: 'hackdesk.outline.view', note: null, args: {} },
+      { commandId: 'split-pane-right', note: null, args: {}, confirmed: null },
+      { commandId: 'split-pane-right', note: OTHER, args: {}, confirmed: null },
+      { commandId: 'open-note', note: PLAN, args: { line: 3 }, confirmed: null },
+      { commandId: 'hackdesk.outline.view', note: null, args: {}, confirmed: null },
     ]);
     expect(notes.checkReadable.mock.calls.map(([uri]) => uri)).toEqual([OTHER, PLAN]);
     expect(runPluginCommand).not.toHaveBeenCalled();
@@ -264,27 +298,79 @@ describe('run', () => {
 
   it('shows the note first for a plugin’s command, which works on the active one', async () => {
     const order: string[] = [];
-    appWindow.runAction.mockImplementation(async ({ commandId }) => { order.push(commandId); return { status: 'answered', value: { said: '' } }; });
+    appWindow.runAction.mockImplementation(async ({ commandId }) => { order.push(commandId); return did({ said: '' }); });
     runPluginCommand.mockImplementation(async (id) => { order.push(id); });
     await run('run', 'me.journal.show', '--note', OTHER);
     expect(order).toEqual(['open-note', 'me.journal.show']);
 
-    appWindow.runAction.mockResolvedValue({ status: 'answered', value: { error: 'It did not open.' } });
+    appWindow.runAction.mockResolvedValue(did({ error: 'It did not open.' }));
     expect(await run('run', 'me.journal.show', '--note', OTHER)).toEqual({ exit: 1, output: 'It did not open.\n' });
     expect(runPluginCommand).toHaveBeenCalledOnce();
   });
 
-  it.each([
-    ['delete-note', 'can’t be undone'], ['me.journal.send', 'left to the user'], ['hackdesk.ai.ask', 'left to the user'], ['save-note', 'It saves'], ['rename-note', 'It saves'],
-    ['find-in-note', 'Only the user can run find-in-note.'],
-  ])('leaves %s to the user', async (id, text) => {
-    expect(await run('run', id)).toEqual(failed(1, text));
+  it('leaves some to the user, and saves only when they allow it', async () => {
+    expect(await run('run', 'find-in-note')).toEqual(failed(1, 'Only the user can run find-in-note.'));
+    for (const id of ['save-note', 'duplicate-note']) expect(await run('run', id)).toEqual(failed(1, 'Let agents save'));
     expect(appWindow.runAction).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+
+    canSave.mockResolvedValue(true);
+    expect(await run('run', 'duplicate-note')).toMatchObject({ exit: 0 });
+    expect((await run('commands', 'duplicate')).output).not.toContain('Not now');
+  });
+
+  it('saves a note where it is, and a new one in the window', async () => {
+    canSave.mockResolvedValue(true);
+    save.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    expect(await run('run', 'save-note')).toEqual({ exit: 0, output: 'Saved.\n' });
+    expect(await run('run', 'save-note', '--note', OTHER)).toEqual({ exit: 0, output: 'The note has nothing unsaved.\n' });
+    expect(save.mock.calls).toEqual([[PLAN], [OTHER]]);
+    expect(notes.checkReadable).toHaveBeenCalledWith(OTHER, expect.any(Function));
+    expect(appWindow.runAction).not.toHaveBeenCalled();
+    await run('run', 'save-note', '--note', 'draft://d1');
+    expect(appWindow.runAction).toHaveBeenCalledWith({ commandId: 'save-note', note: 'draft://d1', args: {}, confirmed: null }, undefined);
+  });
+
+  it('gives the window the folder a command is about', async () => {
+    canSave.mockResolvedValue(true);
+    await run('run', 'rename-folder', '--folder', 'Plans/2026', '--name', 'Done');
+    expect(appWindow.runAction.mock.lastCall![0].args).toEqual({ folder: 'Plans/2026', name: 'Done' });
+    expect(await run('run', 'toggle-theme', '--folder', 'Plans')).toEqual(failed(2, 'takes no arguments'));
+  });
+
+  it('asks what the window says to ask, and goes on in that window with what was agreed to', async () => {
+    const ask = { title: 'Delete Note', detail: 'It goes.', confirmLabel: 'Delete' };
+    const again = { note: PLAN, args: { folder: 'f1' } };
+    appWindow.runAction.mockResolvedValueOnce(did({ ask, again })).mockResolvedValueOnce(did({ said: 'Deleted the note.' }));
+    const running = run('run', 'delete-note');
+    expect(await answerNext(true)).toEqual({ kind: 'confirm', ...ask });
+    expect(await running).toEqual({ exit: 0, output: 'Deleted the note.\n' });
+    expect(appWindow.runAction.mock.calls).toEqual([
+      [{ commandId: 'delete-note', note: null, args: {}, confirmed: null }, undefined],
+      [{ commandId: 'delete-note', ...again, confirmed: ask }, WINDOW],
+    ]);
+
+    appWindow.runAction.mockClear().mockResolvedValueOnce(did({ ask, again }));
+    const refused = run('run', 'delete-note');
+    await answerNext(false);
+    expect(await refused).toEqual(failed(1, 'The user said no.'));
+    expect(appWindow.runAction).toHaveBeenCalledOnce();
+  });
+
+  it('asks before a plugin’s command that has to be confirmed, about the note that is active then', async () => {
+    notes.open.mockResolvedValue({ title: 'Plan', unsaved: false, text: '' });
+    runPluginCommand.mockResolvedValue('Sent.');
+    const refused = run('run', 'me.journal.send');
+    await answerNext(false);
+    expect(await refused).toEqual(failed(1, 'The user said no.'));
     expect(runPluginCommand).not.toHaveBeenCalled();
+    const running = run('run', 'me.journal.send');
+    expect(await answerNext(true)).toMatchObject({ kind: 'confirm', title: expect.stringMatching(/^Run “.*”\?$/) as string, confirmLabel: 'Run' });
+    expect(await running).toEqual({ exit: 0, output: 'Sent.\n' });
   });
 
   it('says what the window says went wrong', async () => {
-    appWindow.runAction.mockResolvedValueOnce({ status: 'answered', value: { error: 'No book is open.' } }).mockResolvedValueOnce({ status: 'no-window' });
+    appWindow.runAction.mockResolvedValueOnce(did({ error: 'No book is open.' })).mockResolvedValueOnce({ status: 'no-window' });
     expect(await run('run', 'close-book')).toEqual({ exit: 1, output: 'No book is open.\n' });
     expect(await run('run', 'close-book')).toEqual(failed(1, 'No HackDesk window is open'));
     runPluginCommand.mockRejectedValue(new Error('The journal is full.'));
@@ -300,13 +386,26 @@ describe('run', () => {
   });
 });
 
+describe('answer', () => {
+  it('gives what came of the command that asked', async () => {
+    editor.preview.mockResolvedValue(async () => ({ title: 'Plan', before: 'a', after: 'b' }));
+    const running = run('edit', PLAN, '--old', 'a', '--new', 'b', '--review');
+    await vi.waitFor(() => expect(questions.current()).not.toBeNull());
+    const waiting = run('answer', questions.current()!.id);
+    await answerNext(false);
+    expect(await waiting).toEqual(await running);
+    expect(await run('answer', 'gone')).toEqual(failed(1, 'can’t tell what happened'));
+    expect(await run('answer')).toEqual(failed(2, 'Give the id'));
+  });
+});
+
 describe('help', () => {
   it('has the guide, and more about each command in it', async () => {
     const { exit, output } = await run('help');
     expect(exit).toBe(0);
     expect(await run()).toEqual({ exit, output });
     const named = [...output.matchAll(/^hackdesk (\S+)/gm)].map(([, name]) => name);
-    expect(named).toEqual(['state', 'search', 'list', 'read', 'edit', 'write', 'new', 'commands', 'run', 'plugin', 'help']);
+    expect(named).toEqual(['state', 'search', 'list', 'read', 'edit', 'write', 'new', 'commands', 'run', 'answer', 'plugin', 'help']);
     for (const name of named) expect(await run('help', name), name).toMatchObject({ exit: 0, output: expect.stringContaining(`hackdesk ${name}`) as string });
   });
 

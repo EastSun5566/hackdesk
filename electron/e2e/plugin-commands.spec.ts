@@ -134,11 +134,11 @@ test('a coding agent runs the commands of plugins', async ({ hackdesk }) => {
   await expect(page.getByRole('option', { name: 'Journal add' })).toHaveCount(0);
 });
 
-test('a coding agent sees which AI providers are ready, and leaves asking them to the user', async ({ hackdesk }) => {
+test('a coding agent sees which AI providers are ready, and asks one only when the user agrees', async ({ hackdesk }) => {
   test.slow(process.platform === 'win32', 'PowerShell takes seconds to start.');
   const { executable } = await createFakeCli('claude');
   const { claude } = defaultAiSettings.providers;
-  const { home } = await hackdesk({
+  const { home, page } = await hackdesk({
     vault: { 'Note.md': '# Note' },
     settings: {
       agentBridge: { enabled: true },
@@ -150,5 +150,9 @@ test('a coding agent sees which AI providers are ready, and leaves asking them t
   expect(await check('claude')).toMatchObject({ code: 0, out: expect.stringContaining('ready') });
   expect(await check('codex')).toMatchObject({ code: 0, out: expect.not.stringContaining('ready') });
   // Asking one uses the user's account.
-  expect(await hackdeskCommand(home, 'run', 'hackdesk.ai.ask', '--provider', 'claude', '--prompt', 'Helo')).toMatchObject({ code: 1, out: '', error: expect.stringContaining('left to the user') });
+  const asking = hackdeskCommand(home, 'run', 'hackdesk.ai.ask', '--provider', 'claude', '--prompt', 'Helo');
+  const question = page.getByRole('alertdialog', { name: 'Run “Ask AI”?' });
+  await expect(question).toContainText('Helo');
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  expect(await asking).toMatchObject({ code: 1, out: '', error: expect.stringContaining('The user said no.') });
 });

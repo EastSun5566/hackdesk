@@ -57,7 +57,7 @@ test('an agent sees what the user sees, reads notes and shows them', async ({ ha
   await expect(editor).toContainText('Typed by the user.');
 
   // What the user decides stays theirs.
-  expect(await agent('run', 'delete-note', '--note', weekly)).toMatchObject({ code: 1, out: expect.stringContaining('left to the user') });
+  expect(await agent('run', 'duplicate-note', '--note', weekly)).toMatchObject({ code: 1, out: expect.stringContaining('Let agents save') });
   await expect(page.getByRole('alertdialog')).toHaveCount(0);
   expect((await agent('run', 'open-note', '--note', recipe.replace('Recipe', 'Gone'))).code).toBe(1);
   expect(await hackdeskCommand(home, 'propose', '--base', 'a.md')).toMatchObject({ code: 2, error: expect.stringContaining('hackdesk edit') });

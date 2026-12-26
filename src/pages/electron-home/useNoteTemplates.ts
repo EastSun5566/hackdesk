@@ -27,21 +27,25 @@ export function useNoteTemplates({ api, folderTree, openDraftNote, saveAsTemplat
   const [pickerOpen, setPickerOpen] = useState(false);
   const templates = useMemo(() => listTemplates(folderTree), [folderTree]);
 
-  const chooseTemplate = useCallback(async (template: FolderTreeNote) => {
+  const openTemplate = useCallback(async (template: FolderTreeNote) => {
     if (!api) return;
+    const content = await readTemplateContent(api, template.note);
+    setPickerOpen(false);
+    openDraftNote({ title: template.note.title, content });
+  }, [api, openDraftNote]);
+
+  const chooseTemplate = useCallback(async (template: FolderTreeNote) => {
     try {
-      const content = await readTemplateContent(api, template.note);
-      setPickerOpen(false);
-      openDraftNote({ title: template.note.title, content });
+      await openTemplate(template);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not read the template.');
     }
-  }, [api, openDraftNote]);
+  }, [openTemplate]);
 
   const saveDocumentAsTemplate = useCallback((document: DocumentSummary | undefined, draft: { title: string; content: string }) => {
     if (!document) return;
     saveAsTemplate({ ...draft, templatesFolderId: findTemplatesFolder(folderTree)?.id ?? null });
   }, [folderTree, saveAsTemplate]);
 
-  return { templates, pickerOpen, setPickerOpen, chooseTemplate, saveDocumentAsTemplate };
+  return { templates, pickerOpen, setPickerOpen, openTemplate, chooseTemplate, saveDocumentAsTemplate };
 }

@@ -1,10 +1,11 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 
-import { parseWorkspaceId, type AgentActionInput, type AgentActionResult, type AgentEditorSnapshot } from '@/lib/agent-bridge';
+import { parseWorkspaceId, type AgentActionInput, type AgentActionResult, type AgentConfirm, type AgentEditorSnapshot } from '@/lib/agent-bridge';
 import { getActionDisabledReason, getActionLabel, getElectronAction, getElectronActions, isElectronAction, type ElectronActionContext } from '@/lib/electron-actions';
 import type { ElectronActionId } from '@/lib/electron-api';
 
 import { getActiveEditor } from './agent-editor-snapshot';
+import { getAgentOperation, type AgentOperation, type AgentOperationContext } from './agent-operations';
 
 /** The main process waits a little longer, so an agent hears what went wrong here. */
 const WAIT_MS = 15_000;
@@ -17,20 +18,26 @@ const LINE_NEEDS_EDITOR = 'The note is open, but it doesn’t show its text now,
 type Options = {
   actionContext: ElectronActionContext;
   runAction: (id: ElectronActionId, options: { quiet: boolean }) => unknown;
+  operations: AgentOperationContext;
   getSnapshot: () => AgentEditorSnapshot;
   showNote: (uri: string) => Promise<void>;
   /** Shows a workspace; `folder` is what Settings calls a Local Vault folder. */
   showWorkspace: (workspace: NonNullable<ReturnType<typeof parseWorkspaceId>>, folder: string | undefined) => Promise<void> | void;
 };
 
-/** Commands an agent gives something that people choose in HackDesk, as far as this window can take it. */
-const WITH_ARGS = new Set<string>(['focus-workspace']);
+/** Commands after which another note may be the active one, or the same one at another URI. */
+const MOVE_ON = new Set<string>(['save-note', 'rename-note', 'duplicate-note', 'new-note-from-template', 'move-note-to-folder']);
 
 function getProblem(id: ElectronActionId, context: ElectronActionContext) {
   const action = getElectronAction(id);
-  if (action.effect !== 'never' && action.args?.required.length && !WITH_ARGS.has(id)) return 'Agents can’t run it yet.';
-  return getActionDisabledReason(action, context);
+  // An agent can say which folder it means.
+  const takesFolder = action.effect !== 'never' && action.target === 'folder';
+  return getActionDisabledReason(action, takesFolder ? { ...context, canModifySelectedFolder: true } : context);
 }
+
+const isSameQuestion = (a: AgentConfirm, b: AgentConfirm | null) => (
+  b !== null && a.title === b.title && a.detail === b.detail && a.confirmLabel === b.confirmLabel && JSON.stringify(a.about) === JSON.stringify(b.about)
+);
 
 /** Runs HackDesk's own commands for agents (RFC 0002). They act on what is active, so the note an agent names is shown first. */
 export function useAgentActions(options: Options) {
@@ -43,7 +50,7 @@ export function useAgentActions(options: Options) {
     return problem ? [[id, problem]] : [];
   })), []);
 
-  const run = useCallback(async ({ commandId, note, args }: AgentActionInput): Promise<AgentActionResult> => {
+  const run = useCallback(async ({ commandId, note, args, confirmed }: AgentActionInput): Promise<AgentActionResult> => {
     const deadline = Date.now() + WAIT_MS;
     const waitFor = async (isDone: () => boolean, until = deadline) => {
       while (!isDone()) {
@@ -53,7 +60,8 @@ export function useAgentActions(options: Options) {
       }
       return true;
     };
-    const isShown = () => latest.current.getSnapshot().activeTab?.uri === note;
+    const getActiveUri = () => latest.current.getSnapshot().activeTab?.uri ?? null;
+    const isShown = () => getActiveUri() === note;
     // A note that is still loading is no note to act on yet.
     const isLoaded = () => latest.current.actionContext.selectedNoteId !== null || latest.current.actionContext.activeTabIsDraft;
 
@@ -93,12 +101,27 @@ export function useAgentActions(options: Options) {
       if (note !== null) await waitFor(() => problem() === null, Date.now() + SETTLES_IN_MS);
       const reason = problem();
       if (reason) return { error: reason };
-      const label = getActionLabel(getElectronAction(commandId), latest.current.actionContext);
-      const done = latest.current.runAction(commandId, { quiet: true });
-      if (done === false || done === 'unavailable') return { error: `${label} has nothing to act on now.` };
+      const action = getElectronAction(commandId);
+      const label = getActionLabel(action, latest.current.actionContext);
+      const operation = getAgentOperation(commandId, args, latest.current.operations) ?? {
+        ask: action.effect === 'confirm' ? { title: `Run “${label}”?`, detail: action.description, confirmLabel: 'Run' } : null,
+        run: async () => {
+          const done = latest.current.runAction(commandId, { quiet: true });
+          if (done === false || done === 'unavailable') throw new Error(`${label} has nothing to act on now.`);
+          return `Done: ${label}.`;
+        },
+      } satisfies AgentOperation;
+      const uri = getActiveUri();
+      if (operation.ask && !isSameQuestion(operation.ask, confirmed)) {
+        const { target } = action as { target?: string };
+        return { ask: operation.ask, again: { note: target === 'note' ? uri : note, args: { ...args, ...operation.args } } };
+      }
+      const said = await operation.run();
       // What the next command asks about is what this one leaves.
       await new Promise((resolve) => { setTimeout(resolve, CHECK_EVERY_MS); });
-      return { said: `Done: ${label}.` };
+      if (!MOVE_ON.has(commandId)) return { said };
+      const hasMoved = () => { const now = getActiveUri(); return now !== null && now !== uri; };
+      return { said: await waitFor(hasMoved, Date.now() + SETTLES_IN_MS) ? `${said} The active note is now ${getActiveUri()}.` : said };
     } catch (error) {
       return { error: error instanceof Error && error.message ? error.message : `${commandId} failed.` };
     }

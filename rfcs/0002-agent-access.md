@@ -79,7 +79,7 @@ agent: hackdesk state
 - `write` replaces the whole text, so it needs `--version`: a short hash of the text the agent read, which `state` and
   `read --json` give. It fails when the note has changed since.
 - Edits go through RFC 0001's documents, so they reach every window and fit around what the user is typing.
-- `--review` shows both versions and waits, as every change does today. The user can ask an agent for that.
+- `--review` shows both versions and waits. The user can ask an agent for that.
 
 ### Undo
 
@@ -111,7 +111,9 @@ and a test lists those.
 
 - `confirm` is for what can't be undone and for what reaches outside HackDesk: the microphone, an AI provider, the clipboard,
   the browser or another app. An agent seldom needs those, as it has its own ways.
-- A command whose effect depends on what it is given counts as the strongest one.
+- A command whose effect depends on what it is given counts as the strongest one. Closing a tab is `confirm`, but asks only
+  when that would lose unsaved text.
+- HackDesk does what the user agreed to, and nothing else: when a command would ask something different by then, it asks again.
 - A command that opens a dialog for people takes the answers as arguments: `run rename-note --note <uri> --title "Plan"`.
 - Plugins' commands say their effect in `plugin.json`. One that doesn't is `edit`. HackDesk can't check it: a plugin is
   trusted code (RFC 0001, Trust).

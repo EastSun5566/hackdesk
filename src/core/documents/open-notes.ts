@@ -81,6 +81,17 @@ export function createNoteOpener({ notes, providers, save }: {
       return { title, text: toDocumentText(content).toString(), unsaved: null };
     },
 
+    /** Saves a note's unsaved text. Says false when it has none. */
+    async save(uri: string): Promise<boolean> {
+      const { draftKey, kept } = await find(uri);
+      const unsaved = notes.peek(draftKey);
+      if (!unsaved) return false;
+      if (!kept) throw new Error('A new note has no place yet.');
+      const result = await save({ key: unsaved.key, target: { note: kept.note } });
+      if (result.status === 'changed') throw new Error('The note has changed where it is kept, so nothing was saved. The user has to compare both in HackDesk.');
+      return result.saved !== null;
+    },
+
     /** Edits a note as it was `opened`, and gives it as it is then. `origin` says who does it. */
     async edit(uri: string, opened: OpenedText, edits: TextEdit[], origin: string): Promise<OpenedText> {
       const { draftKey, kept } = await find(uri);

@@ -1,4 +1,4 @@
-import { app, clipboard, dialog, ipcMain as electronIpcMain, net, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain as electronIpcMain, net, shell, utilityProcess } from 'electron';
 import type { IpcMainInvokeEvent, MessageBoxOptions, WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -238,9 +238,10 @@ export function registerIpcHandlers(
           const outcome = await windowManager.requestForAgent('agent:list-problems', {});
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problems } : outcome;
         },
-        runAction: async (input) => {
-          const outcome = await windowManager.requestForAgent('agent:run-action', input);
-          return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack } : outcome;
+        runAction: async (input, windowId) => {
+          const window = windowId === undefined ? windowManager.getMainWindow() : BrowserWindow.fromId(windowId);
+          const outcome = await windowManager.requestForAgent('agent:run-action', input, window);
+          return outcome.status === 'answered' ? { status: 'answered', value: { ...outcome.ack, windowId: window!.id } } : outcome;
         },
       },
       editor: createAgentEditor({
@@ -252,6 +253,8 @@ export function registerIpcHandlers(
         },
       }),
       questions: agentQuestions,
+      canSave: async () => (await readStoredSettings()).agentBridge.save,
+      save: uri => unsavedNotes.opener.save(uri),
       listPlugins: async () => {
         const { plugins: running, off } = await plugins?.listRunning() ?? { plugins: [], off: [] };
         return [...listBuiltInManifests(off), ...running.map(({ manifest }) => manifest)];
@@ -330,6 +333,7 @@ export function registerIpcHandlers(
   /** Tells every window what a folder of the Local Vault holds now. */
   const tellOfVaultChange = (lists: WorkspaceLists) => {
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'vault', lists);
+    void agentQuestions.check();
   };
   const onVaultLists: OnVaultLists = (lists, reason) => {
     void noteIndex.indexVault(lists);
@@ -602,6 +606,7 @@ export function registerIpcHandlers(
     folder: join(app.getPath('userData'), 'unsaved-notes'),
     providers,
     events: pluginHost && createSaveEvents({ listenersOf: pluginHost.listenersOf }),
+    onDidChange: () => void agentQuestions.check(),
     log: (message, error) => writeLog('main', message, error, 'error'),
   });
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSend, (event, request: unknown) => {

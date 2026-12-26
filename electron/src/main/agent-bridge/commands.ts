@@ -2,7 +2,7 @@ import { readCommandArgs } from '../../../../src/core/command-args';
 import type { PluginManifest } from '../../../../src/core/plugin-manifest';
 import { parseResourceUri } from '../../../../src/core/resource-uri';
 import { MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../../src/lib/note-index';
-import { parseWorkspaceId, type AgentActionInput, type AgentActionResult, type AgentEditorSnapshot } from '../../../../src/lib/agent-bridge';
+import { parseWorkspaceId, type AgentActionInput, type AgentActionResult, type AgentConfirm, type AgentEditorSnapshot } from '../../../../src/lib/agent-bridge';
 import { getAgentActions, type AgentAction } from '../../../../src/lib/electron-actions';
 import type { PluginCommands } from '../plugins/plugin-commands';
 import { lineChanges } from '../../../../src/core/documents/line-changes';
@@ -10,7 +10,7 @@ import { minimalChange } from '../../../../src/core/documents/minimal-change';
 import { CliError, readOptions, toLine, type CliAnswer, type CliInput } from './cli';
 import type { AgentEditor, AgentTextChange } from './editor';
 import { GUIDE } from './guide';
-import { getTextVersion, type AgentNotes } from './notes';
+import { getTextVersion, SETTINGS_PLACE, type AgentNotes } from './notes';
 import { PLUGIN_HELP, runPluginCommand } from './plugin-cli';
 import type { AgentQuestions, AskUser } from './questions';
 import { getAnswer, type AgentWindowResult } from './window';
@@ -20,7 +20,8 @@ export type AgentWindow = {
   snapshot: () => Promise<AgentWindowResult<AgentEditorSnapshot>>;
   /** Why commands can't run now, by id. One that isn't there can. */
   listProblems: () => Promise<AgentWindowResult<Record<string, string>>>;
-  runAction: (input: AgentActionInput) => Promise<AgentWindowResult<AgentActionResult>>;
+  /** `windowId` is the window that asked, when the user has agreed. Without it, the window used last runs it. */
+  runAction: (input: AgentActionInput, windowId?: number) => Promise<AgentWindowResult<AgentActionResult & { windowId: number }>>;
 };
 
 type Dependencies = {
@@ -28,6 +29,10 @@ type Dependencies = {
   editor: AgentEditor;
   window: AgentWindow;
   questions: AgentQuestions;
+  /** Whether the user lets agents save. */
+  canSave: () => Promise<boolean>;
+  /** Saves the unsaved text of a note that is kept somewhere. False when it has none. */
+  save: (uri: string) => Promise<boolean>;
   plugins?: PluginCommands;
   /** The plugins that are on, built-in ones included. */
   listPlugins: () => Promise<PluginManifest[]>;
@@ -41,11 +46,8 @@ const DEFAULT_LIST_LIMIT = 200;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 50;
 
-/** Commands that stay with the user for now: HackDesk can't ask about one that an agent runs yet (RFC 0002, Plan). */
-const LEFT_TO_USER: Partial<Record<AgentAction['effect'], string>> = {
-  save: 'It saves, which is left to the user.',
-  confirm: 'It can’t be undone or reaches outside HackDesk, so it is left to the user.',
-};
+const MAY_NOT_SAVE = `Agents may not save. The user can turn on “Let agents save” in ${SETTINGS_PLACE}, or do it in HackDesk.`;
+const REFUSED = 'The user said no. Ask them what they want instead of trying again.';
 
 /** What a command was called before RFC 0002, for an agent that still has the old skill in its context. */
 const REPLACED: Record<string, string> = {
@@ -94,11 +96,12 @@ const NOT_SAVED = 'It is not saved: the user sees it in HackDesk, and can undo i
 
 /** One that asks for the note's URI itself gets it as that argument. */
 const takesNote = (action: AgentAction) => action.effect !== 'never' && action.target === 'note' && !action.args?.properties.uri;
+const takesFolder = (action: AgentAction) => action.effect !== 'never' && action.target === 'folder';
 
 /** The arguments of a command as `help` and `commands` show them. */
 function getUsage(action: AgentAction) {
   const args = action.effect === 'never' ? undefined : action.args;
-  const note = takesNote(action) ? (action.id === 'open-note' ? ' --note <uri>' : ' [--note <uri>]') : '';
+  const note = takesNote(action) ? (action.id === 'open-note' ? ' --note <uri>' : ' [--note <uri>]') : takesFolder(action) ? ' [--folder <path>]' : '';
   return note + Object.entries(args?.properties ?? {}).map(([name, property]) => {
     const value = property.type === 'string' && property.enum ? property.enum.join('|') : `<${property.type === 'string' ? 'text' : property.type}>`;
     const usage = `--${name} ${value}`;
@@ -110,7 +113,7 @@ function getUsage(action: AgentAction) {
  * What the hackdesk command does for agents (RFC 0002). The command itself knows none of this: it passes on what it was
  * given, so a change here needs no new command.
  */
-export function createAgentCommands({ notes, editor, window, questions, plugins, listPlugins, runPluginCommand: runInPlugin }: Dependencies) {
+export function createAgentCommands({ notes, editor, window, questions, canSave, save, plugins, listPlugins, runPluginCommand: runInPlugin }: Dependencies) {
   const listActions = async () => getAgentActions(await listPlugins());
   const listOpenUris = async () => {
     const result = await window.snapshot();
@@ -159,15 +162,25 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
     return settingsId === null ? null : { vaultId: ref.vaultId, settingsId };
   }
 
-  async function change(uri: string, getEdits: (text: string) => AgentTextChange[], describe: () => string) {
+  /** `ask` when the user is to see the change before it is made. */
+  async function change(uri: string, getEdits: (text: string) => AgentTextChange[], describe: () => string, ask?: AskUser) {
     await notes.checkReadable(uri, listOpenUris);
+    if (ask) {
+      const look = await editor.preview(uri, getEdits);
+      const review = async () => {
+        const preview = await look();
+        if (preview.before === preview.after) throw new CliError('The note already has that text.');
+        return { kind: 'review' as const, ...preview };
+      };
+      if (!await ask(await review(), review)) throw new CliError('The user rejected the change. Ask them what they want instead of trying again.');
+    }
     const { edits, onScreen } = await editor.change(uri, await findVault(uri), getEdits);
     if (edits.length === 0) return 'The note already has that text.\n';
     return `${describe()} ${NOT_SAVED}${onScreen ? '' : ' It is open in another workspace than the one on screen.'}\n`;
   }
 
-  async function edit(args: string[]) {
-    const { words, options } = readOptions('edit', args, { old: 'value', new: 'value' });
+  async function edit(args: string[], ask: AskUser) {
+    const { words, options, flags } = readOptions('edit', args, { old: 'value', new: 'value', review: 'flag' });
     if (words.length > 1) throw new CliError('Edit one note at a time.', 2);
     if (!options.old || options.new === undefined) throw new CliError('edit needs --old <text> and --new <text>. To replace all of a note, use write.', 2);
     const uri = words[0] ?? getAnswer(await window.snapshot()).activeTab?.uri;
@@ -180,11 +193,11 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
       if (old === next) return [];
       const { from, to, insert } = minimalChange(old, next);
       return [{ from: start + from, to: start + to, insert }];
-    }, () => `Edited line ${line}.`);
+    }, () => `Edited line ${line}.`, flags.has('review') ? ask : undefined);
   }
 
-  async function write(args: string[], stdin: string | undefined) {
-    const { words, options } = readOptions('write', args, { version: 'value' });
+  async function write(args: string[], stdin: string | undefined, ask: AskUser) {
+    const { words, options, flags } = readOptions('write', args, { version: 'value', review: 'flag' });
     if (words.length !== 1 || !options.version) throw new CliError('Run: hackdesk write <uri> --version <version>. hackdesk read <uri> --json gives the version.', 2);
     if (stdin === undefined) throw new NeedsStdin();
     if (!stdin.trim()) throw new CliError('Standard input has no text. write replaces the whole note with it.', 2);
@@ -192,7 +205,7 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
     return change(words[0], (text) => {
       if (getTextVersion(text) !== options.version) throw new CliError('The note has changed since that version. Read it again, and make your change in the new text.');
       return lineChanges(text, next);
-    }, () => 'Replaced the text of the note.');
+    }, () => 'Replaced the text of the note.', flags.has('review') ? ask : undefined);
   }
 
   async function create(args: string[], stdin: string | undefined) {
@@ -203,10 +216,49 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
     return `${await editor.create(options.title?.trim() || 'Untitled', toLines(stdin))}\n`;
   }
 
-  async function runAction(action: AgentAction, note: string | null, args: Record<string, unknown>) {
-    const done = getAnswer(await window.runAction({ commandId: action.id, note, args }));
-    if ('error' in done) throw new CliError(done.error);
-    return done.said;
+  /** Runs one of HackDesk's own commands, and asks the user first when the window says so. */
+  async function runAction(id: string, note: string | null, args: Record<string, unknown>, ask?: AskUser) {
+    let input: AgentActionInput = { commandId: id, note, args, confirmed: null };
+    let windowId: number | undefined;
+    for (;;) {
+      const done = getAnswer(await window.runAction(input, windowId));
+      if ('error' in done) throw new CliError(done.error);
+      if ('said' in done) return done.said;
+      if (!ask) throw new CliError('HackDesk has to ask the user about this first.');
+      if (!await ask({ kind: 'confirm', ...done.ask })) throw new CliError(REFUSED);
+      // Another window may be the last used one by now.
+      windowId = done.windowId;
+      input = { commandId: id, ...done.again, confirmed: done.ask };
+    }
+  }
+
+  async function saveNote(given: string | null) {
+    const uri = given ?? getAnswer(await window.snapshot()).activeTab?.uri;
+    if (!uri) throw new CliError('No note is open. Give the URI of one with --note.');
+    // Only a window knows where to put a new note.
+    if (parseResourceUri(uri)?.scheme === 'draft') return `${await runAction('save-note', uri, {})}\n`;
+    return await save(uri) ? 'Saved.\n' : 'The note has nothing unsaved.\n';
+  }
+
+  /** Runs a plugin's command, on a note if it takes one. */
+  async function runPluginAction(action: Exclude<AgentAction, { effect: 'never' }>, given: string | null, args: Record<string, unknown>, ask: AskUser) {
+    let note = given;
+    if (action.effect === 'confirm') {
+      if (takesNote(action) && note === null) {
+        const result = await window.snapshot();
+        note = result.status === 'answered' ? result.value.activeTab?.uri ?? null : null;
+      }
+      const about: AgentConfirm['about'] = [
+        ...(note === null ? [] : [['Note', await notes.open(note).then(({ title }) => title || 'Untitled')] as [string, string]]),
+        ...Object.entries(args).map(([name, value]): [string, string] => [name, String(value)]),
+      ];
+      const question = { kind: 'confirm', title: `Run “${action.label}”?`, detail: action.description, about, confirmLabel: 'Run' } as const;
+      if (!await ask(question)) throw new CliError(REFUSED);
+    }
+    if (note !== null) await runAction('open-note', note, {});
+    const value = await runInPlugin(action.id, action.args ? args : undefined);
+    const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
+    return text ? `${text}\n` : `Done: ${action.label}.\n`;
   }
 
   /** Folders have another id in HackDesk's settings, by which a window opens them. */
@@ -219,14 +271,13 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
     return { workspace: id, folder };
   }
 
-  async function run([id, ...rest]: string[]) {
+  async function run([id, ...rest]: string[], ask: AskUser) {
     if (!id || id.startsWith('-')) throw new CliError('Give the id of a command. List them with: hackdesk commands', 2);
     const action = await findAction(id);
     const { words, options } = readOptions(id, rest);
     if (words.length > 0) throw new CliError(`Give each argument as --<name> <value>. Run: hackdesk help ${id}`, 2);
     if (action.effect === 'never') throw new CliError(`Only the user can run ${id}. ${action.notForAgents}`);
-    const left = LEFT_TO_USER[action.effect];
-    if (left) throw new CliError(`${left} Ask the user to choose “${action.label}” in HackDesk.`);
+    if (action.effect === 'save' && !await canSave()) throw new CliError(MAY_NOT_SAVE);
 
     let note: string | null = null;
     if (takesNote(action) && options.note !== undefined) {
@@ -234,6 +285,8 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
       delete options.note;
       await notes.checkReadable(note, listOpenUris);
     }
+    const folder = takesFolder(action) ? options.folder : undefined;
+    if (folder !== undefined) delete options.folder;
     if (id === 'open-note' && note === null) throw new CliError('open-note needs --note <uri>.', 2);
     let args: Record<string, unknown>;
     try {
@@ -242,25 +295,25 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
       throw new CliError((error as Error).message, 2);
     }
 
-    if (!action.fromPlugin) return `${await runAction(action, note, id === 'focus-workspace' ? await readWorkspaceArg(args.workspace as string) : args)}\n`;
-    if (note !== null) await runAction(await findAction('open-note'), note, {});
-    const value = await runInPlugin(id, action.args ? args : undefined);
-    const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
-    return text ? `${text}\n` : `Done: ${action.label}.\n`;
+    if (action.fromPlugin) return runPluginAction(action, note, args, ask);
+    if (id === 'save-note') return saveNote(note);
+    if (id === 'new-note-from-template') await notes.checkReadable(args.template as string, listOpenUris);
+    if (id === 'focus-workspace') args = await readWorkspaceArg(args.workspace as string);
+    if (folder !== undefined) args = { ...args, folder };
+    return `${await runAction(id, note, args, ask)}\n`;
   }
 
   /** Why a command can't run now, or null. */
-  function getProblem(action: AgentAction, problems: AgentWindowResult<Record<string, string>>) {
+  function getProblem(action: AgentAction, problems: AgentWindowResult<Record<string, string>>, maySave: boolean) {
     if (action.effect === 'never') return `Only the user can run it. ${action.notForAgents}`;
-    const left = LEFT_TO_USER[action.effect];
-    if (left) return left;
+    if (action.effect === 'save' && !maySave) return MAY_NOT_SAVE;
     if (problems.status === 'answered') return problems.value[action.id] ?? null;
     // A plugin may do without one.
     return problems.status === 'no-window' && !action.fromPlugin ? 'No HackDesk window is open.' : null;
   }
 
   async function listCommands(text: string) {
-    const [actions, problems] = await Promise.all([listActions(), window.listProblems()]);
+    const [actions, problems, maySave] = await Promise.all([listActions(), window.listProblems(), canSave()]);
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
     const found = actions.filter(({ id, label, description }) => {
       const searched = `${id} ${label} ${description}`.toLowerCase();
@@ -268,7 +321,7 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
     });
     if (found.length === 0) throw new CliError(`No command has ${text} in it.`);
     return found.map((action) => {
-      const problem = getProblem(action, problems);
+      const problem = getProblem(action, problems, maySave);
       return toLine([`${action.id}${getUsage(action)}`, action.effect, action.description || action.label, ...(problem ? [`Not now: ${problem}`] : [])]);
     }).join('');
   }
@@ -280,13 +333,14 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
     const line = GUIDE.split('\n').filter((candidate) => candidate.startsWith(`hackdesk ${about} `) || candidate === `hackdesk ${about}`);
     if (line.length > 0) return `${line.join('\n')}\n`;
     const action = await findAction(about);
-    const problem = getProblem(action, await window.listProblems());
+    const problem = getProblem(action, await window.listProblems(), await canSave());
     const args = Object.entries(action.effect === 'never' ? {} : action.args?.properties ?? {})
       .flatMap(([name, { description }]) => (description ? [`  --${name}  ${description}`] : []));
     return [
       `hackdesk run ${action.id}${getUsage(action)}`,
       `${action.label}. ${action.description}`.trim(),
       ...(takesNote(action) ? ['  --note  The URI of the note. Without it, the active one.'] : []),
+      ...(takesFolder(action) ? [`  --folder  The path of the ${action.id === 'new-folder' ? 'folder to make it in' : 'folder'}, such as Plans/2026. Without it, the one selected in the sidebar.`] : []),
       ...args,
       `Effect: ${action.effect}.`,
       ...(problem ? [`Not now: ${problem}`] : []),
@@ -325,15 +379,15 @@ export function createAgentCommands({ notes, editor, window, questions, plugins,
         return flags.has('json') ? `${JSON.stringify({ ...note, version: getTextVersion(text), text })}\n` : text;
       }
       case 'edit':
-        return edit(args);
+        return edit(args, ask);
       case 'write':
-        return write(args, stdin);
+        return write(args, stdin, ask);
       case 'new':
         return create(args, stdin);
       case 'commands':
         return listCommands(readOptions(name, args, {}).words.join(' '));
       case 'run':
-        return run(args);
+        return run(args, ask);
       case 'plugin':
         if (!plugins) throw new CliError('This HackDesk has no plugins.');
         return runPluginCommand(plugins, args, ask);

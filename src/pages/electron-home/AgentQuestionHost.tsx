@@ -57,7 +57,7 @@ export function AgentQuestionHost() {
   }
 }
 
-function AgentConfirmDialog({ title, detail, confirmLabel, destructive, onAnswer }: AgentConfirm & { onAnswer: Answer }) {
+function AgentConfirmDialog({ title, detail, about, confirmLabel, destructive, onAnswer }: AgentConfirm & { onAnswer: Answer }) {
   return (
     <AlertDialog open onOpenChange={(open) => { if (!open) onAnswer(false); }}>
       <AlertDialogContent>
@@ -65,6 +65,16 @@ function AgentConfirmDialog({ title, detail, confirmLabel, destructive, onAnswer
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{detail} A coding agent asked for this.</AlertDialogDescription>
         </AlertDialogHeader>
+        {about?.length ? (
+          <dl className="max-h-60 space-y-1 overflow-auto rounded border border-border-default bg-background-muted px-2.5 py-2 text-sm">
+            {about.map(([name, value]) => (
+              <div key={name} className="flex gap-3">
+                <dt className="w-16 shrink-0 text-text-subtle">{name}</dt>
+                <dd className="min-w-0 whitespace-pre-wrap wrap-anywhere">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction variant={destructive ? 'destructive-solid' : 'primary'} onClick={() => onAnswer(true)}>{confirmLabel}</AlertDialogAction>

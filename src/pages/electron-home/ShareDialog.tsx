@@ -22,6 +22,7 @@ import {
   getHackmdNoteUrl,
   getMarkdownNoteLink,
 } from '@/lib/electron-note-links';
+import { READ_PERMISSION_LABELS, WRITE_PERMISSION_LABELS } from './permission-labels';
 
 type PermissionOption = {
   value: NotePermissionRole;
@@ -30,15 +31,15 @@ type PermissionOption = {
 };
 
 const READ_PERMISSION_OPTIONS: readonly PermissionOption[] = [
-  { value: 'owner', label: 'Private', icon: Lock },
-  { value: 'signed_in', label: 'Signed in', icon: Users },
-  { value: 'guest', label: 'Public', icon: Globe },
+  { value: 'owner', label: READ_PERMISSION_LABELS.owner, icon: Lock },
+  { value: 'signed_in', label: READ_PERMISSION_LABELS.signed_in, icon: Users },
+  { value: 'guest', label: READ_PERMISSION_LABELS.guest, icon: Globe },
 ];
 
 const WRITE_PERMISSION_OPTIONS: readonly PermissionOption[] = [
-  { value: 'owner', label: 'Owner', icon: Lock },
-  { value: 'signed_in', label: 'Signed in', icon: Users },
-  { value: 'guest', label: 'Everyone', icon: Globe },
+  { value: 'owner', label: WRITE_PERMISSION_LABELS.owner, icon: Lock },
+  { value: 'signed_in', label: WRITE_PERMISSION_LABELS.signed_in, icon: Users },
+  { value: 'guest', label: WRITE_PERMISSION_LABELS.guest, icon: Globe },
 ];
 
 function getReadSummary(permission: NotePermissionRole) {

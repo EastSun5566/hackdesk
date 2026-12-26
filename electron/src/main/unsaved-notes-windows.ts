@@ -16,10 +16,12 @@ const COPY_BEFORE_RENAME = 'unsaved-notes-before-rename-v1';
  * Connects the windows to the notes with unsaved text, which are kept in `folder` until one of the
  * `providers` saves them. A window that closes, reloads or crashes has none open.
  */
-export function createUnsavedNotesWindows({ folder, providers, events, log }: {
+export function createUnsavedNotesWindows({ folder, providers, events, onDidChange, log }: {
   folder: string;
   providers: NoteProviders;
   events?: SaveEvents;
+  /** A note's unsaved text has changed, come or gone. */
+  onDidChange?: () => void;
   log: (message: string, error?: unknown) => void;
 }) {
   const windows = new Map<string, WebContents>();
@@ -29,7 +31,10 @@ export function createUnsavedNotesWindows({ folder, providers, events, log }: {
     for (const [id, contents] of windows) {
       if ((windowId === null || windowId === id) && !contents.isDestroyed()) contents.send(ELECTRON_CHANNELS.unsavedNotesChanged, message);
     }
-  }, (id) => files.change(id));
+  }, (id) => {
+    files.change(id);
+    onDidChange?.();
+  });
   const files = createUnsavedNotesFiles({ folder, read: notes.read, onFailed: notes.setNotKept, log });
   const { notes: named, renamed } = renameKeptNotes(files.load());
   if (renamed.length > 0) files.copyTo(COPY_BEFORE_RENAME);

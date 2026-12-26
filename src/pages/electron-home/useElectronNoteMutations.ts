@@ -462,9 +462,10 @@ export function useElectronNoteMutations({
   });
 
   const createFolderMutation = useWorkspaceMutation(scope, 'create-folder', {
-    mutationFn: async (input: Omit<CreateFolderInput, 'parentFolderId'>) => {
+    /** Without `parent` it goes in the selected folder. */
+    mutationFn: async ({ parent = selectedParentFolderId || null, ...input }: Omit<CreateFolderInput, 'parentFolderId'> & { parent?: string | null }) => {
       const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
-      return requireApi().providers.call(provider, 'createFolder', workspace, { ...input, parent: selectedParentFolderId || null });
+      return requireApi().providers.call(provider, 'createFolder', workspace, { ...input, parent });
     },
     onSuccess: (createdFolder) => {
       onFolderCreated(createdFolder);

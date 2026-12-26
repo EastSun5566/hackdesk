@@ -53,16 +53,27 @@ export type AgentEditorSnapshot = {
 };
 
 /** Runs one of HackDesk's own commands, on a note or else on what is active. */
-export type AgentActionInput = { commandId: string; note: string | null; args: Record<string, unknown> };
+export type AgentActionInput = {
+  commandId: string;
+  note: string | null;
+  args: Record<string, unknown>;
+  /** What the user has agreed to. When the command would ask anything else by now, it asks again. */
+  confirmed: AgentConfirm | null;
+};
 
-/** What the command did, or why it could not. */
-export type AgentActionResult = { said: string } | { error: string };
+/**
+ * What the command did, or why it could not, or what the user has to agree to first. Then it runs with `again`, which
+ * names what it acts on, as the user may choose another note before they answer.
+ */
+export type AgentActionResult = { said: string } | { error: string } | { ask: AgentConfirm; again: Pick<AgentActionInput, 'note' | 'args'> };
 
 /** What HackDesk asks the user before it does something for an agent. */
 export type AgentConfirm = {
   title: string;
   /** What happens. */
   detail: string;
+  /** What it is about, such as the note, as names and values. */
+  about?: [name: string, value: string][];
   confirmLabel: string;
   /** It can't be undone in HackDesk. */
   destructive?: boolean;

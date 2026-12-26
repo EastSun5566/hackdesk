@@ -127,7 +127,7 @@ export default definePlugin((hd) => {
 
 Try it as an agent does: `hackdesk run me.daily.add --text "Met Ann"`. `hackdesk commands` lists all commands, HackDesk's own included.
 
-`effect` says what the command does at most. An agent runs `read`, `view` and `edit` commands on its own, and leaves the others to the user:
+`effect` says what the command does at most. An agent runs `read`, `view` and `edit` commands on its own, and `save` ones if the user lets agents save. HackDesk asks the user before each `confirm` one:
 
 | `effect` | The command |
 | --- | --- |

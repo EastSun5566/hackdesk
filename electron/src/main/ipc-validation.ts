@@ -330,6 +330,18 @@ export const agentRequestAckSchema = z.union([
   }),
   z.strictObject({
     requestId: nonEmptyStringSchema,
+    type: z.literal('agent:run-action'),
+    ask: z.strictObject({
+      title: z.string(),
+      detail: z.string(),
+      about: z.array(z.tuple([z.string(), z.string()])).optional(),
+      confirmLabel: z.string(),
+      destructive: z.boolean().optional(),
+    }),
+    again: z.strictObject({ note: nonEmptyStringSchema.nullable(), args: z.record(z.string(), z.unknown()) }),
+  }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
     type: z.literal('agent:open-tab'),
     tab: z.union([
       z.strictObject({ key: nonEmptyStringSchema, windowId: nonEmptyStringSchema, opened: z.boolean(), onScreen: z.boolean() }),

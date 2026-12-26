@@ -76,8 +76,9 @@ describe('a coding agent\'s question', () => {
 
   it('asks before something that can’t be undone', async () => {
     await open();
-    act(() => ask({ id: '1', kind: 'confirm', title: 'Delete “Plan”?', detail: 'You cannot undo this.', confirmLabel: 'Delete', destructive: true }));
+    act(() => ask({ id: '1', kind: 'confirm', title: 'Delete “Plan”?', detail: 'You cannot undo this.', about: [['Folder', 'Plans/2026']], confirmLabel: 'Delete', destructive: true }));
     expect(screen.getByRole('alertdialog', { name: 'Delete “Plan”?' })).toHaveTextContent('You cannot undo this. A coding agent asked for this.');
+    expect(screen.getByText('Plans/2026')).toBeInTheDocument();
     await click('Delete');
     expect(answer).toHaveBeenCalledExactlyOnceWith('1', true);
   });
