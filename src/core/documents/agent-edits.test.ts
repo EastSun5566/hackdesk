@@ -130,6 +130,24 @@ describe('what agents changed in a note', () => {
     expect(note.undone()).toBe('1 two three four five');
   });
 
+  it('knows Undo of a deletion where another window typed since', () => {
+    let text = Text.of([NOTE]);
+    const agent = createAgentEdits();
+    const make = (change: ChangeSet, origin: string) => {
+      agent.follow(text, change, origin);
+      text = change.apply(text);
+    };
+    const deletion = ChangeSet.of({ from: 4, to: 8 }, text.length);
+    const inverse = deletion.invert(text);
+    make(deletion, AGENT);
+    const typed = ChangeSet.of({ from: 4, insert: 'X' }, text.length);
+    make(typed, 'other');
+    // As the editor's history moves it.
+    make(inverse.map(typed), 'editor');
+    expect(text.toString()).toBe('one Xtwo three four five');
+    expect(agent.edits).toEqual([]);
+  });
+
   it('is right after any edits, also as the editor undoes them one by one', () => {
     let seed = 5;
     const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };

@@ -87,11 +87,11 @@ export function createAgentEdits(initial: AgentEdit[] = []) {
     ({ edits } = followed);
     isPartlyChanged ||= followed.isPartlyChanged;
 
-    // The same change, as if it had been made before each step.
+    // The same change, as if it had been made before each step, in the order the editor's history moves its own.
     let [earlierText, earlier] = [text, changes];
     steps = [...steps].reverse().map(({ inverse, edits: editsBefore }) => {
-      const step = { inverse: inverse.map(earlier, true), edits: editsBefore };
-      [earlierText, earlier] = [inverse.apply(earlierText), earlier.map(inverse)];
+      const step = { inverse: inverse.map(earlier), edits: editsBefore };
+      [earlierText, earlier] = [inverse.apply(earlierText), earlier.map(inverse, true)];
       step.edits = followOthers(editsBefore, earlierText, earlier).edits;
       return step;
     }).reverse();
