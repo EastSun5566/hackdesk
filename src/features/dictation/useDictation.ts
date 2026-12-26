@@ -1,19 +1,17 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import type { Extension } from '@codemirror/state';
 
+import { TURN_ON_FIRST } from '../../../plugins/hackdesk.dictation/settings';
 import { trackView } from '../../../plugins/hackdesk.editor/attach';
 import { toast } from '@/components/ui/toast';
 import { getAiErrorMessage } from '@/lib/ai';
-import { onDictationSettingsChanged } from '@/lib/dictation';
 import { resolveWorkbenchShortcut } from '@/lib/electron-actions';
-import { getHackDeskAPI } from '@/lib/electron-api';
 import { matchShortcutConfig } from '@/lib/keyboard-shortcuts';
-import type { DictationSettings } from '@/lib/settings';
 import { useLatest } from '@/lib/use-latest';
 import { ActionShortcutContext, useActionShortcut } from '@/pages/electron-home/ActionShortcutContext';
 
 import { dictation, toggleDictation, type DictationHost } from './extension';
-import { getRecognizer } from './recognizer';
+import { dictationSettings, getRecognizer } from './recognizer';
 
 export type Dictation = {
   /** Attaches dictation to the note's editor. */
@@ -24,33 +22,13 @@ export type Dictation = {
 
 /** Owns dictation for one note: whether it is on, and the recording it started. */
 export function useDictation(): Dictation | null {
-  const api = getHackDeskAPI();
   const recognizer = getRecognizer();
   const shortcutLabel = useActionShortcut('dictate') ?? '';
   const { shortcuts, platform, characterShortcutsEnabled } = useContext(ActionShortcutContext);
   const isShortcut = useCallback((event: KeyboardEvent) => (
     matchShortcutConfig(resolveWorkbenchShortcut('dictate', shortcuts, characterShortcutsEnabled), event, platform)
   ), [characterShortcutsEnabled, platform, shortcuts]);
-  const [settings, setSettings] = useState<DictationSettings | null>(null);
   const activeRef = useRef<AbortController | null>(null);
-
-  // Read when the note opens and again whenever Settings › Dictation saves.
-  useEffect(() => {
-    if (!api || !recognizer) return undefined;
-    let generation = 0;
-    const load = () => {
-      const current = ++generation;
-      void api.settings.get().then((saved) => {
-        if (current === generation && saved.dictation) setSettings(saved.dictation);
-      }).catch(() => undefined);
-    };
-    load();
-    const unsubscribe = onDictationSettingsChanged(load);
-    return () => {
-      generation += 1;
-      unsubscribe();
-    };
-  }, [api, recognizer]);
 
   // The editor cancels on close too; this covers a note switched while the editor is kept.
   useEffect(() => () => {
@@ -59,15 +37,15 @@ export function useDictation(): Dictation | null {
   }, []);
 
   const start = useCallback<DictationHost['start']>((callbacks) => {
-    if (!recognizer || !settings) return null;
-    if (!settings.enabled) {
-      toast.error('Turn on dictation in Settings › Dictation first.');
+    if (!recognizer) return null;
+    if (!dictationSettings.get().enabled) {
+      toast.error(TURN_ON_FIRST);
       return null;
     }
     const id = crypto.randomUUID();
     const recording = new AbortController();
     activeRef.current = recording;
-    void recognizer.record({ id, locale: settings.locale }, {
+    void recognizer.record(id, {
       signal: recording.signal,
       onEvent: (event) => {
         if (event.type === 'disconnected') toast.error('The microphone was disconnected, so dictation stopped.');
@@ -84,7 +62,7 @@ export function useDictation(): Dictation | null {
       stop: () => void recognizer.stop(id).catch(() => undefined),
       cancel: () => recording.abort(),
     };
-  }, [recognizer, settings]);
+  }, [recognizer]);
 
   // The editor keeps the extension it opened with, which asks for what is current.
   const latest = useLatest({ start, shortcutLabel, isShortcut });

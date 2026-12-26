@@ -24,6 +24,7 @@ class FakeEngine extends EventEmitter {
 }
 
 let folder: string;
+let stored: Record<string, unknown>;
 let engine: FakeEngine;
 let stop: () => void;
 const handlers = new Map<string, (args: unknown, run: CommandRun) => unknown>();
@@ -43,7 +44,11 @@ const run = (name: string, args?: unknown, { signal = new AbortController().sign
 function activate() {
   startDictation({
     onStop: (callback) => { stop = callback as () => void; },
-    storage: null as never,
+    storage: {
+      get: <Value,>(key: string) => stored[key] as Value | undefined,
+      set: vi.fn(),
+      onDidChange: () => () => undefined,
+    },
     commands: { handle: (id, handler) => { handlers.set(id, handler); return () => undefined; } },
     proposed: {
       app: {
@@ -60,6 +65,7 @@ beforeEach(async () => {
   start.mockClear();
   record.mockClear();
   handlers.clear();
+  stored = { enabled: true };
   engine = new FakeEngine();
   folder = await mkdtemp(join(tmpdir(), 'hackdesk-dictation-'));
 });
@@ -98,7 +104,7 @@ it('records with the engine that comes with HackDesk', async () => {
   });
 
   const progress = vi.fn();
-  const transcript = run('record', { id: ID, locale: null }, { progress });
+  const transcript = run('record', { id: ID }, { progress });
   await vi.waitFor(() => expect(record).toHaveBeenCalledOnce());
   expect(engine.received.at(-1)).toEqual({ type: 'start', session: 1, modelPath: path, locale: 'zh-TW' });
   hear(new Float32Array(1_600).fill(0.1));
@@ -111,20 +117,30 @@ it('records with the engine that comes with HackDesk', async () => {
   expect(await run('status')).toMatchObject({ model: { installed: false } });
 });
 
-it('ends the engine and what it records when HackDesk quits', async () => {
+it('records in the language of the settings, and ends that and the engine when HackDesk quits', async () => {
   onLinux();
   await haveModel();
+  stored.locale = 'ja';
   activate();
-  const transcript = run('record', { id: ID, locale: 'en' });
+  const transcript = run('record', { id: ID });
   await vi.waitFor(() => expect(record).toHaveBeenCalledOnce());
+  expect(engine.received.at(-1)).toMatchObject({ type: 'start', locale: 'ja' });
   stop();
   await expect(transcript).resolves.toBeNull();
   expect(engine.kill).toHaveBeenCalledOnce();
 });
 
+it('uses the microphone only once the user turned dictation on', async () => {
+  stored = {};
+  activate();
+  await expect(run('record', { id: ID })).rejects.toThrow('Turn on dictation in Settings › Dictation first.');
+  expect(record).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+});
+
 it.each([
-  ['install', { locale: '--help' }], ['install', {}], ['record', { id: ID, locale: '../x' }], ['record', { id: ID }],
-  ['record', undefined], ['record', { id: '', locale: null }], ['stop', {}],
+  ['install', { locale: '--help' }], ['install', {}], ['install', { locale: '../x' }],
+  ['record', undefined], ['record', { id: '' }], ['stop', {}],
 ])('refuses %s with %j', async (name, args) => {
   activate();
   await expect(run(name, args)).rejects.toThrow(/^(locale must be a language tag|id must be text)/);

@@ -103,6 +103,7 @@ const pluginHost = createPluginHost({
   onDidChangeProviders: providers => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersPluginsChanged, providers),
   log: (message, error) => writeLog('plugins', message, error, 'warn'),
 });
+const toOldData = (storage: unknown) => (storage === undefined ? null : { storage });
 const plugins = createUserPlugins({
   root: getHackDeskRootPath(),
   home: app.getPath('home'),
@@ -118,12 +119,10 @@ const plugins = createUserPlugins({
     builtInPlugins.receiveData(change);
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change);
   },
-  // Until it became a plugin, AI had its settings in `settings.json`. They stay there for an older HackDesk.
+  // Until they became plugins, these had their settings in `settings.json`. They stay there for an older HackDesk.
   oldData: {
-    'hackdesk.ai': async () => {
-      const { ai } = await readStoredSettings();
-      return ai === undefined ? null : { storage: ai };
-    },
+    'hackdesk.ai': async () => toOldData((await readStoredSettings()).ai),
+    'hackdesk.dictation': async () => toOldData((await readStoredSettings()).dictation),
   },
   background: pluginHost,
   log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
