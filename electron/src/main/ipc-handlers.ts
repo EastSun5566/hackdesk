@@ -1,5 +1,5 @@
-import { app, clipboard, dialog, ipcMain as electronIpcMain, net, shell, utilityProcess } from 'electron';
-import type { IpcMainInvokeEvent, MessageBoxOptions, WebContents } from 'electron';
+import { app, clipboard, dialog, ipcMain as electronIpcMain, shell } from 'electron';
+import type { IpcMainInvokeEvent, MessageBoxOptions } from 'electron';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
@@ -16,7 +16,6 @@ import type {
 import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
 import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
-import type { DictationEvent } from '../../../src/lib/dictation';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import type { Hackmd } from './hackmd/hackmd';
 import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateStoredSettings } from './settings';
@@ -27,12 +26,9 @@ import { createAgentNotes } from './agent-bridge/notes';
 import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
-import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
-import { createEngineDictationService, locateDictationEngine } from './dictation/engine-dictation-service';
-import { createSpeechModel } from './dictation/speech-model';
 import { createNoteIndexService } from './note-index/note-index-service';
 import { showMessageBox } from './message-box';
-import { receiveMicrophoneResult, receiveMicrophoneSamples, recordMicrophone } from './microphone';
+import { receiveMicrophoneResult, receiveMicrophoneSamples } from './microphone';
 import { getHackDeskRootPath } from './paths';
 import { browseLocalDirectories, createLocalDirectory, resolveLocalDirectory } from './folder-picker';
 import { openExternalUrl, openHackmdEditor } from './url-policy';
@@ -56,8 +52,6 @@ import { isTrayAvailable } from './tray-availability';
 import { getLoginItem, setLoginItem } from './login-item';
 import { exportDebugLogs, recordFatalRendererError, writeLog } from './logging';
 import {
-  dictationInstallInputSchema,
-  dictationStartInputSchema,
   microphoneResultSchema,
   microphoneSamplesSchema,
   noteSearchInputSchema,
@@ -151,49 +145,6 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.providersCancelRequest, (event, requestId) => {
     const metadata = validateIpcInput(ELECTRON_CHANNELS.providersCancelRequest, requestOptionsSchema, { requestId })!;
     requests.cancel(event.sender, metadata.requestId);
-  });
-  const dictationEngine = locateDictationEngine(app);
-  const engineDictation = dictationEngine && createEngineDictationService({
-    isIncluded: dictationEngine.isIncluded,
-    fork: () => utilityProcess.fork(dictationEngine.script, [], { serviceName: 'HackDesk Dictation', env: dictationEngine.env }),
-    model: createSpeechModel({
-      folder: join(app.getPath('userData'), 'speech-models'),
-      override: dictationEngine.modelPath,
-      fetch: (url, init) => net.fetch(url, init),
-    }),
-    getPreferredLanguages: () => app.getPreferredSystemLanguages(),
-    log: message => writeLog('main', message, undefined, 'warn'),
-  });
-  const dictation = engineDictation ?? createDictationService(() => locateSpeechHelper(app));
-  // Recordings and downloads belong to the window that started them, like AI turns.
-  const dictationRequests = createHackmdRequests('Dictation');
-  const sendDictationEvent = (sender: WebContents, requestId: string) => (event: DictationEvent) => {
-    if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.dictationEvent, { requestId, event });
-  };
-  ipcMain.handle(ELECTRON_CHANNELS.dictationStatus, () => dictation.status());
-  ipcMain.handle(ELECTRON_CHANNELS.dictationInstall, (event, input) => {
-    const { requestId, locale } = validateIpcInput(ELECTRON_CHANNELS.dictationInstall, dictationInstallInputSchema, input);
-    const send = sendDictationEvent(event.sender, requestId);
-    return dictationRequests.run(event.sender, requestId, signal => (
-      dictation.install(locale, signal, fraction => send({ type: 'progress', fraction }))
-    ));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.dictationStart, (event, input) => {
-    const { requestId, locale } = validateIpcInput(ELECTRON_CHANNELS.dictationStart, dictationStartInputSchema, input);
-    const { sender } = event;
-    const send = sendDictationEvent(sender, requestId);
-    return dictationRequests.run(sender, requestId, signal => (
-      dictation.start(requestId, locale, signal, send, options => recordMicrophone(sender, options))
-    ));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.dictationRemoveModel, () => engineDictation?.removeModel());
-  ipcMain.handle(ELECTRON_CHANNELS.dictationStop, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationStop, requestOptionsSchema, { requestId })!;
-    if (dictationRequests.owns(event.sender, metadata.requestId)) dictation.stop(metadata.requestId);
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.dictationCancel, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationCancel, requestOptionsSchema, { requestId })!;
-    dictationRequests.cancel(event.sender, metadata.requestId);
   });
   ipcMain.handle(ELECTRON_CHANNELS.microphoneSamples, (event, input) => {
     const { id, samples } = validateIpcInput(ELECTRON_CHANNELS.microphoneSamples, microphoneSamplesSchema, input);
@@ -675,8 +626,6 @@ export function registerIpcHandlers(
       agentBridge.dispose();
       requests.dispose();
       commandRuns.dispose();
-      dictationRequests.dispose();
-      dictation.dispose();
       hackmd.setDurableFallback(null);
       void noteIndex.close();
     },

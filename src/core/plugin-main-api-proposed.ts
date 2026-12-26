@@ -1,4 +1,5 @@
 import type { RepositoryValue } from '@/lib/electron-api';
+import type { MicrophoneOptions, MicrophoneRecording } from '@/lib/microphone';
 
 import type { PluginMainApi } from './plugin-main-api';
 import type { ListedNote, NoteProvider, WorkspaceChange, WorkspaceLists } from './providers/note-provider';
@@ -26,6 +27,7 @@ export {
 } from '@/lib/cli-process';
 export { asBoolean, asNullableString, asString, getJsonArray, parseTimestamp, toMillis } from '@/lib/json-values';
 export { isMacOS26OrLater } from '@/lib/macos';
+export { MICROPHONE_SAMPLE_RATE, type MicrophoneEnd, type MicrophoneOptions, type MicrophoneRecording } from '@/lib/microphone';
 export { renameOver } from '@/lib/rename-over';
 export { buildSearchPath, pathDelimiter, pathKey, readLoginShellPath } from '@/lib/terminal-path';
 export type {
@@ -148,6 +150,16 @@ export type HackmdCache = {
   invalidate: (matches: (key: string) => boolean) => void;
 };
 
+/** A process that `processes.start` started. Both sides send what `structuredClone` can copy. */
+export type PluginProcess<Sent = unknown, Received = unknown> = {
+  postMessage: (message: Sent) => void;
+  on: {
+    (event: 'message', listener: (message: Received) => void): unknown;
+    (event: 'exit', listener: (code: number) => void): unknown;
+  };
+  kill: () => boolean;
+};
+
 export type ProposedMainApi = {
   app: {
     version: string;
@@ -155,11 +167,25 @@ export type ProposedMainApi = {
     isPackaged: boolean;
     /** `~/.hackdesk`. */
     dataFolder: string;
-    /** The path of a program that comes with HackDesk on macOS, or null when this build has none. */
+    /** Where Electron keeps this app's data, for files the user has no use for. */
+    userDataFolder: string;
+    /** The path of a program or library that comes with HackDesk, or null when this build has none. */
     findHelper: (name: string) => string | null;
+    /** The languages in the system's settings, the preferred one first. */
+    getPreferredLanguages: () => string[];
   };
   /** For `hackdesk.hackmd` alone. Other plugins get an error. */
   hackmd: { request: HackmdRequest; cache: HackmdCache };
+  /** Fetches the way the system's proxy settings say. */
+  fetch: (url: string, init?: RequestInit) => Promise<Response>;
+  microphone: {
+    /** Records the default microphone in HackDesk's front window. Only do this when the user asks for it. */
+    record: (options: MicrophoneOptions) => MicrophoneRecording;
+  };
+  processes: {
+    /** Runs a script of HackDesk's build, or one at a path, in a process of its own. A crash there can't end HackDesk. */
+    start: <Sent, Received>(script: string, options: { name: string; env?: Record<string, string> }) => PluginProcess<Sent, Received>;
+  };
   files: {
     /** Moves a file or folder to the system's trash. */
     trash: (path: string) => Promise<void>;

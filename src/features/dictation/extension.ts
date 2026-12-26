@@ -1,7 +1,7 @@
 import { Prec, StateEffect, StateField, Transaction, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 
-import type { DictationEvent } from '@/lib/dictation';
+import type { DictationEvent } from '../../../plugins/hackdesk.dictation/dictation';
 
 /** `starting`: waiting for the microphone; `finishing`: stopped, recognizing the last words. */
 export type DictationPhase = 'idle' | 'starting' | 'recording' | 'finishing';

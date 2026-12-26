@@ -14,6 +14,11 @@ describe('built-in manifests', () => {
       'hackdesk.ai.ask': 'confirm',
       'hackdesk.ai.check': 'read',
       'hackdesk.ai.prepare': 'confirm',
+      'hackdesk.dictation.install': 'confirm',
+      'hackdesk.dictation.record': 'confirm',
+      'hackdesk.dictation.remove-model': 'confirm',
+      'hackdesk.dictation.status': 'read',
+      'hackdesk.dictation.stop': 'confirm',
       'hackdesk.export.markdown': 'confirm',
       // Only a person can use these, which electron-actions.ts says.
       'hackdesk.ai.menu': 'view',

@@ -15,7 +15,7 @@ test.skip(process.platform === 'darwin', 'On macOS the system recognizes speech;
  * Opens HackDesk on a one-note vault with dictation on. Chromium's fake microphone beeps once a second, and
  * the real recording code passes that to a stand-in for the engine.
  */
-async function launch({ model = 'stand-in.gguf' as string | null, downloaded = false } = {}) {
+async function launch({ model = 'stand-in.gguf' as string | null, downloaded = false, standIn = true } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-dictation-engine-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -37,7 +37,7 @@ async function launch({ model = 'stand-in.gguf' as string | null, downloaded = f
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
-  env.HACKDESK_DICTATION_ENGINE = join(import.meta.dirname, 'fixtures/dictation-engine.cjs');
+  if (standIn) env.HACKDESK_DICTATION_ENGINE = join(import.meta.dirname, 'fixtures/dictation-engine.cjs');
   if (model) env.HACKDESK_DICTATION_MODEL = model;
   const app = await electron.launch({
     args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`, '--use-fake-device-for-media-stream'],
@@ -159,6 +159,19 @@ test('says that the speech model has to be downloaded first', async () => {
     await page.keyboard.press(`${mod}+Shift+d`);
     await expect(page.getByLabel('Notifications', { exact: true })).toContainText('Download the speech model');
     await expect(page.locator('.cm-dictation-pill')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('runs the recognizer that comes with HackDesk', async () => {
+  const { app, page } = await launch({ model: null, standIn: false });
+  try {
+    await page.keyboard.press(`${mod}+,`);
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await settings.getByRole('tab', { name: /Dictation/ }).click();
+    // It offers the model only after the recognizer has loaded.
+    await expect(settings.getByText('The speech model needs a one-time download (850 MB)')).toBeVisible();
   } finally {
     await app.close();
   }

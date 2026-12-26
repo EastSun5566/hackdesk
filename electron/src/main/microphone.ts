@@ -1,22 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { WebContents } from 'electron';
 
-import type { MicrophoneEnd, MicrophoneRequest, MicrophoneResult } from '../../../src/lib/microphone';
+import type { MicrophoneEnd, MicrophoneOptions, MicrophoneRecording, MicrophoneRequest, MicrophoneResult } from '../../../src/lib/microphone';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { createHackmdRequests } from './hackmd-requests';
-
-export type MicrophoneOptions = {
-  /** Lets go of the microphone at once. What it still holds is lost. */
-  signal: AbortSignal;
-  onSamples: (samples: Float32Array) => void;
-};
-
-export type MicrophoneRecording = {
-  /** Passes on the last sound, then ends. */
-  stop: () => void;
-  /** Resolves when the microphone is let go of, after the last sound. Rejects with what to tell the user when it can't record. */
-  ended: Promise<MicrophoneEnd>;
-};
 
 type Recording = {
   window: WebContents;

@@ -1,3 +1,4 @@
+import type { DictationStatus } from '../../../plugins/hackdesk.dictation/dictation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '@/components/ConfirmDialogHost';
 import { Meter } from '@base-ui/react/meter';
@@ -8,7 +9,8 @@ import { Select, SelectContent, SelectItem, SelectLabelValue, SelectTrigger } fr
 import { Switch } from '@/components/ui/switch';
 import { SettingsPage, SettingsSection } from '@/components/SettingsPrimitives';
 import { getAiErrorMessage } from '@/lib/ai';
-import { notifyDictationSettingsChanged, type DictationStatus } from '@/lib/dictation';
+import { getRecognizer } from '@/features/dictation/recognizer';
+import { notifyDictationSettingsChanged } from '@/lib/dictation';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { defaultDictationSettings, type DictationSettings } from '@/lib/settings';
 
@@ -28,10 +30,11 @@ function formatMegabytes(bytes: number) {
   return `${Math.round(bytes / 1_000_000)} MB`;
 }
 
-type PendingDownload = { locale: string; requestId: string; fraction: number };
+type PendingDownload = { locale: string; cancel: () => void; fraction: number };
 
 export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: boolean; resetSignal?: number }) {
   const api = getHackDeskAPI();
+  const recognizer = getRecognizer();
   const [settings, setSettings] = useState<DictationSettings | null>(null);
   const [status, setStatus] = useState<DictationStatus | null>(null);
   const [busy, setBusy] = useState(false);
@@ -41,26 +44,23 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
   const lastResetSignal = useRef(0);
 
   const loadStatus = useCallback(async () => {
-    if (!api?.dictation) return;
+    if (!recognizer) return;
     try {
-      setStatus(await api.dictation.status());
+      setStatus(await recognizer.status());
     } catch (statusError) {
       setStatus({ available: false, message: getAiErrorMessage(statusError), locales: [], installed: [], suggested: null });
     }
-  }, [api]);
+  }, [recognizer]);
 
   // Checked each time the tab opens: a language may have been downloaded by another app meanwhile.
   useEffect(() => {
-    if (!active || !api?.dictation) return;
+    if (!active || !api || !recognizer) return;
     void api.settings.get().then(saved => setSettings(saved.dictation ?? defaultDictationSettings)).catch(() => undefined);
     void loadStatus();
-  }, [active, api, loadStatus]);
+  }, [active, api, loadStatus, recognizer]);
 
   // A download left running when Settings closes is cancelled; macOS keeps what it finished.
-  useEffect(() => () => {
-    const pending = downloadRef.current;
-    if (pending) void api?.dictation?.cancel(pending.requestId).catch(() => undefined);
-  }, [api]);
+  useEffect(() => () => downloadRef.current?.cancel(), []);
 
   const revertSection = useCallback(() => {
     if (!api) return;
@@ -115,22 +115,24 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
   };
 
   const startDownload = async (locale: string) => {
-    if (!api?.dictation) return;
-    const next = { locale, requestId: crypto.randomUUID(), fraction: 0 };
+    if (!recognizer) return;
+    const cancelled = new AbortController();
+    const next = { locale, cancel: () => cancelled.abort(), fraction: 0 };
     downloadRef.current = next;
     setDownload(next);
     setError(null);
     try {
-      await api.dictation.install({ requestId: next.requestId, locale }, (event) => {
-        if (event.type === 'progress' && downloadRef.current?.requestId === next.requestId) {
-          setDownload(current => (current?.requestId === next.requestId ? { ...current, fraction: event.fraction } : current));
-        }
+      await recognizer.install(locale, {
+        signal: cancelled.signal,
+        onProgress: (fraction) => {
+          if (downloadRef.current === next) setDownload({ ...next, fraction });
+        },
       });
       await loadStatus();
     } catch (downloadError) {
       setError(getAiErrorMessage(downloadError));
     } finally {
-      if (downloadRef.current?.requestId === next.requestId) {
+      if (downloadRef.current === next) {
         downloadRef.current = null;
         setDownload(null);
       }
@@ -141,7 +143,7 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
     setBusy(true);
     setError(null);
     try {
-      await api?.dictation?.removeModel();
+      await recognizer?.removeModel();
       await loadStatus();
     } catch (removeError) {
       setError(getAiErrorMessage(removeError));
@@ -150,7 +152,7 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
     }
   };
 
-  if (!api?.dictation) {
+  if (!recognizer) {
     return <p className="text-sm text-text-subtle">Dictation is available in the HackDesk desktop app.</p>;
   }
 
@@ -226,7 +228,7 @@ export function DictationSettingsPanel({ active, resetSignal = 0 }: { active: bo
                       </Meter.Track>
                       <span className="w-10 text-right text-xs tabular-nums text-text-subtle">{Math.round(downloading.fraction * 100)}%</span>
                     </Meter.Root>
-                    {model ? <Button variant="secondary" size="sm" onClick={() => void api.dictation?.cancel(downloading.requestId)}>Cancel</Button> : null}
+                    {model ? <Button variant="secondary" size="sm" onClick={downloading.cancel}>Cancel</Button> : null}
                   </div>
                 ) : (
                   <Button variant="secondary" size="sm" disabled={Boolean(download)} onClick={() => void startDownload(locale)}>

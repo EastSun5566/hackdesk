@@ -4,7 +4,7 @@ import { undo, history } from '@codemirror/commands';
 import { searchKeymap } from '@codemirror/search';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { DictationEvent } from '@/lib/dictation';
+import type { DictationEvent } from '../../../plugins/hackdesk.dictation/dictation';
 
 import { dictation, getDictationState, joinDictation, toggleDictation, type DictationHost } from './extension';
 

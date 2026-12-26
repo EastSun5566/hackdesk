@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { FromDictationEngine } from '../shared/dictation-engine';
+import type { FromDictationEngine } from './messages';
 import type { Recognizer } from './recognizer';
 import { createDictationSessions } from './session';
 
