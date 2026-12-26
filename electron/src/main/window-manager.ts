@@ -23,20 +23,20 @@ import { openExternalUrl } from './url-policy';
 import { getAppIconPath } from './app-icon';
 import { isE2EBackgroundRun } from './e2e-background-windows';
 import { ELECTRON_CHANNELS } from '../shared/channels';
-import { isDictating } from './dictation/dictating-windows';
 import { exportDebugLogs, writeLog } from './logging';
 import { showMessageBox } from './message-box';
+import { isRecording } from './microphone';
 import { isTrustedRendererUrl } from './renderer-url';
 import { onceReadyToShow } from './show-when-ready';
 
 /**
  * What the app's own renderer may use: installed font names, for the Appearance font picker, and the
- * microphone in a window that is dictating. Every other permission, and every other origin, stays denied.
+ * microphone in a window that is recording. Every other permission, and every other origin, stays denied.
  */
-export function isGrantedRendererPermission(permission: string, url: string | undefined, media?: { types: readonly string[]; isDictating: boolean }) {
+export function isGrantedRendererPermission(permission: string, url: string | undefined, media?: { types: readonly string[]; isRecording: boolean }) {
   if (!url || !isTrustedRendererUrl(url)) return false;
   if (permission === 'local-fonts') return true;
-  return permission === 'media' && Boolean(media?.isDictating) && media!.types.length > 0 && media!.types.every(type => type === 'audio');
+  return permission === 'media' && Boolean(media?.isRecording) && media!.types.length > 0 && media!.types.every(type => type === 'audio');
 }
 import { createUnresponsiveSampler } from './unresponsive-sampler';
 import { centerInWorkArea, mainWindowMinimumSize, quickCaptureBounds } from './window-geometry';
@@ -1200,7 +1200,7 @@ export class WindowManager {
 
     session.setPermissionRequestHandler((webContents, permission, callback, details) => {
       const types = 'mediaTypes' in details ? details.mediaTypes ?? [] : [];
-      if (isGrantedRendererPermission(permission, details.requestingUrl, { types, isDictating: isDictating(webContents) })) {
+      if (isGrantedRendererPermission(permission, details.requestingUrl, { types, isRecording: isRecording(webContents) })) {
         callback(true);
         return;
       }
@@ -1213,7 +1213,7 @@ export class WindowManager {
     });
 
     session.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
-      const media = { types: details.mediaType ? [details.mediaType] : [], isDictating: isDictating(webContents) };
+      const media = { types: details.mediaType ? [details.mediaType] : [], isRecording: isRecording(webContents) };
       if (isGrantedRendererPermission(permission, requestingOrigin, media)) {
         return true;
       }

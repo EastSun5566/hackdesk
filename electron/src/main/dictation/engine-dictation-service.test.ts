@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DictationEvent } from '../../../../src/lib/dictation';
 import type { FromDictationEngine, ToDictationEngine } from '../../shared/dictation-engine';
+import type { MicrophoneOptions } from '../microphone';
+import type { MicrophoneEnd } from '../../../../src/lib/microphone';
 import { createEngineDictationService, matchDictationLocale } from './engine-dictation-service';
 
 class FakeEngine extends EventEmitter {
@@ -14,6 +16,17 @@ class FakeEngine extends EventEmitter {
   }
   answer(message: FromDictationEngine) { this.emit('message', message); }
   kill = vi.fn(() => { queueMicrotask(() => this.emit('exit', 0)); return true; });
+}
+
+/** The microphone of one recording. It ends when the test says so, or at once when it is cancelled. */
+class FakeMicrophone {
+  resolve!: (end: MicrophoneEnd) => void;
+  reject!: (error: Error) => void;
+  ended = new Promise<MicrophoneEnd>((resolve, reject) => { this.resolve = resolve; this.reject = reject; });
+  stop = vi.fn();
+  constructor(readonly options: MicrophoneOptions) {
+    options.signal.addEventListener('abort', () => this.resolve('stopped'));
+  }
 }
 
 const samples = new Float32Array(1_600).fill(0.1);
@@ -34,10 +47,11 @@ function setup({ installed = true, isIncluded = true, problem = null as string |
   });
   const start = async (requestId: string, signal = new AbortController().signal, locale: string | null = 'en') => {
     const events: DictationEvent[] = [];
-    const transcript = service.start(requestId, locale, signal, event => events.push(event));
+    let microphone: FakeMicrophone | undefined;
+    const transcript = service.start(requestId, locale, signal, event => events.push(event), options => (microphone = new FakeMicrophone(options)));
     transcript.catch(() => undefined);
-    await vi.waitFor(() => expect(events).toContainEqual({ type: 'capture' }));
-    return { events, transcript };
+    await vi.waitFor(() => expect(microphone).toBeDefined());
+    return { events, transcript, microphone: microphone! };
   };
   return { service, engines, model, start };
 }
@@ -74,18 +88,23 @@ describe('createEngineDictationService', () => {
 
   it('records, passes the audio on and resolves with the transcript', async () => {
     const { service, engines, start } = setup();
-    const { events, transcript } = await start('a', undefined, 'zh-Hant-TW');
+    const { events, transcript, microphone } = await start('a', undefined, 'zh-Hant-TW');
     const [engine] = engines;
     expect(engine!.received).toEqual([{ type: 'start', session: 1, modelPath: '/model.gguf', locale: 'zh-TW' }]);
-    service.receiveAudio('other', samples);
-    service.receiveAudio('a', samples);
+    microphone.options.onSamples(samples);
     expect(engine!.received.at(-1)).toEqual({ type: 'audio', session: 1, samples });
-    expect(events.slice(1)).toEqual([{ type: 'ready' }, { type: 'level', value: expect.closeTo(0.8, 1) }]);
+    expect(events).toEqual([{ type: 'ready' }, { type: 'level', value: expect.closeTo(0.8, 1) }]);
     engine!.answer({ type: 'event', session: 1, event: { type: 'final', text: '你好' } });
     expect(events.at(-1)).toEqual({ type: 'final', text: '你好' });
+    service.stop('other');
+    expect(microphone.stop).not.toHaveBeenCalled();
     service.stop('a');
-    service.receiveAudio('a', samples);
-    expect(engine!.received.at(-1)).toEqual({ type: 'stop', session: 1 });
+    expect(microphone.stop).toHaveBeenCalledOnce();
+    // What it still holds goes ahead of the end.
+    microphone.options.onSamples(samples);
+    expect(engine!.received.at(-1)).toEqual({ type: 'audio', session: 1, samples });
+    microphone.resolve('stopped');
+    await vi.waitFor(() => expect(engine!.received.at(-1)).toEqual({ type: 'stop', session: 1 }));
     engine!.answer({ type: 'done', session: 1, text: '你好' });
     await expect(transcript).resolves.toBe('你好');
   });
@@ -97,23 +116,54 @@ describe('createEngineDictationService', () => {
     abort.abort();
     await expect(first.transcript).resolves.toBeNull();
     expect(engines[0]!.received.at(-1)).toEqual({ type: 'cancel', session: 1 });
+    expect(first.microphone.options.signal.aborted).toBe(true);
     const second = await start('b');
     const third = await start('c');
     await expect(second.transcript).resolves.toBeNull();
+    expect(second.microphone.options.signal.aborted).toBe(true);
+    expect(third.microphone.options.signal.aborted).toBe(false);
     service.stop('c');
+    third.microphone.resolve('stopped');
     await expect(third.transcript).resolves.toBeNull();
   });
 
+  it('ends without a transcript when stopped before the microphone is asked for', async () => {
+    const { service, engines } = setup();
+    const record = vi.fn();
+    const transcript = service.start('a', 'en', new AbortController().signal, vi.fn(), record);
+    service.stop('a');
+    await expect(transcript).resolves.toBeNull();
+    expect(record).not.toHaveBeenCalled();
+    expect(engines).toHaveLength(0);
+  });
+
+  it('recognizes what it heard when the microphone is disconnected, and tells', async () => {
+    const { engines, start } = setup();
+    const { events, microphone } = await start('a');
+    microphone.options.onSamples(samples);
+    microphone.resolve('disconnected');
+    await vi.waitFor(() => expect(engines[0]!.received.at(-1)).toEqual({ type: 'stop', session: 1 }));
+    expect(events.at(-1)).toEqual({ type: 'disconnected' });
+  });
+
+  it('says why the microphone cannot record', async () => {
+    const { start } = setup();
+    const { transcript, microphone } = await start('a');
+    microphone.reject(new Error('No microphone was found.'));
+    await expect(transcript).rejects.toThrow('No microphone was found.');
+  });
+
   it('stops by itself after five minutes', async () => {
-    const { service, engines, start } = setup();
-    await start('a');
-    for (let second = 0; second < 300; second += 1) service.receiveAudio('a', new Float32Array(16_000));
-    expect(engines[0]!.received.at(-1)).toEqual({ type: 'stop', session: 1 });
+    const { microphone } = await setup().start('a');
+    for (let second = 0; second < 299; second += 1) microphone.options.onSamples(new Float32Array(16_000));
+    expect(microphone.stop).not.toHaveBeenCalled();
+    microphone.options.onSamples(new Float32Array(16_000));
+    expect(microphone.stop).toHaveBeenCalled();
   });
 
   it('asks for the model first', async () => {
     const { service, engines } = setup({ installed: false });
-    await expect(service.start('a', 'en', new AbortController().signal, vi.fn())).rejects.toThrow('Download the speech model');
+    await expect(service.start('a', 'en', new AbortController().signal, vi.fn(), vi.fn())).rejects.toThrow('Download the speech model');
     expect(engines).toHaveLength(0);
   });
 
@@ -125,6 +175,7 @@ describe('createEngineDictationService', () => {
     const second = await start('b');
     engines[0]!.emit('exit', 5);
     await expect(second.transcript).rejects.toThrow('stopped unexpectedly');
+    expect(second.microphone.options.signal.aborted).toBe(true);
     await start('c');
     expect(engines).toHaveLength(2);
   });
@@ -132,10 +183,10 @@ describe('createEngineDictationService', () => {
   it('lets go of the model when idle, but not during a recording', async () => {
     const { service, engines, start } = setup();
     await service.status();
-    const { transcript } = await start('a');
+    const { transcript, microphone } = await start('a');
     vi.advanceTimersByTime(120_000);
     expect(engines[0]!.kill).not.toHaveBeenCalled();
-    service.stop('a');
+    microphone.resolve('stopped');
     await transcript;
     vi.advanceTimersByTime(59_000);
     expect(engines[0]!.kill).not.toHaveBeenCalled();

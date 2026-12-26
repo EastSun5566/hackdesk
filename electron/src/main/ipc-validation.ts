@@ -5,7 +5,7 @@ import type { NoteVersionRef } from '../../../src/lib/electron-api';
 import type { WorkspaceMethod, WorkspaceMethodArgs } from '../../../src/core/providers/note-provider';
 import { isPluginId, PLUGIN_PERMISSIONS } from '../../../src/core/plugin-manifest';
 import { MAX_SECRET_TEXT } from '../../../src/core/plugin-settings';
-import { MAX_DICTATION_SAMPLES } from '../../../src/lib/dictation';
+import { MAX_MICROPHONE_SAMPLES } from '../../../src/lib/microphone';
 import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
 import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
@@ -174,10 +174,15 @@ export const dictationStartInputSchema = z.strictObject({
   locale: dictationLocaleSchema.nullable(),
 });
 
-export const dictationAudioInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  samples: z.instanceof(Float32Array).refine(samples => samples.length > 0 && samples.length <= MAX_DICTATION_SAMPLES),
+export const microphoneSamplesSchema = z.strictObject({
+  id: z.uuid(),
+  samples: z.instanceof(Float32Array).refine(samples => samples.length > 0 && samples.length <= MAX_MICROPHONE_SAMPLES),
 });
+
+export const microphoneResultSchema = z.union([
+  z.strictObject({ id: z.uuid(), end: z.enum(['stopped', 'disconnected']) }),
+  z.strictObject({ id: z.uuid(), error: z.string().min(1).max(500) }),
+]);
 
 export const dictationInstallInputSchema = z.strictObject({
   requestId: z.uuid(),

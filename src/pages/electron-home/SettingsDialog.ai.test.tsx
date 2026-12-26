@@ -6,6 +6,7 @@ import type { PluginDataUpdate, PluginDataUpdateResult } from '@/lib/user-plugin
 import { aiSettingsWith, createFakeAi, receiveAiSettings } from '@/test/fake-ai';
 
 import { defaultAiSettings } from '../../../plugins/hackdesk.ai/settings';
+import { setBuiltInsOff } from './plugins';
 import { renderSettingsDialog } from './SettingsDialog.test-utils';
 
 const setData = vi.fn(async ({ value }: PluginDataUpdate): Promise<PluginDataUpdateResult> => ({ value }));
@@ -50,6 +51,20 @@ describe('SettingsDialog: AI', () => {
     fireEvent.change(screen.getByLabelText('Search settings'), { target: { value: 'translate into' } });
     fireEvent.click(screen.getByLabelText('Translate into, AI (Experimental)'));
     await waitFor(() => expect(screen.getByLabelText('Translate into', { exact: true })).toHaveFocus());
+  });
+
+  it('resets only agent access while the AI plugin is off, and says so', async () => {
+    setBuiltInsOff(['hackdesk.ai']);
+    try {
+      renderSettingsDialog();
+      fireEvent.click(screen.getByRole('tab', { name: 'AI (Experimental)' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Reset AI (Experimental) settings to defaults' }));
+      const dialog = await screen.findByRole('alertdialog');
+      expect(dialog).toHaveTextContent('Turns agent access off.');
+      expect(dialog).not.toHaveTextContent('Turns providers off');
+    } finally {
+      act(() => { setBuiltInsOff([]); });
+    }
   });
 
   it('puts them back with the page\'s Reset, and says when that failed', async () => {

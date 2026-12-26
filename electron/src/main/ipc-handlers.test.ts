@@ -98,7 +98,7 @@ vi.mock('electron', () => ({
 }));
 
 vi.mock('./settings', () => settingsMock);
-const engineDictationMock = vi.hoisted(() => ({ start: vi.fn(), receiveAudio: vi.fn(), stop: vi.fn(), dispose: vi.fn() }));
+const engineDictationMock = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), dispose: vi.fn() }));
 vi.mock('./dictation/engine-dictation-service', () => ({
   // As on Windows and Linux, wherever this test runs.
   locateDictationEngine: () => ({ script: 'engine.cjs', modelPath: null, isIncluded: true, env: {} }),
@@ -188,8 +188,8 @@ vi.mock('./global-shortcuts', () => ({
   })),
 }));
 
-import { isDictating } from './dictation/dictating-windows';
 import { registerIpcHandlers } from './ipc-handlers';
+import { isRecording, type MicrophoneOptions, type MicrophoneRecording } from './microphone';
 import { createHackmdProvider, type HackmdNotes } from '../../../plugins/hackdesk.hackmd/provider';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import type { BuiltInPlugins } from './plugins/built-in-plugins';
@@ -318,36 +318,42 @@ describe('registerIpcHandlers', () => {
     await quit;
   });
 
-  it('opens the microphone to a window only while it dictates, and takes audio only from there', async () => {
+  it('opens the microphone to a window only while it records, and takes audio only from there', async () => {
     register();
     const createSender = () => Object.assign(new EventEmitter(), { isDestroyed: () => false, send: vi.fn() });
     const sender = createSender();
     const window = sender as unknown as Electron.WebContents;
     const requestId = '930d83f6-a454-4a54-9d7c-0535ab682112';
     let finish!: (text: string) => void;
-    let capture!: () => void;
-    engineDictationMock.start.mockImplementationOnce((_id, _locale, _signal, onEvent: (event: { type: 'capture' }) => void) => {
-      capture = () => onEvent({ type: 'capture' });
+    let record!: (options: MicrophoneOptions) => MicrophoneRecording;
+    engineDictationMock.start.mockImplementationOnce((_id, _locale, _signal, _onEvent, recordInWindow: typeof record) => {
+      record = recordInWindow;
       return new Promise((resolve) => { finish = resolve; });
     });
     const transcript = ipcHandlers.get(ELECTRON_CHANNELS.dictationStart)!({ sender }, { requestId, locale: 'en' });
-    expect(isDictating(window)).toBe(false);
-    capture();
-    expect(isDictating(window)).toBe(true);
+    expect(isRecording(window)).toBe(false);
+    const onSamples = vi.fn();
+    const { ended } = record({ signal: new AbortController().signal, onSamples });
+    expect(isRecording(window)).toBe(true);
+    const id = sender.send.mock.calls[0]![1].id as string;
 
-    const sendAudio = ipcHandlers.get(ELECTRON_CHANNELS.dictationAudio)!;
+    const sendSamples = ipcHandlers.get(ELECTRON_CHANNELS.microphoneSamples)!;
     const samples = new Float32Array(1_600);
-    sendAudio({ sender: createSender() }, { requestId, samples });
-    expect(engineDictationMock.receiveAudio).not.toHaveBeenCalled();
+    sendSamples({ sender: createSender() }, { id, samples });
+    expect(onSamples).not.toHaveBeenCalled();
     for (const bad of [new Float32Array(0), new Float32Array(16_001), [0.1]]) {
-      expect(() => sendAudio({ sender }, { requestId, samples: bad })).toThrow(/Invalid/);
+      expect(() => sendSamples({ sender }, { id, samples: bad })).toThrow(/Invalid/);
     }
-    sendAudio({ sender }, { requestId, samples });
-    expect(engineDictationMock.receiveAudio).toHaveBeenCalledExactlyOnceWith(requestId, samples);
+    sendSamples({ sender }, { id, samples });
+    expect(onSamples).toHaveBeenCalledExactlyOnceWith(samples);
 
+    const sendResult = ipcHandlers.get(ELECTRON_CHANNELS.microphoneResult)!;
+    expect(() => sendResult({ sender }, { id, end: 'broken' })).toThrow(/Invalid/);
+    sendResult({ sender }, { id, end: 'stopped' });
+    await expect(ended).resolves.toBe('stopped');
+    expect(isRecording(window)).toBe(false);
     finish('Hello');
     await expect(transcript).resolves.toBe('Hello');
-    expect(isDictating(window)).toBe(false);
   });
 
   it('validates request IDs and cancels only the trusted owner request', async () => {
