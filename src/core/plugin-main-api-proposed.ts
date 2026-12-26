@@ -52,6 +52,7 @@ export type {
   UploadNoteImageResult,
 } from '@/lib/electron-api';
 export type { NoteIdentity } from './documents/document-key';
+export type { CommandRun } from './plugin-api';
 export { orderFolders, placeFolder } from './providers/folder-order';
 export type { BaseNote, FolderMove, LinkedNote, ListedFolder, ListedNote, NoteProvider, WorkspaceChange, WorkspaceLists, WrittenNote } from './providers/note-provider';
 export { formatResourceUri, parseResourceUri } from './resource-uri';
@@ -147,19 +148,7 @@ export type HackmdCache = {
   invalidate: (matches: (key: string) => boolean) => void;
 };
 
-/** The run a command's handler works for. */
-export type CommandRun = {
-  /** Aborted when whoever ran the command no longer waits for it, such as a window that closed. */
-  signal: AbortSignal;
-  /** Tells whoever ran the command something before it is done, such as the next words of an answer. */
-  progress: (value: unknown) => void;
-};
-
 export type ProposedMainApi = {
-  commands: {
-    /** `hd.commands.handle` of `@hackdesk/plugin/main`, for a command that takes a while. */
-    handle: (commandId: string, handler: (args: unknown, run: CommandRun) => unknown) => void;
-  };
   app: {
     version: string;
     /** False for a development build. */
@@ -197,7 +186,10 @@ export type ProposedMainApi = {
  * What the `main.ts` of a built-in plugin gets. `activate` runs before what plugins store has been read, so `storage`
  * has it from when a command runs.
  */
-export type BuiltInMainApi = Pick<PluginMainApi, 'onStop' | 'storage'> & { proposed: ProposedMainApi };
+export type BuiltInMainApi = Pick<PluginMainApi, 'onStop' | 'storage'> & {
+  commands: Pick<PluginMainApi['commands'], 'handle'>;
+  proposed: ProposedMainApi;
+};
 
 /** `definePlugin` of `@hackdesk/plugin/main`, for a built-in plugin. `activate` runs as HackDesk starts. */
 export function definePlugin(activate: (hd: BuiltInMainApi) => void) {

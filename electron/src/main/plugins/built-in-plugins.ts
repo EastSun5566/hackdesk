@@ -1,7 +1,9 @@
 import { BUILT_IN_MANIFESTS } from '../../../../src/core/built-in-manifests';
 import { createPluginDataCopy } from '../../../../src/core/plugin-data-copy';
 import type { NoteProvider, WorkspaceChange, WorkspaceLists } from '../../../../src/core/providers/note-provider';
-import type { BuiltInMainApi, CommandRun, ProposedMainApi, WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
+import { toCommandRun } from '../../../../src/core/command-run';
+import type { CommandHandler, CommandRun } from '../../../../src/core/plugin-api';
+import type { BuiltInMainApi, ProposedMainApi, WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult } from '../../../../src/lib/user-plugins';
 import startAi from '../../../../plugins/hackdesk.ai/main';
 import startHackmd from '../../../../plugins/hackdesk.hackmd/main';
@@ -33,7 +35,7 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
   const notes = new Map<string, NoteProvider>();
   const listeners = new Set<(scheme: string, lists: WorkspaceLists) => void>();
   const notesListeners = new Set<(scheme: string, change: WorkspaceChange) => void>();
-  const handlers = new Map<string, Parameters<ProposedMainApi['commands']['handle']>[1]>();
+  const handlers = new Map<string, CommandHandler>();
   const stopCallbacks: Parameters<BuiltInMainApi['onStop']>[0][] = [];
   const kept = createPluginDataCopy(data.set);
   let reading: Promise<void> | null = null;
@@ -66,13 +68,16 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
         set: (key, value) => kept.store.set(id, 'storage', key, value),
         onDidChange: (listener) => kept.store.onDidChange(id, 'storage', listener),
       },
-      proposed: {
-        commands: {
-          handle: (commandId, handler) => {
-            if (!commands.some((declared) => declared.id === commandId)) throw new Error(`${commandId} is not a command in ${id}'s plugin.json.`);
-            handlers.set(commandId, handler);
-          },
+      commands: {
+        handle: (commandId, handler) => {
+          if (!commands.some((declared) => declared.id === commandId)) throw new Error(`${commandId} is not a command in ${id}'s plugin.json.`);
+          handlers.set(commandId, handler);
+          return () => {
+            if (handlers.get(commandId) === handler) handlers.delete(commandId);
+          };
         },
+      },
+      proposed: {
         app,
         get hackmd() {
           if (id !== 'hackdesk.hackmd') throw new Error(`${id} can't use hd.proposed.hackmd.`);
@@ -107,7 +112,7 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
     /** Hears of changes to the Local Vault that HackDesk didn't make. */
     onDidChange: (listener: (scheme: string, lists: WorkspaceLists) => void) => { listeners.add(listener); },
     /** Runs a command. Null when none of these plugins handles it. */
-    runCommand: async (commandId: string, args: unknown, run: CommandRun = { signal: new AbortController().signal, progress: () => {} }) => {
+    runCommand: async (commandId: string, args: unknown, run: CommandRun = toCommandRun()) => {
       const handler = handlers.get(commandId);
       if (!handler) return null;
       await readData();

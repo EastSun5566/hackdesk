@@ -82,7 +82,7 @@ describe('the built-in plugins of the main process', () => {
   });
 
   it('run the commands they handle', async () => {
-    const { commands } = vaultApi.hd!.proposed;
+    const { commands } = vaultApi.hd!;
     expect(await plugins.runCommand('hackdesk.vault.ask', 1)).toBeNull();
     commands.handle('hackdesk.vault.ask', async (args, { signal, progress }) => {
       progress('Hel');
@@ -101,7 +101,7 @@ describe('the built-in plugins of the main process', () => {
   });
 
   it('have what they stored once a command runs, with what changed since, and follow it', async () => {
-    const { proposed: { commands }, storage } = vaultApi.hd!;
+    const { commands, storage } = vaultApi.hd!;
     const kept = (value: unknown, id = 'hackdesk.vault'): Record<string, PluginData> => ({ [id]: { settings: {}, storage: { count: value } } });
     const change = (value: unknown) => ({ id: 'hackdesk.vault', kind: 'storage' as const, key: 'count', value });
     commands.handle('hackdesk.vault.ask', () => storage.get('count'));

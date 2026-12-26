@@ -1,4 +1,4 @@
-import type { CommandRunOptions } from '@/core/plugin-api-proposed';
+import type { CommandRunOptions } from '@/core/plugin-api';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { stripIpcErrorPrefix } from '@/lib/note-errors';
 

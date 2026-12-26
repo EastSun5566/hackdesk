@@ -174,7 +174,23 @@ export type PickOptions<Item extends PickItem> = {
   back?: { label: string; run: () => void };
 };
 
-export type CommandHandler = (args?: unknown) => unknown;
+/** The run a command's handler works for. */
+export type CommandRun = {
+  /** Aborted when whoever ran the command no longer waits for it, such as a window that closed. */
+  signal: AbortSignal;
+  /** Tells whoever ran the command something before it is done, such as the next words of an answer. */
+  progress: (value: unknown) => void;
+};
+
+/** How to follow a command while it runs. */
+export type CommandRunOptions = {
+  /** Cancels it: `run` fails with the signal's reason at once, and the command's handler is told. */
+  signal?: AbortSignal;
+  /** Gets what the command reports before it is done. */
+  onProgress?: (value: unknown) => void;
+};
+
+export type CommandHandler = (args: unknown, run: CommandRun) => unknown;
 
 /** A plugin that uses what another one offers. */
 export type PluginUser = {
@@ -190,8 +206,8 @@ export type PluginApi = {
      * that stops handling it.
      */
     handle: (commandId: string, handler: CommandHandler) => () => void;
-    /** Runs any command: the plugin's own, another plugin's or one of HackDesk's. */
-    run: (commandId: string, args?: unknown) => Promise<unknown>;
+    /** Runs any command: the plugin's own, another plugin's or one of HackDesk's. `options` follow one that takes a while. */
+    run: (commandId: string, args?: unknown, options?: CommandRunOptions) => Promise<unknown>;
   };
   documents: {
     /** The note in the active pane, or null when it shows none. The same object until something in it changes. */

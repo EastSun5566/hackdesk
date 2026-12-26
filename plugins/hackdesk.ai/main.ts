@@ -27,7 +27,7 @@ function readQuestion(args: unknown): AiQuestion {
 }
 
 export default definePlugin((hd) => {
-  const { app, commands } = hd.proposed;
+  const { app } = hd.proposed;
   const settings = openAiSettings(hd.storage);
   const service = createAiService({
     appVersion: app.version,
@@ -35,9 +35,9 @@ export default definePlugin((hd) => {
     getSettings: settings.get,
     locateApple: () => locateAppleIntelligence(app),
   });
-  commands.handle('hackdesk.ai.ask', (args, { signal, progress }) => service.ask(readQuestion(args), signal, progress));
-  commands.handle('hackdesk.ai.check', (args) => service.refresh(readProvider(args)));
-  commands.handle('hackdesk.ai.prepare', (args) => service.prewarm(readProvider(args)));
+  hd.commands.handle('hackdesk.ai.ask', (args, { signal, progress }) => service.ask(readQuestion(args), signal, progress));
+  hd.commands.handle('hackdesk.ai.check', (args) => service.refresh(readProvider(args)));
+  hd.commands.handle('hackdesk.ai.prepare', (args) => service.prewarm(readProvider(args)));
   settings.onDidChange(service.stopUnused);
   hd.onStop(service.dispose);
 });

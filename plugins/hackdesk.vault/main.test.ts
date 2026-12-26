@@ -30,8 +30,8 @@ beforeEach(async () => {
   startVault({
     onStop: (callback) => { stop = callback as () => void; },
     storage: null as never,
+    commands: { handle: vi.fn() },
     proposed: {
-      commands: { handle: vi.fn() },
       app: null as never,
       hackmd: null as never,
       files,

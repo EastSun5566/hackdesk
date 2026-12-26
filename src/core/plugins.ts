@@ -1,8 +1,9 @@
 import type { PluginDataKind } from '@/lib/user-plugins';
 
+import { followRun, toCommandRun } from './command-run';
 import type { EditorComponent } from './editor-host';
-import type { CommandHandler, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
-import type { BuiltInPluginApi, CommandRunOptions, ProposedApi, SettingsPageEntry } from './plugin-api-proposed';
+import type { CommandHandler, CommandRunOptions, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
+import type { BuiltInPluginApi, ProposedApi, SettingsPageEntry } from './plugin-api-proposed';
 import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
 import { readDeclaredSetting } from './plugin-settings';
 
@@ -16,9 +17,9 @@ export type PluginDataStore = {
 /** What the app gives plugins besides what they register. */
 type PluginServices = Omit<PluginApi, 'commands' | 'fences' | 'onStop' | 'plugins' | 'settings' | 'slots' | 'storage' | 'views'> & {
   data: PluginDataStore;
-  proposed: Omit<ProposedApi, 'commands' | 'editors' | 'settings'> & { commands: Omit<ProposedApi['commands'], 'run'> };
+  proposed: Omit<ProposedApi, 'editors' | 'settings'>;
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
-  runAppCommand: PluginApi['commands']['run'];
+  runAppCommand: (commandId: string, args?: unknown) => Promise<unknown>;
   /** Puts the focus in the editor of the active note, in place of a view that shows it. Fails when there is none. */
   showEditor: () => Promise<void>;
   /** A plugin could not start, run a command or clean up. */
@@ -306,7 +307,6 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
         if (!run.source.builtIn) throw new Error('hd.proposed may still change, so only built-in plugins can use it.');
         return {
           ...proposed,
-          commands: { ...proposed.commands, run: runAndFollow },
           editors: { register: registerIn(run.editors) },
           settings: { register: registerIn(run.settings) },
         };
@@ -321,7 +321,7 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
             if (run.handlers.get(commandId) === handler) run.handlers.delete(commandId);
           };
         },
-        run: runAnyCommand,
+        run: (commandId, args, options) => followRun((followed) => runAnyCommand(commandId, args, followed), options),
       },
       fences: { register: registerIn(run.fences) },
       onStop: onStopOf(run),
@@ -356,37 +356,22 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
     return ownerOf(commandId) ? runCommand(commandId, args, options) : runAppCommand(commandId, args);
   }
 
-  /** Stops waiting, and reporting, as soon as the signal says so: the command may take its time to end. */
-  async function runAndFollow(commandId: string, args?: unknown, { signal, onProgress }: CommandRunOptions = {}) {
-    if (!signal) return runAnyCommand(commandId, args, { onProgress });
-    signal.throwIfAborted();
-    let abort!: () => void;
-    const aborted = new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason); });
-    signal.addEventListener('abort', abort);
-    try {
-      return await Promise.race([
-        aborted,
-        runAnyCommand(commandId, args, { signal, onProgress: (value) => { if (!signal.aborted) onProgress?.(value); } }),
-      ]);
-    } finally {
-      signal.removeEventListener('abort', abort);
-    }
-  }
-
   async function runCommand(commandId: string, args?: unknown, options?: CommandRunOptions) {
     const run = ownerOf(commandId);
     if (!run) throw new Error(`Unknown command: ${commandId}`);
     await start(run);
     if (run.manifest.contributes.commands.some(({ id, when }) => id === commandId && when === 'editor')) await showEditor();
     checkRunning(run);
+    options?.signal?.throwIfAborted();
     const handler = run.handlers.get(commandId);
     // The errors of a user's plugin are in its log already.
     if (!handler && run.source.runInBackground) return run.source.runInBackground(commandId, args, options);
     try {
       if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
-      return await handler(args);
+      return await handler(args, toCommandRun(options));
     } catch (error) {
-      onError?.(run.source, error, false);
+      // One that was cancelled did what it was told.
+      if (!options?.signal?.aborted) onError?.(run.source, error, false);
       throw error;
     }
   }

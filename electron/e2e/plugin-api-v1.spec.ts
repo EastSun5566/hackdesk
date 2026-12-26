@@ -93,7 +93,7 @@ test('a plugin written for v1 works in a window', async ({ hackdesk }) => {
   await expect(search).toHaveCount(0);
   await expect(page.getByText('Say cheese')).toBeVisible();
   await runCommand(page, 'Sample Greeting');
-  await expect(page.getByText('Hello guest, 1 greeted, hi 2')).toBeVisible();
+  await expect(page.getByText('Hello guest, 1 greeted, heard hi 2')).toBeVisible();
 
   // A view edits the note, keeps its state and goes to the editor.
   // In a narrow window Note Details covers a part of the view.
@@ -133,7 +133,7 @@ test('a plugin written for v1 works in the background', async ({ hackdesk }) => 
 
   // It edits a note, and hears of one being saved.
   await runCommand(page, 'Sample Background Start');
-  await expect(page.getByText('no token, from main, 1 found')).toBeVisible();
+  await expect(page.getByText('no token, from main, 1 found, ui waits')).toBeVisible();
   await expect(editor(page)).toContainText('From main, twice');
   expect(await readStored(desk, 'sample.background')).toEqual({ runs: 1 });
   await editor(page).click();
@@ -142,7 +142,7 @@ test('a plugin written for v1 works in the background', async ({ hackdesk }) => 
   await page.keyboard.press(`${primary}+s`);
   await expect(saved(page, 'Alpha')).toBeVisible();
   await expect.poll(() => readFile(join(vault, 'Alpha.md'), 'utf8')).toBe('---\nstate: saved\n---\n\n# Alpha\n\nAlpha body\nFrom main, twice typed');
-  await expect.poll(readLog).toEqual(['runs 1', expect.stringMatching(/^saved vault Alpha \d+$/)]);
+  await expect.poll(readLog).toEqual(['runs 1', 'waited for main', 'waited for ui', expect.stringMatching(/^saved vault Alpha \d+$/)]);
 
   const settings = await openPluginsPage(desk);
   await settings.getByLabel('Sample suffix').fill('done');
