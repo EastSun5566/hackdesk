@@ -31,6 +31,14 @@ describe('Local Vault index', () => {
     expect(store.search({ query: 'first', source: 'local', workspace: 'vault-1' }).indexedCount).toBe(1);
   });
 
+  it('knows where a note is after it moved with the same text', async () => {
+    const store = openNoteStore(':memory:');
+    const readNotes = vi.fn<ReadNotesForIndex>(async (_workspace, notes) => notes.map(({ id, revision }) => ({ id, text: 'text', revision })));
+    await indexLocalVault(store, lists([summary('a', 'h1'), summary('b', 'h1')]), readNotes);
+    await expect(indexLocalVault(store, lists([{ ...summary('a', 'h1'), path: 'Old/a.md' }, summary('b', 'h1')]), readNotes)).resolves.toEqual({ indexed: 1 });
+    expect(store.getNote('local', 'vault-1', 'a')).toMatchObject({ meta: '{"relativePath":"Old/a.md"}' });
+  });
+
   it('reads a large vault in batches', async () => {
     const store = openNoteStore(':memory:');
     const notes = Array.from({ length: 450 }, (_, index) => summary(`n${index}`, 'h'));
