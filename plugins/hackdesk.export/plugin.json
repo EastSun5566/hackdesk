@@ -13,6 +13,7 @@
         "keywords": ["download", "markdown", "file"],
         "icon": "download",
         "when": "note",
+        "effect": "confirm",
         "args": {
           "type": "object",
           "properties": { "uri": { "type": "string", "description": "The note to export. Without it, the open one." } }

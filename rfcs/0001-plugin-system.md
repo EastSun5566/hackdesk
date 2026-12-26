@@ -393,6 +393,9 @@ the palette and the shortcuts in Settings show both alike. HackDesk decides whic
 `args` is the part of JSON Schema that a command line can give: text, numbers and booleans by name, nothing nested. A
 command with a `required` argument is for agents and other plugins only, as the palette, keys and menus can't give it.
 
+`effect` says what the command does at most: `read`, `view`, `edit`, `save` or `confirm`, as RFC 0002 describes them. It
+decides whether an agent may run the command. Without it, that is `edit`.
+
 A plugin's command goes to the handler in `ui.tsx`, or else to the one in `main.ts`.
 
 Commands run without a window too: the agent bridge, the `hackdesk` command and, later, schedules call them. A handler in

@@ -17,6 +17,7 @@ const wordCount = {
       keywords: ['length'],
       icon: 'download',
       when: 'note',
+      effect: 'view',
     }],
     keybindings: [{ command: 'acme.word-count.show', key: 'mod+shift+w' }],
     slots: [
@@ -83,6 +84,15 @@ describe('plugin manifests', () => {
     const keybindings = [{ command: id, key: 'mod+shift+w' }];
     expect(command({ properties }, { keybindings })).not.toThrow();
     expect(command({ properties, required: ['text'] }, { keybindings })).toThrow(`contributes.keybindings.0.command: ${id} has a required argument, which nothing gives it here.`);
+  });
+
+  it('takes what a command does, and counts one that does not say as an edit', () => {
+    const effectOf = (more: object) => parsePluginManifest({
+      ...wordCount, contributes: { commands: [{ id: 'acme.word-count.add', title: 'Add', ...more }] },
+    }, { builtIn: false }).contributes.commands[0].effect;
+    expect(effectOf({})).toBe('edit');
+    for (const effect of ['read', 'view', 'edit', 'save', 'confirm']) expect(effectOf({ effect })).toBe(effect);
+    expect(() => effectOf({ effect: 'never' })).toThrow(/^contributes\.commands\.0\.effect/);
   });
 
   it('takes settings whose defaults they can have', () => {

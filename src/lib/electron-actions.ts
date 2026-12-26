@@ -1,5 +1,5 @@
 import { BUILT_IN_MANIFESTS } from '@/core/built-in-manifests';
-import type { PluginCommand, PluginIconName, PluginManifest } from '@/core/plugin-manifest';
+import type { CommandEffect, PluginCommand, PluginIconName, PluginManifest } from '@/core/plugin-manifest';
 import type { ProviderFeature } from '@/core/providers/features';
 
 import type { ElectronActionId, PluginCommandId } from './electron-api';
@@ -52,18 +52,10 @@ export type ElectronActionContext = {
 
 export type ElectronActionWhen = (context: ElectronActionContext) => boolean;
 
-/**
- * What running a command does, which decides whether an agent may run it (RFC 0002). One that does several counts as
- * the last of them here:
- *
- * - `view` changes only what HackDesk shows.
- * - `edit` changes a note's text or starts a note, unsaved, so undo takes it back.
- * - `save` writes to where the notes are kept.
- * - `confirm` can't be undone, or reaches outside HackDesk: the clipboard, the microphone, an AI provider or another app.
- */
+/** What running it does, which decides whether an agent may run it (RFC 0002). */
 type ElectronActionEffect =
   | {
-    effect: 'view' | 'edit' | 'save' | 'confirm';
+    effect: CommandEffect;
     /** What it acts on or in, when that can be another one than the selected one. */
     target?: 'note' | 'folder';
     /** What HackDesk asks a person for in a dialog, which an agent gives with the command. */
@@ -1182,15 +1174,11 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
   },
 ];
 
-/**
- * What the built-in plugins' commands do. plugin.json can't say it yet, so any other plugin's command counts as one
- * that changes text (RFC 0002).
- */
-const BUILT_IN_EFFECTS: Partial<Record<string, ElectronActionEffect>> = {
-  'hackdesk.ai.menu': { effect: 'never', notForAgents: 'It waits for the user to say what they want.' },
-  'hackdesk.export.markdown': { effect: 'confirm', target: 'note' },
-  'hackdesk.palette.show': { effect: 'never', notForAgents: 'It waits for the user to type what to find.' },
-  'hackdesk.search.quick-open': { effect: 'never', notForAgents: 'It waits for the user to type what to find.' },
+/** The built-in plugins' commands that only a person can use. */
+const NOT_FOR_AGENTS: Partial<Record<string, string>> = {
+  'hackdesk.ai.menu': 'It waits for the user to say what they want.',
+  'hackdesk.palette.show': 'It waits for the user to type what to find.',
+  'hackdesk.search.quick-open': 'It waits for the user to type what to find.',
 };
 
 /**
@@ -1199,8 +1187,9 @@ const BUILT_IN_EFFECTS: Partial<Record<string, ElectronActionEffect>> = {
  */
 export function getPluginActions({ contributes }: PluginManifest): ElectronActionDefinition[] {
   // One that needs an argument is for agents: nothing here could give it.
-  const commands = contributes.commands.filter(({ args }) => !args?.required.length).map(({ id, title, description, keywords, icon, when, category, args }) => {
+  const commands = contributes.commands.filter(({ args }) => !args?.required.length).map(({ id, title, description, keywords, icon, when, category, effect, args }) => {
     const keys = contributes.keybindings.filter(({ command }) => command === id).map(({ key }) => key);
+    const notForAgents = NOT_FOR_AGENTS[id];
     return {
       id: id as PluginCommandId,
       label: title,
@@ -1209,7 +1198,7 @@ export function getPluginActions({ contributes }: PluginManifest): ElectronActio
       icon,
       // A command that needs a note sits with the note's other commands.
       category: category ?? (when ? 'note' : 'app'),
-      ...(BUILT_IN_EFFECTS[id] ?? { effect: 'edit', target: when ? 'note' : undefined, args }),
+      ...(notForAgents ? { effect: 'never', notForAgents } : { effect, target: when ? 'note' : undefined, args }),
       scope: when ? 'editor' : 'global',
       defaultKeybinding: keys.join(',') || undefined,
       // Keys a plugin declares reach the page first, so a focused editor can use them.

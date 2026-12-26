@@ -92,7 +92,7 @@ export default definePlugin((hd) => {
 
 ### Commands for agents
 
-With [Agent access](./agents.md) on, coding agents can run every command of a plugin. `args` says what an agent can give it, as JSON Schema:
+With [Agent access](./agents.md) on, coding agents can run the commands of a plugin. `args` says what an agent can give it, as JSON Schema:
 
 ```json
 {
@@ -126,6 +126,16 @@ export default definePlugin((hd) => {
 ```
 
 Try it as an agent does: `hackdesk run me.daily.add --text "Met Ann"`. `hackdesk commands` lists all commands.
+
+`effect` says what the command does at most. An agent runs `read`, `view` and `edit` commands on its own, and leaves the others to the user:
+
+| `effect` | The command |
+| --- | --- |
+| `read` | Only gives something back |
+| `view` | Changes only what HackDesk shows |
+| `edit` | Changes text that isn't saved yet, or data of your plugin. This is what HackDesk assumes when you leave `effect` out |
+| `save` | Writes to where notes are kept |
+| `confirm` | Does what can't be undone, or reaches outside HackDesk, such as the clipboard, the web or another app |
 
 - An argument is a `string`, a `number`, an `integer` or a `boolean`. A `string` can have an `enum` of the values it takes.
 - HackDesk checks what an agent gives. Another plugin's `hd.commands.run` isn't checked.
