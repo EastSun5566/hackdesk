@@ -62,7 +62,6 @@ import {
   dictationInstallInputSchema,
   dictationStartInputSchema,
   noteSearchInputSchema,
-  notePassagesInputSchema,
   noteBacklinksInputSchema,
   resolveNoteLinkInputSchema,
   confirmDialogOptionsSchema,
@@ -300,9 +299,6 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexSearch, (_event, input) => (
     noteIndex.search(validateIpcInput(ELECTRON_CHANNELS.noteIndexSearch, noteSearchInputSchema, input))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.noteIndexFindPassages, (_event, input) => (
-    noteIndex.findPassages(validateIpcInput(ELECTRON_CHANNELS.noteIndexFindPassages, notePassagesInputSchema, input))
   ));
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexStatus, () => noteIndex.status());
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexResolveLink, (_event, input) => (

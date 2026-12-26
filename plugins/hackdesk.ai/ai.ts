@@ -6,11 +6,6 @@ export const AI_PROVIDER_IDS = ['codex', 'claude', 'opencode', 'gemini', 'copilo
 export type AiProviderId = typeof AI_PROVIDER_IDS[number];
 type AiCliId = Exclude<AiProviderId, 'apple'>;
 
-/** Apple's model holds a few thousand tokens, fewer than the passages of one question can take. */
-export function canAskNotes(id: AiProviderId) {
-  return id !== 'apple';
-}
-
 /** An object with one entry per provider, such as its settings. */
 export function forEachAiProvider<T>(create: (id: AiProviderId) => T) {
   return Object.fromEntries(AI_PROVIDER_IDS.map(id => [id, create(id)])) as Record<AiProviderId, T>;
@@ -115,6 +110,3 @@ export type AiProviderStatus = {
   /** Claude only: an exported ANTHROPIC_API_KEY would bill instead of the claude.ai sign-in. */
   apiKeyInEnvironment: boolean;
 };
-
-export const MAX_ASK_NOTES_SOURCE_CHARACTERS = 2_000;
-export const MAX_ASK_NOTES_HISTORY = 2;

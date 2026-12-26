@@ -36,7 +36,6 @@ export type WorkbenchActionHandlersOptions = {
   createFolder: () => void;
   createNote: () => void;
   createNoteFromTemplate: () => void;
-  askNotes: () => void;
   saveAsTemplate: () => void;
   deleteNote: (note: DocumentSummary) => void;
   documentContent: string;
@@ -112,7 +111,6 @@ export function useWorkbenchActionHandlers({
   createFolder,
   createNote,
   createNoteFromTemplate,
-  askNotes,
   saveAsTemplate,
   deleteNote,
   documentContent,
@@ -267,7 +265,6 @@ export function useWorkbenchActionHandlers({
     openSelectedWebEditor: () => openHackmdWebEditor(api, selectedDocument, trackRecentNote),
     openSettings: () => overlayControls.openSettings(),
     createNoteFromTemplate,
-    askNotes,
     saveAsTemplate,
     openAsBook: () => {
       if (selectedDocument) book.open(selectedDocument);
@@ -378,7 +375,6 @@ export function useWorkbenchActionHandlers({
     createFolder,
     createNote,
     createNoteFromTemplate,
-    askNotes,
     saveAsTemplate,
     deleteNote,
     documentContent,

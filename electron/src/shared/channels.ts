@@ -29,7 +29,6 @@ export const ELECTRON_CHANNELS = {
   agentBridgeInstallCommand: 'agent-bridge:install-command',
   agentBridgeRemoveCommand: 'agent-bridge:remove-command',
   noteIndexSearch: 'note-index:search',
-  noteIndexFindPassages: 'note-index:find-passages',
   noteIndexStatus: 'note-index:status',
   noteIndexClear: 'note-index:clear',
   noteIndexResolveLink: 'note-index:resolve-link',

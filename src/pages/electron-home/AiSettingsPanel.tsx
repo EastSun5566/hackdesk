@@ -38,7 +38,7 @@ const PROVIDER_VENDORS: Record<Exclude<AiProviderId, AcpAgentId | 'apple'>, stri
 function describeAiProviderAccess(id: AiProviderId) {
   const title = AI_PROVIDER_TITLES[id];
   if (id === 'apple') {
-    return 'Text you send with AI actions stays on this Mac: the model built into macOS works on it, with no account and no usage fees. The model is small, so it suits short text and may make more mistakes. Ask Your Notes needs another provider.';
+    return 'Text you send with AI actions stays on this Mac: the model built into macOS works on it, with no account and no usage fees. The model is small, so it suits short text and may make more mistakes.';
   }
   if (isAcpAgent(id)) {
     return `Text you send with AI actions goes to ${title} and the model provider it is set up with, and counts toward your usage there. HackDesk turns off its tools and runs it in a private folder.`;
