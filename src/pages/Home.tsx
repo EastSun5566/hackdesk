@@ -1109,7 +1109,9 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     }),
     runAction: runPaletteAction,
     showEditor: async () => {
-      if (activeTab && isBlankNoteTab(activeTab)) throw new Error('Open a note first.');
+      // A blank tab and a note that could not be loaded have no editor.
+      const hasEditor = !activeTab || !(isBlankNoteTab(activeTab) || (getTabUnavailable(activeTab) && !workbenchDocuments.getTabDocument(activeTab)));
+      if (!hasEditor) throw new Error('Open a note first.');
       await showEditor();
     },
     showFinderResults: handleShowFinderResults,
