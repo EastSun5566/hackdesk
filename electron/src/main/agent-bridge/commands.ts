@@ -131,6 +131,7 @@ export function createAgentCommands({ notes, window, plugins, listPlugins, runPl
     const result = await window.snapshot();
     const active = result.status === 'answered' ? result.value.activeTab : null;
     const uri = given ?? active?.uri;
+    if (!uri && result.status === 'timed-out') getAnswer(result);
     if (!uri) throw new CliError('No note is open. Give the URI of one, from hackdesk list or search.');
     if (active?.uri === uri) return { uri, title: active.title, unsaved: active.unsaved, text: active.content };
     await notes.checkReadable(uri, listOpenUris);

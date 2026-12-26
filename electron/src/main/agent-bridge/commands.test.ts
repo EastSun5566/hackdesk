@@ -125,9 +125,12 @@ describe('notes', () => {
     expect(notes.open).not.toHaveBeenCalled();
   });
 
-  it('says that no note is open', async () => {
+  it('says why it has no active note to read', async () => {
     appWindow.snapshot.mockResolvedValue({ status: 'no-window' });
     expect(await run('read')).toEqual(failed(1, 'No note is open'));
+    // One may be open in a window that is busy.
+    appWindow.snapshot.mockResolvedValue({ status: 'timed-out' });
+    expect(await run('read')).toEqual(failed(1, 'did not answer in time'));
   });
 
   it.each([
