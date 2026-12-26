@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { expect, primary, runCommand, test } from './fixtures/hackdesk';
-import { turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
+import { readPluginInDocs, turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
 
 // A stand-in for `gh` is a script, which a plugin on Windows can't start without a shell.
 test.skip(process.platform === 'win32', 'needs a script named gh');
@@ -78,15 +78,6 @@ async function installGh(gists: Gist[]) {
   };
 }
 
-/** The plugin as the docs have it: the first example of each language in its section. */
-async function readPluginInDocs() {
-  // Git checks the file out with CRLF on Windows.
-  const docs = (await readFile(join(import.meta.dirname, '../../docs/plugin-api.md'), 'utf8')).replaceAll('\r\n', '\n');
-  const section = docs.split('\n## Notes from somewhere else\n')[1].split('\n## ')[0];
-  const example = (language: string) => section.split(`\`\`\`${language}\n`)[1].split('\n```')[0];
-  return { 'plugin.json': example('json'), 'main.ts': example('ts') };
-}
-
 const editor = (page: Page) => page.locator('[data-active-pane="true"] .cm-content');
 const row = (page: Page, title: string) => page.getByRole('treeitem', { name: new RegExp(`^${title}`) });
 const syncState = (page: Page, title: string) => page.getByRole('tab', { name: new RegExp(`^${title}`) }).locator('[data-sync-state]');
@@ -113,7 +104,7 @@ test('the plugin in the docs opens and changes gists', async ({ hackdesk }) => {
   ]);
   const desk = await hackdesk({ vault: { 'Local.md': '# Local' }, env: gh.env });
   const { page, home } = desk;
-  await writePluginFiles(home, 'me.gist', await readPluginInDocs());
+  await writePluginFiles(home, 'me.gist', await readPluginInDocs('Notes from somewhere else'));
   await turnOnPlugin(desk, 'GitHub Gist');
   await page.getByRole('button', { name: 'Switch workspace, current: vault' }).click();
   await page.getByRole('dialog', { name: 'Workspaces' }).getByRole('button', { name: /^GitHub Gist/ }).first().click();
@@ -176,7 +167,7 @@ test('the plugin in the docs leaves the other Markdown files of a gist alone', a
   const gh = await installGh([makeGist('two', { 'First.md': '# First', 'Second.md': '# Second' })]);
   const desk = await hackdesk({ vault: { 'Local.md': '# Local' }, env: gh.env });
   const { page } = desk;
-  await writePluginFiles(desk.home, 'me.gist', await readPluginInDocs());
+  await writePluginFiles(desk.home, 'me.gist', await readPluginInDocs('Notes from somewhere else'));
   await turnOnPlugin(desk, 'GitHub Gist');
   await page.getByRole('button', { name: 'Switch workspace, current: vault' }).click();
   await page.getByRole('dialog', { name: 'Workspaces' }).getByRole('button', { name: /^GitHub Gist/ }).first().click();
@@ -211,7 +202,7 @@ test('the plugin in the docs says what is missing', async ({ hackdesk }) => {
   const gh = await installGh([makeGist('plan', { 'Plan.md': '# Plan' })]);
   await writeFile(join(gh.folder, 'gh'), '#!/bin/sh\necho "To get started with GitHub CLI, please run:  gh auth login" >&2\nexit 4\n');
   const desk = await hackdesk({ vault: { 'Local.md': '# Local' }, env: gh.env });
-  await writePluginFiles(desk.home, 'me.gist', await readPluginInDocs());
+  await writePluginFiles(desk.home, 'me.gist', await readPluginInDocs('Notes from somewhere else'));
   await turnOnPlugin(desk, 'GitHub Gist');
   await desk.page.getByRole('button', { name: 'Switch workspace, current: vault' }).click();
   await desk.page.getByRole('dialog', { name: 'Workspaces' }).getByRole('button', { name: /^GitHub Gist/ }).first().click();
