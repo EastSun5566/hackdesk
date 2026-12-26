@@ -29,13 +29,12 @@ import { AGENT_BRIDGE_API_VERSION } from './agent-bridge/router';
 import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
-import { createAiService } from './ai/ai-service';
-import { locateAppleIntelligence } from './ai/apple-intelligence';
 import { setDictating } from './dictation/dictating-windows';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
 import { createEngineDictationService, locateDictationEngine } from './dictation/engine-dictation-service';
 import { createSpeechModel } from './dictation/speech-model';
 import { createNoteIndexService } from './note-index/note-index-service';
+import { showMessageBox } from './message-box';
 import { getHackDeskRootPath } from './paths';
 import { browseLocalDirectories, createLocalDirectory, resolveLocalDirectory } from './folder-picker';
 import { openExternalUrl, openHackmdEditor } from './url-policy';
@@ -59,14 +58,10 @@ import { isTrayAvailable } from './tray-availability';
 import { getLoginItem, setLoginItem } from './login-item';
 import { exportDebugLogs, recordFatalRendererError, writeLog } from './logging';
 import {
-  aiProviderIdInputSchema,
-  aiTurnInputSchema,
-  askNotesInputSchema,
   dictationAudioInputSchema,
   dictationInstallInputSchema,
   dictationStartInputSchema,
   noteSearchInputSchema,
-  notePassagesInputSchema,
   noteBacklinksInputSchema,
   resolveNoteLinkInputSchema,
   confirmDialogOptionsSchema,
@@ -159,39 +154,6 @@ export function registerIpcHandlers(
     const metadata = validateIpcInput(ELECTRON_CHANNELS.providersCancelRequest, requestOptionsSchema, { requestId })!;
     requests.cancel(event.sender, metadata.requestId);
   });
-  const ai = createAiService({
-    appVersion: app.getVersion(),
-    rootPath: join(getHackDeskRootPath(), 'ai'),
-    readSettings: readStoredSettings,
-    locateApple: () => locateAppleIntelligence(app),
-  });
-  // Same per-window ownership as HackMD requests: a closed or reloaded window cancels its turns.
-  const aiTurns = createHackmdRequests('AI');
-  ipcMain.handle(ELECTRON_CHANNELS.aiListProviders, () => ai.listProviders());
-  ipcMain.handle(ELECTRON_CHANNELS.aiRefreshProvider, (_event, providerId) => (
-    ai.refresh(validateIpcInput(ELECTRON_CHANNELS.aiRefreshProvider, aiProviderIdInputSchema, providerId))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.aiPrewarm, (_event, providerId) => (
-    ai.prewarm(validateIpcInput(ELECTRON_CHANNELS.aiPrewarm, aiProviderIdInputSchema, providerId))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.aiRunTurn, (event, input) => {
-    const turn = validateIpcInput(ELECTRON_CHANNELS.aiRunTurn, aiTurnInputSchema, input);
-    const sender = event.sender;
-    return aiTurns.run(sender, turn.requestId, signal => ai.runTurn(turn, signal, (text) => {
-      if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.aiTurnDelta, { requestId: turn.requestId, text });
-    }));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.aiAskNotes, (event, input) => {
-    const turn = validateIpcInput(ELECTRON_CHANNELS.aiAskNotes, askNotesInputSchema, input);
-    const sender = event.sender;
-    return aiTurns.run(sender, turn.requestId, signal => ai.askNotes(turn, signal, (text) => {
-      if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.aiTurnDelta, { requestId: turn.requestId, text });
-    }));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.aiCancelTurn, (event, requestId) => {
-    const metadata = validateIpcInput(ELECTRON_CHANNELS.aiCancelTurn, requestOptionsSchema, { requestId })!;
-    aiTurns.cancel(event.sender, metadata.requestId);
-  });
   const dictationEngine = locateDictationEngine(app);
   const engineDictation = dictationEngine && createEngineDictationService({
     isIncluded: dictationEngine.isIncluded,
@@ -253,6 +215,8 @@ export function registerIpcHandlers(
   hackmd.setDurableFallback(noteIndex.hackmdFallback);
   const agentProposals = createAgentProposals();
   const { plugins, pluginTools, pluginHost } = options;
+  // A window that closes or reloads no longer waits for the commands it ran.
+  const commandRuns = createHackmdRequests('command');
   const pluginTypesFolder = join(getHackDeskRootPath(), 'plugin-types');
   const pluginQuestions = createPluginQuestions(question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsAsked, question));
   const agentBridge = createAgentBridge({
@@ -336,9 +300,6 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexSearch, (_event, input) => (
     noteIndex.search(validateIpcInput(ELECTRON_CHANNELS.noteIndexSearch, noteSearchInputSchema, input))
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.noteIndexFindPassages, (_event, input) => (
-    noteIndex.findPassages(validateIpcInput(ELECTRON_CHANNELS.noteIndexFindPassages, notePassagesInputSchema, input))
-  ));
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexStatus, () => noteIndex.status());
   ipcMain.handle(ELECTRON_CHANNELS.noteIndexResolveLink, (_event, input) => (
     noteIndex.resolveLink(validateIpcInput(ELECTRON_CHANNELS.noteIndexResolveLink, resolveNoteLinkInputSchema, input))
@@ -372,7 +333,7 @@ export function registerIpcHandlers(
     if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) hackmd.clearCache();
     if (update.offline) noteIndex.setKeepHackmdNotes(update.offline.keepHackmdNotes);
     if (update.agentBridge) void agentBridge.setEnabled(update.agentBridge.enabled);
-    if (nextSettings.ai) ai.applySettings(nextSettings.ai);
+    if (nextSettings.ai) options.builtInPlugins.receiveAiSettings(nextSettings.ai);
     options.onSettingsUpdated?.(nextSettings);
     return nextSettings;
   });
@@ -599,12 +560,9 @@ export function registerIpcHandlers(
       cancelId: 1,
       noLink: true,
     };
-    const targetWindow = windowManager.getTargetWindow();
-    const result = targetWindow
-      ? await dialog.showMessageBox(targetWindow, messageBoxOptions)
-      : await dialog.showMessageBox(messageBoxOptions);
+    const { response } = await showMessageBox(windowManager.getTargetWindow(), messageBoxOptions);
 
-    return { confirmed: result.response === 0 };
+    return { confirmed: response === 0 };
   });
 
   options.builtInPlugins.onDidChangeNotes((scheme, change) => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, scheme, change));
@@ -674,9 +632,22 @@ export function registerIpcHandlers(
     ipcMain.handle(ELECTRON_CHANNELS.pluginsLog, (_event, entry: unknown) => (
       plugins.log(validateIpcInput(ELECTRON_CHANNELS.pluginsLog, pluginLogEntrySchema, entry))
     ));
-    ipcMain.handle(ELECTRON_CHANNELS.pluginsRunInBackground, (_event, commandId: unknown, args: unknown) => (
-      pluginHost?.runCommand(validateNonEmptyString(ELECTRON_CHANNELS.pluginsRunInBackground, commandId), args)
-    ));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsRunInBackground, ({ sender }, commandId: unknown, args: unknown, options: unknown) => {
+      const id = validateNonEmptyString(ELECTRON_CHANNELS.pluginsRunInBackground, commandId);
+      const followed = validateIpcInput(ELECTRON_CHANNELS.pluginsRunInBackground, requestOptionsSchema, options);
+      if (!followed) return pluginHost?.runCommand(id, args);
+      const report = (message: { value: unknown } | null) => {
+        if (!sender.isDestroyed()) sender.send(ELECTRON_CHANNELS.pluginsRunProgress, followed.requestId, message);
+      };
+      return commandRuns.run(sender, followed.requestId, async signal => pluginHost?.runCommand(id, args, {
+        signal,
+        progress: (value) => { if (!signal.aborted) report({ value }); },
+      // The answer can overtake what was reported, so the window waits for this as well.
+      })).finally(() => report(null));
+    });
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsCancelRun, (event, requestId: unknown) => {
+      commandRuns.cancel(event.sender, validateIpcInput(ELECTRON_CHANNELS.pluginsCancelRun, requestOptionsSchema, { requestId })!.requestId);
+    });
     ipcMain.handle(ELECTRON_CHANNELS.pluginsReadData, () => plugins.data.readAll());
     ipcMain.handle(ELECTRON_CHANNELS.pluginsSetData, (_event, update: unknown) => (
       plugins.data.set(validateIpcInput(ELECTRON_CHANNELS.pluginsSetData, pluginDataUpdateSchema, update))
@@ -716,8 +687,7 @@ export function registerIpcHandlers(
       unsavedNotes.dispose();
       agentBridge.dispose();
       requests.dispose();
-      aiTurns.dispose();
-      ai.dispose();
+      commandRuns.dispose();
       dictationRequests.dispose();
       dictation.dispose();
       hackmd.setDurableFallback(null);

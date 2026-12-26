@@ -175,7 +175,6 @@ describe('electron action registry', () => {
       'hackdesk.palette.show': 'It waits for the user to type what to find.',
       'hackdesk.search.quick-open': 'It waits for the user to type what to find.',
       'ai-assist': 'It waits for the user to say what they want.',
-      'ask-notes': 'It waits for the user to say what they want.',
       'attach-image': 'The user has to choose a file.',
       'import-markdown-note': 'The user has to choose a file.',
       'change-local-vault': 'The user has to choose a folder.',
@@ -307,7 +306,7 @@ describe('electron action registry', () => {
     expect(getElectronAction('hackdesk.export.markdown').menuAccelerator).toBeUndefined();
     expect(getElectronAction('hackdesk.slides.view')).toMatchObject({ label: 'Show Slides', icon: 'slides', scope: 'editor' });
     expect(getElectronAction('attach-image')).toMatchObject({
-      label: 'Attach Image...',
+      label: 'Attach Image…',
     });
     expect(getElectronAction('attach-image').shortcut).toBeUndefined();
     expect(getElectronAction('attach-image').menuAccelerator).toBeUndefined();

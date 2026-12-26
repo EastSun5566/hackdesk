@@ -2,7 +2,7 @@ import type { PluginDataKind } from '@/lib/user-plugins';
 
 import type { EditorComponent } from './editor-host';
 import type { CommandHandler, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
-import type { BuiltInPluginApi, ProposedApi } from './plugin-api-proposed';
+import type { BuiltInPluginApi, CommandRunOptions, ProposedApi } from './plugin-api-proposed';
 import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
 import { readDeclaredSetting } from './plugin-settings';
 
@@ -16,7 +16,7 @@ export type PluginDataStore = {
 /** What the app gives plugins besides what they register. */
 type PluginServices = Omit<PluginApi, 'commands' | 'fences' | 'onStop' | 'plugins' | 'settings' | 'slots' | 'storage' | 'views'> & {
   data: PluginDataStore;
-  proposed: Omit<ProposedApi, 'editors'>;
+  proposed: Omit<ProposedApi, 'commands' | 'editors'> & { commands: Omit<ProposedApi['commands'], 'run'> };
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
   /** A plugin could not start, run a command or clean up. */
@@ -34,7 +34,7 @@ export type PluginSource = {
   /** Loads its code, on first use. */
   load?: () => Promise<unknown>;
   /** Runs a command in its `main.ts`, when it has one. */
-  runInBackground?: (commandId: string, args: unknown) => Promise<unknown>;
+  runInBackground?: (commandId: string, args: unknown, options?: CommandRunOptions) => Promise<unknown>;
 };
 
 export type PluginFailure = { plugin: string; error: string };
@@ -299,7 +299,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
       notes: { ...services.notes, onDidChange: listenTo(services.notes.onDidChange) },
       get proposed() {
         if (!run.source.builtIn) throw new Error('hd.proposed may still change, so only built-in plugins can use it.');
-        return { ...proposed, editors: { register: registerIn(run.editors) } };
+        return { ...proposed, commands: { ...proposed.commands, run: runAndFollow }, editors: { register: registerIn(run.editors) } };
       },
       commands: {
         handle: (commandId, handler) => {
@@ -342,18 +342,35 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
   }
 
   /** Runs a plugin's command, or one of HackDesk's own. */
-  function runAnyCommand(commandId: string, args?: unknown) {
-    return (ownerOf(commandId) ? runCommand : runAppCommand)(commandId, args);
+  function runAnyCommand(commandId: string, args?: unknown, options?: CommandRunOptions) {
+    return ownerOf(commandId) ? runCommand(commandId, args, options) : runAppCommand(commandId, args);
   }
 
-  async function runCommand(commandId: string, args?: unknown) {
+  /** Stops waiting, and reporting, as soon as the signal says so: the command may take its time to end. */
+  async function runAndFollow(commandId: string, args?: unknown, { signal, onProgress }: CommandRunOptions = {}) {
+    if (!signal) return runAnyCommand(commandId, args, { onProgress });
+    signal.throwIfAborted();
+    let abort!: () => void;
+    const aborted = new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason); });
+    signal.addEventListener('abort', abort);
+    try {
+      return await Promise.race([
+        aborted,
+        runAnyCommand(commandId, args, { signal, onProgress: (value) => { if (!signal.aborted) onProgress?.(value); } }),
+      ]);
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
+  }
+
+  async function runCommand(commandId: string, args?: unknown, options?: CommandRunOptions) {
     const run = ownerOf(commandId);
     if (!run) throw new Error(`Unknown command: ${commandId}`);
     await start(run);
     checkRunning(run);
     const handler = run.handlers.get(commandId);
-    // Its errors are in the plugin's log already.
-    if (!handler && run.source.runInBackground) return run.source.runInBackground(commandId, args);
+    // The errors of a user's plugin are in its log already.
+    if (!handler && run.source.runInBackground) return run.source.runInBackground(commandId, args, options);
     try {
       if (!handler) throw new Error(`${run.manifest.id} did not handle ${commandId}.`);
       return await handler(args);
@@ -395,6 +412,8 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     manifests: () => [...runs.values()].map(({ manifest }) => manifest),
     runCommand,
     runAnyCommand,
+    /** `runAnyCommand` for a command that takes a while: it can report before it is done, and be cancelled. */
+    runAndFollow,
     slots: () => [...runs.values()].flatMap((run) => run.slots),
     views: () => [...runs.values()].flatMap((run) => run.views),
     fences: () => [...runs.values()].flatMap((run) => run.fences),

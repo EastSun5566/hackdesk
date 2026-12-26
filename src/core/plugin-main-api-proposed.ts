@@ -1,4 +1,5 @@
 import type { RepositoryValue } from '@/lib/electron-api';
+import type { AiSettings } from '@/lib/settings';
 
 import type { PluginMainApi } from './plugin-main-api';
 import type { ListedNote, NoteProvider, WorkspaceChange, WorkspaceLists } from './providers/note-provider';
@@ -13,8 +14,22 @@ export {
   LOCAL_NOTE_CHANGED_MESSAGE,
   LOCAL_NOTE_NOT_FOUND_MESSAGE,
 } from '@/lib/note-errors';
+export {
+  cleanCliMessage,
+  createLineSplitter,
+  createStderrTail,
+  onCliGone,
+  parseJsonObject,
+  parseVersion,
+  runCli,
+  spawnCli,
+  terminate,
+} from '@/lib/cli-process';
 export { asBoolean, asNullableString, asString, getJsonArray, parseTimestamp, toMillis } from '@/lib/json-values';
+export { isMacOS26OrLater } from '@/lib/macos';
 export { renameOver } from '@/lib/rename-over';
+export type { AiSettings } from '@/lib/settings';
+export { buildSearchPath, pathDelimiter, pathKey, readLoginShellPath } from '@/lib/terminal-path';
 export type {
   CreateFolderInput,
   CreateNoteInput,
@@ -134,7 +149,33 @@ export type HackmdCache = {
   invalidate: (matches: (key: string) => boolean) => void;
 };
 
+/** The run a command's handler works for. */
+export type CommandRun = {
+  /** Aborted when whoever ran the command no longer waits for it, such as a window that closed. */
+  signal: AbortSignal;
+  /** Tells whoever ran the command something before it is done, such as the next words of an answer. */
+  progress: (value: unknown) => void;
+};
+
 export type ProposedMainApi = {
+  commands: {
+    /** `hd.commands.handle` of `@hackdesk/plugin/main`, for a command that takes a while. */
+    handle: (commandId: string, handler: (args: unknown, run: CommandRun) => unknown) => void;
+  };
+  app: {
+    version: string;
+    /** False for a development build. */
+    isPackaged: boolean;
+    /** `~/.hackdesk`. */
+    dataFolder: string;
+    /** The path of a program that comes with HackDesk on macOS, or null when this build has none. */
+    findHelper: (name: string) => string | null;
+  };
+  /** For `hackdesk.ai` alone, until it keeps its settings itself. Other plugins get an error. */
+  aiSettings: {
+    get: () => Promise<AiSettings>;
+    onDidChange: (listener: (settings: AiSettings) => void) => void;
+  };
   /** For `hackdesk.hackmd` alone. Other plugins get an error. */
   hackmd: { request: HackmdRequest; cache: HackmdCache };
   files: {

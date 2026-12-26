@@ -152,7 +152,7 @@ test('renderer recovery targets the failing window and keeps Quick Hack text on 
       // Answer real recovery dialogs automatically, recording their native parent.
       Object.assign(dialog, { showMessageBox: async (window: BaseWindow, options: MessageBoxOptions) => {
         calls.push({ windowId: window.id, message: options.message });
-        return { response: 0, checkboxChecked: false };
+        return { response: options.buttons!.indexOf('Reload'), checkboxChecked: false };
       } });
       return BrowserWindow.getAllWindows().map(window => ({ id: window.id, url: window.webContents.getURL() }));
     });

@@ -442,10 +442,18 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
   };
 
   const main = createMainProcess([], () => ({ hackmd: api.hackmd, vault }));
+  const unsavedNotes = (overrides.unsavedNotes ?? main.api.unsavedNotes)!;
   const api: TestApi = {
-    ...main.api,
     ...base,
     ...overrides,
+    unsavedNotes: {
+      ...unsavedNotes,
+      // The main process hears of it only later, never while React is still at work.
+      send: async (request) => {
+        await Promise.resolve();
+        await unsavedNotes.send(request);
+      },
+    },
     settings: { ...base.settings, ...overrides.settings },
     hackmd: { ...base.hackmd, ...overrides.hackmd },
     providers: { ...base.providers, ...overrides.providers },

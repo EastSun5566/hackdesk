@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 
@@ -25,6 +25,7 @@ import { isE2EBackgroundRun } from './e2e-background-windows';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { isDictating } from './dictation/dictating-windows';
 import { exportDebugLogs, writeLog } from './logging';
+import { showMessageBox } from './message-box';
 import { isTrustedRendererUrl } from './renderer-url';
 import { onceReadyToShow } from './show-when-ready';
 
@@ -1269,7 +1270,7 @@ export class WindowManager {
       if (!current || current.source !== source) return;
 
       writeLog('main', 'renderer did not respond to close request', undefined, 'warn');
-      void dialog.showMessageBox(window, {
+      void showMessageBox(window, {
         type: 'warning',
         title: app.getName(),
         message: 'HackDesk is still checking for unsaved changes.',
@@ -1348,7 +1349,7 @@ export class WindowManager {
       : ['Reload', 'Export Logs', 'Relaunch', 'Quit'];
 
     try {
-      const result = await dialog.showMessageBox(window, {
+      const result = await showMessageBox(window, {
         type: 'warning',
         title: app.getName(),
         message,

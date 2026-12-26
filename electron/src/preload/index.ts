@@ -34,13 +34,13 @@ import type {
   LocalVaultVaultIdInput,
 } from '../../../src/lib/local-vault';
 import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins } from '../../../src/lib/user-plugins';
-import type { AiProviderId, AiTurnDelta, AiTurnInput, AskNotesInput } from '../../../src/lib/ai';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
-import type { NoteBacklinksInput, NotePassagesInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
+import type { NoteBacklinksInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
 import type { PluginProvider } from '../../../src/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
+import { runInBackground } from './run-in-background';
 
 /** Passes a request's streamed dictation events to `onEvent` until the request settles. */
 function withDictationEvents<T>(requestId: string, onEvent: (event: DictationEvent) => void, invoke: () => Promise<T>) {
@@ -89,30 +89,6 @@ const api: HackDeskElectronAPI = {
     getCurrentUser: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetCurrentUser, options),
     listTeams: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeams, options),
   },
-  ai: {
-    listProviders: () => ipcRenderer.invoke(ELECTRON_CHANNELS.aiListProviders),
-    refreshProvider: (providerId: AiProviderId) => ipcRenderer.invoke(ELECTRON_CHANNELS.aiRefreshProvider, providerId),
-    runTurn: (input: AiTurnInput, onDelta: (text: string) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, delta: AiTurnDelta) => {
-        if (delta.requestId === input.requestId) onDelta(delta.text);
-      };
-      ipcRenderer.on(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      return ipcRenderer.invoke(ELECTRON_CHANNELS.aiRunTurn, input).finally(() => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      });
-    },
-    askNotes: (input: AskNotesInput, onDelta: (text: string) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, delta: AiTurnDelta) => {
-        if (delta.requestId === input.requestId) onDelta(delta.text);
-      };
-      ipcRenderer.on(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      return ipcRenderer.invoke(ELECTRON_CHANNELS.aiAskNotes, input).finally(() => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.aiTurnDelta, listener);
-      });
-    },
-    cancelTurn: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.aiCancelTurn, requestId),
-    prewarm: (providerId: AiProviderId) => ipcRenderer.invoke(ELECTRON_CHANNELS.aiPrewarm, providerId),
-  },
   dictation: {
     status: () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStatus),
     install: (input: DictationInstallInput, onEvent: (event: DictationEvent) => void) => (
@@ -136,7 +112,6 @@ const api: HackDeskElectronAPI = {
   },
   noteIndex: {
     search: (input: NoteSearchInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexSearch, input),
-    findPassages: (input: NotePassagesInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexFindPassages, input),
     status: () => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexStatus),
     clear: () => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexClear),
     resolveLink: (input: ResolveNoteLinkInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexResolveLink, input),
@@ -204,7 +179,8 @@ const api: HackDeskElectronAPI = {
     },
     answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
     log: (entry: PluginLogEntry) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsLog, entry),
-    runInBackground: (commandId: string, args: unknown) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsRunInBackground, commandId, args),
+    runInBackground,
+    cancelRun: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsCancelRun, requestId),
     readData: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsReadData),
     setData: (update: PluginDataUpdate) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsSetData, update),
     onDidChangeData: (callback: (change: PluginDataChange) => void) => {

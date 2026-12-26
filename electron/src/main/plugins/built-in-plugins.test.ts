@@ -4,12 +4,18 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BuiltInMainApi, HackmdRequestInit } from '../../../../src/core/plugin-main-api-proposed';
+import { defaultSettings } from '../../../../src/lib/settings';
 import { startBuiltInPlugins, type BuiltInPlugins } from './built-in-plugins';
 
 const vaultApi = vi.hoisted(() => ({ hd: null as BuiltInMainApi | null }));
 vi.mock('../../../../plugins/hackdesk.vault/main', async (importOriginal) => {
   const { default: startVault } = await importOriginal<{ default: (hd: BuiltInMainApi) => void }>();
   return { default: (hd: BuiltInMainApi) => { vaultApi.hd = hd; startVault(hd); } };
+});
+// No built-in plugin has a command in its main.ts yet.
+vi.mock('../../../../plugins/hackdesk.vault/plugin.json', async (importOriginal) => {
+  const { default: manifest } = await importOriginal<{ default: { contributes: object } }>();
+  return { default: { ...manifest, contributes: { ...manifest.contributes, commands: [{ id: 'hackdesk.vault.ask', title: 'Ask' }] } } };
 });
 
 const request = vi.fn(async (_path: string, _init?: HackmdRequestInit): Promise<{ status: number; etag: string | null; data: unknown }> => ({ status: 200, etag: null, data: undefined }));
@@ -26,6 +32,8 @@ beforeEach(async () => {
   await writeFile(join(folder, 'One.md'), 'First');
   vi.clearAllMocks();
   plugins = startBuiltInPlugins({
+    app: { version: '1.0.0', isPackaged: true, dataFolder: folder, findHelper: () => null },
+    readAiSettings: async () => defaultSettings.ai,
     hackmd: { request, cache } as unknown as Parameters<typeof startBuiltInPlugins>[0]['hackmd'],
     listFolders: async () => [{ id: 'stored', path: folder }],
     files: { trash: vi.fn(), show: vi.fn(), open: vi.fn() },
@@ -68,9 +76,29 @@ describe('the built-in plugins of the main process', () => {
     expect(onChange).toHaveBeenCalledExactlyOnceWith('hackmd', { workspace: 'team-a', lists: ['notes', 'trash'], noteIds: ['n1'] });
   });
 
+  it('run the commands they handle', async () => {
+    const { commands } = vaultApi.hd!.proposed;
+    expect(await plugins.runCommand('hackdesk.vault.ask', 1)).toBeNull();
+    commands.handle('hackdesk.vault.ask', async (args, { signal, progress }) => {
+      progress('Hel');
+      signal.throwIfAborted();
+      return args;
+    });
+    const progress = vi.fn();
+    const controller = new AbortController();
+    expect(await plugins.runCommand('hackdesk.vault.ask', 1, { signal: controller.signal, progress })).toEqual({ handled: true, value: 1 });
+    expect(progress).toHaveBeenCalledExactlyOnceWith('Hel');
+    controller.abort(new Error('Stop'));
+    await expect(plugins.runCommand('hackdesk.vault.ask', 1, { signal: controller.signal, progress })).rejects.toThrow('Stop');
+    // An agent only waits for the answer.
+    expect(await plugins.runCommand('hackdesk.vault.ask', 2)).toEqual({ handled: true, value: 2 });
+    expect(() => commands.handle('hackdesk.vault.other', () => 1)).toThrow("hackdesk.vault.other is not a command in hackdesk.vault's plugin.json.");
+  });
+
   it('let no other plugin ask HackMD, or have notes it does not declare', () => {
     const { proposed } = vaultApi.hd!;
     expect(() => proposed.hackmd).toThrow("hackdesk.vault can't use hd.proposed.hackmd.");
+    expect(() => proposed.aiSettings).toThrow("hackdesk.vault can't use hd.proposed.aiSettings.");
     expect(() => proposed.providers.registerNotes('hackmd', plugins.notes.get('hackmd')!)).toThrow("hackmd is not a provider in hackdesk.vault's plugin.json.");
     expect(() => proposed.providers.register('hackmd', plugins.vault)).toThrow('is not a provider');
   });

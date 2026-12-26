@@ -1,13 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { app, dialog } from 'electron';
+import { app } from 'electron';
 import type { BrowserWindow, MessageBoxOptions } from 'electron';
 import electronUpdater, { type AppUpdater, type UpdateInfo } from 'electron-updater';
 
 import type { CheckForUpdatesResult } from '../../../src/lib/electron-api';
 import { isBetaVersion } from '../../../src/lib/version';
 import { writeLog } from './logging';
+import { showMessageBox } from './message-box';
 
 const { autoUpdater, AppImageUpdater } = electronUpdater;
 
@@ -220,9 +221,7 @@ const electronUpdaterService = new ElectronUpdaterService({
       ? appImageUpdater ??= new AppImageUpdater()
       : autoUpdater
   ),
-  showMessageBox: (parentWindow, options) => (
-    parentWindow ? dialog.showMessageBox(parentWindow, options) : dialog.showMessageBox(options)
-  ),
+  showMessageBox,
   writeLog,
 });
 

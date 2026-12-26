@@ -25,6 +25,7 @@
     "builtin": true
   },
   "ignorePatterns": [
+    "scripts/fixtures/plugin-api-v1",
     "dist",
     "node_modules",
     "docs/.vitepress/dist",

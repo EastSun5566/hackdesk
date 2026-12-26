@@ -115,6 +115,17 @@ describe('createApplicationMenu', () => {
     });
   });
 
+  it('names Settings in the app menu as macOS apps do', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+    const sendCommand = vi.fn();
+    createApplicationMenu(defaultOptions({ sendCommand }));
+
+    const settings = findMenuItem('Settings…');
+    expect(settings?.accelerator).toBe('Command+,');
+    settings?.click?.({} as Electron.MenuItem, undefined, {} as Electron.KeyboardEvent);
+    expect(sendCommand).toHaveBeenCalledWith({ type: 'open-settings' }, null);
+  });
+
   it('keeps Close Tab on Cmd+W and gives Close Window a separate accelerator on macOS', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const sendCommand = vi.fn();

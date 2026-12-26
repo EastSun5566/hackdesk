@@ -16,15 +16,12 @@ import type {
   LocalVaultVaultIdInput,
   LocalWorkspaceMutation,
 } from './local-vault';
-import type { AiProviderId, AiProviderStatus, AiTurnInput, AskNotesInput } from './ai';
 import type { DictationEvent, DictationInstallInput, DictationStartInput, DictationStatus } from './dictation';
 import type {
   NoteBacklinksInput,
   NoteBacklinksResponse,
   NoteIndexStatus,
   NoteLinkTarget,
-  NotePassagesInput,
-  NotePassagesResponse,
   NoteSearchInput,
   NoteSearchResponse,
   ResolveNoteLinkInput,
@@ -438,7 +435,6 @@ export type ElectronActionId =
   | 'find-in-note'
   | 'attach-image'
   | 'ai-assist'
-  | 'ask-notes'
   | 'dictate'
   | 'import-markdown-note'
   | 'open-note-web-editor'
@@ -600,16 +596,6 @@ export type HackDeskElectronAPI = {
     listTeams: (options?: RequestOptions) => Promise<RepositoryValue<TeamSummary[]>>;
   };
   /** Optional for renderer hot reloads against an older preload. */
-  ai?: {
-    listProviders: () => Promise<AiProviderStatus[]>;
-    refreshProvider: (providerId: AiProviderId) => Promise<AiProviderStatus>;
-    /** Resolves with the whole answer; `onDelta` receives it as it streams. */
-    runTurn: (input: AiTurnInput, onDelta: (text: string) => void) => Promise<string>;
-    /** Answers a question from the given note passages; streams like `runTurn`. */
-    askNotes?: (input: AskNotesInput, onDelta: (text: string) => void) => Promise<string>;
-    cancelTurn: (requestId: string) => Promise<void>;
-    prewarm?: (providerId: AiProviderId) => Promise<void>;
-  };
   /** Optional for renderer hot reloads against an older preload. */
   dictation?: {
     status: () => Promise<DictationStatus>;
@@ -640,8 +626,6 @@ export type HackDeskElectronAPI = {
   noteIndex?: {
     /** Searches note text: every note of a Local Vault, or the HackMD notes opened before. */
     search: (input: NoteSearchInput) => Promise<NoteSearchResponse>;
-    /** The passages of the scope's notes that best answer a question. */
-    findPassages?: (input: NotePassagesInput) => Promise<NotePassagesResponse>;
     status: () => Promise<NoteIndexStatus>;
     /** Forgets the cached HackMD notes; the Local Vault index stays. */
     clear: () => Promise<NoteIndexStatus>;
@@ -695,8 +679,9 @@ export type HackDeskElectronAPI = {
     onDidAsk?: (callback: (question: PluginQuestion | null) => void) => () => void;
     answer?: (key: string, allowed: boolean) => Promise<void>;
     log?: (entry: PluginLogEntry) => Promise<void>;
-    /** Runs a command of a plugin in its `main.ts`. */
-    runInBackground?: (commandId: string, args: unknown) => Promise<unknown>;
+    /** Runs a command of a plugin in its `main.ts`. `cancelRun` with the same `requestId` ends it. */
+    runInBackground?: (commandId: string, args: unknown, follow?: { requestId: string; onProgress?: (value: unknown) => void }) => Promise<unknown>;
+    cancelRun?: (requestId: string) => Promise<void>;
     /** What is kept for each plugin: its settings and what it stored. */
     readData?: () => Promise<Record<string, PluginData>>;
     setData?: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;

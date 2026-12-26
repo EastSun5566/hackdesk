@@ -473,6 +473,19 @@ operations on notes, folders and teams, not `request`.
 | `hd.proposed.commands` | ui | `list()` returns everything the window can do now: HackDesk's commands and the plugins', each with its title, keys and, when it can't run, why. |
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
 
+`hackdesk.ai` runs the AI tools on the user's computer, such as Claude Code and Codex. An answer comes word by word, and
+the user may not wait for its end:
+
+| Proposed API | Where | What |
+| --- | --- | --- |
+| `hd.proposed.commands` | ui | `run(id, args, { signal, onProgress })` follows a command: `onProgress` gets what it reports before it is done, and `signal` cancels it. |
+| `hd.proposed.commands` | main | `handle(id, (args, { signal, progress }) => …)` for such a command. Its `signal` also says when the window that ran it has closed. |
+| `hd.proposed.app` | main | HackDesk's `version`, whether it is a development build, its `dataFolder`, and `findHelper(name)` for a program that comes with it on macOS. |
+| `hd.proposed.aiSettings` | main | `get()` and `onDidChange(listener)` for the AI settings, until `hackdesk.ai` keeps them itself. Only `hackdesk.ai` gets it. |
+
+Its command `hackdesk.ai.ask` asks a provider the user has turned on, always with the provider's own tools off. Like
+every command, it is there for other plugins and for agents too.
+
 `hackdesk.vault` needs these. Which folders there are is a setting, so that stays in the core:
 
 | Proposed API | Where | What |
@@ -591,7 +604,12 @@ The same notes open on hackmd.io, so plugins may change how a note looks in Hack
   needs it says `"api": "1.1"`, so an older HackDesk asks for an update instead of calling a new field a mistake. The
   promise starts with HackDesk 2.0.0: names may still change in the betas before it.
 - A breaking change is `v2`, and HackDesk keeps loading `v1` plugins for at least two minor releases after `v2` ships.
-- Proposed API lives under `hd.proposed`. Only built-in plugins can use it. `hd.proposed.hackmd` is stricter: only `hackdesk.hackmd` gets it.
+- The plugins in `scripts/fixtures/plugin-api-v1` use all of `v1` and never change after 2.0.0. CI checks their types and
+  runs them, so a change that breaks the promise turns CI red.
+- The editor's extension point (`@hackdesk/plugin/editor`) is outside the promise: it hands out CodeMirror itself, which
+  HackDesk updates and may replace.
+- Proposed API lives under `hd.proposed`. Only built-in plugins can use it. `hd.proposed.hackmd` and
+  `hd.proposed.aiSettings` are stricter: only `hackdesk.hackmd` and `hackdesk.ai` get them.
 
 ## Plan
 

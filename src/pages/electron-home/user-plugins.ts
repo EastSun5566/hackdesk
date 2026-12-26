@@ -4,12 +4,12 @@ import { toast } from '@/components/ui/toast';
 import { providePackages } from '@/core/provided-packages';
 import type { PluginSource } from '@/core/plugins';
 import { getDesktopAPI } from '@/lib/desktop-api';
-import { stripIpcErrorPrefix } from '@/lib/note-errors';
 import type { RunningPlugin, RunningPlugins, SafeMode } from '@/lib/user-plugins';
 
 import { loadPluginData, receivePluginData } from './plugin-data';
 import { startPluginLogs } from './plugin-log';
 import { plugins } from './plugins';
+import { runInBackground } from './run-in-background';
 
 /** Plugins that let a window run this long have started. */
 const STARTED_AFTER_MS = 5_000;
@@ -31,14 +31,6 @@ function addStyles(url: string) {
   link.href = url;
   document.head.append(link);
   return () => link.remove();
-}
-
-async function runInBackground(commandId: string, args: unknown) {
-  try {
-    return await getDesktopAPI()?.plugins?.runInBackground?.(commandId, args);
-  } catch (error) {
-    throw new Error(error instanceof Error ? stripIpcErrorPrefix(error.message) : String(error), { cause: error });
-  }
 }
 
 function toSource({ id, build, manifest, codeUrl, styleUrl, packages, hasMain }: RunningPlugin, importCode: (url: string) => Promise<unknown>): PluginSource {
