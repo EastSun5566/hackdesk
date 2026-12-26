@@ -1,5 +1,6 @@
 import { ChangeSet, type Text } from '@codemirror/state';
 
+import { AGENT } from './agent-edits';
 import { toDocumentText } from './document';
 import { minimalChange } from './minimal-change';
 import { OTHER_WINDOW, shareDocument } from './open-documents';
@@ -148,10 +149,10 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
         send({ type: 'edit', id, replicaId, version: edit.version, changes: edit.changes.toJSON() as unknown, origin: edit.origin });
         release();
       },
-      apply: (changes) => document.edit(changes, OTHER_WINDOW),
+      apply: (changes, origin) => document.edit(changes, origin === AGENT ? AGENT : OTHER_WINDOW),
     });
     const unsubscribe = document.onDidChange(({ changes, origin }) => {
-      if (origin !== OTHER_WINDOW) replica.edit(changes);
+      if (origin !== OTHER_WINDOW && origin !== AGENT) replica.edit(changes);
     });
     return { replica, replicaId, unsubscribe };
   }
@@ -273,7 +274,8 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   function handle(message: UnsavedNotesMessage) {
     switch (message.type) {
       case 'not-kept':
-        // For whoever shows it. The text here stays as it is.
+      case 'agent-edited':
+        // For whoever shows them. The text here stays as it is.
         return;
       case 'all':
         if (state === 'on') return;
@@ -292,7 +294,7 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
         follow();
         return;
       case 'opened': {
-        const { note } = message;
+        const { note, edited } = message;
         // While starting over, the answer has it.
         if (state !== 'on' || entries.has(note.id)) return;
         // Both windows started typing at the same time, and the other one was first.
@@ -300,18 +302,21 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
         if (!own?.held) {
           if (own) forget(own);
           join(note);
-          return;
+        } else {
+          entries.delete(own.id);
+          own.unsubscribe();
+          join(note, toDocumentText(own.details.baseContent ?? ''));
         }
-        entries.delete(own.id);
-        own.unsubscribe();
-        join(note, toDocumentText(own.details.baseContent ?? ''));
+        if (edited) handle(edited);
         return;
       }
       case 'edited': {
         const entry = entries.get(message.id);
         if (!entry) return;
         const changes = ChangeSet.fromJSON(message.changes);
-        entry.replica.receive({ version: message.version, changes, origin: message.origin, replicaId: message.replicaId });
+        // Undo takes an agent's edit back here, or in another window, but never in two.
+        const origin = message.undoIn === windowId ? AGENT : OTHER_WINDOW;
+        entry.replica.receive({ version: message.version, changes, origin, replicaId: message.replicaId });
         entry.theirs = changes.apply(entry.theirs);
         return;
       }
@@ -365,6 +370,8 @@ export function createUnsavedNotesCopy({ windowId, send, host }: {
   }
 
   return {
+    windowId,
+
     start,
 
     /** The window goes on alone. */

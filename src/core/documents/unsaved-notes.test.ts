@@ -77,6 +77,7 @@ async function openWindows(count: number, file = 'Saved') {
       get state() { return state; },
       /** What the window shows of the note in front. */
       get text() { return shownTab?.opened.document.text.toString(); },
+      get shown() { return shownTab?.opened.document; },
       get waiting() { return updates.length > 0; },
       /** Draws what was asked for since, as React does after an event. */
       draw() {
@@ -274,6 +275,89 @@ describe('notes with unsaved text, in several windows', () => {
     settle();
     expect([one.text, two.text]).toEqual(['Saved one more', 'Saved one more']);
     expect(two.state.drafts.note.content).toBe('Saved one more');
+  });
+
+  describe('edited by an agent', () => {
+    const target = { windowId: 'window-1', opened: false };
+    const saved = { key: 'note', text: 'Saved', details: { title: 'Note', baseTitle: 'Note', baseContent: 'Saved' } };
+
+    it('shows the edit in every window, and only one of them can undo it as its own', async () => {
+      const { main, one, two, settle, unsaved } = await openOneNoteInTwo();
+      const origins: string[][] = [[], []];
+      [one, two].forEach((page, index) => page.shown!.onDidChange(({ origin }) => origins[index].push(origin)));
+      main.startForAgent(saved, { from: 5, insert: ' by an agent' }, target);
+      settle();
+      expect([one.text, two.text]).toEqual(['Saved by an agent', 'Saved by an agent']);
+      expect(unsaved()).toMatchObject([{ text: 'Saved by an agent', windows: 2 }]);
+      // The last used window is another one now, but the first goes on undoing.
+      main.editForAgent(main.find('note')!.id!, { from: 0, insert: 'x' }, { ...target, windowId: 'window-2' });
+      settle();
+      expect(origins).toEqual([['agent', 'agent'], ['other-window', 'other-window']]);
+      expect(() => main.startForAgent(saved, { from: 0, insert: 'y' }, target)).toThrow('has unsaved text');
+    });
+
+    it('keeps what is typed at the same time, and undoes only the agent’s', async () => {
+      const { main, one, two, settle, unsaved } = await openOneNoteInTwo();
+      one.type('One ', 0);
+      main.startForAgent(saved, { from: 5, insert: ' agent' }, target);
+      settle();
+      two.type('!');
+      settle();
+      expect([one.text, two.text]).toEqual(['One Saved agent!', 'One Saved agent!']);
+      expect(main.compareAgentEdits('note')).toEqual({ before: 'One Saved!', after: 'One Saved agent!' });
+      expect(main.undoAgentEdits('note', 'window-2')).toEqual({ isPartlyChanged: false });
+      settle();
+      expect([one.text, two.text]).toEqual(['One Saved!', 'One Saved!']);
+      expect(main.compareAgentEdits('note')).toBeNull();
+      expect(unsaved()).toMatchObject([{ text: 'One Saved!' }]);
+    });
+
+    it('is the saved note again once all is undone, and not before', async () => {
+      const { main, one, settle, unsaved } = await openOneNoteInTwo();
+      main.startForAgent(saved, { from: 5, insert: ' agent' }, target);
+      // This window doesn't know of the agent's text yet, so it can't discard it.
+      main.receive('window-1', { type: 'discard', id: main.find('note')!.id!, replicaId: 'r', version: 0 });
+      settle();
+      expect(one.text).toBe('Saved agent');
+      main.undoAgentEdits('note', null);
+      settle();
+      expect([one.text, one.state.drafts, unsaved()]).toEqual(['Saved', {}, []]);
+    });
+
+    it('stays marked when it is made while a save runs', async () => {
+      const { main, one, settle } = await openOneNoteInTwo();
+      one.type('!');
+      settle();
+      const done = one.save();
+      settle();
+      main.editForAgent(main.find('note')!.id!, { from: 0, insert: 'An ' }, target);
+      done();
+      settle();
+      expect(one.text).toBe('An Saved!');
+      expect(main.compareAgentEdits('note')).toEqual({ before: 'Saved!', after: 'An Saved!' });
+    });
+
+    it('is told to the windows until it is saved or kept, and after a restart', async () => {
+      const told: string[][] = [];
+      const hear = (_id: string | null, message: UnsavedNotesMessage) => { if (message.type === 'agent-edited') told.push(message.keys); };
+      const main = createUnsavedNotes(hear);
+      main.startForAgent(saved, { from: 5, insert: ' agent' }, { ...target, opened: true });
+      const id = main.find('note')!.id!;
+      main.editForAgent(id, { from: 0, insert: 'An ' }, target);
+      expect([told, main.countOpenedForAgent()]).toEqual([[['note']], 1]);
+
+      const kept = main.read(id)!;
+      const later = createUnsavedNotes(hear);
+      later.restore([{ id, ...kept }]);
+      later.receive('window', { type: 'start', windowId: 'window' });
+      expect([told, later.countOpenedForAgent()]).toEqual([[['note'], ['note']], 1]);
+      expect(later.compareAgentEdits('note')).toEqual({ before: 'Saved', after: 'An Saved agent' });
+      later.dismissAgentEdits('note');
+      expect([told.at(-1), later.countOpenedForAgent(), later.read(id)!.agent]).toEqual([[], 0, undefined]);
+
+      main.saved(id, { key: 'note', nextKey: 'note', title: 'Note', text: 'An Saved agent', details: { title: 'Note' }, note });
+      expect([told.at(-1), main.countOpenedForAgent()]).toEqual([[], 0]);
+    });
   });
 
   it('gives a window that opens the note later the unsaved text, over an older one it kept', async () => {
@@ -661,7 +745,7 @@ describe('a window that wants a note saved', () => {
     deliver();
     write('1');
     deliver();
-    main.saved(main.find('note')!.id, { key: 'note', nextKey: 'note', title: 'Note', text: '1', details: { ...details, baseContent: '1' }, note });
+    main.saved(main.find('note')!.id!, { key: 'note', nextKey: 'note', title: 'Note', text: '1', details: { ...details, baseContent: '1' }, note });
     // The tab still has it until it draws again.
     expect(save('1')).toHaveBeenCalledOnce();
     expect([arriving, main.find('note')]).toEqual([[], null]);

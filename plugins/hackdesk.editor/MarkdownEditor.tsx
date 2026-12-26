@@ -1,7 +1,7 @@
 import { useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
-import { defaultKeymap, history, indentWithTab } from '@codemirror/commands';
+import { defaultKeymap, history, indentWithTab, isolateHistory } from '@codemirror/commands';
 import { markdown, markdownKeymap, markdownLanguage } from '@codemirror/lang-markdown';
 import { bracketMatching, foldKeymap, indentOnInput } from '@codemirror/language';
 import { searchKeymap, highlightSelectionMatches, openSearchPanel, search } from '@codemirror/search';
@@ -340,9 +340,9 @@ export const MarkdownEditor: EditorComponent = ({ text, host }) => {
   // Apart from creating the view: a new note gets another document when it is saved, and its editor stays.
   useLayoutEffect(() => {
     const view = runtime.view!;
-    const applyToView = (changes: ChangeSpec, undoable = true) => view.dispatch({
+    const applyToView = (changes: ChangeSpec, undoable: boolean | 'alone' = true) => view.dispatch({
       changes,
-      annotations: [fromDocument.of(true), ...(undoable ? [] : [Transaction.addToHistory.of(false)])],
+      annotations: [fromDocument.of(true), ...(undoable ? [] : [Transaction.addToHistory.of(false)]), ...(undoable === 'alone' ? [isolateHistory.of('full')] : [])],
     });
     const connection = connect(applyToView);
     const shown = view.state.doc.toString();
