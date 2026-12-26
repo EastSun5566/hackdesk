@@ -181,6 +181,24 @@ async function switchWorkspace(page: Page, name: string) {
   await expect(page.getByRole('dialog', { name: 'Workspaces' })).toBeHidden();
 }
 
+function treeRow(page: Page, kind: 'note' | 'folder', name: string) {
+  return page.locator(`[data-folder-tree-kind="${kind}"]`).filter({ has: page.getByRole('treeitem', { name, exact: true }) });
+}
+
+/** The folder a tree row sits in, as a screen reader hears it: the nearest row above it one level up. Null at the top level. */
+function treeParentOf(page: Page, kind: 'note' | 'folder', name: string) {
+  return page.evaluate(([rowKind, rowName]) => {
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-folder-tree-kind]')]
+      .filter((row) => row.offsetHeight > 0)
+      .map((row) => ({ kind: row.dataset.folderTreeKind, item: row.querySelector('[role="treeitem"]')! }));
+    const level = (row: typeof rows[number]) => Number(row.item.getAttribute('aria-level'));
+    const index = rows.findIndex((row) => row.kind === rowKind && row.item.getAttribute('aria-label') === rowName);
+    if (index < 0) return 'missing';
+    const parent = rows.slice(0, index).findLast((row) => level(row) === level(rows[index]) - 1);
+    return parent?.kind === 'folder' ? parent.item.getAttribute('aria-label') : null;
+  }, [kind, name] as const);
+}
+
 // Hints show after the primary key has been held for a moment (HINT_DELAY_MS in KeyboardNavigation).
 async function holdPrimary(page: Page) {
   await page.keyboard.down(primary);
@@ -834,38 +852,39 @@ test('tree guides connect mixed children and end at the last folder row', async 
       const expand = page.getByRole('button', { name: `Expand ${name}`, exact: true });
       if (await expand.count()) await expand.click();
     }
-    const assertGuides = async () => {
-      // A closed folder keeps its rows mounted but hidden; only lists on screen draw guides.
-      const problems = await page.locator('[data-tree-children]:visible').evaluateAll(lists => lists.flatMap(list => {
-        const items = Array.from(list.children) as HTMLElement[];
-        const lines = items.map(item => item.querySelector<HTMLElement>(':scope > [data-tree-guide], :scope > div > [data-tree-guide]')!);
-        return lines.flatMap((line, index) => {
-          const bounds = line.getBoundingClientRect();
-          const failures: string[] = [];
-          if (Math.abs(bounds.width - 1) > 0.1) failures.push('Guide is not 1px');
-          if (index > 0) {
-            const previous = lines[index - 1].getBoundingClientRect();
-            if (Math.abs(previous.bottom - bounds.top) > 0.1 || Math.abs(previous.x - bounds.x) > 0.1) failures.push('Guide has a gap');
+    // A row has a guide for each level above it, and each runs unbroken from a folder's first row to its last.
+    const assertGuides = async (rowCount: number) => {
+      const { rows, problems } = await page.getByRole('tree', { name: 'Folders and notes' }).evaluate((tree) => {
+        const shown = (element: HTMLElement) => element.offsetHeight > 0;
+        const guides = [...tree.querySelectorAll<HTMLElement>('[data-tree-guide]')].filter(shown).map((guide) => guide.getBoundingClientRect());
+        const columns = [...new Set(guides.map((guide) => Math.round(guide.x)))].sort((left, right) => left - right);
+        const rows = [...tree.querySelectorAll<HTMLElement>('[data-folder-tree-row-id]')].filter(shown)
+          .map((row) => ({ name: row.dataset.folderTreeRowId, box: row.getBoundingClientRect(), level: Number(row.querySelector('[role="treeitem"]')!.getAttribute('aria-level')) }));
+        const problems = guides.filter((guide) => Math.abs(guide.width - 1) > 0.1).map(() => 'Guide is not 1px');
+        rows.forEach((row, index) => {
+          for (let depth = 0; depth < row.level - 1; depth += 1) {
+            const next = rows[index + 1];
+            const end = next && next.level - 1 > depth ? next.box.top : row.box.bottom;
+            let covered = row.box.top;
+            for (const guide of guides.filter((candidate) => Math.round(candidate.x) === columns[depth]).sort((left, right) => left.top - right.top)) {
+              if (guide.top <= covered + 0.1) covered = Math.max(covered, guide.bottom);
+            }
+            if (covered < end - 0.5) problems.push(`${row.name} has a gap in guide ${depth}`);
           }
-          if (index === items.length - 1 && line.dataset.treeGuide === 'end') {
-            const row = items[index].querySelector<HTMLElement>('[data-folder-tree-row-id]')!.getBoundingClientRect();
-            if (bounds.bottom < row.bottom - 0.5) failures.push('Guide ends above the last row bottom');
-          }
-          return failures;
         });
-      }));
+        return { rows: rows.length, problems };
+      });
       expect(problems).toEqual([]);
+      expect(rows).toBe(rowCount);
     };
-    // Four expanded folders' lists (Projects, Sub, Folders only, Last). A local folder is never
-    // grouped by tag, so its root notes sit in no group of their own.
-    await expect(page.locator('[data-tree-children]')).toHaveCount(4);
+    // Four folders and their four notes, the twelve notes at the top level, and the workspace row.
     await expect(page.locator('[data-folder-tree-kind="tag-group"]')).toHaveCount(0);
-    await assertGuides();
+    await assertGuides(21);
     await page.screenshot({ animations: 'disabled', path: test.info().outputPath('09-tree-guides.png') });
     await page.getByRole('button', { name: 'Collapse Last', exact: true }).click();
-    await assertGuides();
+    await assertGuides(20);
     await page.getByRole('button', { name: 'Expand Last', exact: true }).click();
-    await assertGuides();
+    await assertGuides(21);
   } finally {
     await stopApp(app);
   }
@@ -978,14 +997,7 @@ test('dropping a folder or a note on the workspace row moves it to the top level
       await expect(sourceRow, `${name} is dragging`).toHaveAttribute('data-hackdesk-dragging');
       await page.mouse.up();
     };
-    // Where a row lives: the folder whose group holds it, or null at the top level.
-    const parentOf = (kind: 'note' | 'folder', name: string) => page.evaluate(([rowKind, rowName]) => {
-      const row = [...document.querySelectorAll<HTMLElement>(`[data-folder-tree-kind="${rowKind}"]`)]
-        .find(element => element.querySelector('[role="treeitem"]')?.getAttribute('aria-label') === rowName);
-      if (!row) return 'missing';
-      const folderItem = row.closest('ul[role="group"][data-tree-children]')?.closest('li');
-      return folderItem?.querySelector('[data-folder-tree-kind="folder"] [role="treeitem"]')?.getAttribute('aria-label') ?? null;
-    }, [kind, name] as const);
+    const parentOf = (kind: 'note' | 'folder', name: string) => treeParentOf(page, kind, name);
 
     expect(await parentOf('folder', 'Sub')).toBe('Projects');
     await dragOntoRoot('folder', 'Sub');
@@ -1098,17 +1110,10 @@ test('a folder dropped on the middle of another moves inside it, on its top edge
       const expand = page.getByRole('button', { name: `Expand ${name}`, exact: true });
       if (await expand.count()) await expand.click();
     }
-    const folderRow = (name: string) => page.locator('[data-folder-tree-kind="folder"]').filter({ has: page.getByRole('treeitem', { name, exact: true }) });
-    const parentOf = (name: string) => page.evaluate((rowName) => {
-      const row = [...document.querySelectorAll<HTMLElement>('[data-folder-tree-kind="folder"]')]
-        .find(element => element.querySelector('[role="treeitem"]')?.getAttribute('aria-label') === rowName);
-      if (!row) return 'missing';
-      const folderItem = row.closest('ul[role="group"][data-tree-children]')?.closest('li');
-      return folderItem?.querySelector('[data-folder-tree-kind="folder"] [role="treeitem"]')?.getAttribute('aria-label') ?? null;
-    }, name);
-    const topLevelFolders = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-folder-tree-kind="folder"]')]
-      .filter(element => !element.closest('ul[role="group"][data-tree-children]'))
-      .map(element => element.querySelector('[role="treeitem"]')?.getAttribute('aria-label')));
+    const folderRow = (name: string) => treeRow(page, 'folder', name);
+    const parentOf = (name: string) => treeParentOf(page, 'folder', name);
+    const topLevelFolders = () => page.locator('[data-folder-tree-kind="folder"] [role="treeitem"][aria-level="2"]')
+      .evaluateAll((items) => items.map((item) => item.getAttribute('aria-label')));
     // Drags `name` onto `target` at `fraction` of its row's height; checks the mark, then drops.
     // Wait for sortable layout transitions before measuring the target after the drag starts.
     const dragFolder = async (name: string, target: string, fraction: number, mark: string) => {
@@ -1145,8 +1150,7 @@ test('tree rows drag by their title, with no grip on hover', async () => {
   const { app, page } = await launchFixture('standard', true);
   try {
     await switchWorkspace(page, 'vault');
-    const tree = page.locator('aside');
-    const row = (kind: 'note' | 'folder', name: string) => page.locator(`[data-folder-tree-kind="${kind}"]`).filter({ has: page.getByRole('treeitem', { name, exact: true }) });
+    const row = (kind: 'note' | 'folder', name: string) => treeRow(page, kind, name);
     const alpha = row('note', 'Alpha');
     const projects = row('folder', 'Projects');
     await alpha.hover();
@@ -1171,11 +1175,108 @@ test('tree rows drag by their title, with no grip on hover', async () => {
     await page.mouse.down();
     await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 12 });
     await page.mouse.up();
-    await expect.poll(() => tree.evaluate(() => {
-      const alphaRow = [...document.querySelectorAll<HTMLElement>('[data-folder-tree-kind="note"]')].find(element => element.querySelector('[role="treeitem"]')?.getAttribute('aria-label') === 'Alpha');
-      const folderItem = alphaRow?.closest('ul[role="group"]')?.closest('li');
-      return folderItem?.querySelector('[data-folder-tree-kind="folder"] [role="treeitem"]')?.getAttribute('aria-label') ?? null;
-    })).toBe('Projects');
+    // Moving a note opens the folder it went to.
+    await expect.poll(() => treeParentOf(page, 'note', 'Alpha')).toBe('Projects');
+  } finally {
+    await stopApp(app);
+  }
+});
+
+test('folders and notes move with the keyboard', async () => {
+  const { app, page } = await launchFixture('standard', true);
+  try {
+    await switchWorkspace(page, 'vault');
+    // Picks the row up, moves it up one place, and puts it down.
+    const moveUp = async (kind: 'note' | 'folder', name: string) => {
+      const row = treeRow(page, kind, name);
+      await row.getByRole('treeitem', { name, exact: true }).focus();
+      await row.getByRole('button', { name: `Drag ${name}`, exact: true }).focus();
+      await page.keyboard.press('Space');
+      await expect(row).toHaveAttribute('data-hackdesk-dragging');
+      // dnd-kit starts listening for the arrow keys a task after the drag starts, with no event for it.
+      const dragging = () => row.evaluate((element) => element.hasAttribute('data-hackdesk-dragging'));
+      await expectStays(dragging, true, 200);
+      await page.keyboard.press('ArrowUp');
+      // The next key must not arrive before the move is measured, for which there is no event either.
+      await expectStays(dragging, true, 400);
+      await page.keyboard.press('Space');
+      await expect(row).not.toHaveAttribute('data-hackdesk-dragging');
+    };
+
+    // The row above the first note at the top level is the closed folder Projects, which the move opens.
+    await moveUp('note', 'Alpha');
+    await expect.poll(() => treeParentOf(page, 'note', 'Alpha')).toBe('Projects');
+
+    // Up from Projects' first subfolder is Projects' own place, at the top level.
+    expect(await treeParentOf(page, 'folder', 'Sub')).toBe('Projects');
+    await moveUp('folder', 'Sub');
+    await expect.poll(() => treeParentOf(page, 'folder', 'Sub')).toBeNull();
+  } finally {
+    await stopApp(app);
+  }
+});
+
+test('a folder longer than the sidebar works from end to end', async () => {
+  const { app, page, vault } = await launchFixture('standard', true);
+  try {
+    await mkdir(join(vault, 'Archive'));
+    const time = new Date(Date.UTC(2026, 0, 1));
+    await Promise.all(Array.from({ length: 200 }, async (_, index) => {
+      const file = join(vault, 'Archive', `Entry ${String(index).padStart(3, '0')}.md`);
+      await writeFile(file, `# Entry ${String(index).padStart(3, '0')}\n`);
+      await utimes(file, time, time);
+    }));
+    await switchWorkspace(page, 'vault');
+    await page.getByRole('button', { name: 'Expand Archive', exact: true }).click();
+    const item = (name: string) => page.getByRole('tree').getByRole('treeitem', { name, exact: true });
+    const scroller = page.locator('aside .scroll-edges-source');
+
+    // The keyboard reaches both ends, and the row it lands on is in view.
+    await item('Archive').focus();
+    await page.keyboard.press('End');
+    await expect(item('UI fixture')).toBeFocused();
+    await expect(item('UI fixture')).toBeInViewport({ ratio: 1 });
+    await expect(item('Entry 199')).toHaveAttribute('aria-level', '3');
+    expect(await treeParentOf(page, 'note', 'Alpha')).toBeNull();
+    await page.keyboard.press('Home');
+    await expect(item('Files')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(item('Archive')).toBeFocused();
+    await expect(item('Archive')).toBeInViewport({ ratio: 1 });
+
+    // A focused row keeps focus while it is scrolled out of view, and the arrow keys go on from it.
+    await page.keyboard.press('ArrowDown');
+    await expect(item('Entry 000')).toBeFocused();
+    await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect(item('UI fixture')).toBeInViewport();
+    await page.keyboard.press('ArrowDown');
+    await expect(item('Entry 001')).toBeFocused();
+    await expect(item('Entry 001')).toBeInViewport({ ratio: 1 });
+
+    // Going back to a note's tab scrolls the tree to its row.
+    await item('Entry 001').dblclick();
+    await expect(page.locator('.cm-content')).toContainText('Entry 001');
+    await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await item('Alpha').dblclick();
+    await expect(page.locator('.cm-content')).toContainText('Alpha');
+    await expect(item('Entry 001')).not.toBeInViewport();
+    await page.getByRole('tab', { name: /Entry 001/ }).click();
+    await expect(item('Entry 001')).toBeInViewport({ ratio: 1 });
+
+    // A note dropped beside the folder's last notes goes into it, with the folder's own row far above.
+    await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await expect(item('Beta')).toBeInViewport({ ratio: 1 });
+    const source = (await item('Beta').boundingBox())!;
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    // Far enough to start the drag, then onto the target wherever the rows are by then.
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2 - 8, { steps: 2 });
+    const target = (await item('Entry 199').boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 6 });
+    await expect(page.getByTestId('note-drop-folder-highlight')).toHaveCount(1);
+    await page.mouse.up();
+    await item('Archive').focus();
+    await expect.poll(() => treeParentOf(page, 'note', 'Beta')).toBe('Archive');
   } finally {
     await stopApp(app);
   }
@@ -1185,13 +1286,8 @@ test('notes can drop in a folder note area and back to the root blank space', as
   const { app, page } = await launchFixture('standard', true);
   try {
     await switchWorkspace(page, 'vault');
-    const row = (kind: 'note' | 'folder', name: string) => page.locator(`[data-folder-tree-kind="${kind}"]`).filter({ has: page.getByRole('treeitem', { name, exact: true }) });
-    const parentOf = (name: string) => page.evaluate((noteName) => {
-      const noteRow = [...document.querySelectorAll<HTMLElement>('[data-folder-tree-kind="note"]')]
-        .find(element => element.querySelector('[role="treeitem"]')?.getAttribute('aria-label') === noteName);
-      const folderItem = noteRow?.closest('ul[role="group"][data-tree-children]')?.closest('li');
-      return folderItem?.querySelector('[data-folder-tree-kind="folder"] [role="treeitem"]')?.getAttribute('aria-label') ?? null;
-    }, name);
+    const row = (kind: 'note' | 'folder', name: string) => treeRow(page, kind, name);
+    const parentOf = (name: string) => treeParentOf(page, 'note', name);
     const dragTo = async (sourceName: string, target: Locator, horizontalRatio = 0.5, whileOver?: () => Promise<void>) => {
       const sourceBox = (await row('note', sourceName).getByRole('treeitem', { name: sourceName, exact: true }).boundingBox())!;
       const targetBox = (await target.boundingBox())!;
@@ -1205,8 +1301,6 @@ test('notes can drop in a folder note area and back to the root blank space', as
 
     await dragTo('Alpha', row('folder', 'Projects').getByRole('treeitem', { name: 'Projects', exact: true }));
     await expect.poll(() => parentOf('Alpha')).toBe('Projects');
-    const expandProjects = page.getByRole('button', { name: 'Expand Projects', exact: true });
-    if (await expandProjects.count()) await expandProjects.click();
     // Over the margin left of the folder's notes, the whole folder (row and notes) lights up.
     await dragTo('Beta', row('note', 'Alpha').getByRole('treeitem', { name: 'Alpha', exact: true }), 0.02, async () => {
       const highlight = page.getByTestId('note-drop-folder-highlight');
