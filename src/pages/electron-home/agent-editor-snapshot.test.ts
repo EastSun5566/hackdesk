@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { buildAgentEditorSnapshot, getTabResourceUri } from './agent-editor-snapshot';
 import type { NoteWorkspaceState, OpenNoteTab } from './note-workspace';
@@ -37,32 +37,38 @@ function snapshot(overrides: Partial<Parameters<typeof buildAgentEditorSnapshot>
 }
 
 describe('agent editor snapshot', () => {
-  it('lists every tab pane by pane, with the workspace each saved note belongs to', () => {
+  it('lists every tab pane by pane, by its URI', () => {
     expect(snapshot().tabs).toEqual([
-      { tabId: 'a', kind: 'note', noteId: 'note-a', uri: 'hackmd://note/note-a', workspace: 'hackmd:personal', title: 'Mine', unsaved: false, active: false },
-      { tabId: 'b', kind: 'note', noteId: 'note-b', uri: 'hackmd://team/atlas/note/note-b', workspace: 'hackmd:team:atlas', title: 'Team plan', unsaved: false, active: false },
-      { tabId: 'c', kind: 'draft', noteId: null, uri: 'draft://draft-c', workspace: null, title: 'Untitled', unsaved: true, active: false },
-      { tabId: 'd', kind: 'note', noteId: 'vault-note', uri: 'vault://vault-1/Projects/Vault%20note.md', workspace: 'local:vault-1', title: 'Vault note', unsaved: true, active: true },
-      { tabId: 'e', kind: 'blank', noteId: null, uri: null, workspace: null, title: 'New Tab', unsaved: false, active: false },
+      { uri: 'hackmd://note/note-a', title: 'Mine', unsaved: false, active: false },
+      { uri: 'hackmd://team/atlas/note/note-b', title: 'Team plan', unsaved: false, active: false },
+      { uri: 'draft://draft-c', title: 'Untitled', unsaved: true, active: false },
+      { uri: 'vault://vault-1/Projects/Vault%20note.md', title: 'Vault note', unsaved: true, active: true },
+      { uri: null, title: 'New Tab', unsaved: false, active: false },
     ]);
   });
 
-  it('gives a note of a plugin its URI, and no workspace', () => {
+  it('gives a note of a plugin its URI', () => {
     const tab = savedTab('f', 'a b', null, 'Boxed', 'box');
     expect(getTabResourceUri(tab, () => null)).toBe('box://note/a%20b');
     expect(snapshot({ state: { tabs: { f: tab }, panes: [{ paneId: 'left', tabIds: ['f'], activeTabId: 'f' }], activePaneId: 'left' } }).tabs[0])
-      .toMatchObject({ uri: 'box://note/a%20b', workspace: null, noteId: 'a b' });
+      .toMatchObject({ uri: 'box://note/a%20b' });
   });
 
   it('gives the active tab its current text, unsaved edits included, and its selection', () => {
     expect(snapshot()).toMatchObject({
       workspace: 'local:vault-1',
       activeTab: {
-        tabId: 'd',
+        title: 'Vault note',
         content: '# Vault note\n\nedited',
         selection: { from: 0, to: 12, text: '# Vault note' },
       },
     });
+  });
+
+  it('has the line breaks of the editor, so a selection in a file from Windows is found', () => {
+    const readSelection = vi.fn(() => null);
+    expect(snapshot({ getTabContent: () => 'one\r\ntwo', readSelection }).activeTab?.content).toBe('one\ntwo');
+    expect(readSelection).toHaveBeenCalledWith('one\ntwo');
   });
 
   it('cuts long tab titles so the window can always answer', () => {
@@ -70,15 +76,13 @@ describe('agent editor snapshot', () => {
     expect(result.tabs.every(tab => tab.title.length === 1_000)).toBe(true);
   });
 
-  it('has no workspace for History or for vault notes outside a local window', () => {
-    const result = snapshot({ windowScope: null });
-    expect(result.workspace).toBeNull();
-    expect(result.tabs.find(tab => tab.tabId === 'd')?.workspace).toBeNull();
+  it('has no workspace for History', () => {
+    expect(snapshot({ windowScope: null }).workspace).toBeNull();
   });
 
   it('shows an empty active tab without text or selection, and no active tab without one', () => {
     const blank = snapshot({ state: { ...state, panes: [{ paneId: 'right', tabIds: ['e'], activeTabId: 'e' }] } });
-    expect(blank.activeTab).toMatchObject({ tabId: 'e', content: '', selection: null });
+    expect(blank.activeTab).toMatchObject({ uri: null, content: '', selection: null });
 
     const none = snapshot({ state: { ...state, panes: [{ paneId: 'right', tabIds: [], activeTabId: null }] } });
     expect(none).toEqual({ workspace: 'local:vault-1', tabs: [], activeTab: null });

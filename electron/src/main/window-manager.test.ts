@@ -1426,9 +1426,9 @@ describe('WindowManager close intent', () => {
     window.focus();
     window.focus.mockClear();
     window.show.mockClear();
-    const request = manager.requestForAgent('agent:create-draft', { content: '# From an agent' });
+    const request = manager.requestForAgent('agent:run-action', { commandId: 'open-note', note: 'draft://d1', args: {} });
     const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
-    expect(command).toEqual({ type: 'agent:create-draft', content: '# From an agent', requestId: expect.any(String), expiresAt: expect.any(Number) });
+    expect(command).toEqual({ type: 'agent:run-action', commandId: 'open-note', note: 'draft://d1', args: {}, requestId: expect.any(String), expiresAt: expect.any(Number) });
 
     // An answer of another kind under the same id is not this request's answer.
     manager.resolveAgentRequest({ requestId: command.requestId, type: 'agent:editor-snapshot', snapshot: { workspace: null, tabs: [], activeTab: null } });
@@ -1437,10 +1437,10 @@ describe('WindowManager close intent', () => {
       type: 'agent:editor-snapshot',
     }, 'warn');
 
-    manager.resolveAgentRequest({ requestId: command.requestId, type: 'agent:create-draft', accepted: true });
+    manager.resolveAgentRequest({ requestId: command.requestId, type: 'agent:run-action', said: 'Opened the note.' });
     await expect(request).resolves.toEqual({
       status: 'answered',
-      ack: { requestId: command.requestId, type: 'agent:create-draft', accepted: true },
+      ack: { requestId: command.requestId, type: 'agent:run-action', said: 'Opened the note.' },
     });
     expect(window.focus).not.toHaveBeenCalled();
     expect(window.show).not.toHaveBeenCalled();
@@ -1451,9 +1451,17 @@ describe('WindowManager close intent', () => {
     window.focus();
     const request = manager.requestForAgent('agent:editor-snapshot', {});
 
+    // The window waits for a note to show, and then has to say that it didn't.
+    const slow = manager.requestForAgent('agent:run-action', { commandId: 'open-note', note: 'draft://d1', args: {} });
+    const settled = vi.fn();
+    void slow.then(settled);
+
     await vi.advanceTimersByTimeAsync(10_000);
 
     await expect(request).resolves.toEqual({ status: 'timed-out' });
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(slow).resolves.toEqual({ status: 'timed-out' });
   });
 
   it('answers every waiting capture when the Quick Hack window is destroyed', async () => {

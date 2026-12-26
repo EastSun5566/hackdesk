@@ -26,12 +26,6 @@ export function readActiveEditorSelection(content: string): AgentEditorSelection
   return editor?.getText() === content ? editor.getSelection() : null;
 }
 
-function tabWorkspace(tab: OpenNoteTab, windowScope: NoteSearchScope | null) {
-  if (tab.kind === 'draft' || tab.kind === 'blank') return null;
-  if (tab.provider === 'vault') return windowScope?.type === 'local' ? formatWorkspaceId(windowScope) : null;
-  return tab.provider === 'hackmd' ? formatWorkspaceId({ type: 'hackmd', teamPath: tab.workspace }) : null;
-}
-
 /** Where a Local Vault note lives: its folder and its path in that folder. */
 export type LocalNoteLocation = { vaultId: string; relativePath: string };
 
@@ -74,11 +68,7 @@ export function buildAgentEditorSnapshot({ state, windowScope, findLocalNote, ge
       const tab = state.tabs[tabId];
       if (!tab) continue;
       tabs.push({
-        tabId,
-        kind: tab.kind ?? 'note',
-        noteId: tab.kind === 'draft' || tab.kind === 'blank' ? null : tab.noteId,
         uri: getTabResourceUri(tab, findLocalNote),
-        workspace: tabWorkspace(tab, windowScope),
         title: getTabTitle(tab).slice(0, MAX_AGENT_TAB_TITLE_LENGTH),
         unsaved: isTabDirty(tab),
         active: tabId === activeTabId,
@@ -87,10 +77,11 @@ export function buildAgentEditorSnapshot({ state, windowScope, findLocalNote, ge
   }
   const active = tabs.find(tab => tab.active);
   const activeTab = activeTabId ? state.tabs[activeTabId] : undefined;
-  const content = activeTab && activeTab.kind !== 'blank' ? getTabContent(activeTab) : '';
+  // As the editor has it, so a selection fits; a file may have the line breaks of Windows.
+  const content = activeTab && activeTab.kind !== 'blank' ? getTabContent(activeTab).replace(/\r\n?/g, '\n') : '';
   return {
     workspace: windowScope ? formatWorkspaceId(windowScope) : null,
     tabs,
-    activeTab: active ? { ...active, content, selection: active.kind === 'blank' ? null : readSelection(content) } : null,
+    activeTab: active ? { ...active, content, selection: activeTab?.kind === 'blank' ? null : readSelection(content) } : null,
   };
 }

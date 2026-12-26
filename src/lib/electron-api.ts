@@ -4,7 +4,7 @@ import type { PluginProvider } from '@/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists, WorkspaceMethod, WorkspaceMethodArgs, WorkspaceMethodResult } from '@/core/providers/note-provider';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
-import type { AgentBridgeInfo, AgentProposalDecision, AgentProposalInput, AgentRequestAck } from './agent-bridge';
+import type { AgentActionInput, AgentBridgeInfo, AgentRequestAck } from './agent-bridge';
 import type { HackmdNotePathInput } from './hackmd-path';
 import type {
   ChooseLocalVaultResult,
@@ -483,10 +483,10 @@ export type HackDeskCommandPaletteCommand =
   }
   /** A coding agent asks, through the agent bridge, what the window shows. */
   | { type: 'agent:editor-snapshot'; requestId: string; expiresAt: number }
-  /** A coding agent asks, through the agent bridge, for a new draft with its text. */
-  | { type: 'agent:create-draft'; content: string; requestId: string; expiresAt: number }
-  /** A coding agent proposes new text for an open tab, for the user to accept or discard. */
-  | ({ type: 'agent:propose-edit'; requestId: string; expiresAt: number } & AgentProposalInput)
+  /** A coding agent asks which commands can't run now. */
+  | { type: 'agent:list-problems'; requestId: string; expiresAt: number }
+  /** A coding agent runs one of HackDesk's own commands. */
+  | ({ type: 'agent:run-action'; requestId: string; expiresAt: number } & AgentActionInput)
   /** A coding agent has turned on a plugin and wants to know whether it starts. */
   | { type: 'agent:start-plugin'; pluginId: string; requestId: string; expiresAt: number }
   /** A plugin's `main.ts` runs a command that needs the window. */
@@ -758,8 +758,6 @@ export type HackDeskElectronAPI = {
     hideQuickCapture?: () => Promise<void>;
     resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;
     resolveAgentRequest?: (ack: AgentRequestAck) => Promise<void>;
-    /** Reports what the user did with an agent's proposal. */
-    reportAgentProposal?: (decision: AgentProposalDecision) => Promise<void>;
     openPresentation?: (deck: PresentationDeck) => Promise<void>;
   };
 };

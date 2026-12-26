@@ -6,6 +6,7 @@ import {
   getElectronActions,
   getActionDisabledReason,
   getActionLabel,
+  getAgentActions,
   getElectronActionLabel,
   getElectronAction,
   getPluginActions,
@@ -56,6 +57,27 @@ const baseContext: ElectronActionContext = {
 describe('electron action registry', () => {
   it('keeps Local Vault Finder available without a HackMD token', () => {
     expect(getActionDisabledReason(getElectronAction('search-notes'), { ...baseContext, ...vault, workspaceProblem: 'Local Vault is not open.' })).toBeNull();
+  });
+
+  it('has more for agents: a note to open, and commands that need an argument', () => {
+    const plugin = parsePluginManifest({
+      id: 'acme.a', version: '1.0.0', api: '1', title: 'A',
+      contributes: {
+        commands: [
+          { id: 'acme.a.add', title: 'Add', effect: 'edit', args: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
+          { id: 'acme.a.show', title: 'Show', effect: 'view', when: 'note' },
+        ],
+        views: [{ id: 'acme.a.view', title: 'Map', match: { language: 'markdown' } }],
+      },
+    }, { builtIn: false });
+    const actions = getAgentActions([plugin]);
+    expect(actions.map(({ id }) => id)).toEqual(['open-note', ...APP_ACTIONS.map(({ id }) => id), 'acme.a.add', 'acme.a.show', 'acme.a.view']);
+    // The window shows a view, and a plugin runs its commands.
+    expect(actions.slice(-3)).toEqual([
+      expect.objectContaining({ fromPlugin: true, effect: 'edit' }),
+      expect.objectContaining({ fromPlugin: true, effect: 'view', target: 'note' }),
+      expect.not.objectContaining({ fromPlugin: true }),
+    ]);
   });
 
   it('lists a plugin command with what its plugin.json says', () => {

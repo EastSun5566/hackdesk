@@ -16,7 +16,7 @@ function useFixture(vaultId: string | null) {
   const workspace = useWorkbenchWorkspaceState({ initialWorkspaceScope: { type: 'local', label: 'Local Vault' }, localVaultId: vaultId, manualEmptyWorkspaceRef: { current: false } });
   const tabs = useNoteWorkspaceTabs(workspace.scopeStorageKey);
   const finder = useWorkbenchFinder({ initialScopeStorageKey: workspace.initialScopeStorageKey, scopeStorageKey: workspace.scopeStorageKey, selectedFolderId: workspace.selectedFolderId, setNavigatorCollapsed: () => {} });
-  useElectronHomeShellEffects({ expandedFolderIds: workspace.expandedFolderIds, folderStateKey: workspace.folderStateKey, openQuickCaptureDraft: async () => ({ accepted: true }), getAgentEditorSnapshot: () => ({ workspace: null, tabs: [], activeTab: null }), showAgentProposal: () => ({ shown: true }), openPath: () => {}, runAction: () => {} });
+  useElectronHomeShellEffects({ expandedFolderIds: workspace.expandedFolderIds, folderStateKey: workspace.folderStateKey, openQuickCaptureDraft: async () => ({ accepted: true }), getAgentEditorSnapshot: () => ({ workspace: null, tabs: [], activeTab: null }), agentActions: { listProblems: () => ({}), run: async () => ({ said: '' }) }, openPath: () => {}, runAction: () => {} });
   return { workspace, tabs, finder };
 }
 

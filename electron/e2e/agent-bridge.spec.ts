@@ -1,130 +1,66 @@
-import { _electron as electron, expect, test } from '@playwright/test';
+import { _electron as electron } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { defaultSettings } from '../../src/lib/settings';
 import { AGENT_SKILL, AGENT_SKILL_MARKER } from '../src/main/agent-bridge/agent-skill';
 import { definedEnvironment } from './fixtures/environment';
-import { killApp } from './fixtures/process';
+import { connectAgent, hackdeskCommand, readCredentials } from './fixtures/agent';
+import { expect, primary, test } from './fixtures/hackdesk';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
-const primary = process.platform === 'darwin' ? 'Meta' : 'Control';
 
-type Credentials = { port: number; token: string };
-type ActiveTab = { tabId: string; kind: string; title: string; content: string; unsaved: boolean; workspace: string | null };
-type Bodies = {
-  workspaces: { workspaces: { id: string; kind: string; name: string; active: boolean }[] };
-  search: { matches?: { noteId: string }[] };
-  note: { note: { title: string; content: string; cached: boolean } };
-  editor: { activeTab: ActiveTab | null };
-  proposal: { proposalId: string; status: string };
-  other: Record<string, unknown>;
-};
+test('an agent sees what the user sees, reads notes and shows them', async ({ hackdesk }) => {
+  test.slow(process.platform === 'win32', 'PowerShell takes seconds to start.');
+  const { page, home, vault } = await hackdesk({
+    vault: { 'Weekly.md': '# Weekly\n\nThe offline plan ships first.\n', 'Recipe.md': '# Recipe\n\nCurry tonight.\n' },
+    settings: { agentBridge: { enabled: true } },
+  });
+  const agent = await connectAgent(home);
+  const state = async () => JSON.parse((await agent('state')).out) as {
+    note: { uri: string; title: string; version: string; unsaved: boolean } | null; selection: { line: number; text: string } | null; workspace: string; workspaces: { id: string; name: string }[];
+  };
 
-async function readCredentials(path: string) {
-  let credentials: Credentials | undefined;
-  await expect.poll(async () => {
-    credentials = await readFile(path, 'utf8').then(text => JSON.parse(text) as Credentials, () => undefined);
-    return credentials !== undefined;
-  }).toBe(true);
-  return credentials!;
-}
+  await expect(page.getByRole('treeitem', { name: /^Weekly/ }).first()).toBeVisible();
+  const { workspace, workspaces } = await state();
+  expect(workspaces).toEqual([expect.objectContaining({ id: workspace, name: basename(vault) })]);
+  const weekly = `vault://${workspace.replace('local:', '')}/Weekly.md`;
+  const recipe = weekly.replace('Weekly', 'Recipe');
+  await expect.poll(() => agent('search', 'offline')).toEqual({ code: 0, out: expect.stringMatching(/^vault:.*\/Weekly\.md\tWeekly\t.*\*\*offline\*\*.*\n$/) });
+  expect((await agent('list')).out.trimEnd().split('\n').sort()).toEqual([`${recipe}\tRecipe`, `${weekly}\tWeekly`]);
 
-test('an agent reads notes and the open tab, and its proposal reaches the editor only when accepted', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'hackdesk-agent-bridge-'));
-  const vault = join(home, 'vault');
-  await mkdir(join(home, '.hackdesk'), { recursive: true });
-  await mkdir(vault);
-  await writeFile(join(vault, 'Weekly.md'), '# Weekly\n\nThe offline plan ships first.\n');
-  await writeFile(join(vault, 'Recipe.md'), '# Recipe\n\nCurry tonight.\n');
-  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
-    ...defaultSettings,
-    localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
-    onboarding: { hackmdTokenSetupDeferred: true },
-    agentBridge: { enabled: true },
-  }));
-  const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
-  delete env.ELECTRON_RUN_AS_NODE;
-  delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
-  const app = await electron.launch({ args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`], cwd: repoRoot, env });
-  try {
-    const page = await app.firstWindow();
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-    await expect(page.getByRole('treeitem', { name: /^Weekly/ }).first()).toBeVisible();
-    const { port, token } = await readCredentials(join(home, '.hackdesk', 'agent-bridge.json'));
-    const call = async <K extends keyof Bodies = 'other'>(path: string, init: { method?: string; body?: unknown } = {}) => {
-      const response = await fetch(`http://127.0.0.1:${port}${path}`, {
-        method: init.method ?? 'GET',
-        headers: { authorization: `Bearer ${token}`, ...(init.body ? { 'content-type': 'application/json' } : {}) },
-        body: init.body ? JSON.stringify(init.body) : undefined,
-      });
-      return { status: response.status, body: await response.json() as Bodies[K] };
-    };
+  // The note has edits that are not saved, and the user selects some of it.
+  await page.getByRole('treeitem', { name: /^Weekly/ }).first().click();
+  const editor = page.locator('[data-active-pane="true"] .cm-content');
+  await editor.click();
+  await page.keyboard.press(`${primary}+End`);
+  await page.keyboard.type('Typed by the user.');
+  await page.keyboard.press('Shift+Home');
+  await expect.poll(state).toMatchObject({ note: { uri: weekly, title: 'Weekly', unsaved: true }, selection: { line: 4, text: 'Typed by the user.' } });
+  const text = '# Weekly\n\nThe offline plan ships first.\nTyped by the user.';
+  expect(await agent('read')).toEqual({ code: 0, out: text });
 
-    // Reading: the vault is listed by name, searched like Search notes, and read from its file.
-    const workspaces = await call<'workspaces'>('/v1/workspaces');
-    expect(workspaces.body.workspaces).toEqual([expect.objectContaining({ kind: 'local', name: 'vault', active: true })]);
-    const workspace = workspaces.body.workspaces[0].id as string;
-    const searchPath = `/v1/search?q=offline&workspace=${encodeURIComponent(workspace)}`;
-    await expect.poll(async () => (await call<'search'>(searchPath)).body.matches?.length).toBe(1);
-    const noteId = (await call<'search'>(searchPath)).body.matches![0]!.noteId;
-    const note = await call<'note'>(`/v1/notes/${encodeURIComponent(noteId)}?workspace=${encodeURIComponent(workspace)}`);
-    expect(note.body.note).toMatchObject({ title: 'Weekly', content: '# Weekly\n\nThe offline plan ships first.\n', cached: false });
-    expect((await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { authorization: `Bearer ${token}`, origin: 'https://example.com' } })).status).toBe(403);
+  // Another note, at a line of it.
+  expect(await agent('run', 'open-note', '--note', recipe, '--line', '3')).toEqual({ code: 0, out: 'Opened the note at line 3.\n' });
+  await expect(editor).toContainText('Curry tonight.');
+  await page.keyboard.type('No ');
+  await expect(editor).toContainText('No Curry tonight.');
+  // The one before still has its edits, also for the command that HackDesk ships.
+  expect(await hackdeskCommand(home, 'read', weekly)).toEqual({ code: 0, out: text, error: '' });
+  expect(await readFile(join(vault, 'Weekly.md'), 'utf8')).not.toContain('Typed');
 
-    // The open tab, with an unsaved edit.
-    await page.getByRole('treeitem', { name: /^Weekly/ }).first().click();
-    const editor = page.locator('[data-active-pane="true"] .cm-content');
-    await editor.click();
-    await page.keyboard.press(`${primary}+End`);
-    await page.keyboard.type('\nTyped by the user.');
-    await expect.poll(async () => (await call<'editor'>('/v1/editor')).body.activeTab?.content).toBe('# Weekly\n\nThe offline plan ships first.\n\nTyped by the user.');
-    const activeTab = (await call<'editor'>('/v1/editor')).body.activeTab!;
-    expect(activeTab).toMatchObject({ title: 'Weekly', unsaved: true, workspace, uri: `vault://${workspace.replace(/^local:/, '')}/Weekly.md` });
-    const { tabId, content: baseContent } = activeTab;
+  // A command acts on the note it names, and says what it did.
+  await expect(page.locator('[data-active-pane]')).toHaveCount(1);
+  expect(await agent('run', 'split-pane-right', '--note', weekly)).toMatchObject({ code: 0, out: expect.stringMatching(/^Done: /) });
+  await expect(page.locator('[data-active-pane]')).toHaveCount(2);
+  await expect(editor).toContainText('Typed by the user.');
 
-    // A proposal based on older text is not offered.
-    expect((await call('/v1/proposals', { method: 'POST', body: { tabId, baseContent: note.body.note.content, content: 'stale' } })).body)
-      .toEqual({ error: expect.objectContaining({ code: 'stale' }) });
-
-    // A proposal is shown for review and changes nothing until it is accepted.
-    const proposed = baseContent.replace('ships first', 'ships in March');
-    const offered = await call<'proposal'>('/v1/proposals', { method: 'POST', body: { tabId, baseContent, content: proposed } });
-    expect(offered).toEqual({ status: 202, body: { proposalId: expect.any(String), status: 'pending' } });
-    const { proposalId } = offered.body;
-    const dialog = page.getByRole('dialog', { name: /An agent proposed changes to Weekly/ });
-    await expect(dialog).toBeVisible();
-    await expect(editor).toContainText('ships first');
-    expect((await call('/v1/proposals', { method: 'POST', body: { tabId, baseContent, content: 'second' } })).body)
-      .toEqual({ error: expect.objectContaining({ code: 'proposal_pending' }) });
-
-    await dialog.getByRole('button', { name: 'Accept' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(editor).toContainText('ships in March');
-    expect((await call(`/v1/proposals/${proposalId}`)).body).toEqual({ proposalId, status: 'accepted' });
-    // Accepted text is in the editor, not on disk, and undoes like typing.
-    expect(await readFile(join(vault, 'Weekly.md'), 'utf8')).toBe('# Weekly\n\nThe offline plan ships first.\n');
-    await editor.click();
-    await page.keyboard.press(`${primary}+z`);
-    await expect(editor).toContainText('ships first');
-
-    // A discarded proposal leaves the note as it was.
-    const current = (await call<'editor'>('/v1/editor')).body.activeTab!.content;
-    const second = await call<'proposal'>('/v1/proposals', { method: 'POST', body: { tabId, baseContent: current, content: `${current}\n\nNot wanted.` } });
-    await dialog.getByRole('button', { name: 'Discard' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(editor).not.toContainText('Not wanted.');
-    expect((await call<'proposal'>(`/v1/proposals/${second.body.proposalId}`)).body.status).toBe('discarded');
-
-    // A draft opens as a new, unsaved tab.
-    expect(await call('/v1/drafts', { method: 'POST', body: { content: '# Agent draft\n\nFrom a script.' } })).toEqual({ status: 201, body: { accepted: true } });
-    await expect.poll(async () => (await call<'editor'>('/v1/editor')).body.activeTab?.kind).toBe('draft');
-    expect((await call<'editor'>('/v1/editor')).body.activeTab).toMatchObject({ content: '# Agent draft\n\nFrom a script.', unsaved: true, uri: expect.stringMatching(/^draft:\/\/./) });
-  } finally {
-    // The edited note and the draft are unsaved, so a normal close would stop to ask.
-    await killApp(app);
-  }
+  // What the user decides stays theirs.
+  expect(await agent('run', 'delete-note', '--note', weekly)).toMatchObject({ code: 1, out: expect.stringContaining('left to the user') });
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect((await agent('run', 'open-note', '--note', recipe.replace('Recipe', 'Gone'))).code).toBe(1);
+  expect(await hackdeskCommand(home, 'propose', '--base', 'a.md')).toMatchObject({ code: 2, error: expect.stringContaining('hackdesk help') });
 });
 
 test('Agent setup enables access and installs selected tools, and turning it off survives restart', async () => {
@@ -182,15 +118,16 @@ test('Agent setup enables access and installs selected tools, and turning it off
     await expect(setup).toBeHidden();
     await expect(setupButton).toBeFocused();
     await expect(settings.getByText(/Active while HackDesk is open/)).toBeVisible();
-    const { port, token } = await readCredentials(credentialsPath);
-    expect((await fetch(`http://127.0.0.1:${port}/v1/status`, { headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
+    const { port, token } = await readCredentials(home);
+    expect((await (await connectAgent(home))('state')).code).toBe(0);
+    expect((await fetch(`http://127.0.0.1:${port}/run`, { method: 'POST', headers: { authorization: `Bearer ${token}`, origin: 'https://example.com' } })).status).toBe(403);
 
     await settings.getByRole('button', { name: 'Reset Access' }).click();
-    await expect.poll(async () => (await readCredentials(credentialsPath)).token).not.toBe(token);
+    await expect.poll(async () => (await readCredentials(home)).token).not.toBe(token);
 
     await expect(settings.getByText('Installed for Claude Code and Codex and other agents.')).toBeVisible();
     expect(await readFile(join(home, '.claude', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('name: hackdesk');
-    expect(await readFile(join(home, '.agents', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toContain('agent-bridge.json');
+    expect(await readFile(join(home, '.agents', 'skills', 'hackdesk', 'SKILL.md'), 'utf8')).toBe(AGENT_SKILL);
     expect(await readFile(join(home, '.cursor', 'skills', 'hackdesk', 'SKILL.md'), 'utf8').catch(() => null)).toBeNull();
     if (process.platform !== 'win32') {
       expect(await readFile(join(home, '.local', 'bin', 'hackdesk'), 'utf8')).toContain('# The hackdesk command:');

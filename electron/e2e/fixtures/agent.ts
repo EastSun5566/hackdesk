@@ -1,0 +1,40 @@
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+
+import { expect } from '@playwright/test';
+
+const BIN = resolve(import.meta.dirname, '../../../build/bin');
+
+/** Runs the hackdesk command HackDesk ships, as a coding agent does. */
+export function hackdeskCommand(home: string, ...args: string[]) {
+  const [command, ...first] = process.platform === 'win32'
+    ? ['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(BIN, 'hackdesk.ps1')]
+    : ['sh', join(BIN, 'hackdesk')];
+  return new Promise<{ code: number; out: string; error: string }>((done) => {
+    execFile(command, [...first, ...args], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' }, (error, stdout, stderr) => {
+      done({ code: error ? Number(error.code) : 0, out: stdout.trim(), error: stderr.trim() });
+    }).stdin!.end();
+  });
+}
+
+/** What HackDesk writes for that command once agent access is on. */
+export async function readCredentials(home: string) {
+  let credentials: { port: number; token: string } | undefined;
+  await expect.poll(async () => {
+    credentials = await readFile(join(home, '.hackdesk/agent-bridge.json'), 'utf8').then((text) => JSON.parse(text) as typeof credentials, () => undefined);
+    return credentials !== undefined;
+  }).toBe(true);
+  return credentials!;
+}
+
+/** Asks HackDesk what the hackdesk command would, without starting a shell each time, which takes seconds on Windows. */
+export async function connectAgent(home: string) {
+  const { port, token } = await readCredentials(home);
+  return async (...args: string[]) => {
+    const body = new FormData();
+    for (const arg of args) body.append('arg', arg);
+    const response = await fetch(`http://127.0.0.1:${port}/run`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body });
+    return { code: Number(response.headers.get('hackdesk-exit')), out: await response.text() };
+  };
+}

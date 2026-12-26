@@ -15,7 +15,8 @@
         "description": "Fix, rewrite, translate or ask AI about the selection, or the whole note when nothing is selected. With a selection, ⌘K does the same.",
         "keywords": ["ai", "assist", "summarize", "rewrite", "continue", "translate", "codex", "claude"],
         "icon": "sparkles",
-        "when": "editor"
+        "when": "editor",
+        "effect": "view"
       },
       {
         "id": "hackdesk.ai.ask",

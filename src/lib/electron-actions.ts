@@ -1181,31 +1181,39 @@ const NOT_FOR_AGENTS: Partial<Record<string, string>> = {
   'hackdesk.search.quick-open': 'It waits for the user to type what to find.',
 };
 
+type CommandContribution = PluginManifest['contributes']['commands'][number];
+
+function toAction(command: CommandContribution, { contributes }: PluginManifest) {
+  const { id, title, description, keywords, icon, when, category, effect, args } = command;
+  const keys = contributes.keybindings.filter((binding) => binding.command === id).map(({ key }) => key);
+  const notForAgents = NOT_FOR_AGENTS[id];
+  return {
+    id: id as PluginCommandId,
+    label: title,
+    description,
+    keywords,
+    icon,
+    // A command that needs a note sits with the note's other commands.
+    category: category ?? (when ? 'note' : 'app'),
+    ...(notForAgents ? { effect: 'never', notForAgents } : { effect, target: when ? 'note' : undefined, args }),
+    scope: when ? 'editor' : 'global',
+    defaultKeybinding: keys.join(',') || undefined,
+    // Keys a plugin declares reach the page first, so a focused editor can use them.
+    rendererShortcut: keys.length > 0,
+    getDisabledReason: when && { note: requireSelectedNote, editor: requireOpenTab }[when],
+  } satisfies ElectronActionDefinition;
+}
+
+const needsArgument = ({ args }: CommandContribution) => Boolean(args?.required.length);
+
 /**
  * A plugin's commands as actions, so menus, keys, Settings and the palette treat them all alike.
  * Each of its views has one, too, which shows the note in it or goes back to the editor.
  */
-export function getPluginActions({ contributes }: PluginManifest): ElectronActionDefinition[] {
+export function getPluginActions(manifest: PluginManifest): ElectronActionDefinition[] {
+  const { contributes } = manifest;
   // One that needs an argument is for agents: nothing here could give it.
-  const commands = contributes.commands.filter(({ args }) => !args?.required.length).map(({ id, title, description, keywords, icon, when, category, effect, args }) => {
-    const keys = contributes.keybindings.filter(({ command }) => command === id).map(({ key }) => key);
-    const notForAgents = NOT_FOR_AGENTS[id];
-    return {
-      id: id as PluginCommandId,
-      label: title,
-      description,
-      keywords,
-      icon,
-      // A command that needs a note sits with the note's other commands.
-      category: category ?? (when ? 'note' : 'app'),
-      ...(notForAgents ? { effect: 'never', notForAgents } : { effect, target: when ? 'note' : undefined, args }),
-      scope: when ? 'editor' : 'global',
-      defaultKeybinding: keys.join(',') || undefined,
-      // Keys a plugin declares reach the page first, so a focused editor can use them.
-      rendererShortcut: keys.length > 0,
-      getDisabledReason: when && { note: requireSelectedNote, editor: requireOpenTab }[when],
-    } satisfies ElectronActionDefinition;
-  });
+  const commands = contributes.commands.filter((command) => !needsArgument(command)).map((command) => toAction(command, manifest));
   const views = contributes.views.map(({ id, title, description, keywords, icon }) => ({
     id: id as PluginCommandId,
     label: `Show ${title}`,
@@ -1219,6 +1227,40 @@ export function getPluginActions({ contributes }: PluginManifest): ElectronActio
     getDisabledReason: requireSelectedNote,
   }) satisfies ElectronActionDefinition);
   return [...commands, ...views];
+}
+
+/** A command as agents see it. Some have no place in the app, so their ids are not among the app's. */
+export type AgentAction = ElectronActionEffect & {
+  id: string;
+  label: string;
+  description: string;
+  /** A plugin runs it, not the window. */
+  fromPlugin?: true;
+};
+
+/** Shows a note, which people do by choosing it. */
+const OPEN_NOTE: AgentAction = {
+  id: 'open-note',
+  label: 'Open Note',
+  description: 'Show a note in a tab, and the cursor at the start of a line.',
+  effect: 'view',
+  target: 'note',
+  args: { type: 'object', properties: { line: { type: 'integer', description: 'The line, counted from 1.' } }, required: [] },
+};
+
+/** Every command an agent can name: those of the app, and those that need an argument, which nothing in the app could give. */
+export function getAgentActions(plugins: PluginManifest[]): AgentAction[] {
+  return [
+    OPEN_NOTE,
+    ...APP_ACTIONS,
+    ...plugins.flatMap((plugin) => {
+      const { commands, views } = plugin.contributes;
+      return [
+        ...commands.map((command) => ({ ...toAction(command, plugin), fromPlugin: true as const })),
+        ...getPluginActions(plugin).filter(({ id }) => views.some((view) => view.id === id)),
+      ];
+    }),
+  ];
 }
 
 /** Whether two keys are the same on any platform. */

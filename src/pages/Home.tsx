@@ -93,10 +93,9 @@ import { useWorkbenchFinder } from './electron-home/useWorkbenchFinder';
 import { useWorkbenchFolderCommands } from './electron-home/useWorkbenchFolderCommands';
 import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
-import { buildAgentEditorSnapshot, getActiveEditor, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
-import { AgentProposalDialog } from './electron-home/AgentProposalDialog';
+import { buildAgentEditorSnapshot, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
 import { AgentPluginQuestion } from './electron-home/PluginQuestionDialog';
-import { useAgentProposal } from './electron-home/useAgentProposal';
+import { useAgentActions } from './electron-home/useAgentActions';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
 import { useWorkbenchPanelState } from './electron-home/useWorkbenchPanelState';
 import { useWorkbenchShortcuts } from './electron-home/useWorkbenchShortcuts';
@@ -896,7 +895,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     tree: folderTree,
   });
   usePluginFolders({ tree: folderTree, selectedFolderId, revealFolder });
-  usePluginNotes({
+  const { showNote } = usePluginNotes({
     api,
     listed: listedNotes,
     tree: folderTree,
@@ -1189,22 +1188,20 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     readSelection: readActiveEditorSelection,
   }), [findLocalNote, getTabTitle, isTabDirty, noteWorkspace.state, scope, workbenchDocuments.getTabContent]);
 
-  const revealAgentProposalTab = useCallback((tabId: string) => {
-    const pane = noteWorkspace.getTabHostPane(tabId);
-    if (pane) noteWorkspace.selectTab(pane.paneId, tabId);
-  }, [noteWorkspace]);
-  const applyAgentProposal = useCallback((tab: OpenNoteTab, before: string, after: string) => {
-    // Through the editor when it shows the tab, so the change can be undone like typing.
-    if (noteWorkspace.activeTab?.tabId === tab.tabId && getActiveEditor()?.replaceText(before, after)) return;
-    workbenchDocuments.handleDocumentContentChange(tab, after);
-  }, [noteWorkspace.activeTab?.tabId, workbenchDocuments]);
-  const agentProposal = useAgentProposal({
-    api,
-    tabs: noteWorkspace.state.tabs,
-    getTabTitle,
-    getTabContent: workbenchDocuments.getTabContent,
-    revealTab: revealAgentProposalTab,
-    applyContent: applyAgentProposal,
+  const agentActions = useAgentActions({
+    actionContext,
+    runAction,
+    getSnapshot: getAgentEditorSnapshot,
+    showNote,
+    showWorkspace: (workspace, folder) => {
+      overlayControls.close('trash');
+      overlayControls.close('history');
+      if (workspace.type === 'local') return folder === undefined ? undefined : switchLocalVault(folder);
+      const { teamPath } = workspace;
+      switchWorkspaceScope(teamPath === null
+        ? { type: 'personal', label: 'My Workspace' }
+        : { type: 'team', label: teams.find((team) => team.path === teamPath)?.name ?? teamPath, teamPath });
+    },
   });
 
   // The window can act on a request from outside: open a path, or take a Quick Hack capture.
@@ -1226,7 +1223,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     expandedFolderIds,
     openQuickCaptureDraft,
     getAgentEditorSnapshot,
-    showAgentProposal: agentProposal.show,
+    agentActions,
     openPath: requestOpenPath,
     runAction,
     folderStateKey: workspaceState.folderStateKey,
@@ -1585,9 +1582,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
             templates={noteTemplates.templates}
             onChoose={noteTemplates.chooseTemplate}
           />
-          {agentProposal.proposal ? (
-            <AgentProposalDialog proposal={agentProposal.proposal} onAccept={agentProposal.accept} onDiscard={agentProposal.discard} />
-          ) : null}
           <AgentPluginQuestion />
           {folderPicker.dialog}
           <ConfirmDialogHost />

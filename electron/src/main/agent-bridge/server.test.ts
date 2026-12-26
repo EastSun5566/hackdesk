@@ -4,24 +4,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createAgentProposals } from './proposals';
+import type { CliAnswer, CliInput } from './cli';
 import { createAgentBridge } from './server';
 
-function get(port: number, token: string, path = '/v1/status') {
-  return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
-    const outgoing = httpRequest({
-      host: '127.0.0.1',
-      port,
-      path,
-      headers: { authorization: `Bearer ${token}` },
-    }, (response) => {
-      let text = '';
-      response.setEncoding('utf8');
-      response.on('data', (chunk: string) => { text += chunk; });
-      response.on('end', () => resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }));
-    });
-    outgoing.on('error', reject);
-    outgoing.end();
+function send(port: number, token: string, form = new FormData()) {
+  return new Promise<{ status: number; exit?: string; body: string }>((resolve, reject) => {
+    const { headers, body } = new Request('http://127.0.0.1', { method: 'POST', body: form });
+    void new Response(body).bytes().then((bytes) => {
+      const outgoing = httpRequest({
+        host: '127.0.0.1', port, path: '/run', method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': headers.get('content-type')! },
+      }, (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk: string) => { text += chunk; });
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, exit: response.headers['hackdesk-exit'] as string | undefined, body: text }));
+      });
+      outgoing.on('error', reject);
+      outgoing.end(bytes);
+    }, reject);
   });
 }
 
@@ -29,35 +30,7 @@ async function readCredentials(path: string) {
   return JSON.parse(await readFile(path, 'utf8')) as { port: number; token: string; pid: number };
 }
 
-const notes = {
-  listWorkspaces: async () => [],
-  search: async () => null,
-  readNote: async () => null,
-};
-const editor = {
-  snapshot: async () => ({ status: 'no-window' as const }),
-  createDraft: vi.fn(async () => ({ status: 'answered' as const, value: { accepted: true as const } })),
-  propose: async () => ({ status: 'no-window' as const }),
-};
-
-function post(port: number, token: string, path: string, body: string) {
-  return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
-    const outgoing = httpRequest({
-      host: '127.0.0.1',
-      port,
-      path,
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    }, (response) => {
-      let text = '';
-      response.setEncoding('utf8');
-      response.on('data', (chunk: string) => { text += chunk; });
-      response.on('end', () => resolve({ status: response.statusCode ?? 0, body: JSON.parse(text) }));
-    });
-    outgoing.on('error', reject);
-    outgoing.end(body);
-  });
-}
+const run = vi.fn<(input: CliInput) => Promise<CliAnswer>>(async () => ({ exit: 0, output: 'Done.\n' }));
 
 describe('agent bridge server', () => {
   let directory: string;
@@ -70,10 +43,7 @@ describe('agent bridge server', () => {
     credentialsPath = join(directory, 'agent-bridge.json');
     bridge = createAgentBridge({
       credentialsPath,
-      getStatus: () => ({ app: 'HackDesk', version: '2.0.0', apiVersion: 1 }),
-      notes,
-      editor,
-      proposals: createAgentProposals(),
+      run,
       log,
     });
   });
@@ -101,21 +71,19 @@ describe('agent bridge server', () => {
 
     const credentials = await readCredentials(credentialsPath);
     expect(credentials).toEqual({ version: 1, port: bridge.getPort(), token: expect.any(String), pid: process.pid });
-    await expect(get(credentials.port, credentials.token)).resolves.toEqual({
-      status: 200,
-      body: { app: 'HackDesk', version: '2.0.0', apiVersion: 1 },
-    });
-    await expect(get(credentials.port, 'wrong')).resolves.toMatchObject({ status: 401 });
-    await expect(get(credentials.port, credentials.token, '/v1/workspaces')).resolves.toEqual({ status: 200, body: { workspaces: [] } });
+    await expect(send(credentials.port, credentials.token)).resolves.toEqual({ status: 200, exit: '0', body: 'Done.\n' });
+    await expect(send(credentials.port, 'wrong')).resolves.toMatchObject({ status: 401 });
   });
 
-  it('reads a request body, multi-byte text included', async () => {
+  it('passes on the arguments and standard input, multi-byte text included', async () => {
     await bridge.setEnabled(true);
     const { port, token } = await readCredentials(credentialsPath);
+    const form = new FormData();
+    form.append('arg', 'write');
+    form.append('stdin', '# 週會筆記');
 
-    await expect(post(port, token, '/v1/drafts', JSON.stringify({ content: '# 週會筆記' }))).resolves.toEqual({ status: 201, body: { accepted: true } });
-    expect(editor.createDraft).toHaveBeenCalledWith('# 週會筆記');
-    await expect(get(port, token, '/v1/editor')).resolves.toMatchObject({ status: 409 });
+    await send(port, token, form);
+    expect(run).toHaveBeenLastCalledWith({ args: ['write'], stdin: '# 週會筆記' });
   });
 
   it('stops listening and removes its credentials when turned off', async () => {
@@ -126,7 +94,7 @@ describe('agent bridge server', () => {
 
     expect(bridge.getPort()).toBeNull();
     await expect(stat(credentialsPath)).rejects.toThrow();
-    await expect(get(port, token)).rejects.toThrow();
+    await expect(send(port, token)).rejects.toThrow();
   });
 
   it('starts each time with a new token', async () => {
@@ -140,7 +108,7 @@ describe('agent bridge server', () => {
     const second = await readCredentials(credentialsPath);
 
     expect(second.token).not.toBe(first.token);
-    await expect(get(second.port, first.token)).resolves.toMatchObject({ status: 401 });
+    await expect(send(second.port, first.token)).resolves.toMatchObject({ status: 401 });
   });
 
   it('restarts with a new token on Reset Access, and stays off when it was off', async () => {
@@ -153,8 +121,8 @@ describe('agent bridge server', () => {
     const second = await readCredentials(credentialsPath);
 
     expect(second.token).not.toBe(first.token);
-    await expect(get(second.port, first.token)).resolves.toMatchObject({ status: 401 });
-    await expect(get(second.port, second.token)).resolves.toMatchObject({ status: 200 });
+    await expect(send(second.port, first.token)).resolves.toMatchObject({ status: 401 });
+    await expect(send(second.port, second.token)).resolves.toMatchObject({ status: 200 });
   });
 
   it('settles once every change asked for so far has happened', async () => {
@@ -189,10 +157,7 @@ describe('agent bridge server', () => {
   it('logs and stays off when it cannot write its credentials', async () => {
     const blocked = createAgentBridge({
       credentialsPath: join(directory, 'missing-parent-file', 'agent-bridge.json'),
-      getStatus: () => ({ app: 'HackDesk', version: '2.0.0', apiVersion: 1 }),
-      notes,
-      editor,
-      proposals: createAgentProposals(),
+      run,
       log,
     });
     // A file where the folder should be makes the write fail.

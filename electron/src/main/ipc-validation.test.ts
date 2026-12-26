@@ -10,7 +10,6 @@ import {
   saveTextFileInputSchema,
   settingsUpdateSchema,
   agentRequestAckSchema,
-  agentProposalDecisionSchema,
   themeSurfaceInputSchema,
   providerCallSchema,
   uploadNoteImageInputSchema,
@@ -37,34 +36,28 @@ describe('IPC runtime validation', () => {
   });
 
   it('validates the renderer answers to agent requests', () => {
-    const tab = { tabId: 't1', kind: 'note', noteId: 'n1', uri: 'hackmd://note/n1', workspace: 'hackmd:personal', title: 'Plan', unsaved: true, active: true };
+    const tab = { uri: 'hackmd://note/n1', title: 'Plan', unsaved: true, active: true };
     const snapshot = { workspace: 'hackmd:personal', tabs: [tab], activeTab: { ...tab, content: '# Plan', selection: { from: 0, to: 6, text: '# Plan' } } };
     expect(validateIpcInput('app:resolve-agent-request', agentRequestAckSchema, { requestId: 'r1', type: 'agent:editor-snapshot', snapshot }))
       .toEqual({ requestId: 'r1', type: 'agent:editor-snapshot', snapshot });
-    expect(validateIpcInput('app:resolve-agent-request', agentRequestAckSchema, { requestId: 'r1', type: 'agent:create-draft', accepted: false, error: 'No vault.' }))
-      .toEqual({ requestId: 'r1', type: 'agent:create-draft', accepted: false, error: 'No vault.' });
+    for (const ack of [
+      { requestId: 'r1', type: 'agent:list-problems', problems: { 'close-book': 'No book is open.' } },
+      { requestId: 'r1', type: 'agent:run-action', said: 'Done.' },
+      { requestId: 'r1', type: 'agent:run-action', error: 'No book is open.' },
+    ]) expect(validateIpcInput('app:resolve-agent-request', agentRequestAckSchema, ack)).toEqual(ack);
 
     for (const ack of [
-      { requestId: 'r1', type: 'agent:create-draft', accepted: false },
-      { requestId: 'r1', type: 'agent:create-draft', accepted: true, error: 'extra' },
-      { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, tabs: [{ ...tab, kind: 'other' }] } },
+      { requestId: 'r1', type: 'agent:run-action' },
+      { requestId: 'r1', type: 'agent:run-action', said: 'Done.', error: 'extra' },
+      { requestId: 'r1', type: 'agent:list-problems', problems: { 'close-book': null } },
+      { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, tabs: [{ ...tab, unsaved: 'no' }] } },
       { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, tabs: [{ ...tab, uri: '/Users/me/notes/plan.md' }] } },
       { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, tabs: [{ ...tab, uri: 'vault://v1/../plan.md' }] } },
       { requestId: 'r1', type: 'agent:editor-snapshot', snapshot: { ...snapshot, path: '/Users/me' } },
       { requestId: 'r1', type: 'agent:unknown' },
-      { requestId: 'r1', type: 'agent:propose-edit', shown: false, reason: 'other', error: 'x' },
-      { requestId: 'r1', type: 'agent:propose-edit', shown: true, reason: 'busy' },
     ]) {
       expect(() => validateIpcInput('app:resolve-agent-request', agentRequestAckSchema, ack), JSON.stringify(ack)).toThrow(/Invalid/);
     }
-  });
-
-  it('accepts proposal answers and only final decisions from the renderer', () => {
-    expect(validateIpcInput('app:resolve-agent-request', agentRequestAckSchema, { requestId: 'r1', type: 'agent:propose-edit', shown: true }))
-      .toEqual({ requestId: 'r1', type: 'agent:propose-edit', shown: true });
-    expect(validateIpcInput('app:report-agent-proposal', agentProposalDecisionSchema, { proposalId: 'p1', status: 'accepted' }))
-      .toEqual({ proposalId: 'p1', status: 'accepted' });
-    expect(() => validateIpcInput('app:report-agent-proposal', agentProposalDecisionSchema, { proposalId: 'p1', status: 'pending' })).toThrow(/Invalid/);
   });
 
   it('accepts only an on/off switch for agent access', () => {
