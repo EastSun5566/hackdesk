@@ -6,13 +6,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { getFeatures } from '@/core/providers/features';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { FolderPathSummary, NoteSummary } from '@/lib/electron-api';
-import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
+import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import { TooltipProvider } from '@/components/ui/tooltip';
 
 import { FolderNavigator, type FolderNavigatorProps } from './FolderNavigator';
 import { TREE_ROW_PITCH_PX } from './LazyTreeChildren';
+import { NoteKindIcon } from './note-kind';
 import { createOverlayWrapper } from './test-overlays';
 import { WorkspaceNavigationProvider } from './WorkspaceNavigationContext';
+
+// Each row draws one, so its calls count the rows that rendered.
+vi.mock('./note-kind', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./note-kind')>();
+  return { ...original, NoteKindIcon: vi.fn(original.NoteKindIcon) };
+});
 
 const ROW_SELECTOR = '[data-folder-tree-row-id]';
 const PENDING_SELECTOR = '[data-tree-pending-children]';
@@ -87,7 +94,10 @@ function renderLargeNavigator({ expanded = false, selectedNoteId = null }: { exp
   const tree = buildLargeTree();
   const noop = vi.fn();
   const actions = new Proxy({}, { get: () => noop }) as FolderNavigatorProps['actions'];
+  let select: (noteId: string) => void = noop;
   function Harness() {
+    const [selected, setSelected] = useState(selectedNoteId);
+    select = setSelected;
     // By default every folder starts closed, as in a workspace never expanded.
     const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set(expanded ? [] : tree.nodesById.keys()));
     return (
@@ -103,7 +113,7 @@ function renderLargeNavigator({ expanded = false, selectedNoteId = null }: { exp
           onCollapseAllFolders: () => setCollapsed(new Set(tree.nodesById.keys())),
         }}
         scope={{ label: 'Personal', type: 'personal' }}
-        selection={{ selectedFolderId: UNFILED_FOLDER_ID, selectedNoteId }}
+        selection={{ selectedFolderId: null, selectedNoteId: selected }}
         status={{
           activeError: null, canCreate: true, features: getFeatures('hackmd'), hasLocalVault: true, hasToken: true, isCreating: false, isFetching: false,
           isLoading: false, isMovingFolder: false, isMovingNote: false, showingCachedFallback: false,
@@ -129,7 +139,7 @@ function renderLargeNavigator({ expanded = false, selectedNoteId = null }: { exp
   const clickToggleAll = (label: 'Expand all folders' | 'Collapse all folders') => {
     act(() => { fireEvent.click(view.container.querySelector<HTMLElement>(`button[aria-label="${label}"]`)!); });
   };
-  return { ...view, tree, clickToggleAll };
+  return { ...view, tree, clickToggleAll, selectNote: (noteId: string) => act(() => select(noteId)) };
 }
 
 const rowIds = (container: HTMLElement) => Array.from(container.querySelectorAll<HTMLElement>(ROW_SELECTOR), (row) => row.dataset.folderTreeRowId);
@@ -204,5 +214,16 @@ describe('FolderNavigator on a large tree', () => {
       expect(row).not.toBeNull();
       expect(scrollIntoView.mock.contexts).toContain(row);
     });
+  });
+
+  it('renders only the rows whose selection changed when another note opens', () => {
+    const { container, selectNote } = renderLargeNavigator({ expanded: true, selectedNoteId: 'folder-00-0-note-0' });
+    expect(container.querySelectorAll('[data-folder-tree-kind="note"]').length).toBeGreaterThan(10);
+
+    vi.mocked(NoteKindIcon).mockClear();
+    selectNote('folder-00-0-note-1');
+    const row = container.querySelector('[data-folder-tree-row-id="note:folder-00-0-note-1"]');
+    expect(row?.querySelector('[role="treeitem"]')).toHaveAttribute('aria-selected', 'true');
+    expect(vi.mocked(NoteKindIcon).mock.calls.length).toBeLessThanOrEqual(4);
   });
 });

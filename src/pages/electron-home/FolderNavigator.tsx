@@ -415,6 +415,18 @@ function FolderNavigatorPanel({
   tagGrouping,
 }: FolderNavigatorProps) {
   const { trash, history } = useSidebarPanels(trashSource);
+  const { features } = status;
+  const { onRenameNoteInline, onRenameFolderInline, onMoveNoteRequest, onMoveFolderRequest, onCopyNoteContent } = actions;
+  // Every row reads this, so a new object would render them all again. `actions` is a new object
+  // on each render, but its callbacks stay the same.
+  const rowOperations = useMemo(() => ({
+    features,
+    renameNote: onRenameNoteInline,
+    renameFolder: onRenameFolderInline,
+    moveNote: onMoveNoteRequest,
+    moveFolder: onMoveFolderRequest,
+    copyNoteContent: onCopyNoteContent,
+  }), [features, onCopyNoteContent, onMoveFolderRequest, onMoveNoteRequest, onRenameFolderInline, onRenameNoteInline]);
   return (
     <PanelShell
       id={id}
@@ -433,7 +445,7 @@ function FolderNavigatorPanel({
           to the left with that edge rather than sitting still under the note card. The width queries
           (note-navigator) read this full width, so rows never change mid-animation. */}
       <div className="note-navigator scroll-edges flex min-h-0 w-(--sidebar-content-width) flex-1 shrink-0 flex-col self-end">
-        <RowOperationsContext.Provider value={{ features: status.features, renameNote: actions.onRenameNoteInline, renameFolder: actions.onRenameFolderInline, moveNote: actions.onMoveNoteRequest, moveFolder: actions.onMoveFolderRequest, copyNoteContent: actions.onCopyNoteContent }}><ExpandedNavigator
+        <RowOperationsContext.Provider value={rowOperations}><ExpandedNavigator
           actions={actions}
           emptyState={emptyState}
           entries={entries}
