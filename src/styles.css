@@ -920,6 +920,8 @@
 }
 
 .comparison-text-preview { max-height: 40dvh; }
+/* Its number, its sign and its text. In em, so that numbers fit any editor font size. */
+.comparison-line { grid-template-columns: 3em 1.5em minmax(0, 1fr); }
 
 /* Focus rings are for keyboard use. After a pointer press (data-input-modality, see
    input-modality.ts) they stay hidden until a key is pressed, including on text fields, which keep
