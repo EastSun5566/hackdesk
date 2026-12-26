@@ -1,5 +1,5 @@
 /** Passes on what the microphone hears, a tenth of a second at a time. */
-class DictationCapture extends AudioWorkletProcessor {
+class MicrophoneCapture extends AudioWorkletProcessor {
   constructor() {
     super();
     this.buffer = new Float32Array(sampleRate / 10);
@@ -24,4 +24,4 @@ class DictationCapture extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('dictation-capture', DictationCapture);
+registerProcessor('microphone-capture', MicrophoneCapture);
