@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { editorAt } from '@/core/editors';
+import { AGENT } from '@/core/documents/agent-edits';
 import { openDocument, OTHER_WINDOW } from '@/core/documents/open-documents';
 
 import { NoteEditor } from './NoteEditor';
@@ -136,6 +137,25 @@ describe('the note an editor shows', () => {
     act(() => { undo(left); });
     expect(left.state.doc.toString()).toBe('window text');
     expect(undo(left)).toBe(false);
+    close();
+    unmount();
+  });
+
+  it('undoes an agent\'s edit on its own, whatever was typed right beside it', () => {
+    const { views, unmount } = renderTwoEditors('');
+    const [left] = views();
+    const { document, close } = openDocument('note:a', '', vi.fn());
+    const type = (insert: string) => left.dispatch({ changes: { from: left.state.doc.length, insert }, userEvent: 'input.type' });
+    act(() => {
+      type('one');
+      document.edit({ from: 3, insert: ' agent' }, AGENT);
+      type(' two');
+    });
+    const texts = Array.from({ length: 3 }, () => {
+      act(() => { undo(left); });
+      return left.state.doc.toString();
+    });
+    expect(texts).toEqual(['one agent', 'one', '']);
     close();
     unmount();
   });

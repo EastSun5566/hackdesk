@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, readFile, realpath, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { defaultSettings } from '../../src/lib/settings';
+import { connectAgent } from './fixtures/agent';
 import { definedEnvironment } from './fixtures/environment';
 import { killApp } from './fixtures/process';
 
@@ -224,6 +225,43 @@ test('a row in another folder of the set opens that folder first, then does what
     await expect(page.getByRole('button', { name: /^Switch workspace, current: Work/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Hide B notes', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open A', exact: true })).toBeVisible();
+  } finally {
+    await stop(app);
+  }
+});
+
+test('a note an agent edits in another folder waits in that folder', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'hackdesk-local-workspace-'));
+  await mkdir(join(home, '.hackdesk'), { recursive: true });
+  for (const name of ['A', 'B']) {
+    await mkdir(join(home, name));
+    await writeFile(join(home, name, `${name} note.md`), `# ${name} note\n\nOnly in ${name}.`);
+  }
+  // As HackDesk writes it when the folder is added.
+  await mkdir(join(home, 'B', '.hackdesk'));
+  await writeFile(join(home, 'B', '.hackdesk', 'manifest.json'), JSON.stringify({ version: 1, vaultId: 'folder-b', notes: {} }));
+  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
+    ...defaultSettings,
+    localVault: {
+      vaults: [{ id: 'vault-a', path: await realpath(join(home, 'A')) }, { id: 'vault-b', path: await realpath(join(home, 'B')) }],
+      activeVaultId: 'vault-a',
+      workspaces: [],
+      activeWorkspaceId: null,
+    },
+    agentBridge: { enabled: true },
+    onboarding: { hackmdTokenSetupDeferred: true },
+  }));
+
+  const { app, page } = await launch(home);
+  try {
+    await expect(page.locator('.cm-content')).toContainText('Only in A.');
+    const agent = await connectAgent(home);
+    expect(await agent('edit', 'vault://folder-b/B%20note.md', '--old', 'Only', '--new', 'Edited')).toMatchObject({ code: 0, out: expect.stringContaining('another workspace') });
+    await expect(page.getByRole('tab')).toHaveCount(1);
+
+    expect((await agent('run', 'focus-workspace', '--workspace', 'local:folder-b')).code).toBe(0);
+    await expect(page.getByRole('button', { name: 'Agent edits in B note' })).toBeVisible();
+    await expect(page.locator('.cm-content')).toContainText('Edited in B.');
   } finally {
     await stop(app);
   }

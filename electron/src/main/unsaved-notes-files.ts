@@ -13,7 +13,13 @@ const WRITE_AFTER_MS = 500;
 const EXTENSION = '.json';
 const TEMPORARY = '.tmp-';
 
-const fileSchema = z.object({ version: z.literal(1), key: z.string().min(1), text: z.string(), details: unsavedNoteDetailsSchema });
+const positionSchema = z.number().int().nonnegative();
+const agentSchema = z.object({ edits: z.array(z.object({ from: positionSchema, to: positionSchema, before: z.string() })), opened: z.boolean() });
+const fileSchema = z.object({
+  version: z.literal(1), key: z.string().min(1), text: z.string(), details: unsavedNoteDetailsSchema,
+  // The text matters more than what agents did to it.
+  agent: agentSchema.optional().catch(undefined),
+});
 
 type UnsavedNotesFilesOptions = {
   /** Has a file for each note. */
@@ -128,8 +134,9 @@ export function createUnsavedNotesFiles({ folder, read, onFailed, log }: Unsaved
         const id = name.slice(0, -EXTENSION.length);
         if (!name.endsWith(EXTENSION) || !unsavedNoteIdSchema.safeParse(id).success) return [];
         try {
-          const { key, text, details } = fileSchema.parse(JSON.parse(readFileSync(pathOf(id), 'utf8')));
-          return [{ id, key, text, details }];
+          const { key, text, details, agent } = fileSchema.parse(JSON.parse(readFileSync(pathOf(id), 'utf8')));
+          const isInText = agent?.edits.every(({ from, to }, index) => from <= to && to <= text.length && from >= (agent.edits[index - 1]?.to ?? 0));
+          return [{ id, key, text, details, ...(agent && isInText ? { agent } : {}) }];
         } catch (error) {
           log(`the unsaved note ${id} could not be read`, error);
           try {

@@ -1,11 +1,11 @@
 ---
-description: "Let coding agents such as Claude Code or Codex see what you have open in HackDesk, find and read your notes, and run commands."
+description: "Let coding agents such as Claude Code or Codex see what you have open in HackDesk, find, read and edit your notes, and run commands."
 outline: deep
 ---
 
 # Work with coding agents
 
-Agent access is off by default. Turn it on to let local coding agents see what you have open, read notes, and run commands while HackDesk runs. Saving and deleting are left to you.
+Agent access is off by default. Turn it on to let local coding agents see what you have open, read and edit notes, and run commands while HackDesk runs. Saving and deleting are left to you.
 
 ## Turn it on
 
@@ -49,6 +49,9 @@ These need HackDesk open with agent access on. You can run them yourself, too. `
 | `hackdesk search <text>` | Finds notes by their text. `--workspace <id>` searches one workspace, `--limit <n>` changes how many it gives. |
 | `hackdesk list` | Every note. It takes the same options. |
 | `hackdesk read [<uri>]` | A note's Markdown, or the active one's, unsaved edits included. `--json` adds its title and version. |
+| `hackdesk edit [<uri>] --old <text> --new <text>` | Replaces a piece of a note's text, or of the active one's. `--old` has to be in the note exactly once. |
+| `hackdesk write <uri> --version <v>` | Replaces all of a note's text with standard input. `read --json` gives the version, and `write` fails if the note changed since. |
+| `hackdesk new [--title <text>]` | Makes a note, not saved yet, with the text on standard input. Prints its URI. |
 | `hackdesk commands [<text>]` | What HackDesk and [your plugins](./plugins.md) can do, or only what matches the text. |
 | `hackdesk run <id> [--note <uri>]` | Runs one of those. Give an argument as `--<name> <value>`. |
 | `hackdesk plugin new\|check\|apply <id>` | Makes, checks and runs [a plugin](./plugin-api.md#the-loop). `apply` waits for you to allow the plugin the first time. `logs` prints what went wrong while it ran, and `rollback` returns to the version before. `list`, `on`, `off`, `remove` and `docs` manage plugins and print the guide. |
@@ -59,6 +62,12 @@ A note is named by its URI, which `state`, `search` and `list` give. This shows 
 hackdesk run open-note --note "vault://6f1c/Plans/Q3.md" --line 10
 ```
 
+This makes a new note from a file:
+
+```sh
+hackdesk new --title "Release notes" < notes.md
+```
+
 An error goes to standard error. The exit status is 1 when something could not be done, and 2 when the command was not used in the right way.
 
 ## What agents can do
@@ -67,12 +76,25 @@ An error goes to standard error. The exit status is 1 when something could not b
 | --- | --- |
 | See what you see | The active note with its unsaved edits, your selection, and the open tabs. |
 | Find and read notes | Every note in the Local Vault folders in **Settings → Vault**, and the HackMD notes you opened in HackDesk. HackDesk gives its copy of a HackMD note, which may be older than HackMD. |
+| Edit those notes, and make new ones | You see each edit in HackDesk, and it stays unsaved until you save it. |
 | Change what is on your screen | Show a note, split a pane, switch the workspace, turn on Hack Mode, and more. |
 | Run commands of your plugins | Only of plugins that are on. |
 
 `hackdesk commands` says what each command does at most. Agents run those marked `read`, `view` or `edit`, and an edit stays unsaved until you save it. Those marked `save` or `confirm` are left to you: they save, rename, delete, or reach outside HackDesk, such as the clipboard.
 
 Agents can't reach HackMD notes you haven't opened in HackDesk. To let an agent work with all of your HackMD notes, use HackMD's own MCP server or `hackmd-cli`.
+
+## Review an agent's edits
+
+The tab of a note that an agent edited shows a robot icon. If the note was not open, it opens in a tab in the background. Choose the icon to:
+
+- **View Changes**: compare the note with how it was before.
+- **Undo Changes**: take back everything agents changed since you last saved. What you typed stays, and so does text of the agent that you changed yourself.
+- **Keep Changes**: remove the icon. The note stays unsaved until you save it.
+
+In a note that is open, Undo also takes back an agent's edits, one at a time.
+
+At most 10 notes that you did not open can wait with an agent's edits. After that, agents can't edit another one until you save, undo or keep some.
 
 ## Security
 

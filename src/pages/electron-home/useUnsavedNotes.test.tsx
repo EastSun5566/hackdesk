@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { KeptNote } from '@/core/documents/unsaved-notes';
+import type { AgentTab } from '@/lib/agent-bridge';
 import type { NoteSummary } from '@/lib/electron-api';
 
 import { migrateAccountWorkspaceStorage } from './account-workspace-storage';
@@ -129,6 +130,36 @@ describe('unsaved notes shared with other windows', () => {
     expect(page.unsaved()).toMatchObject([{ key: key('home'), text: 'One two', details: rest, windows: 1 }]);
     page.saved(key('home'), note);
     expect([page.workspace.state.drafts, page.unsaved()]).toEqual([{}, []]);
+  });
+
+  it('has a tab for a note that an agent edits', () => {
+    const page = openWindow();
+    const draftKey = 'note:["hackmd",null,"n1"]';
+    const ask = { draftKey, title: 'Note', scopeKey: null, vault: null, mayOpen: true };
+    const open = (input: Partial<typeof ask> & { scopeKey?: string | null }, homeKey: string | null = 'home') => {
+      let tab!: AgentTab;
+      act(() => { tab = page.workspace.openAgentTab({ ...ask, ...input }, homeKey); });
+      return tab;
+    };
+    act(() => page.workspace.openDraftNote({ title: 'In front', content: '' }));
+    const inFront = page.workspace.activeTab;
+    expect(open({ mayOpen: false })).toEqual({ problem: 'full' });
+    expect(open({}, null)).toEqual({ problem: 'not-ready' });
+    expect(open({})).toMatchObject({ key: key('home'), opened: true, onScreen: true });
+    expect(page.workspace.activeTab).toBe(inFront);
+    expect(Object.values(page.workspace.state.tabs)).toEqual([inFront, expect.objectContaining({ noteId: 'n1', title: 'Note' })]);
+    // It has one from here on.
+    expect(open({ mayOpen: false })).toMatchObject({ opened: false });
+    act(() => page.startForAgent({ key: key('home'), text: 'Saved', details: base }, { from: 5, insert: '!' }, { windowId: null, opened: true }));
+    expect(page.workspace.state.drafts[draftKey]).toEqual({ ...base, content: 'Saved!' });
+
+    // Also from another workspace, and in one that is not on screen.
+    page.rerender({ scope: 'away' });
+    expect(open({ mayOpen: false })).toMatchObject({ key: key('home'), opened: false, onScreen: false });
+    const other = 'note:["hackmd",null,"n2"]';
+    expect(open({ draftKey: other, title: 'Other' }, 'home')).toMatchObject({ key: key('home', other), opened: true, onScreen: false });
+    expect(page.workspace.state.tabs).toEqual({});
+    expect(Object.values(page.workspace.getWorkspaceSnapshot('home')!.tabs)).toHaveLength(3);
   });
 
   it('knows a file by its vault', () => {

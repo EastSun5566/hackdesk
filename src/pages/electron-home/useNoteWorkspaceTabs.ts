@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 
-import { parseDocumentKey } from '@/core/documents/document-key';
+import { parseDocumentKey, toDocumentKey } from '@/core/documents/document-key';
+import type { AgentTab, AgentTabInput } from '@/lib/agent-bridge';
 import type { NoteSummary } from '@/lib/electron-api';
 
 import type { PaneDirection } from './pane-layout';
@@ -27,7 +28,9 @@ import {
   navigateNoteWorkspace,
   noteIdentityMatches,
   openDraftNoteTab,
+  getTabByDraftKey,
   getTabByNoteIdentity,
+  openTabInBackground,
   keepNoteTab,
   openNoteInPlace,
   openNotePreview,
@@ -261,6 +264,29 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     updateWorkspace(key, (current) => updateWorkspaceState(current, open));
   }, [notes, persist, updateWorkspace]);
 
+  /**
+   * Finds a tab with the note an agent edits, in the workspace on screen or else in another one this window has
+   * loaded, or opens one in the background in `homeKey`.
+   */
+  const openAgentTab = useCallback(({ draftKey, title, scopeKey: unsavedIn, mayOpen }: AgentTabInput, homeKey: string | null): AgentTab => {
+    const current = stateRef.current.scopeKey;
+    if (!notes?.copy.isInSync || !homeKey || !current) return { problem: 'not-ready' };
+    const found = (key: string, opened: boolean) => ({ key: toDocumentKey(key, draftKey), windowId: notes.copy.windowId, opened, onScreen: key === current });
+    const hasTab = (key: string) => {
+      const workspace = getWorkspaceSnapshot(key);
+      return workspace !== null && getTabByDraftKey(workspace, draftKey) !== undefined;
+    };
+    const loaded = unsavedIn === null ? [current, ...Object.keys(statesByScopeRef.current)] : [unsavedIn];
+    const shownIn = loaded.find(hasTab);
+    if (shownIn !== undefined) return found(shownIn, false);
+    const key = unsavedIn ?? homeKey;
+    // Another window shows it.
+    if (unsavedIn !== null && notes.copy.isOpenElsewhere(toDocumentKey(key, draftKey))) return found(key, false);
+    if (!mayOpen) return { problem: 'full' };
+    updateWorkspace(key, (workspace) => openTabInBackground(workspace, draftKey, title));
+    return found(key, true);
+  }, [getWorkspaceSnapshot, notes, updateWorkspace]);
+
   const showTabView = useCallback((tabId: string, viewId: string | null) => {
     updateState((current) => showNoteTabView(current, tabId, viewId));
   }, []);
@@ -444,6 +470,7 @@ export function useNoteWorkspaceTabs(scopeKey: string | null, initializeDraft = 
     showNoteInActiveTab,
     openDraftNote,
     openRecoverableDraftNote,
+    openAgentTab,
     focusPane,
     showTabView,
     setTabViewState,

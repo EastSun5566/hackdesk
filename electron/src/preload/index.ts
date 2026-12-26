@@ -234,6 +234,9 @@ const api: HackDeskElectronAPI = {
     send: (request: UnsavedNotesRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSend, request),
     save: (request: SaveRequest) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesSave, request),
     flush: () => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesFlush),
+    compareAgentEdits: (key: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesCompareAgentEdits, key),
+    undoAgentEdits: (key: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesUndoAgentEdits, key),
+    dismissAgentEdits: (key: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.unsavedNotesDismissAgentEdits, key),
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, message: UnsavedNotesMessage) => {
         callback(message);
