@@ -86,9 +86,9 @@ async function haveModel() {
   return path;
 }
 
-it('handles every command, and keeps them all to itself', () => {
+it('handles every command but the one of the editor, and keeps them all to itself', () => {
   activate();
-  const { commands } = manifest.contributes;
+  const commands = manifest.contributes.commands.filter(({ id }) => id !== 'hackdesk.dictation.toggle');
   expect([...handlers.keys()].sort()).toEqual(commands.map(({ id }) => id).sort());
   expect(commands.every(command => command.private)).toBe(true);
 });

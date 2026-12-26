@@ -53,12 +53,20 @@ export const LEADER_KEYS: Record<string, LeaderEntry> = {
       c: 'toggle-book-contents', l: 'hackdesk.slides.view',
     },
   },
-  a: { label: 'AI', keys: { a: 'hackdesk.ai.menu', d: 'dictate' } },
+  a: { label: 'AI', keys: { a: 'hackdesk.ai.menu', d: 'hackdesk.dictation.toggle' } },
   f: { label: 'Folder', keys: { n: 'new-folder', r: 'rename-folder', x: 'delete-folder' } },
   k: 'hackdesk.palette.show',
   '?': 'show-keyboard-shortcuts',
   ',': 'open-settings',
 };
+
+const listCommands = ({ keys }: LeaderGroup) => Object.values(keys).filter(isElectronAction);
+
+/** A group that plugins which are off leave with one command is named after that. */
+function getGroupLabel(group: LeaderGroup, actionContext: ElectronActionContext) {
+  const [first, ...others] = listCommands(group);
+  return first && others.length === 0 ? getActionLabel(getElectronAction(first), actionContext) : group.label;
+}
 
 export type LeaderItem = {
   key: string;
@@ -88,16 +96,16 @@ export function getLeaderLevel(path: string[], {
   const title = ['Commands'];
   for (const key of path) {
     const entry = entries[key];
-    if (!entry || typeof entry === 'string') return null;
+    if (!entry || typeof entry === 'string' || listCommands(entry).length === 0) return null;
     entries = entry.keys;
-    title.push(entry.label);
+    title.push(getGroupLabel(entry, actionContext));
   }
   return {
     path,
     title,
-    // The plugin of a command may be off.
-    items: Object.entries(entries).filter(([, entry]) => typeof entry !== 'string' || isElectronAction(entry)).map(([key, entry]): LeaderItem => {
-      if (typeof entry !== 'string') return { key, label: entry.label };
+    // The plugins of a command, or of all in a group, may be off.
+    items: Object.entries(entries).filter(([, entry]) => (typeof entry === 'string' ? isElectronAction(entry) : listCommands(entry).length > 0)).map(([key, entry]): LeaderItem => {
+      if (typeof entry !== 'string') return { key, label: getGroupLabel(entry, actionContext) };
       const action = getElectronAction(entry);
       return {
         key,

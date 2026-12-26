@@ -33,7 +33,7 @@ import type { FolderSearchResult } from '@/lib/folder-search';
 import { defaultSettings, getActiveLocalVaultPath, getActiveLocalWorkspace, getLocalVaults, getLocalWorkspaces } from '@/lib/settings';
 
 import { ElectronHomeOverlays } from './electron-home/ElectronHomeOverlays';
-import { runPluginCommand } from './electron-home/plugins';
+import { runPluginCommand, usePluginContributions } from './electron-home/plugins';
 import { usePluginDocuments } from './electron-home/usePluginDocuments';
 import { usePluginFolders } from './electron-home/usePluginFolders';
 import { usePluginNotes } from './electron-home/usePluginNotes';
@@ -41,6 +41,7 @@ import { usePluginProviders } from './electron-home/usePluginProviders';
 import { readNote as readRemoteNote } from './electron-home/read-note';
 import { usePluginWorkbench } from './electron-home/usePluginWorkbench';
 import { useUserPlugins } from './electron-home/user-plugins';
+import { listSettingsTabs } from './electron-home/SettingsDialogConfig';
 import { getActionCommands, getChoiceCommands } from './electron-home/workbench-commands';
 import { ElectronHomeWorkspace, NOTE_NAVIGATOR_PANEL_ID } from './electron-home/ElectronHomeWorkspace';
 import { readNewTabOpens } from './electron-home/new-tab-preference';
@@ -246,7 +247,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const transferInitialDrafts = noteWorkspace.transferInitialDrafts;
   useLayoutEffect(() => { beforeVaultChange.current = flushWorkspace; }, [flushWorkspace]);
   const activeTab = noteWorkspace.activeTab;
-  const { editorRequests, consumeEditorRequest, requestEditorFocus, requestEditorFocusOn, bumpEditorSearchRequest, bumpAttachImageRequest, bumpDictateRequest, bumpRenameRequest, showEditor } = useWorkbenchEditorRequests(
+  const { editorRequests, consumeEditorRequest, requestEditorFocus, requestEditorFocusOn, bumpEditorSearchRequest, bumpAttachImageRequest, bumpRenameRequest, showEditor } = useWorkbenchEditorRequests(
     scopeStorageKey && activeTab ? {
       scopeKey: scopeStorageKey,
       paneId: noteWorkspace.state.activePaneId,
@@ -966,7 +967,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     activeTab,
     bumpAttachImageRequest,
     bumpRenameRequest,
-    bumpDictateRequest,
     bumpEditorSearchRequest,
     api,
     createFolder: folderCommands.handleCreateFolder,
@@ -1089,6 +1089,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     }
     return runAction(id);
   }, [runAction, getLastFocusedTarget]);
+  const { settings: pluginSettings } = usePluginContributions();
   const handlePickerClosed = usePluginWorkbench({
     overlayStore,
     listActions: () => getActionCommands(actionContext, {
@@ -1101,6 +1102,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       themeMode: theme,
       themePresetId: presetId,
       themePresets: presets,
+      settingsTabs: listSettingsTabs(pluginSettings),
       connectHackmd: () => overlayControls.set('onboarding', true),
       disconnectHackmd: () => overlayControls.set('disconnectHackmd', true),
       openSettings: overlayControls.openSettings,

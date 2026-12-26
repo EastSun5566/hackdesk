@@ -5,6 +5,11 @@ import { matchShortcutConfig, type ShortcutOverrides } from '@/lib/keyboard-shor
 export const EDITING_SELECTOR = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [data-hackdesk-focus="editor"]';
 const POPUP_SELECTOR = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
+/** Whether the text of a note has the key, and nothing on top of it. */
+export function isInEditor(target: EventTarget | null) {
+  return target instanceof Element && target.closest('[data-hackdesk-focus="editor"]') !== null && !target.closest(POPUP_SELECTOR);
+}
+
 export function hasWorkbenchPopup(allowedPopup?: HTMLElement) {
   return Array.from(document.querySelectorAll<HTMLElement>(POPUP_SELECTOR)).some(element => {
     if (element === allowedPopup) return false;

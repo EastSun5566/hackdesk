@@ -35,7 +35,6 @@ import {
 
 import { keepDocument } from '@/core/documents/open-documents';
 import { editorOf, type Editor } from '@/core/editors';
-import { useDictation } from '@/features/dictation/useDictation';
 import { useNoteLinks } from '@/features/note-links/useNoteLinks';
 import type { LocalImageContext } from '@/lib/local-image';
 import {
@@ -119,7 +118,6 @@ export type DocumentDetailDocumentState = {
 
 export type DocumentDetailLayout = {
   showEditorRequestId?: number;
-  dictateRequestId?: number;
   attachImageRequestId: number;
   renameRequestId?: number;
   onRequestHandled?: (id: number) => void;
@@ -481,7 +479,6 @@ function ActiveDocumentDetail({
   const lastHandledFocusRequestRef = useRef(0);
   const lastHandledSearchRequestRef = useRef(0);
   const lastHandledShowEditorRequestRef = useRef(0);
-  const lastHandledDictateRequestRef = useRef(0);
   const lastHandledRenameRequestRef = useRef(0);
   const [actionsOpen, setActionsOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
@@ -500,7 +497,6 @@ function ActiveDocumentDetail({
     // Rename Note is unavailable for a draft, which takes its title from its first line on save.
     if (documentState.document) setRenameOpen(true);
   }, [documentState.document, layout, renameRequestId]);
-  const dictation = useDictation();
   const openNoteLink = useNoteLinkOpener({
     document: documentState.document,
     openNoteTarget: actions.onOpenNoteTarget,
@@ -510,14 +506,7 @@ function ActiveDocumentDetail({
   const openTarget = useCallback((target: string, kind: 'url' | 'embed') => void openNoteLink(target, kind), [openNoteLink]);
   const linkableNotes = useMemo(() => folderTree.allNotes.map(entry => entry.note), [folderTree.allNotes]);
   const noteLinks = useNoteLinks({ document: documentState.document, notes: linkableNotes, openLink: openTarget });
-  const toggleDictation = useCallback(() => {
-    if (!dictation) toast.error('Dictation is available in the HackDesk desktop app on macOS 26 or later.');
-    else dictation.toggle();
-  }, [dictation]);
-  const editorExtensions = useMemo(
-    () => [dictation?.extension, noteLinks].filter(extension => extension != null),
-    [dictation, noteLinks],
-  );
+  const editorExtensions = useMemo(() => (noteLinks ? [noteLinks] : []), [noteLinks]);
   const inspectorPanelId = layout.inspectorPanelId ?? NOTE_INSPECTOR_PANEL_ID;
   const noteDirty = documentState.isDraft
     || (documentState.document
@@ -583,15 +572,9 @@ function ActiveDocumentDetail({
       onRequestHandled?.(showEditorRequestId);
       handle.focus();
     }
-    const dictateRequestId = layout.dictateRequestId ?? 0;
-    if (dictateRequestId > lastHandledDictateRequestRef.current) {
-      lastHandledDictateRequestRef.current = dictateRequestId;
-      onRequestHandled?.(dictateRequestId);
-      toggleDictation();
-    }
   }, [
-    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.showEditorRequestId, layout.dictateRequestId,
-    onRequestHandled, toggleDictation,
+    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.showEditorRequestId,
+    onRequestHandled,
   ]);
   // A view takes the focus meant for the note; what only the editor can do brings the editor back.
   useEffect(() => {
@@ -603,11 +586,10 @@ function ActiveDocumentDetail({
     }
     if (layout.searchRequestId > lastHandledSearchRequestRef.current
       || layout.attachImageRequestId > lastHandledAttachImageRequestRef.current
-      || (layout.showEditorRequestId ?? 0) > lastHandledShowEditorRequestRef.current
-      || (layout.dictateRequestId ?? 0) > lastHandledDictateRequestRef.current) onShowView(null);
+      || (layout.showEditorRequestId ?? 0) > lastHandledShowEditorRequestRef.current) onShowView(null);
   }, [
     view, onShowView, onRequestHandled,
-    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.showEditorRequestId, layout.dictateRequestId,
+    layout.focusRequestId, layout.searchRequestId, layout.attachImageRequestId, layout.showEditorRequestId,
   ]);
   // Anchors point at the saved note; revealRange falls back to the excerpt when unsaved edits moved it.
   const revealComment = useCallback(({ anchor, currentAnchor, excerpt }: NoteComment) => {

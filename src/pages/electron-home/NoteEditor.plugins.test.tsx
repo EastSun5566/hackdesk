@@ -89,6 +89,27 @@ describe('a plugin that comes and goes while a note is open', () => {
     expect(tabSizes()).toEqual([4]);
   });
 
+  it('finds the editor that has the focus', async () => {
+    const seen: (EditorView | string)[] = [];
+    add({ commands: [{ id: 'acme.a.run', title: 'Run' }] }, (hd) => {
+      const editor = hd.plugins.get<EditorApi>('hackdesk.editor');
+      hd.commands.handle('acme.a.run', () => {
+        try {
+          seen.push(editor.focusedView());
+        } catch (error) {
+          seen.push((error as Error).message);
+        }
+      });
+    });
+    render(<><NoteEditor value="# One" onChange={vi.fn()} /><NoteEditor value="# Two" onChange={vi.fn()} /></>);
+    const [first, second] = views();
+    for (const focus of [() => second.focus(), () => first.focus(), () => first.contentDOM.blur()]) {
+      act(focus);
+      await plugins.runCommand('acme.a.run');
+    }
+    expect(seen).toEqual([second, first, 'Put the cursor in a note first.']);
+  });
+
   it('has its fences drawn, and shown as code again', async () => {
     render(<NoteEditor value={'end\n\n```chart\n1\n```'} onChange={vi.fn()} />);
     expect(views()[0].dom).toHaveTextContent('1');

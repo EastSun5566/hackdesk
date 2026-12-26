@@ -1,9 +1,10 @@
-import { Download, GalleryHorizontalEnd, ListTree, Puzzle, Search, Sparkles, type LucideIcon } from 'lucide-react';
+import { Download, GalleryHorizontalEnd, ListTree, Mic, Puzzle, Search, Sparkles, type LucideIcon } from 'lucide-react';
 
 import type { PluginIconName } from '@/core/plugin-manifest';
 
 const ICONS: Record<PluginIconName, LucideIcon> = {
   download: Download,
+  mic: Mic,
   outline: ListTree,
   search: Search,
   slides: GalleryHorizontalEnd,

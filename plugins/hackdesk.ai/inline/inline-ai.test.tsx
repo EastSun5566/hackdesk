@@ -46,7 +46,7 @@ function setup(initial = settingsWith(['claude'])) {
     act(() => view.focus());
     return view;
   };
-  return { ask, prepare, change, openEditor, openMenu: () => act(() => ai.openMenu()), stored: () => stored };
+  return { ask, prepare, change, openEditor, openMenu: () => act(() => ai.openMenu(views.findLast(view => view.hasFocus)!)), stored: () => stored };
 }
 
 const menu = (view: EditorView) => within(view.dom).queryByRole('dialog', { name: 'Ask AI' });
@@ -202,6 +202,5 @@ describe('inline AI', () => {
     expect(signal.aborted).toBe(false);
     act(() => second.destroy());
     expect(signal.aborted).toBe(true);
-    expect(openMenu).toThrow('Put the cursor in a note first.');
   });
 });

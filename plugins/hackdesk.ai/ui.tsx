@@ -23,6 +23,7 @@ export default definePlugin((hd) => {
     prepare: (provider) => { hd.commands.run('hackdesk.ai.prepare', { provider }).catch(() => undefined); },
     getNoteTitle: () => hd.documents.active()?.title,
   });
-  hd.plugins.get<EditorApi>('hackdesk.editor').addExtension(inline.extension);
-  hd.commands.handle('hackdesk.ai.menu', inline.openMenu);
+  const editor = hd.plugins.get<EditorApi>('hackdesk.editor');
+  editor.addExtension(inline.extension);
+  hd.commands.handle('hackdesk.ai.menu', () => inline.openMenu(editor.focusedView()));
 });
