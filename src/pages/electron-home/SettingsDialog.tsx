@@ -712,7 +712,9 @@ function SettingsDialogContent({
                     <AlertDialogHeader>
                       <AlertDialogTitle>{resetConfirmTab ? TAB_RESET_COPY[resetConfirmTab].title : ''}</AlertDialogTitle>
                       <AlertDialogDescription>
-                        {resetConfirmTab ? TAB_RESET_COPY[resetConfirmTab].description : ''}
+                        {resetConfirmTab === 'ai' && aiSettings.length === 0
+                          ? 'Turns agent access off.'
+                          : resetConfirmTab ? TAB_RESET_COPY[resetConfirmTab].description : ''}
                         {' '}Your notes and vault files stay unchanged.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
