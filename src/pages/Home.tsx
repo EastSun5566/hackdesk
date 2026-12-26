@@ -21,7 +21,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/components/theme-provider';
-import { toDocumentKey } from '@/core/documents/document-key';
+import { parseDraftKey, toDocumentKey } from '@/core/documents/document-key';
+import type { AgentTabInput } from '@/lib/agent-bridge';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
 import type { DocumentSummary, ElectronSafeSettings, NoteSummary, RepositoryValue } from '@/lib/electron-api';
@@ -94,6 +95,7 @@ import { useWorkbenchFolderCommands } from './electron-home/useWorkbenchFolderCo
 import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
 import { buildAgentEditorSnapshot, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
+import { AgentEditsProvider } from './electron-home/AgentEdits';
 import { AgentPluginQuestion } from './electron-home/PluginQuestionDialog';
 import { useAgentActions } from './electron-home/useAgentActions';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
@@ -1204,6 +1206,16 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     },
   });
 
+  const { openAgentTab: openAgentTabIn } = noteWorkspace;
+  const openAgentTab = useCallback((input: AgentTabInput) => {
+    const { vault } = input;
+    if (!vault || (scope.type === 'local' && listsForNote(parseDraftKey(input.draftKey)!))) return openAgentTabIn(input, scopeStorageKey);
+    const sharesWorkspace = localWorkspaceId && openLocalWorkspace?.vaultIds.includes(vault.settingsId);
+    return openAgentTabIn(input, getScopeStorageKey({
+      type: 'local', label: '', vaultId: vault.vaultId, ...(sharesWorkspace ? { workspaceId: localWorkspaceId } : {}),
+    }));
+  }, [listsForNote, localWorkspaceId, openAgentTabIn, openLocalWorkspace, scope.type, scopeStorageKey]);
+
   // The window can act on a request from outside: open a path, or take a Quick Hack capture.
   const readyForOutsideRequests = settingsReady && !vaultSession.isChanging && (startup.workspaceResolved || usingInitialDrafts);
   const requestOpenPath = useOpenPathRequests({
@@ -1224,6 +1236,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     openQuickCaptureDraft,
     getAgentEditorSnapshot,
     agentActions,
+    openAgentTab,
     openPath: requestOpenPath,
     runAction,
     folderStateKey: workspaceState.folderStateKey,
@@ -1526,7 +1539,9 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
               return activePath ? localVaultFolderName(activePath) : null;
             })()}>
             <NoteSummaryLookupContext.Provider value={lookupNoteSummary}>
-              <ElectronHomeWorkspace {...workspaceProps} backupNotice={backupNotice} />
+              <AgentEditsProvider notes={unsavedNotes} scopeKey={scopeStorageKey}>
+                <ElectronHomeWorkspace {...workspaceProps} backupNotice={backupNotice} />
+              </AgentEditsProvider>
             </NoteSummaryLookupContext.Provider>
             </LocalVaultNameContext.Provider>
             </TeamNameLookupContext.Provider>

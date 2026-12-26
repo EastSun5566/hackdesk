@@ -1,10 +1,10 @@
 import type { SaveRequest, SaveResult } from '@/core/documents/save-notes';
-import type { UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
+import type { AgentComparison, UnsavedNotesMessage, UnsavedNotesRequest } from '@/core/documents/unsaved-notes';
 import type { PluginProvider } from '@/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists, WorkspaceMethod, WorkspaceMethodArgs, WorkspaceMethodResult } from '@/core/providers/note-provider';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
-import type { AgentActionInput, AgentBridgeInfo, AgentRequestAck } from './agent-bridge';
+import type { AgentActionInput, AgentBridgeInfo, AgentRequestAck, AgentTabInput } from './agent-bridge';
 import type { HackmdNotePathInput } from './hackmd-path';
 import type {
   ChooseLocalVaultResult,
@@ -487,6 +487,8 @@ export type HackDeskCommandPaletteCommand =
   | { type: 'agent:list-problems'; requestId: string; expiresAt: number }
   /** A coding agent runs one of HackDesk's own commands. */
   | ({ type: 'agent:run-action'; requestId: string; expiresAt: number } & AgentActionInput)
+  /** A coding agent edits a note, which needs a tab. */
+  | ({ type: 'agent:open-tab'; requestId: string; expiresAt: number } & AgentTabInput)
   /** A coding agent has turned on a plugin and wants to know whether it starts. */
   | { type: 'agent:start-plugin'; pluginId: string; requestId: string; expiresAt: number }
   /** A plugin's `main.ts` runs a command that needs the window. */
@@ -711,6 +713,12 @@ export type HackDeskElectronAPI = {
     save: (request: SaveRequest) => Promise<SaveResult>;
     /** Writes them all to disk now. Gives false when one could not be written. */
     flush: () => Promise<boolean>;
+    /** A note, by key, without and with what agents changed since it was saved; null when they changed nothing. */
+    compareAgentEdits: (key: string) => Promise<AgentComparison | null>;
+    /** Takes back what agents changed. Some stays where the user changed it since. */
+    undoAgentEdits: (key: string) => Promise<{ isPartlyChanged: boolean }>;
+    /** The user is fine with what agents changed. */
+    dismissAgentEdits: (key: string) => Promise<void>;
     onMessage: (callback: (message: UnsavedNotesMessage) => void) => () => void;
   };
   app: {

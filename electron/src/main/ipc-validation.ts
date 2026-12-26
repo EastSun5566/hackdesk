@@ -323,6 +323,14 @@ export const agentRequestAckSchema = z.union([
   }),
   z.strictObject({
     requestId: nonEmptyStringSchema,
+    type: z.literal('agent:open-tab'),
+    tab: z.union([
+      z.strictObject({ key: nonEmptyStringSchema, windowId: nonEmptyStringSchema, opened: z.boolean(), onScreen: z.boolean() }),
+      z.strictObject({ problem: z.enum(['full', 'not-ready']) }),
+    ]),
+  }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
     type: z.literal('agent:start-plugin'),
     problem: z.string().nullable(),
   }),

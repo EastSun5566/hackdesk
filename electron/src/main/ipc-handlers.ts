@@ -23,6 +23,7 @@ import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateSt
 import { getActiveLocalVault, type AppSettings, type LocalVaultEntry } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentCommands } from './agent-bridge/commands';
+import { createAgentEditor } from './agent-bridge/editor';
 import { createAgentNotes } from './agent-bridge/notes';
 import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
@@ -233,6 +234,14 @@ export function registerIpcHandlers(
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack } : outcome;
         },
       },
+      editor: createAgentEditor({
+        getOpener: () => unsavedNotes.opener,
+        getNotes: () => unsavedNotes.forAgents,
+        openTab: async (input) => {
+          const outcome = await windowManager.requestForAgent('agent:open-tab', input);
+          return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.tab } : outcome;
+        },
+      }),
       listPlugins: async () => {
         const { plugins: running, off } = await plugins?.listRunning() ?? { plugins: [], off: [] };
         return [...listBuiltInManifests(off), ...running.map(({ manifest }) => manifest)];
@@ -588,6 +597,15 @@ export function registerIpcHandlers(
     unsavedNotes.save(validateIpcInput(ELECTRON_CHANNELS.unsavedNotesSave, saveRequestSchema, request))
   ));
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesFlush, () => unsavedNotes.flush());
+  ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesCompareAgentEdits, (_event, key: unknown) => (
+    unsavedNotes.compareAgentEdits(validateNonEmptyString(ELECTRON_CHANNELS.unsavedNotesCompareAgentEdits, key))
+  ));
+  ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesUndoAgentEdits, (event, key: unknown) => (
+    unsavedNotes.undoAgentEdits(event.sender, validateNonEmptyString(ELECTRON_CHANNELS.unsavedNotesUndoAgentEdits, key))
+  ));
+  ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesDismissAgentEdits, (_event, key: unknown) => {
+    unsavedNotes.dismissAgentEdits(validateNonEmptyString(ELECTRON_CHANNELS.unsavedNotesDismissAgentEdits, key));
+  });
 
   if (plugins) {
     const readPermissions = (channel: string, accepted: unknown) => validateIpcInput(channel, pluginPermissionsSchema, accepted);

@@ -57,12 +57,40 @@ export type AgentActionInput = { commandId: string; note: string | null; args: R
 /** What the command did, or why it could not. */
 export type AgentActionResult = { said: string } | { error: string };
 
+/** The note an agent edits, for the window to have a tab of, in the background when it is a new tab. */
+export type AgentTabInput = {
+  /** Names the note, or a new one, in its workspace. */
+  draftKey: string;
+  title: string;
+  /** The workspace that has unsaved text of the note, by its key; null when the window may choose. */
+  scopeKey: string | null;
+  /** The folder of a Local Vault note: its id, and what Settings calls it. */
+  vault: { vaultId: string; settingsId: string } | null;
+  /** False when too many notes wait for the user: then only a tab that is there already will do. */
+  mayOpen: boolean;
+};
+
+export type AgentTab =
+  | {
+    /** Names the note in every window. */
+    key: string;
+    /** Names the window. */
+    windowId: string;
+    /** The tab was opened for this. */
+    opened: boolean;
+    /** Its workspace is the one on screen. */
+    onScreen: boolean;
+  }
+  /** `full` when a new tab was needed and none may be opened. */
+  | { problem: 'full' | 'not-ready' };
+
 /** The renderer's answer to an agent request the main process sent it. */
 export type AgentRequestAck =
   | { requestId: string; type: 'agent:editor-snapshot'; snapshot: AgentEditorSnapshot }
   /** Why commands can't run now, by id. One that isn't there can. */
   | { requestId: string; type: 'agent:list-problems'; problems: Record<string, string> }
   | ({ requestId: string; type: 'agent:run-action' } & AgentActionResult)
+  | { requestId: string; type: 'agent:open-tab'; tab: AgentTab }
   /** `problem` is what is wrong with the plugin, or null when it has started. */
   | { requestId: string; type: 'agent:start-plugin'; problem: string | null }
   /** `error` is why the command failed, or null. */

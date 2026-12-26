@@ -1383,7 +1383,7 @@ export function replaceNoteTabPlaceholder(
   });
 }
 
-function getTabByDraftKey(state: NoteWorkspaceState, draftKey: string) {
+export function getTabByDraftKey(state: NoteWorkspaceState, draftKey: string) {
   return Object.values(state.tabs).find((tab) => getDraftKey(tab) === draftKey);
 }
 
@@ -1574,22 +1574,41 @@ function shareTabDrafts(storedTabs: Record<string, OpenNoteTab>, storedDrafts: R
   return { tabs, drafts };
 }
 
+/** A tab for a note known only by its draft key; the rest shows once the note has loaded. */
+function createTabFromDraftKey(draftKey: string, { title, baseTitle, baseRevision }: Omit<NoteDocumentDraft, 'content'>): OpenNoteTab {
+  const identity = parseDraftKey(draftKey);
+  return identity ? {
+    kind: 'note',
+    tabId: createTabId(),
+    noteId: identity.id,
+    provider: identity.provider,
+    workspace: identity.workspace,
+    title: baseTitle ?? title,
+    shortId: null,
+    updatedAtMillis: null,
+    ...(baseRevision ? { localRevision: baseRevision } : {}),
+  } : { ...createDraftTab(), draftId: draftKey.slice('draft:'.length), title };
+}
+
+/** Opens a note that has no tab yet in one behind the active tab. */
+export function openTabInBackground(state: NoteWorkspaceState, draftKey: string, title: string): NoteWorkspaceState {
+  if (getTabByDraftKey(state, draftKey)) return state;
+  const pane = getActivePane(state);
+  const tab = createTabFromDraftKey(draftKey, { title });
+  return {
+    ...state,
+    tabs: { ...state.tabs, [tab.tabId]: tab },
+    panes: state.panes.map((candidate) => (candidate === pane
+      ? { ...pane, tabIds: [...pane.tabIds, tab.tabId], activeTabId: pane.activeTabId ?? tab.tabId }
+      : candidate)),
+  };
+}
+
 /** Gives unsaved text that has no tab one, unless another window has it: its window closed, or its tabs were not stored. */
 function openKeptDrafts(state: NoteWorkspaceState, kept: KeptDrafts): NoteWorkspaceState {
   const shown = new Set(Object.values(state.tabs).map(getDraftKey));
   const missing = [...kept].filter(([draftKey, { isOpen }]) => !isOpen && !shown.has(draftKey)).map(([draftKey, { draft }]): [string, OpenNoteTab] => {
-    const identity = parseDraftKey(draftKey);
-    return [draftKey, identity ? {
-      kind: 'note',
-      tabId: createTabId(),
-      noteId: identity.id,
-      provider: identity.provider,
-      workspace: identity.workspace,
-      title: draft.baseTitle ?? draft.title,
-      shortId: null,
-      updatedAtMillis: null,
-      ...(draft.baseRevision ? { localRevision: draft.baseRevision } : {}),
-    } : { ...createDraftTab(), draftId: draftKey.slice('draft:'.length), title: draft.title }];
+    return [draftKey, createTabFromDraftKey(draftKey, draft)];
   });
   if (missing.length === 0) return state;
   const pane = getActivePane(state);

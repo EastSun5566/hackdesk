@@ -1,19 +1,18 @@
 import { readCommandArgs } from '../../../../src/core/command-args';
 import type { PluginManifest } from '../../../../src/core/plugin-manifest';
+import { parseResourceUri } from '../../../../src/core/resource-uri';
 import { MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../../src/lib/note-index';
 import { parseWorkspaceId, type AgentActionInput, type AgentActionResult, type AgentEditorSnapshot } from '../../../../src/lib/agent-bridge';
 import { getAgentActions, type AgentAction } from '../../../../src/lib/electron-actions';
 import type { PluginCommands } from '../plugins/plugin-commands';
+import { lineChanges } from '../../../../src/core/documents/line-changes';
+import { minimalChange } from '../../../../src/core/documents/minimal-change';
 import { CliError, readOptions, toLine, type CliAnswer, type CliInput } from './cli';
+import type { AgentEditor, AgentTextChange } from './editor';
 import { GUIDE } from './guide';
 import { getTextVersion, type AgentNotes } from './notes';
 import { PLUGIN_HELP, runPluginCommand } from './plugin-cli';
-
-/** What the HackDesk window answered, or why it could not. */
-export type AgentWindowResult<T> =
-  | { status: 'answered'; value: T }
-  | { status: 'no-window' }
-  | { status: 'timed-out' };
+import { getAnswer, type AgentWindowResult } from './window';
 
 /** The window used last. */
 export type AgentWindow = {
@@ -25,6 +24,7 @@ export type AgentWindow = {
 
 type Dependencies = {
   notes: AgentNotes;
+  editor: AgentEditor;
   window: AgentWindow;
   plugins?: PluginCommands;
   /** The plugins that are on, built-in ones included. */
@@ -33,7 +33,6 @@ type Dependencies = {
   runPluginCommand: (commandId: string, args: unknown) => Promise<unknown>;
 };
 
-const NO_WINDOW = 'No HackDesk window is open. Ask the user to open one.';
 /** The most text of a selection that `state` gives; the rest is in the note. */
 const MAX_SELECTION_LENGTH = 10_000;
 const DEFAULT_LIST_LIMIT = 200;
@@ -51,16 +50,10 @@ const REPLACED: Record<string, string> = {
   status: 'hackdesk state',
   workspaces: 'hackdesk state',
   editor: 'hackdesk state, and hackdesk read for the text',
-  draft: 'hackdesk help',
-  propose: 'hackdesk help',
-  proposal: 'hackdesk help',
+  draft: 'hackdesk new',
+  propose: 'hackdesk edit <uri> --old <text> --new <text>',
+  proposal: 'hackdesk state',
 };
-
-function getAnswer<T>(result: AgentWindowResult<T>) {
-  if (result.status === 'no-window') throw new CliError(NO_WINDOW);
-  if (result.status === 'timed-out') throw new CliError('The HackDesk window did not answer in time.');
-  return result.value;
-}
 
 function readLimit(value: string | undefined, usual: number, most = Infinity) {
   if (value === undefined) return usual;
@@ -78,6 +71,24 @@ function describeSelection(content: string, { from, text }: { from: number; text
     ...(text.length > MAX_SELECTION_LENGTH ? { length: text.length } : {}),
   };
 }
+
+/** Standard input is to come, and the hackdesk command runs again with it. */
+class NeedsStdin extends Error {}
+
+const toLines = (text: string) => text.replace(/\r\n?/g, '\n');
+
+/** The one place in `text` with `old`. */
+function findOnce(text: string, old: string) {
+  let from = text.indexOf(old);
+  if (from < 0) throw new CliError('The note doesn’t have the text of --old. It may have changed: read it again, and copy the text exactly.');
+  const first = from;
+  let count = 0;
+  for (; from >= 0; from = text.indexOf(old, from + 1)) count += 1;
+  if (count > 1) throw new CliError(`${count} places in the note have the text of --old. Give more of the text around it, so that only one does.`);
+  return first;
+}
+
+const NOT_SAVED = 'It is not saved: the user sees it in HackDesk, and can undo it.';
 
 /** One that asks for the note's URI itself gets it as that argument. */
 const takesNote = (action: AgentAction) => action.effect !== 'never' && action.target === 'note' && !action.args?.properties.uri;
@@ -97,7 +108,7 @@ function getUsage(action: AgentAction) {
  * What the hackdesk command does for agents (RFC 0002). The command itself knows none of this: it passes on what it was
  * given, so a change here needs no new command.
  */
-export function createAgentCommands({ notes, window, plugins, listPlugins, runPluginCommand: runInPlugin }: Dependencies) {
+export function createAgentCommands({ notes, editor, window, plugins, listPlugins, runPluginCommand: runInPlugin }: Dependencies) {
   const listActions = async () => getAgentActions(await listPlugins());
   const listOpenUris = async () => {
     const result = await window.snapshot();
@@ -136,6 +147,58 @@ export function createAgentCommands({ notes, window, plugins, listPlugins, runPl
     if (active?.uri === uri) return { uri, title: active.title, unsaved: active.unsaved, text: active.content };
     await notes.checkReadable(uri, listOpenUris);
     return { uri, ...await notes.open(uri) };
+  }
+
+  /** The folder of a Local Vault note, by which the window finds its workspace. */
+  async function findVault(uri: string) {
+    const ref = parseResourceUri(uri);
+    if (ref?.scheme !== 'vault') return null;
+    const settingsId = await notes.getVaultSettingsId(ref.vaultId);
+    return settingsId === null ? null : { vaultId: ref.vaultId, settingsId };
+  }
+
+  async function change(uri: string, getEdits: (text: string) => AgentTextChange[], describe: () => string) {
+    await notes.checkReadable(uri, listOpenUris);
+    const { edits, onScreen } = await editor.change(uri, await findVault(uri), getEdits);
+    if (edits.length === 0) return 'The note already has that text.\n';
+    return `${describe()} ${NOT_SAVED}${onScreen ? '' : ' It is open in another workspace than the one on screen.'}\n`;
+  }
+
+  async function edit(args: string[]) {
+    const { words, options } = readOptions('edit', args, { old: 'value', new: 'value' });
+    if (words.length > 1) throw new CliError('Edit one note at a time.', 2);
+    if (!options.old || options.new === undefined) throw new CliError('edit needs --old <text> and --new <text>. To replace all of a note, use write.', 2);
+    const uri = words[0] ?? getAnswer(await window.snapshot()).activeTab?.uri;
+    if (!uri) throw new CliError('No note is open. Give the URI of one, from hackdesk list or search.');
+    const [old, next] = [toLines(options.old), toLines(options.new)];
+    let line = 0;
+    return change(uri, (text) => {
+      const start = findOnce(text, old);
+      line = text.slice(0, start).split('\n').length;
+      if (old === next) return [];
+      const { from, to, insert } = minimalChange(old, next);
+      return [{ from: start + from, to: start + to, insert }];
+    }, () => `Edited line ${line}.`);
+  }
+
+  async function write(args: string[], stdin: string | undefined) {
+    const { words, options } = readOptions('write', args, { version: 'value' });
+    if (words.length !== 1 || !options.version) throw new CliError('Run: hackdesk write <uri> --version <version>. hackdesk read <uri> --json gives the version.', 2);
+    if (stdin === undefined) throw new NeedsStdin();
+    if (!stdin.trim()) throw new CliError('Standard input has no text. write replaces the whole note with it.', 2);
+    const next = toLines(stdin);
+    return change(words[0], (text) => {
+      if (getTextVersion(text) !== options.version) throw new CliError('The note has changed since that version. Read it again, and make your change in the new text.');
+      return lineChanges(text, next);
+    }, () => 'Replaced the text of the note.');
+  }
+
+  async function create(args: string[], stdin: string | undefined) {
+    const { words, options } = readOptions('new', args, { title: 'value' });
+    if (words.length > 0) throw new CliError('new takes the text of the note from standard input, and --title <text>.', 2);
+    if (stdin === undefined) throw new NeedsStdin();
+    if (!stdin.trim()) throw new CliError('Standard input has no text for the note.', 2);
+    return `${await editor.create(options.title?.trim() || 'Untitled', toLines(stdin))}\n`;
   }
 
   async function runAction(action: AgentAction, note: string | null, args: Record<string, unknown>) {
@@ -228,7 +291,7 @@ export function createAgentCommands({ notes, window, plugins, listPlugins, runPl
     ].join('\n') + '\n';
   }
 
-  async function answer(name: string | undefined, args: string[]): Promise<string> {
+  async function answer(name: string | undefined, args: string[], stdin: string | undefined): Promise<string> {
     switch (name) {
       case undefined:
       case 'help':
@@ -259,6 +322,12 @@ export function createAgentCommands({ notes, window, plugins, listPlugins, runPl
         const { text, ...note } = await read(words[0]);
         return flags.has('json') ? `${JSON.stringify({ ...note, version: getTextVersion(text), text })}\n` : text;
       }
+      case 'edit':
+        return edit(args);
+      case 'write':
+        return write(args, stdin);
+      case 'new':
+        return create(args, stdin);
       case 'commands':
         return listCommands(readOptions(name, args, {}).words.join(' '));
       case 'run':
@@ -273,10 +342,11 @@ export function createAgentCommands({ notes, window, plugins, listPlugins, runPl
     }
   }
 
-  return async ({ args: [name, ...args] }: CliInput): Promise<CliAnswer> => {
+  return async ({ args: [name, ...args], stdin }: CliInput): Promise<CliAnswer> => {
     try {
-      return { exit: 0, output: await answer(name, args) };
+      return { exit: 0, output: await answer(name, args, stdin) };
     } catch (error) {
+      if (error instanceof NeedsStdin) return { exit: 1, output: 'It needs standard input.\n', needsStdin: true };
       return { exit: error instanceof CliError ? error.exit : 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
     }
   };
