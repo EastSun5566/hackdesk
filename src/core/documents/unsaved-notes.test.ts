@@ -337,6 +337,33 @@ describe('notes with unsaved text, in several windows', () => {
       expect(main.compareAgentEdits('note')).toEqual({ before: 'Saved!', after: 'An Saved!' });
     });
 
+    it('is no longer marked once a save wrote it, also when the user typed meanwhile', async () => {
+      const { main, one, settle } = await openOneNoteInTwo();
+      main.startForAgent(saved, { from: 5, insert: ' agent' }, { ...target, opened: true });
+      settle();
+      const done = one.save();
+      settle();
+      one.type('!');
+      settle();
+      expect(main.compareAgentEdits('note')).toEqual({ before: 'Saved!', after: 'Saved agent!' });
+      done();
+      settle();
+      expect(one.state.drafts.note).toMatchObject({ content: 'Saved agent!', baseContent: 'Saved agent' });
+      expect(main.compareAgentEdits('note')).toBeNull();
+    });
+
+    it('keeps the base it was made on when a save of closed text ends after it', () => {
+      const main = createUnsavedNotes(() => undefined);
+      main.receive('window', { type: 'open', id: 'closed', key: 'note', text: 'Typed', details: saved.details });
+      main.find('note');
+      main.receive('window', { type: 'discard', id: 'closed', replicaId: 'r', version: 0 });
+      main.startForAgent(saved, { from: 5, insert: ' agent' }, target);
+      main.saved('closed', { key: 'note', nextKey: 'note', title: 'Note', text: 'Typed', details: { ...saved.details, baseContent: 'Typed' }, note });
+      // So its own save finds that the note has changed.
+      expect(main.find('note')).toMatchObject({ text: 'Saved agent', details: { baseContent: 'Saved' } });
+      expect(main.compareAgentEdits('note')).toEqual({ before: 'Saved', after: 'Saved agent' });
+    });
+
     it('is told to the windows until it is saved or kept, and after a restart', async () => {
       const told: string[][] = [];
       const hear = (_id: string | null, message: UnsavedNotesMessage) => { if (message.type === 'agent-edited') told.push(message.keys); };

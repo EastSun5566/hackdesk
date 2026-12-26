@@ -1,4 +1,4 @@
-import type { ChangeSpec } from '@codemirror/state';
+import { ChangeSet, Text, type ChangeSpec } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 
 import { AGENT, createAgentEdits } from './agent-edits';
@@ -57,6 +57,22 @@ describe('what agents changed in a note', () => {
     expect(note.undone()).toBe(NOTE);
   });
 
+  it('goes back one edit at a time as the editor undoes them', () => {
+    const note = setup();
+    note.agent('two', 'TWO');
+    note.agent('TWO three', 'x');
+    note.edit([{ from: 0, to: 5, insert: 'y' }, { from: 6, to: 10, insert: 'z' }]);
+    expect(note.text()).toBe('y z five');
+    note.edit([{ from: 0, to: 1, insert: 'one x' }, { from: 2, to: 3, insert: 'four' }], 'editor');
+    expect(note.text()).toBe('one x four five');
+    expect(note.count()).toBe(1);
+    note.user('five', 'five!');
+    note.user('x', 'TWO three');
+    expect(note.count()).toBe(1);
+    expect(note.isPartlyChanged()).toBe(false);
+    expect(note.undone()).toBe('one two three four five!');
+  });
+
   it('can be several places in one change', () => {
     const note = setup();
     note.agent('three', 'THREE');
@@ -112,5 +128,30 @@ describe('what agents changed in a note', () => {
     note.restart();
     note.user('one', '1');
     expect(note.undone()).toBe('1 two three four five');
+  });
+
+  it('is right after any edits, also as the editor undoes them one by one', () => {
+    let seed = 5;
+    const random = (below: number) => { seed = (seed * 48271) % 2147483647; return seed % below; };
+    for (let run = 0; run < 2000; run += 1) {
+      let text = Text.of([NOTE]);
+      const agent = createAgentEdits();
+      const inverses: ChangeSet[] = [];
+      const make = (change: ChangeSet, origin: string) => {
+        agent.follow(text, change, origin);
+        text = change.apply(text);
+        expect(ChangeSet.of(agent.undo(), text.length).apply(text).toString()).toBe(NOTE);
+      };
+      for (let step = 0; step < 4; step += 1) {
+        const [a, b, c, d] = Array.from({ length: 4 }, () => random(text.length + 1)).sort((one, other) => one - other);
+        const change = ChangeSet.of([{ from: a, to: b, insert: 'XYZ'.slice(random(4)) }, { from: c, to: d, insert: 'UVW'.slice(random(4)) }], text.length);
+        if (change.empty) continue;
+        inverses.push(change.invert(text));
+        make(change, AGENT);
+      }
+      for (const inverse of inverses.reverse()) make(inverse, 'editor');
+      expect(agent.edits).toEqual([]);
+      expect(agent.isPartlyChanged).toBe(false);
+    }
   });
 });

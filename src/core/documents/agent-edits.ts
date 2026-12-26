@@ -23,6 +23,34 @@ function addEdit(edits: AgentEdit[], text: Text, change: ChangeSet, changedFrom:
   return [...others, { from: change.mapPos(start, -1), to: change.mapPos(end, 1), before }].sort((one, other) => one.from - other.from);
 }
 
+/** An edit an agent made, with what takes it back and the edits there were before it. */
+type Step = { inverse: ChangeSet; edits: AgentEdit[] };
+
+/** As many as the editor can surely undo. */
+const MAX_STEPS = 100;
+
+const isSame = (one: ChangeSet, other: ChangeSet) => one.length === other.length && JSON.stringify(one) === JSON.stringify(other);
+
+/** `edits` after someone else's change, made in `text`, and whether that changed some of an agent's words. */
+function followOthers(edits: AgentEdit[], text: Text, changes: ChangeSet) {
+  const next = changes.apply(text);
+  let isPartlyChanged = false;
+  const followed = edits.flatMap(({ from, to, before }) => {
+    const outer = { from: changes.mapPos(from, -1), to: changes.mapPos(to, 1) };
+    // Someone undid it.
+    if (next.sliceString(outer.from, outer.to) === before) return [];
+    let isInside = false;
+    changes.iterChangedRanges((changedFrom, changedTo) => { isInside ||= changedFrom < to && changedTo > from; });
+    if (isInside) {
+      isPartlyChanged = true;
+      return [];
+    }
+    // Text at its edge is not the agent's. Where the agent only deleted, both edges are one place.
+    return [from === to ? { from: outer.from, to: outer.from, before } : { from: changes.mapPos(from, 1), to: changes.mapPos(to, -1), before }];
+  });
+  return { edits: followed, isPartlyChanged };
+}
+
 /**
  * Keeps what agents changed in a note since it was saved, so all of it can be undone at once. What the user types
  * stays where it is, and where the user changed the agent's own words, those are the user's from then on.
@@ -31,8 +59,11 @@ export function createAgentEdits(initial: AgentEdit[] = []) {
   /** In order, and never next to each other. */
   let edits = initial;
   let isPartlyChanged = false;
+  /** The last one is the next that Undo in the editor takes back. */
+  let steps: Step[] = [];
 
   function followAgent(text: Text, changes: ChangeSet) {
+    steps = [...steps.slice(1 - MAX_STEPS), { inverse: changes.invert(text), edits }];
     const parts: { from: number; to: number; insert: Text }[] = [];
     changes.iterChanges((from, to, _newFrom, _newTo, insert) => parts.push({ from, to, insert }));
     let current = text;
@@ -45,21 +76,25 @@ export function createAgentEdits(initial: AgentEdit[] = []) {
     edits = edits.filter(({ from, to, before }) => current.sliceString(from, to) !== before);
   }
 
-  function followOthers(text: Text, changes: ChangeSet) {
-    const next = changes.apply(text);
-    edits = edits.flatMap(({ from, to, before }) => {
-      const outer = { from: changes.mapPos(from, -1), to: changes.mapPos(to, 1) };
-      // Someone undid it.
-      if (next.sliceString(outer.from, outer.to) === before) return [];
-      let isInside = false;
-      changes.iterChangedRanges((changedFrom, changedTo) => { isInside ||= changedFrom < to && changedTo > from; });
-      if (isInside) {
-        isPartlyChanged = true;
-        return [];
-      }
-      // Text at its edge is not the agent's. Where the agent only deleted, both edges are one place.
-      return [from === to ? { from: outer.from, to: outer.from, before } : { from: changes.mapPos(from, 1), to: changes.mapPos(to, -1), before }];
-    });
+  function followOther(text: Text, changes: ChangeSet) {
+    const last = steps.at(-1);
+    if (last && isSame(changes, last.inverse)) {
+      steps = steps.slice(0, -1);
+      ({ edits } = last);
+      return;
+    }
+    const followed = followOthers(edits, text, changes);
+    ({ edits } = followed);
+    isPartlyChanged ||= followed.isPartlyChanged;
+
+    // The same change, as if it had been made before each step.
+    let [earlierText, earlier] = [text, changes];
+    steps = [...steps].reverse().map(({ inverse, edits: editsBefore }) => {
+      const step = { inverse: inverse.map(earlier, true), edits: editsBefore };
+      [earlierText, earlier] = [inverse.apply(earlierText), earlier.map(inverse)];
+      step.edits = followOthers(editsBefore, earlierText, earlier).edits;
+      return step;
+    }).reverse();
   }
 
   return {
@@ -75,7 +110,7 @@ export function createAgentEdits(initial: AgentEdit[] = []) {
     /** Call with each change to the note, and the text it was made in. */
     follow(text: Text, changes: ChangeSet, origin: string) {
       if (origin === AGENT) followAgent(text, changes);
-      else followOthers(text, changes);
+      else followOther(text, changes);
     },
 
     /** What takes all of it back. */
@@ -83,6 +118,7 @@ export function createAgentEdits(initial: AgentEdit[] = []) {
 
     clear() {
       edits = [];
+      steps = [];
       isPartlyChanged = false;
     },
   };

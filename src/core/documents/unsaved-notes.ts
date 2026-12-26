@@ -123,6 +123,8 @@ type Entry = {
   /** The last version each replica's edits made. */
   editedBy: Map<string, number>;
   agent: ReturnType<typeof createAgentEdits>;
+  /** What agents changed since a save read the text, which is all that is left once that save is done. */
+  agentSinceRead: ReturnType<typeof createAgentEdits> | null;
   /** Whether it was opened for an agent. */
   openedForAgent: boolean;
   /** The window where Undo takes back what agents did. */
@@ -166,11 +168,12 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     const document = createDocument(text);
     const entry: Entry = {
       id, key, details, document, windows: new Set(windows), editedBy: new Map(),
-      agent: createAgentEdits(agent?.edits), openedForAgent: agent?.opened ?? false, undoIn: null,
+      agent: createAgentEdits(agent?.edits), agentSinceRead: null, openedForAgent: agent?.opened ?? false, undoIn: null,
     };
     let before = document.text;
     document.onDidChange(({ version, changes, origin, replicaId }) => {
       entry.agent.follow(before, changes, origin);
+      entry.agentSinceRead?.follow(before, changes, origin);
       before = document.text;
       entry.editedBy.set(replicaId ?? MAIN, version);
       const undoIn = origin === AGENT || origin === AGENT_UNDO ? entry.undoIn : null;
@@ -196,6 +199,7 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
 
   function forgetAgent(entry: Entry) {
     entry.agent.clear();
+    entry.agentSinceRead?.clear();
     entry.openedForAgent = false;
     entry.undoIn = null;
   }
@@ -237,10 +241,11 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
     }
   }
 
-  /** What there is to save of a note, or null when it is the saved one. A new note can be saved without any text. */
+  /** For a save: what there is to save of a note, or null when it is the saved one. A new note can be saved without any text. */
   function find(key: string): UnsavedText | null {
     const entry = byKey(key);
     if (!entry) return null;
+    entry.agentSinceRead = createAgentEdits();
     const { id, details, document: { text } } = entry;
     const isSavedText = details.baseContent !== undefined && text.eq(toDocumentText(details.baseContent));
     if (isSavedText && details.title === details.baseTitle) return null;
@@ -273,9 +278,15 @@ export function createUnsavedNotes(send: (windowId: string | null, message: Unsa
         entries.delete(entry.id);
       } else {
         // Text that wasn't read for this save has another base, so its own save finds that the note has changed.
-        rest = id === null ? entry.details : { ...saved.details, title: title === saved.title ? saved.details.title : title };
+        const isAnother = entry.id !== id && saved.key === saved.nextKey;
+        rest = id === null || isAnother ? entry.details : { ...saved.details, title: title === saved.title ? saved.details.title : title };
         entry.key = saved.nextKey;
         entry.details = rest;
+        if (entry.id === id && entry.agentSinceRead) {
+          entry.agent = entry.agentSinceRead;
+          entry.agentSinceRead = null;
+          entry.openedForAgent = false;
+        }
       }
       onDidChange(entry.id);
     }
