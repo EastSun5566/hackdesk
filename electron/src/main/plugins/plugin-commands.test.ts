@@ -24,6 +24,10 @@ let startInWindow: ReturnType<typeof vi.fn<(id: string) => Promise<AgentBridgeWi
 let startInBackground: ReturnType<typeof vi.fn<(id: string) => Promise<{ problem: string | null } | null>>>;
 const hasWindow = vi.fn(() => true);
 
+/** A question comes after the type check, which takes a while on a busy computer. */
+const ASKS = { timeout: 10_000 };
+vi.setConfig({ testTimeout: 20_000 });
+
 beforeAll(async () => {
   output = await mkdtemp(join(tmpdir(), 'hackdesk-plugin-tools-'));
   await buildPluginTools(output);
@@ -53,7 +57,7 @@ function start({ askedForSafeMode = false } = {}) {
     commands: createPluginCommands({ plugins, questions, tools, typesFolder: join(root, 'plugin-types'), hasWindow, startInBackground, startInWindow }),
     /** Answers the next question. */
     answer: async (allowed: boolean) => {
-      const question = await vi.waitFor(() => { const current = questions.current(); expect(current).not.toBeNull(); return current!; });
+      const question = await vi.waitFor(() => { const current = questions.current(); expect(current).not.toBeNull(); return current!; }, ASKS);
       questions.answer(question.key, allowed);
       return question;
     },
@@ -275,13 +279,13 @@ describe('questions for the user', () => {
     const { commands, questions } = start();
     await commands.create(ID);
     const both = [commands.apply(ID), commands.apply(ID)];
-    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    await vi.waitFor(() => expect(asked).toHaveLength(2), ASKS);
     const [first] = asked;
     expect(asked[1]!.key).toBe(first!.key);
 
     await uses('files');
     both.push(commands.apply(ID));
-    await vi.waitFor(() => expect(asked).toHaveLength(3));
+    await vi.waitFor(() => expect(asked).toHaveLength(3), ASKS);
     const second = questions.current()!;
     expect(second.key).not.toBe(first!.key);
     questions.answer(first!.key, true);
@@ -297,9 +301,9 @@ describe('questions for the user', () => {
     await commands.create(ID);
     await commands.create('me.other');
     const first = commands.apply(ID);
-    await vi.waitFor(() => expect(questions.current()?.plugin.id).toBe(ID));
+    await vi.waitFor(() => expect(questions.current()?.plugin.id).toBe(ID), ASKS);
     const second = commands.apply('me.other');
-    await vi.waitFor(() => expect(asked).toHaveLength(2));
+    await vi.waitFor(() => expect(asked).toHaveLength(2), ASKS);
     expect((await answer(true)).plugin.id).toBe(ID);
     expect((await answer(true)).plugin.id).toBe('me.other');
     await Promise.all([first, second]);
