@@ -423,8 +423,6 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
     manifests: () => [...runs.values()].map(({ manifest }) => manifest),
     runCommand,
     runAnyCommand,
-    /** `runAnyCommand` for a command that takes a while: it can report before it is done, and be cancelled. */
-    runAndFollow,
     slots: () => [...runs.values()].flatMap((run) => run.slots),
     settings: () => [...runs.values()].flatMap((run) => run.settings),
     views: () => [...runs.values()].flatMap((run) => run.views),

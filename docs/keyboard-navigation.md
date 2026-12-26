@@ -22,7 +22,7 @@ Press **Space** outside text editing or **Cmd+J** / **Ctrl+J** to open the leade
 | P | Pane | S split right, D split down, H / J / K / L focus, Z zoom, = equalize |
 | G | Go | W workspace, O Quick Open, S search, H History |
 | V | View | S sidebar, F Hack Mode, D Note Details, K key hints |
-| A | AI | A Ask AI, Q Ask Your Notes, D dictate |
+| A | AI | A Ask AI, D dictate |
 | F | Folder | N new, R rename, X delete |
 
 Press **Backspace** to go back or **Esc** to close the menu. **K** opens the Command Palette, **?** opens shortcut help, and **,** opens Settings.

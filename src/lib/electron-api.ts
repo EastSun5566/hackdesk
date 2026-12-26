@@ -22,8 +22,6 @@ import type {
   NoteBacklinksResponse,
   NoteIndexStatus,
   NoteLinkTarget,
-  NotePassagesInput,
-  NotePassagesResponse,
   NoteSearchInput,
   NoteSearchResponse,
   ResolveNoteLinkInput,
@@ -435,7 +433,6 @@ export type ElectronActionId =
   | 'save-note'
   | 'find-in-note'
   | 'attach-image'
-  | 'ask-notes'
   | 'dictate'
   | 'import-markdown-note'
   | 'open-note-web-editor'
@@ -627,8 +624,6 @@ export type HackDeskElectronAPI = {
   noteIndex?: {
     /** Searches note text: every note of a Local Vault, or the HackMD notes opened before. */
     search: (input: NoteSearchInput) => Promise<NoteSearchResponse>;
-    /** The passages of the scope's notes that best answer a question. */
-    findPassages?: (input: NotePassagesInput) => Promise<NotePassagesResponse>;
     status: () => Promise<NoteIndexStatus>;
     /** Forgets the cached HackMD notes; the Local Vault index stays. */
     clear: () => Promise<NoteIndexStatus>;

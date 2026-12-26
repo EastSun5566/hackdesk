@@ -10,7 +10,7 @@ import { MAX_PLUGIN_LOG_TEXT } from '../../../src/lib/user-plugins';
 import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri';
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
-import { MAX_NOTE_QUESTION_LENGTH, MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
+import { MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
 import { isValidQuickCapturePinShortcut, isValidQuickCaptureToggleShortcut } from '../../../src/lib/quick-capture-shortcuts';
 
 import { writeLog } from './logging';
@@ -167,11 +167,6 @@ export const noteSearchInputSchema = z.strictObject({
     z.strictObject({ type: z.literal('hackmd'), teamPath: z.string().min(1).max(200).nullable() }),
   ]),
   limit: z.number().int().min(1).max(200).optional(),
-});
-
-export const notePassagesInputSchema = z.strictObject({
-  question: z.string().trim().min(1).max(MAX_NOTE_QUESTION_LENGTH),
-  scope: noteSearchInputSchema.shape.scope,
 });
 
 export const dictationStartInputSchema = z.strictObject({

@@ -118,21 +118,11 @@ export function openAiSettings(storage: PluginApi['storage']) {
   };
 }
 
-const isAnyProvider = () => true;
-
-/**
- * The providers that are on, and the one to use: the default when it is on, otherwise the first.
- * `isUsable` leaves out providers a feature cannot work with.
- */
-export function getAiProviders(settings: AiSettings, isUsable: (id: AiProviderId) => boolean = isAnyProvider) {
-  const on = AI_PROVIDER_IDS.filter(id => settings.providers[id].enabled);
-  const providers = on.filter(isUsable);
+/** The providers that are on, and the one to use: the default when it is on, otherwise the first. */
+export function getAiProviders(settings: AiSettings) {
+  const providers = AI_PROVIDER_IDS.filter(id => settings.providers[id].enabled);
   const { defaultProvider } = settings;
-  return {
-    providers,
-    onlyUnusable: on.length > 0 && providers.length === 0,
-    preferred: defaultProvider && providers.includes(defaultProvider) ? defaultProvider : providers[0] ?? null,
-  };
+  return { providers, preferred: defaultProvider && providers.includes(defaultProvider) ? defaultProvider : providers[0] ?? null };
 }
 
 export type AiSettingsStore = ReturnType<typeof openAiSettings>;

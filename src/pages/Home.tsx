@@ -15,9 +15,7 @@ import { getLeaderLevel } from '@/lib/leader-keys';
 import { BookSessionContext, useBookSession } from './electron-home/useBookSession';
 import { TemplatePickerDialog } from './electron-home/TemplatePickerDialog';
 import { useNoteTemplates } from './electron-home/useNoteTemplates';
-import { useAskNotes } from './electron-home/useAskNotes';
-import { AskNotesDialog } from './electron-home/AskNotesDialog';
-import { toRecentNote, type InPlaceTarget } from './electron-home/useNoteLinkOpener';
+import { type InPlaceTarget } from './electron-home/useNoteLinkOpener';
 import { toast } from '@/components/ui/toast';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -921,8 +919,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     openNoteTarget,
     openExternal: handleOpenExternal,
   });
-  const askNotesScope = getNoteSearchScope(scope);
-  const askNotes = useAskNotes(askNotesScope);
 
   const {
     confirmCloseUnsafeTabs,
@@ -976,12 +972,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     createFolder: folderCommands.handleCreateFolder,
     createNote: folderCommands.handleCreateNote,
     createNoteFromTemplate: folderCommands.handleCreateNoteFromTemplate,
-    askNotes: () => {
-      if (!askNotesScope) toast.info('Ask Your Notes works in a workspace or Local Vault, not History.');
-      else if (askNotes.needsAnotherProvider) toast.info('Apple Intelligence can only work with short text. Turn on another AI provider in Settings › AI to ask your notes.');
-      else if (!askNotes.available) toast.info('Turn on an AI provider in Settings › AI to ask your notes.');
-      else askNotes.setOpen(true);
-    },
     saveAsTemplate: () => noteTemplates.saveDocumentAsTemplate(selectedDocument, { title: documentTitle, content: documentContent }),
     deleteNote: handleDeleteRequest,
     documentContent,
@@ -1593,7 +1583,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
             templates={noteTemplates.templates}
             onChoose={noteTemplates.chooseTemplate}
           />
-          <AskNotesDialog askNotes={askNotes} onOpenNote={note => openNoteTarget(toRecentNote(note))} />
           {agentProposal.proposal ? (
             <AgentProposalDialog proposal={agentProposal.proposal} onAccept={agentProposal.accept} onDiscard={agentProposal.discard} />
           ) : null}

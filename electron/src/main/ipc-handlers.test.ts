@@ -112,7 +112,6 @@ const noteIndexMock = vi.hoisted(() => ({
   forgetVaults: vi.fn(async () => undefined),
   forgetVault: vi.fn(async () => undefined),
   search: vi.fn(() => ({ matches: [], indexedCount: 0 })),
-  findPassages: vi.fn(() => ({ passages: [], indexedCount: 0 })),
   status: vi.fn(() => ({ hackmdNotes: 0, hackmdBytes: 0, localNotes: 0 })),
   resolveLink: vi.fn(() => null),
   backlinks: vi.fn(() => ({ notes: [], hackmdIndexed: 0 })),
@@ -317,14 +316,6 @@ describe('registerIpcHandlers', () => {
     const quit = expect(run({ sender: other }, 'acme.a.run', 1, { requestId })).rejects.toMatchObject({ name: 'AbortError' });
     registration.dispose();
     await quit;
-  });
-
-  it('validates questions about notes', async () => {
-    register();
-    const scope = { type: 'local', vaultId: 'vault-1' };
-    await ipcHandlers.get(ELECTRON_CHANNELS.noteIndexFindPassages)?.({}, { question: ' 結論是什麼？ ', scope });
-    expect(noteIndexMock.findPassages).toHaveBeenCalledWith({ question: '結論是什麼？', scope });
-    expect(() => ipcHandlers.get(ELECTRON_CHANNELS.noteIndexFindPassages)?.({}, { question: '  ', scope })).toThrow(/Invalid/);
   });
 
   it('opens the microphone to a window only while it dictates, and takes audio only from there', async () => {

@@ -39,15 +39,13 @@ Opening a Local Vault keeps its files on your computer.
 - **AI writing:** Providers are off by default. Enabling Codex or Claude lets
   HackDesk run that installed CLI with its existing sign-in. AI actions send
   the selected text (or whole note), note title, nearby context and instructions
-  through the CLI to its configured provider. **Ask Your Notes** sends your question,
-  its earlier questions and answers, and the matching passages and titles of up to
-  eight notes from the current workspace's offline copies the same way. Provider checks can contact the
+  through the CLI to its configured provider. Provider checks can contact the
   service for account, model and usage information. HackDesk disables tool use
   for these writing requests. OpenCode, Gemini CLI and GitHub Copilot work the
   same way. They may start the MCP servers you set up in them, though a request cannot
   use those tools, and may keep a record of the request. Apple
   Intelligence is the exception: macOS runs its model on this Mac, so AI actions do not
-  send the text to a service. HackDesk does not use it for **Ask Your Notes**. For the
+  send the text to a service. For the
   other providers, their account terms and data controls apply;
   see the [OpenAI privacy policy](https://openai.com/policies/privacy-policy/) and
   [Anthropic privacy policy](https://www.anthropic.com/legal/privacy).

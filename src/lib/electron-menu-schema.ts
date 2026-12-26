@@ -89,7 +89,6 @@ export const ELECTRON_MENU_SCHEMA: ElectronMenuSchemaSection[] = [
       { type: 'separator' },
       { type: 'action', actionId: 'find-in-note' },
       { type: 'action', actionId: 'hackdesk.ai.menu' },
-      { type: 'action', actionId: 'ask-notes' },
       { type: 'action', actionId: 'dictate' },
     ],
   },
