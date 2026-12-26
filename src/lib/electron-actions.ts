@@ -1256,7 +1256,7 @@ export function getAgentActions(plugins: PluginManifest[]): AgentAction[] {
     ...plugins.flatMap((plugin) => {
       const { commands, views } = plugin.contributes;
       return [
-        ...commands.map((command) => ({ ...toAction(command, plugin), fromPlugin: true as const })),
+        ...commands.filter((command) => !command.private).map((command) => ({ ...toAction(command, plugin), fromPlugin: true as const })),
         ...getPluginActions(plugin).filter(({ id }) => views.some((view) => view.id === id)),
       ];
     }),

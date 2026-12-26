@@ -321,7 +321,13 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
             if (run.handlers.get(commandId) === handler) run.handlers.delete(commandId);
           };
         },
-        run: (commandId, args, options) => followRun((followed) => runAnyCommand(commandId, args, followed), options),
+        run: (commandId, args, options) => followRun(async (followed) => {
+          const owner = ownerOf(commandId);
+          if (owner !== run && owner?.manifest.contributes.commands.some(({ id, private: isPrivate }) => isPrivate && id === commandId)) {
+            throw new Error(`Only ${owner.manifest.id} itself can run ${commandId}.`);
+          }
+          return runAnyCommand(commandId, args, followed);
+        }, options),
       },
       fences: { register: registerIn(run.fences) },
       onStop: onStopOf(run),
