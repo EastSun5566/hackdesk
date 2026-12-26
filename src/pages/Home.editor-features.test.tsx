@@ -59,7 +59,7 @@ async function openNote(overrides: HackDeskElectronAPIOverrides = {}) {
 
 function withAi(providers: AiProviderId[], { plugins } = createFakeAi()): HackDeskElectronAPIOverrides {
   return {
-    plugins: { ...plugins, readData: async () => aiPluginData(aiSettingsWith(providers)), open: async () => ({ plugins: [], safeMode: null }), onDidChange: () => () => undefined } as Partial<UserPluginsAPI> as UserPluginsAPI,
+    plugins: { ...plugins, readData: async () => aiPluginData(aiSettingsWith(providers)), open: async () => ({ plugins: [], off: [], safeMode: null }), onDidChange: () => () => undefined } as Partial<UserPluginsAPI> as UserPluginsAPI,
   };
 }
 

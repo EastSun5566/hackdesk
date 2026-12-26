@@ -1051,6 +1051,7 @@ function DocumentActionsMenu({
   const isFile = features.includes('files');
   const hasWebLinks = features.includes('webLinks');
   const bookSession = useBookSessionContext();
+  const hasAi = usePluginContributions().actions.some(({ id }) => id === 'hackdesk.ai.menu');
 
   return (
     <DropdownMenu open={open} onOpenChange={onOpenChange}>
@@ -1139,11 +1140,13 @@ function DocumentActionsMenu({
           {status.uploadingImage && !isFile && actions.onCancelImageUpload ? 'Cancel Image Upload' : 'Attach Image…'}
           {!status.uploadingImage ? <ActionMenuShortcut actionId="attach-image" /> : null}
         </DropdownMenuItem> : null}
-        <DropdownMenuItem onSelect={showAiMenu}>
-          <Sparkles aria-hidden="true" className="h-4 w-4" />
-          Ask AI…
-          <ActionMenuShortcut actionId="hackdesk.ai.menu" />
-        </DropdownMenuItem>
+        {hasAi ? (
+          <DropdownMenuItem onSelect={showAiMenu}>
+            <Sparkles aria-hidden="true" className="h-4 w-4" />
+            Ask AI…
+            <ActionMenuShortcut actionId="hackdesk.ai.menu" />
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={() => actions.onExportMarkdown(documentState.document)}>
           <Download aria-hidden="true" className="h-4 w-4" />
           Export Markdown

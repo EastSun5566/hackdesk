@@ -6,6 +6,7 @@ import { basename, join, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 
+import { canBeOff } from '../../../../src/core/built-in-manifests';
 import type { PluginManifest, PluginPermission } from '../../../../src/core/plugin-manifest';
 import type { PluginDataChange, PluginLogEntry, PluginSecretUpdate, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
 import { renameOver } from '../../../../src/lib/rename-over';
@@ -70,7 +71,7 @@ function message(error: unknown) {
  * then, and that build is what runs until the user reloads the plugin, whatever happens to its files.
  *
  * - `plugins/<id>/`: the plugin's files, which belong to the user.
- * - `plugins.json`: which plugins are on, and what the user allowed them.
+ * - `plugins.json`: which plugins are on, and what the user allowed them. Also which that come with HackDesk are off.
  * - `plugin-builds/<id>/<build>/`: what runs, and a few that ran before. `source/` has the plugin's files as they were.
  * - `plugin-data/<id>.json`: its settings and what it stored.
  * - `plugin-secrets/<id>.json`: the passwords and keys the user gave it, encrypted.
@@ -132,7 +133,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   /** The state, after forgetting plugins whose folder is gone: when one comes back, HackDesk asks again. */
   async function readCurrentState(folders: string[]) {
     const state = await readState();
-    const gone = Object.keys(state).filter((id) => !folders.includes(id));
+    const gone = Object.keys(state).filter((id) => !folders.includes(id) && !canBeOff(id));
     if (gone.length === 0) return state;
     for (const id of gone) {
       delete state[id];
@@ -184,8 +185,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     }
   }
 
-  async function listTurnedOn() {
-    const state = await readCurrentState(await listFolders());
+  async function listTurnedOn(state: State) {
     const plugins = await Promise.all(Object.entries(state).map(async ([id, { on, build }]): Promise<RunningPlugin[]> => {
       const built = on ? await readBuild(id, build) : null;
       if (!built) return [];
@@ -204,8 +204,11 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     return plugins.flat();
   }
 
+  const listOff = (state: State) => Object.keys(state).filter((id) => canBeOff(id) && !state[id].on);
+
   async function getRunning(): Promise<RunningPlugins> {
-    return { plugins: safeMode ? [] : await listTurnedOn(), safeMode };
+    const state = await readCurrentState(await listFolders());
+    return { plugins: safeMode ? [] : await listTurnedOn(state), off: listOff(state), safeMode };
   }
 
   /** Makes the windows and the background run these. */
@@ -245,7 +248,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
   async function list(): Promise<UserPlugins> {
     const folders = await listFolders();
     const state = await readCurrentState(folders);
-    return { plugins: await Promise.all(folders.map((id) => describe(id, state[id]))), safeMode };
+    return { plugins: await Promise.all(folders.map((id) => describe(id, state[id]))), off: listOff(state), safeMode };
   }
 
   /** Makes a change to one plugin, tells the windows, and gives the list as it is then. */
@@ -262,6 +265,18 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
       runPlugins(running);
       const saved = state[id];
       if (saved) await removeOldBuilds(id, saved);
+      return list();
+    });
+  }
+
+  /** Turns a plugin that comes with HackDesk on or off. It has no files here, only its place in `plugins.json`. */
+  function changeBuiltIn(id: string, on: boolean) {
+    return enqueue(async () => {
+      const state = await readCurrentState(await listFolders());
+      if (on) delete state[id];
+      else state[id] = { on: false, allowed: [], build: '', earlier: [] };
+      await writeState(state);
+      runPlugins(await getRunning());
       return list();
     });
   }
@@ -340,7 +355,7 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
         log('HackDesk crashed while starting plugins last time; starting without them');
         safeMode ??= 'crashed';
       }
-      const hasPlugins = (await listTurnedOn()).length > 0;
+      const hasPlugins = (await listTurnedOn(await readCurrentState(await listFolders()))).length > 0;
       // Without plugins there is nothing to leave out, or to tell the user.
       if (!hasPlugins) safeMode = null;
       if (hasPlugins && !safeMode) markStarting();
@@ -373,16 +388,16 @@ export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashIt
     /** Tells the windows that the list has something new to say. */
     refresh: () => enqueue(async () => onDidChange(await getRunning())),
     /** Those that are on and may run now. */
-    listRunning: () => enqueue(async () => (await getRunning()).plugins),
+    listRunning: () => enqueue(getRunning),
     list: () => enqueue(list),
-    turnOn: (id: string, accepted?: PluginPermission[]) => change(id, async (state) => {
+    turnOn: (id: string, accepted?: PluginPermission[]) => (canBeOff(id) ? changeBuiltIn(id, true) : change(id, async (state) => {
       const saved = state[id];
       if (saved && await readBuild(id, saved.build)) saved.on = true;
       else await rebuild(id, state, true, accepted);
-    }, { starts: true }),
-    turnOff: (id: string) => change(id, async (state) => {
+    }, { starts: true })),
+    turnOff: (id: string) => (canBeOff(id) ? changeBuiltIn(id, false) : change(id, async (state) => {
       if (state[id]) state[id].on = false;
-    }),
+    })),
     /** Builds it again from its files. When that fails, the version that runs keeps running. */
     reload: (id: string, accepted?: PluginPermission[]) => change(id, (state) => rebuild(id, state, state[id]?.on ?? false, accepted), { starts: true }),
     /** Builds it from its files and turns it on, for a coding agent that has just written them. */

@@ -132,6 +132,47 @@ Try it as an agent does: `hackdesk run me.daily.add --text "Met Ann"`. `hackdesk
 - A command with a `required` argument isn't in the palette and can't have a key: nothing there could give it.
 - Handle the command in [`main.ts`](#work-without-a-window) if it has to work while no window is open.
 
+### A command that takes a while
+
+A handler gets a second argument. `progress` gives whoever runs the command something before it is done, and `signal` says when nobody waits for it any more:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.words', async (_args, { signal, progress }) => {
+    let words = 0;
+    for (const { uri, title } of hd.notes.list()) {
+      signal.throwIfAborted();
+      progress(title);
+      words += (await hd.documents.open(uri)).text.split(/\s+/).length;
+    }
+    return words;
+  });
+});
+```
+
+Whoever runs it gives `onProgress` and `signal`, both optional:
+
+```tsx
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.daily.show-words', async () => {
+    const words = await hd.commands.run('me.daily.words', undefined, {
+      signal: AbortSignal.timeout(10_000),
+      onProgress: (title) => console.log('Reading', title),
+    });
+    hd.ui.notify(`${words} words`);
+  });
+});
+```
+
+- **Between the two files**: this works from `ui.tsx` to `main.ts` and to other plugins. What you give `progress` has to be JSON.
+- **Cancelled**: `run` fails at once. Give `signal` to `fetch` and the like, so that the work ends, too.
+- **The window closed** that ran the command: `signal` says so.
+- **From `main.ts` to a window**: a command that `ui.tsx` handles gives `main.ts` only its result.
+
 ## Notes
 
 Each note has a URI, such as `hackmd://note/<id>` or `vault://<folder>/<path>`. A new note that isn't saved yet has one, too.
@@ -517,6 +558,129 @@ export default definePlugin((hd) => {
 - **Only in `main.ts`**: `ui.tsx` can't read a secret. Don't put it in `hd.storage`, a command's result or the log.
 - **Ask each time** you need it, because the user can change it.
 - HackDesk never gives a plugin the user's HackMD token.
+
+## An AI plugin with your own key
+
+This one adds a section to Note Details that has Claude summarize the note. It is all of `~/.hackdesk/plugins/me.summary`, and needs a key from the [Claude Console](https://platform.claude.com). Each summary sends the note to Anthropic and is billed to that key:
+
+```json
+{
+  "id": "me.summary",
+  "version": "0.1.0",
+  "api": "1",
+  "title": "Summary",
+  "description": "Has Claude summarize the open note.",
+  "permissions": ["background", "notes.read", "network", "secrets"],
+  "contributes": {
+    "commands": [{
+      "id": "me.summary.write",
+      "title": "Summarize Text",
+      "args": { "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }
+    }],
+    "slots": [{ "slot": "details", "id": "me.summary.section", "title": "Summary" }],
+    "settings": { "key": { "type": "secret", "title": "Claude API key" } }
+  }
+}
+```
+
+`main.ts` has the key, so it asks Claude. The answer comes in parts, and each one goes to `progress`:
+
+```ts
+import { definePlugin } from '@hackdesk/plugin/main';
+
+type Event = { type: string; delta?: { text?: string; stop_reason?: string }; error?: { message: string } };
+
+/** What comes in a stream, one event at a time. */
+async function* readEvents(body: ReadableStream<Uint8Array>) {
+  const decoder = new TextDecoder();
+  let rest = '';
+  for await (const part of body) {
+    const lines = (rest + decoder.decode(part, { stream: true })).split('\n');
+    rest = lines.pop() ?? '';
+    for (const line of lines) {
+      if (line.startsWith('data: ')) yield JSON.parse(line.slice('data: '.length)) as Event;
+    }
+  }
+}
+
+export default definePlugin((hd) => {
+  hd.commands.handle('me.summary.write', async (args, { signal, progress }) => {
+    const key = await hd.secrets.get('key');
+    if (!key) throw new Error('Add your Claude API key in Settings → Plugins.');
+    const answer = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      signal,
+      headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21' },
+      body: JSON.stringify({
+        model: 'claude-opus-5-6',
+        max_tokens: 16000,
+        output_config: { effort: 'low' },
+        stream: true,
+        system: 'Summarize the note in at most three sentences, in the language it is in. Answer with the summary alone, as plain text.',
+        messages: [{ role: 'user', content: (args as { text: string }).text }],
+      }),
+    });
+    if (!answer.ok || !answer.body) {
+      const { error } = await answer.json() as Event;
+      throw new Error(`Claude answered ${answer.status}: ${error?.message}`);
+    }
+    let summary = '';
+    let stopReason: string | undefined;
+    for await (const { delta, error } of readEvents(answer.body)) {
+      if (error) throw new Error(error.message);
+      stopReason = delta?.stop_reason ?? stopReason;
+      if (!delta?.text) continue;
+      summary += delta.text;
+      progress(summary);
+    }
+    // It can also end early, such as with "refusal".
+    if (stopReason !== 'end_turn') throw new Error(`Claude did not finish: ${stopReason ?? 'the connection ended'}.`);
+    return summary;
+  });
+});
+```
+
+`ui.tsx` shows it:
+
+```tsx
+import { useEffect, useRef, useState } from 'react';
+import { definePlugin } from '@hackdesk/plugin';
+
+export default definePlugin((hd) => {
+  hd.slots.register('me.summary.section', ({ uri }) => {
+    const [text, setText] = useState('');
+    const [busy, setBusy] = useState(false);
+    const running = useRef<AbortController | null>(null);
+    // Another note is shown, or the section is closed.
+    useEffect(() => () => running.current?.abort(), []);
+
+    const summarize = async () => {
+      const { signal } = running.current = new AbortController();
+      setBusy(true);
+      setText('');
+      try {
+        const note = await hd.documents.open(uri);
+        await hd.commands.run('me.summary.write', { text: note.text }, { signal, onProgress: (summary) => setText(summary as string) });
+      } catch (error) {
+        if (!signal.aborted) setText((error as Error).message);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    return (
+      <>
+        <p style={{ whiteSpace: 'pre-wrap' }}>{text}</p>
+        <button style={{ color: 'var(--link-text-default)' }} onClick={() => (busy ? running.current?.abort() : void summarize())}>
+          {busy ? 'Stop' : 'Summarize'}
+        </button>
+      </>
+    );
+  });
+});
+```
+
+It uses `fetch`, so there is nothing to install. For more than one question and answer, [`@anthropic-ai/sdk`](https://www.npmjs.com/package/@anthropic-ai/sdk) does the reading of the stream for you, and tries again when a request fails: install it in the plugin's folder.
 
 ## A command in the tray
 

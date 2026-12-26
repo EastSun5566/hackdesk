@@ -142,7 +142,7 @@ Arrow keys or Space advance, and **O** opens the overview. Press **F** for full 
 
 ## Write with AI
 
-Install and sign in to the Codex or Claude CLI, then enable the provider in **Settings → AI**. AI is off by default.
+Install and sign in to the Codex or Claude CLI, then enable the provider in **Settings → AI**. AI is off by default. To [hide it altogether](./plugins.md#turn-off-ai), use its switch in **Settings → Plugins**.
 
 HackDesk also works with OpenCode, Gemini CLI and GitHub Copilot CLI through the [Agent Client Protocol](https://agentclientprotocol.com). They appear in **Settings → AI** once they are installed. HackDesk starts each one with its tools turned off, including tools from MCP servers you set up there. This needs Copilot CLI 1.0.123 or later, and does not work with Gemini CLI on a computer that has system-wide policies.
 

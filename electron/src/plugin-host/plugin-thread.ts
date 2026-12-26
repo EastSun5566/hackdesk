@@ -1,6 +1,7 @@
+import { followRun, toCommandRun } from '../../../src/core/command-run';
 import type { OpenedText } from '../../../src/core/documents/open-notes';
 import { readTextEdits } from '../../../src/core/documents/text-edits';
-import type { CommandHandler, PluginDocument, TextEdit } from '../../../src/core/plugin-api';
+import type { CommandHandler, CommandRunOptions, PluginDocument, TextEdit } from '../../../src/core/plugin-api';
 import { createPluginDataCopy } from '../../../src/core/plugin-data-copy';
 import { createLoggedConsole, describeForLog } from '../../../src/core/plugin-log-text';
 import * as mainApi from '../../../src/core/plugin-main-api';
@@ -23,15 +24,21 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
   const providers = new Map<string, mainApi.Provider>();
   const stopCallbacks: (() => void | Promise<void>)[] = [];
   /** What waits for an answer of the main process. */
-  const asked = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  const asked = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void; onProgress?: (value: unknown) => void }>();
+  /** The commands someone waits for, by the request of the main process. */
+  const running = new Map<number, AbortController>();
   let lastRequest = 0;
 
-  function ask(make: (request: number) => FromPluginThread) {
+  function ask(make: (request: number) => FromPluginThread, { signal, onProgress }: CommandRunOptions = {}) {
     return new Promise<unknown>((resolve, reject) => {
       lastRequest += 1;
       // First, because what a plugin gives may be something that can't be sent.
       send(make(lastRequest));
-      asked.set(lastRequest, { resolve, reject });
+      const request = lastRequest;
+      asked.set(request, { resolve, reject, onProgress });
+      signal?.addEventListener('abort', () => {
+        if (asked.delete(request)) send({ type: 'cancel', request });
+      }, { once: true });
     });
   }
 
@@ -82,10 +89,12 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
           if (handlers.get(commandId) === handler) handlers.delete(commandId);
         };
       },
-      run: async (commandId, args) => {
+      run: (commandId, args, options) => followRun(async (followed) => {
         const handler = handlers.get(commandId);
-        return handler ? handler(args) : ask((request) => ({ type: 'run-command', request, commandId, args }));
-      },
+        return handler
+          ? handler(args, toCommandRun(followed))
+          : ask((request) => ({ type: 'run-command', request, commandId, args }), followed);
+      }, options),
     },
     documents: {
       open: async (uri) => toOpenedNote(uri, await ask((request) => ({ type: 'open-note', request, uri: String(uri) })) as OpenedText),
@@ -137,11 +146,18 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       send({ type: 'done', request, handled: false });
       return;
     }
+    const controller = new AbortController();
+    const { signal } = controller;
+    running.set(request, controller);
     try {
-      send({ type: 'done', request, handled: true, value: await handler(args) });
+      const value = await handler(args, { signal, progress: (reported) => { if (running.has(request)) send({ type: 'progress', request, value: reported }); } });
+      send({ type: 'done', request, handled: true, value });
     } catch (error) {
-      logError(error);
+      // One that was cancelled did what it was told.
+      if (!signal.aborted) logError(error);
       send({ type: 'done', request, handled: true, error: messageOf(error) });
+    } finally {
+      running.delete(request);
     }
   }
 
@@ -192,6 +208,13 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       switch (message.type) {
         case 'command':
           await runCommand(message);
+          return;
+        case 'cancel':
+          running.get(message.request)?.abort();
+          running.delete(message.request);
+          return;
+        case 'progress':
+          asked.get(message.request)?.onProgress?.(message.value);
           return;
         case 'note-event':
           await runNoteListeners(message);

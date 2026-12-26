@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { PluginApi, PluginUser } from './plugin-api';
-import type { BuiltInPluginApi, CommandRunOptions } from './plugin-api-proposed';
+import type { CommandHandler, CommandRunOptions, PluginApi, PluginUser } from './plugin-api';
+import type { BuiltInPluginApi } from './plugin-api-proposed';
 import { createPlugins, type PluginSource } from './plugins';
 import { pluginServices as services } from './plugins.test-utils';
 
@@ -211,17 +211,20 @@ describe('loading plugins', () => {
   });
 
   describe('a command that takes a while', () => {
-    /** Runs `hackdesk.ui.run`, whose code gets `run`, beside a plugin with a `main.ts`. */
-    function follow(runInBackground: PluginSource['runInBackground']) {
+    const onError = vi.fn();
+    afterEach(() => { onError.mockReset(); });
+
+    /** Gives `hd.commands.run` of a plugin beside one with a `main.ts`. */
+    function follow(runInBackground?: PluginSource['runInBackground'], here: CommandHandler = (args) => args) {
       let hd!: BuiltInPluginApi;
       const plugins = load([
-        source(manifest('hackdesk.slow', ['ask']), undefined, { builtIn: true, runInBackground }),
-        source(manifest('hackdesk.ui', ['here']), (given) => {
+        source(manifest('acme.slow', ['ask']), undefined, { runInBackground }),
+        source(manifest('acme.ui', ['here']), (given) => {
           hd = given;
-          hd.commands.handle('hackdesk.ui.here', (args) => args);
-        }, { builtIn: true }),
-      ]);
-      return plugins.start('hackdesk.ui').then(() => hd.proposed.commands.run);
+          hd.commands.handle('acme.ui.here', here);
+        }),
+      ], { ...services, onError });
+      return plugins.start('acme.ui').then(() => hd.commands.run);
     }
 
     it('reports before it is done', async () => {
@@ -231,10 +234,10 @@ describe('loading plugins', () => {
         return args;
       });
       const onProgress = vi.fn();
-      await expect(run('hackdesk.slow.ask', 'done', { onProgress })).resolves.toBe('done');
+      await expect(run('acme.slow.ask', 'done', { onProgress })).resolves.toBe('done');
       expect(onProgress.mock.calls).toEqual([['Hel'], ['lo']]);
-      await expect(run('hackdesk.slow.ask', 'alone')).resolves.toBe('alone');
-      await expect(run('hackdesk.ui.here', 'any command', { onProgress })).resolves.toBe('any command');
+      await expect(run('acme.slow.ask', 'alone')).resolves.toBe('alone');
+      await expect(run('acme.ui.here', 'any command', { onProgress })).resolves.toBe('any command');
     });
 
     it('fails as soon as it is cancelled, and reports nothing more', async () => {
@@ -246,7 +249,7 @@ describe('loading plugins', () => {
       const run = await follow(runInBackground);
       const controller = new AbortController();
       const onProgress = vi.fn();
-      const running = run('hackdesk.slow.ask', undefined, { signal: controller.signal, onProgress });
+      const running = run('acme.slow.ask', undefined, { signal: controller.signal, onProgress });
       await vi.waitFor(() => expect(runInBackground).toHaveBeenCalledOnce());
       expect(options.signal).toBe(controller.signal);
       controller.abort(new Error('Changed my mind'));
@@ -254,8 +257,29 @@ describe('loading plugins', () => {
       options.onProgress!('late');
       expect(onProgress).not.toHaveBeenCalled();
 
-      await expect(run('hackdesk.slow.ask', undefined, { signal: controller.signal })).rejects.toThrow('Changed my mind');
+      await expect(run('acme.slow.ask', undefined, { signal: controller.signal })).rejects.toThrow('Changed my mind');
       expect(runInBackground).toHaveBeenCalledOnce();
+    });
+
+    it('follows one that ui.tsx handles, too, and logs no error of one that was cancelled', async () => {
+      const told = vi.fn();
+      const run = await follow(undefined, async (args, { signal, progress }) => {
+        progress(1);
+        if (args === 'quick') return signal.aborted;
+        await new Promise((resolve) => { signal.addEventListener('abort', resolve); });
+        told();
+        signal.throwIfAborted();
+      });
+      await expect(run('acme.ui.here', 'quick')).resolves.toBe(false);
+      const onProgress = vi.fn();
+      const controller = new AbortController();
+      const running = run('acme.ui.here', undefined, { signal: controller.signal, onProgress });
+      await vi.waitFor(() => expect(onProgress).toHaveBeenCalledExactlyOnceWith(1));
+      controller.abort(new Error('Enough'));
+      await expect(running).rejects.toThrow('Enough');
+      await vi.waitFor(() => expect(told).toHaveBeenCalledOnce());
+      await new Promise((resolve) => { setTimeout(resolve); });
+      expect(onError).not.toHaveBeenCalled();
     });
   });
 

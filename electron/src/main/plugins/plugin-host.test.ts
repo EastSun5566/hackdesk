@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { CommandRun } from '../../../../src/core/plugin-api';
 import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
 import type { PluginData, RunningPlugin } from '../../../../src/lib/user-plugins';
@@ -123,6 +124,52 @@ describe('the plugin host', () => {
     child.say(1, { type: 'done', request: 3, handled: false });
     await expect(third).rejects.toThrow('No plugin handles acme.timer.run.');
     await expect(host.runCommand('acme.gone.run', 3)).rejects.toThrow('No plugin handles acme.gone.run.');
+  });
+
+  it('passes on what a command reports, and tells it when nobody waits any more', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    const [child] = processes;
+    const controller = new AbortController();
+    const progress = vi.fn();
+    const running = host.runCommand('acme.timer.run', 1, { signal: controller.signal, progress });
+    child.say(1, { type: 'started' });
+    await settle();
+    child.take();
+    child.say(1, { type: 'progress', request: 1, value: 'Hel' });
+    expect(progress).toHaveBeenCalledExactlyOnceWith('Hel');
+    controller.abort();
+    expect(child.take()).toEqual([{ key: 1, message: { type: 'cancel', request: 1 } }]);
+    child.say(1, { type: 'done', request: 1, handled: true, error: 'Cancelled' });
+    await expect(running).rejects.toThrow('Cancelled');
+    child.say(1, { type: 'progress', request: 1, value: 'lo' });
+    expect(progress).toHaveBeenCalledOnce();
+    await expect(host.runCommand('acme.timer.run', 1, { signal: controller.signal, progress })).rejects.toThrow('aborted');
+    expect(child.take()).toEqual([]);
+  });
+
+  it('follows a command that a main.ts runs, until that one cancels it or is turned off', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    const [child] = processes;
+    child.take();
+    const follows: CommandRun[] = [];
+    runBuiltIn.mockImplementation((_commandId, _args, follow) => {
+      follows.push(follow as CommandRun);
+      return new Promise(() => undefined);
+    });
+    for (const request of [1, 2]) child.say(1, { type: 'run-command', request, commandId: 'hackdesk.slow.ask', args: 1 });
+    follows[0].progress('Hel');
+    expect(child.take()).toEqual([{ key: 1, message: { type: 'progress', request: 1, value: 'Hel' } }]);
+    child.say(1, { type: 'cancel', request: 1 });
+    expect(follows.map(({ signal }) => signal.aborted)).toEqual([true, false]);
+    follows[0].progress('lo');
+    expect(child.take()).toEqual([]);
+    child.end(1);
+    expect(follows[1].signal.aborted).toBe(true);
+    runBuiltIn.mockReset().mockResolvedValue(null);
   });
 
   it('runs a command of a built-in plugin\'s main.ts without a process, for whoever asks', async () => {

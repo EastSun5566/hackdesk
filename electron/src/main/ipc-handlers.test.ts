@@ -260,7 +260,7 @@ const notes = new Map([['hackmd', createHackmdProvider(hackmdMock.notes, (change
 
 const register = (options: Partial<Parameters<typeof registerIpcHandlers>[1]> = {}) => registerIpcHandlers(windowManager, {
   hackmd: hackmdMock,
-  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null, receiveData: () => undefined },
+  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null, receiveData: () => undefined, setOff: () => undefined },
   ...options,
 });
 
@@ -281,7 +281,7 @@ describe('registerIpcHandlers', () => {
 
   it('gives a window what the command it ran reports, and lets only that window cancel it', async () => {
     const runCommand = vi.fn<PluginHost['runCommand']>(async () => 'done');
-    const plugins = { listRunning: async () => [] } as Partial<UserPluginsService> as UserPluginsService;
+    const plugins = { listRunning: async () => ({ plugins: [], off: [], safeMode: null }) } as Partial<UserPluginsService> as UserPluginsService;
     const registration = register({ plugins, pluginHost: { runCommand } as Partial<PluginHost> as PluginHost });
     const run = ipcHandlers.get(ELECTRON_CHANNELS.pluginsRunInBackground)!;
     const cancel = ipcHandlers.get(ELECTRON_CHANNELS.pluginsCancelRun)!;

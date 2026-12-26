@@ -1,6 +1,6 @@
 import { app, Menu, type BrowserWindow } from 'electron';
 
-import { getElectronAction, resolveWorkbenchShortcut } from '../../../src/lib/electron-actions';
+import { getElectronAction, isElectronAction, resolveWorkbenchShortcut } from '../../../src/lib/electron-actions';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, PopupMenuInput } from '../../../src/lib/electron-api';
 import { ELECTRON_MENU_SCHEMA, type ElectronMenuSchemaItem } from '../../../src/lib/electron-menu-schema';
 import { displayShortcutConfig, toMenuAccelerator, type ShortcutOverrides } from '../../../src/lib/keyboard-shortcuts';
@@ -169,7 +169,10 @@ export function buildMenuTemplate(options: ApplicationMenuOptions): Electron.Men
 
     template.push({
       label: section.id === 'app' ? app.getName() : section.label,
-      submenu: section.items.map((item) => schemaItemToMenuItem(item, isMac, options)),
+      submenu: section.items
+        // The plugin of a command may be off.
+        .filter((item) => item.type !== 'action' || isElectronAction(item.actionId))
+        .map((item) => schemaItemToMenuItem(item, isMac, options)),
     });
   }
 

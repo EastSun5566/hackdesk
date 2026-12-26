@@ -285,7 +285,7 @@ What `plugin.json` declares under `contributes.<kind>`, the code gives with `hd.
 
 | API | Where | What |
 | --- | --- | --- |
-| `hd.commands` | both | `handle(id, handler)` for commands in `plugin.json`; `run(id, args)` for any command. |
+| `hd.commands` | both | `handle(id, (args, { signal, progress }) => …)` for commands in `plugin.json`; `run(id, args, { signal, onProgress })` for any command. |
 | `hd.documents` | both | `open(uri)`: a note's `uri`, `title` and `text`. In `ui.tsx`, `active()` and `onDidChange` for it. In `main.ts`, `onWillSave` (may return edits) and `onDidSave`, and `edit()` on an opened note. |
 | `hd.notes` | both | `list()`, the notes of the workspace on screen; `recent()`; `search(query)` in their text; `backlinks(uri)`; `show(uri, { reveal })` in a tab, and in the sidebar; `onDidChange` for the lists. |
 | `hd.folders` | ui | `list()`, the folders of the workspace on screen; `active()`, the one selected in the sidebar; `show(id)` there; `onDidChange` for both. |
@@ -395,6 +395,10 @@ command with a `required` argument is for agents and other plugins only, as the 
 
 A plugin's command goes to the handler in `ui.tsx`, or else to the one in `main.ts`.
 
+A command that takes a while can report before it is done, with `progress`, and hears through `signal` that nobody waits
+for it any more, such as when the window that ran it has closed. Whoever runs it gets the reports with `onProgress`, and
+cancels it with a `signal` of its own. A command that `main.ts` runs in a window does neither.
+
 Commands run without a window too: the agent bridge, the `hackdesk` command and, later, schedules call them. A handler in
 `main.ts` must not assume a window is open; with none, `hd.ui.confirm`, `pick` and `input` fail at once with an error
 that says so, instead of waiting.
@@ -452,6 +456,8 @@ Everything else is a built-in plugin in `plugins/` in this repository, using onl
 | `hackdesk.quick-hack` | Quick Hack. |
 | `hackdesk.export` | The Export Note as Markdown command. |
 
+The user can turn off `hackdesk.ai`: its commands leave the menus, too, and what it stored stays.
+
 When a built-in plugin needs something the API doesn't have, we add proposed API rather than reach into the core.
 
 `hackdesk.hackmd` needs one, because the core keeps the HackMD tokens:
@@ -474,12 +480,10 @@ operations on notes, folders and teams, not `request`.
 | `hd.proposed.files` | ui | `save({ name, text, filters })` asks where to save a text file, writes it, and returns its path, or null when the user cancels. |
 
 `hackdesk.ai` runs the AI tools on the user's computer, such as Claude Code and Codex. An answer comes word by word, and
-the user may not wait for its end:
+the user may not wait for its end, which `hd.commands` of v1 is for. It also needs these:
 
 | Proposed API | Where | What |
 | --- | --- | --- |
-| `hd.proposed.commands` | ui | `run(id, args, { signal, onProgress })` follows a command: `onProgress` gets what it reports before it is done, and `signal` cancels it. |
-| `hd.proposed.commands` | main | `handle(id, (args, { signal, progress }) => …)` for such a command. Its `signal` also says when the window that ran it has closed. |
 | `hd.proposed.app` | main | HackDesk's `version`, whether it is a development build, its `dataFolder`, and `findHelper(name)` for a program that comes with it on macOS. |
 | `hd.proposed.settings` | ui | `register(slotEntryId, { component, reset })` for a `settings` slot entry, whose `page` is the page of Settings it is on. The component gets `active`, as it is there while the page is hidden, so that the search of Settings finds what it has. The page's Reset runs `reset`. |
 | `"when": "editor"` | `plugin.json` | For a command that works on the text in the editor, drafts included. HackDesk puts the focus in the editor before the command runs, in place of a view that shows the note. Without a note, the command is dimmed. |

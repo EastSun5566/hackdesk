@@ -119,7 +119,7 @@ describe('electron action registry', () => {
         views: [{ id: 'acme.board.board', title: 'Board', match: { language: 'markdown' } }],
       },
     }, { builtIn: false });
-    afterEach(() => setPluginsWithActions([]));
+    afterEach(() => setPluginsWithActions(BUILT_IN_MANIFESTS));
 
     it('leaves out a command that needs an argument', () => {
       const args = (required: string[]) => ({ type: 'object', properties: { text: { type: 'string' } }, required });
@@ -132,7 +132,7 @@ describe('electron action registry', () => {
 
     it('has its commands and views until it goes, and the built-in ones all along', () => {
       const before = getElectronActions();
-      setPluginsWithActions([board('mod+alt+8')]);
+      setPluginsWithActions([...BUILT_IN_MANIFESTS, board('mod+alt+8')]);
       expect(getElectronActions().map(({ id }) => id)).toEqual([
         ...before.map(({ id }) => id), 'acme.board.tidy', 'acme.board.sort', 'acme.board.board',
       ]);
@@ -140,21 +140,28 @@ describe('electron action registry', () => {
       expect(isPluginView('acme.board.board')).toBe(true);
       expect(resolveWorkbenchShortcut('acme.board.tidy', undefined)).toBe('mod+alt+8');
 
-      setPluginsWithActions([]);
+      setPluginsWithActions(BUILT_IN_MANIFESTS);
       expect(getElectronActions()).toEqual(before);
       expect(isElectronAction('acme.board.tidy')).toBe(false);
       expect(isPluginView('acme.board.board')).toBe(false);
     });
 
+    it('keeps the commands of a built-in one that is missing, unless the user can turn it off', () => {
+      const all = getElectronActions().map(({ id }) => id);
+      setPluginsWithActions([]);
+      expect(all.filter((id) => !isElectronAction(id))).toEqual(['hackdesk.ai.menu']);
+      expect(() => getElectronAction('hackdesk.ai.menu')).toThrow();
+    });
+
     it('leaves a default key with the first command that has it, and the user\'s own key with the one they chose', () => {
       // Ctrl+Alt+9 is the other command's Mod+Alt+9 on Windows and Linux.
-      setPluginsWithActions([board('ctrl+alt+9')]);
+      setPluginsWithActions([...BUILT_IN_MANIFESTS, board('ctrl+alt+9')]);
       expect(resolveWorkbenchShortcut('acme.board.tidy', undefined)).toBe('ctrl+alt+9');
       expect(resolveWorkbenchShortcut('acme.board.sort', undefined)).toBeUndefined();
       expect(resolveWorkbenchShortcut('acme.board.sort', { 'acme.board.sort': 'mod+alt+9' })).toBe('mod+alt+9');
 
       // One of HackDesk's own two keys for the palette.
-      setPluginsWithActions([board('mod+shift+p')]);
+      setPluginsWithActions([...BUILT_IN_MANIFESTS, board('mod+shift+p')]);
       expect(resolveWorkbenchShortcut('acme.board.tidy', undefined)).toBeUndefined();
       expect(resolveWorkbenchShortcut('hackdesk.palette.show', undefined)).toBe('mod+k,mod+shift+p');
     });

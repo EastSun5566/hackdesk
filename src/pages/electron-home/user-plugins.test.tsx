@@ -118,16 +118,16 @@ describe('useUserPlugins', () => {
     vi.useRealTimers();
     delete window.hackdeskAPI;
   });
-  const ids = () => plugins.manifests().map(({ id }) => id).filter((id) => id.startsWith('acme.'));
+  const ids = (author = 'acme.') => plugins.manifests().map(({ id }) => id).filter((id) => id.startsWith(author));
 
   it('runs what is on, follows changes, and says when they have run for a while', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    provide({ plugins: [running('acme.a', '1')], safeMode: null });
+    provide({ plugins: [running('acme.a', '1')], off: [], safeMode: null });
     const { unmount } = renderHook(() => useUserPlugins(() => undefined));
     await act(() => vi.advanceTimersByTimeAsync(4_000));
     expect(ids()).toEqual(['acme.a']);
-    await act(async () => tell({ plugins: [running('acme.b', '1')], safeMode: null }));
+    await act(async () => tell({ plugins: [running('acme.b', '1')], off: [], safeMode: null }));
     expect(ids()).toEqual(['acme.b']);
     // The new one gets as long as the first.
     await act(() => vi.advanceTimersByTimeAsync(4_000));
@@ -138,9 +138,25 @@ describe('useUserPlugins', () => {
     expect(stopListening).toHaveBeenCalledOnce();
   });
 
+  it('runs those that come with HackDesk, except the ones that are off', async () => {
+    const hasAi = () => ids('hackdesk.').includes('hackdesk.ai');
+    const all = ids('hackdesk.');
+    expect(hasAi()).toBe(true);
+    provide({ plugins: [], off: ['hackdesk.ai'], safeMode: null });
+    renderHook(() => useUserPlugins(() => undefined));
+    await act(async () => undefined);
+    expect(hasAi()).toBe(false);
+    await expect(plugins.runCommand('hackdesk.ai.menu')).rejects.toThrow();
+    // The others are needed.
+    await act(async () => tell({ plugins: [], off: ['hackdesk.ai', 'hackdesk.editor'], safeMode: null }));
+    expect(ids('hackdesk.')).toHaveLength(all.length - 1);
+    await act(async () => tell({ plugins: [], off: [], safeMode: null }));
+    expect(ids('hackdesk.').sort()).toEqual(all.sort());
+  });
+
   it('lets a plugin read what is kept for it as soon as it starts', async () => {
     let answer!: (data: Record<string, PluginData>) => void;
-    provide({ plugins: [running('acme.a', '1')], safeMode: null });
+    provide({ plugins: [running('acme.a', '1')], off: [], safeMode: null });
     Object.assign(window.hackdeskAPI!.plugins!, { readData: () => new Promise((resolve) => { answer = resolve; }) });
     renderHook(() => useUserPlugins(() => undefined));
     await act(async () => undefined);
@@ -152,14 +168,14 @@ describe('useUserPlugins', () => {
 
   it('runs a command that comes as the window opens once it has its plugins', async () => {
     let answer!: (running: RunningPlugins) => void;
-    provide({ plugins: [], safeMode: null });
+    provide({ plugins: [], off: [], safeMode: null });
     Object.assign(window.hackdeskAPI!.plugins!, { open: () => new Promise((resolve) => { answer = resolve; }) });
     renderHook(() => useUserPlugins(() => undefined));
     const runInBackground = vi.fn(async () => 'done');
     Object.assign(window.hackdeskAPI!.plugins!, { runInBackground });
     const ran = runCommandFromMain('acme.a.run', { times: 2 });
     const started = startUserPlugin('acme.a');
-    await act(async () => answer({ plugins: [running('acme.a', '1', { codeUrl: null, hasMain: true })], safeMode: null }));
+    await act(async () => answer({ plugins: [running('acme.a', '1', { codeUrl: null, hasMain: true })], off: [], safeMode: null }));
     await expect(ran).resolves.toBe('done');
     await expect(started).resolves.toBeNull();
     expect(runInBackground).toHaveBeenCalledExactlyOnceWith('acme.a.run', { times: 2 }, undefined);
@@ -167,7 +183,7 @@ describe('useUserPlugins', () => {
 
   it('runs one that comes when they could not start, too', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    provide({ plugins: [], safeMode: null });
+    provide({ plugins: [], off: [], safeMode: null });
     Object.assign(window.hackdeskAPI!.plugins!, { open: async () => { throw new Error('No.'); } });
     renderHook(() => useUserPlugins(() => undefined));
     vi.spyOn(plugins, 'runAnyCommand').mockResolvedValueOnce('ran');
@@ -175,7 +191,7 @@ describe('useUserPlugins', () => {
   });
 
   it('says why they are not running, and opens the page to do something about it', async () => {
-    provide({ plugins: [], safeMode: 'crashed' });
+    provide({ plugins: [], off: [], safeMode: 'crashed' });
     const openPage = vi.fn();
     render(<Toaster />);
     renderHook(() => useUserPlugins(openPage));
