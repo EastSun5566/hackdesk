@@ -9,7 +9,7 @@ export type EditorRequestTarget = {
 
 export type EditorRequest = EditorRequestTarget & {
   id: number;
-  kind: 'focus' | 'search' | 'attach-image' | 'editor' | 'dictate' | 'rename';
+  kind: 'focus' | 'search' | 'attach-image' | 'editor' | 'rename';
 };
 
 /** A note about to become the target: its tab doesn't exist yet, so it is named by where it opens. */
@@ -90,7 +90,6 @@ export function useWorkbenchEditorRequests(target: EditorRequestTarget | null) {
   const requestEditorFocus = useCallback(() => { request('focus'); }, [request]);
   const bumpEditorSearchRequest = useCallback(() => { request('search'); }, [request]);
   const bumpAttachImageRequest = useCallback(() => { request('attach-image'); }, [request]);
-  const bumpDictateRequest = useCallback(() => { request('dictate'); }, [request]);
   const bumpRenameRequest = useCallback(() => { request('rename'); }, [request]);
 
   return {
@@ -101,7 +100,6 @@ export function useWorkbenchEditorRequests(target: EditorRequestTarget | null) {
     bumpEditorSearchRequest,
     bumpAttachImageRequest,
     showEditor,
-    bumpDictateRequest,
     bumpRenameRequest,
   };
 }

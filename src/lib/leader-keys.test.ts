@@ -48,10 +48,19 @@ describe('leader keys', () => {
   });
 
   it('leaves out the commands of a plugin that is off', () => {
-    const ai = () => getLeaderLevel(['a'], options)!.items.map(({ actionId }) => actionId);
-    expect(ai()).toEqual(['hackdesk.ai.menu', 'dictate']);
+    const group = () => getLeaderLevel([], options)!.items.find(({ key }) => key === 'a')?.label;
+    const level = () => {
+      const { title, items } = getLeaderLevel(['a'], options)!;
+      return [title.at(-1), ...items.map(({ actionId }) => actionId)];
+    };
+    expect(group()).toBe('AI');
+    expect(level()).toEqual(['AI', 'hackdesk.ai.menu', 'hackdesk.dictation.toggle']);
     setPluginsWithActions(listBuiltInManifests(['hackdesk.ai']));
-    expect(ai()).toEqual(['dictate']);
+    expect(group()).toBe('Start Dictation');
+    expect(level()).toEqual(['Start Dictation', 'hackdesk.dictation.toggle']);
+    setPluginsWithActions(listBuiltInManifests(['hackdesk.ai', 'hackdesk.dictation']));
+    expect(group()).toBeUndefined();
+    expect(getLeaderLevel(['a'], options)).toBeNull();
   });
 
   it('has no level past an action or for an unknown letter', () => {

@@ -221,10 +221,8 @@ export function createInlineAi({ settings, ask, prepare, getNoteTitle }: AiInlin
   return {
     /** Attaches inline AI to an editor. */
     extension: [attach, aiInline(host)],
-    /** Opens the menu on the selection of the editor with the focus, or on its whole note. Fails when no provider is on. */
-    openMenu() {
-      const view = [...editors.keys()].find(({ root, contentDOM }) => root.activeElement === contentDOM);
-      if (!view) throw new Error('Put the cursor in a note first.');
+    /** Opens the menu on the selection, or on the whole note. Fails when no provider is on. */
+    openMenu(view: EditorView) {
       if (!openAiInlineMenu(view, host, getAiInlineTarget(view.state))) {
         throw new Error('Turn on an AI provider in Settings › AI to use AI in the editor.');
       }

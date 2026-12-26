@@ -79,6 +79,8 @@ export type ElectronActionDefinition = ElectronActionEffect & {
    * the same keys first (⌘K asks AI about a selection and opens the palette otherwise).
    */
   rendererShortcut?: boolean;
+  /** Its keys, also ones the user chose, come before those of the editor with the focus. */
+  beforeEditor?: boolean;
   defaultKeybinding?: string;
   shortcut?: string;
   menuAccelerator?: string;
@@ -384,22 +386,6 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     defaultKeybinding: 'mod+f',
     shortcut: '⌘F',
     menuAccelerator: 'CmdOrCtrl+F',
-    getDisabledReason: requireSelectedNote,
-  },
-  {
-    id: 'dictate',
-    label: 'Start Dictation',
-    description: 'Dictate at the cursor. Press again or Enter to insert the text; Escape cancels. Speech is recognized on this computer.',
-    keywords: ['dictation', 'dictate', 'voice', 'speech', 'microphone', 'transcribe'],
-    category: 'note',
-    effect: 'confirm',
-    target: 'note',
-    scope: 'editor',
-    defaultKeybinding: 'mod+shift+d',
-    shortcut: '⇧⌘D',
-    menuAccelerator: 'CmdOrCtrl+Shift+D',
-    // A toggle must run once per press: on Windows and Linux a native accelerator would fire too.
-    rendererShortcut: true,
     getDisabledReason: requireSelectedNote,
   },
   {
@@ -1200,6 +1186,7 @@ function toAction(command: CommandContribution, { contributes }: PluginManifest)
     defaultKeybinding: keys.join(',') || undefined,
     // Keys a plugin declares reach the page first, so a focused editor can use them.
     rendererShortcut: keys.length > 0,
+    beforeEditor: when === 'editor',
     getDisabledReason: when && { note: requireSelectedNote, editor: requireOpenTab }[when],
   } satisfies ElectronActionDefinition;
 }
