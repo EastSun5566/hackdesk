@@ -185,6 +185,12 @@ export function openNoteStore(path: string, { log = () => undefined }: { log?: (
       return row ? { source, workspace, noteId, ...row } : null;
     },
 
+    /** Every note of one workspace by title, without its text. */
+    listNotes(source: NoteSource, workspace: string) {
+      return db.prepare('select note_id as noteId, title, meta from notes where source = ? and workspace = ? order by title, note_id')
+        .all(source, workspace) as Pick<StoredNote, 'noteId' | 'title' | 'meta'>[];
+    },
+
     /** Note ID → revision for one workspace, to find what changed. */
     revisions,
 
