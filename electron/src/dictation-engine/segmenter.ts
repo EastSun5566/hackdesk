@@ -1,6 +1,6 @@
-import { DICTATION_SAMPLE_RATE } from '../../../src/lib/dictation';
+import { MICROPHONE_SAMPLE_RATE } from '../../../src/lib/microphone';
 
-const FRAME = DICTATION_SAMPLE_RATE / 50; // 20 ms
+const FRAME = MICROPHONE_SAMPLE_RATE / 50; // 20 ms
 const frames = (ms: number) => ms / 20;
 
 /** How far above the background a frame must be to count as speech. */

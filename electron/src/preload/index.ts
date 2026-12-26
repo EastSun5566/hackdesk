@@ -36,6 +36,7 @@ import type {
 import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
+import type { MicrophoneRequest, MicrophoneResult } from '../../../src/lib/microphone';
 import type { NoteBacklinksInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
 import type { PluginProvider } from '../../../src/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists } from '../../../src/core/providers/note-provider';
@@ -99,8 +100,18 @@ const api: HackDeskElectronAPI = {
     ),
     stop: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStop, requestId),
     cancel: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationCancel, requestId),
-    sendAudio: (requestId: string, samples: Float32Array) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationAudio, { requestId, samples }),
     removeModel: () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationRemoveModel),
+  },
+  microphone: {
+    onRequest: (callback) => {
+      const listener = (_event: Electron.IpcRendererEvent, request: MicrophoneRequest) => { callback(request); };
+      ipcRenderer.on(ELECTRON_CHANNELS.microphoneRequest, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.microphoneRequest, listener);
+      };
+    },
+    sendSamples: (id: string, samples: Float32Array) => ipcRenderer.invoke(ELECTRON_CHANNELS.microphoneSamples, { id, samples }),
+    sendResult: (result: MicrophoneResult) => ipcRenderer.invoke(ELECTRON_CHANNELS.microphoneResult, result),
   },
   agentBridge: {
     getInfo: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeGetInfo),

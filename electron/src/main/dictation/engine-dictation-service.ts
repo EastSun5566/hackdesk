@@ -1,8 +1,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DICTATION_SAMPLE_RATE, type DictationEvent, type DictationStatus } from '../../../../src/lib/dictation';
+import type { DictationEvent, DictationStatus } from '../../../../src/lib/dictation';
+import { MICROPHONE_SAMPLE_RATE } from '../../../../src/lib/microphone';
 import type { FromDictationEngine, ToDictationEngine } from '../../shared/dictation-engine';
+import type { MicrophoneOptions, MicrophoneRecording } from '../microphone';
 import type { SpeechModel } from './speech-model';
 
 /** The languages Qwen3-ASR recognizes, with Chinese by the characters it is written in. */
@@ -10,7 +12,7 @@ const LOCALES = [
   'zh-TW', 'zh-HK', 'zh-CN', 'yue', 'en', 'ja', 'ko', 'ar', 'cs', 'da', 'de', 'el', 'es', 'fa', 'fi', 'fil', 'fr', 'hi', 'hu', 'id',
   'it', 'mk', 'ms', 'nl', 'pl', 'pt', 'ro', 'ru', 'sv', 'th', 'tr', 'vi',
 ];
-const MAX_SAMPLES = DICTATION_SAMPLE_RATE * 60 * 5;
+const MAX_SAMPLES = MICROPHONE_SAMPLE_RATE * 60 * 5;
 /** The model takes about 1 GB of memory, so it goes when it hasn't been used for this long. */
 const IDLE_MS = 60_000;
 const CHECK_TIMEOUT_MS = 15_000;
@@ -55,9 +57,15 @@ export function locateDictationEngine(app: { isPackaged: boolean; getAppPath: ()
   };
 }
 
+/** From -60 dB, a quiet room, to -10 dB. */
+function measureLevel(samples: Float32Array) {
+  const power = samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length;
+  return Math.max(0, Math.min(1, (10 * Math.log10(power + 1e-12) + 60) / 50));
+}
+
 /**
- * Speech recognition with HackDesk's own engine. The window records and `receiveAudio` passes it on. One
- * recording runs at a time across all windows; starting another cancels the first.
+ * Speech recognition with HackDesk's own engine. One recording runs at a time across all windows; starting
+ * another cancels the first.
  */
 export function createEngineDictationService({ isIncluded, fork, model, getPreferredLanguages, log }: {
   isIncluded: boolean;
@@ -70,7 +78,7 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
     requestId: string;
     session: number;
     samples: number;
-    phase: 'starting' | 'recording' | 'stopping';
+    microphone: MicrophoneRecording | null;
     onEvent: (event: DictationEvent) => void;
     settle: (outcome: { text: string | null } | { error: Error }) => void;
   };
@@ -175,20 +183,25 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
      * Records until `stop` and resolves with the transcript, or with null when cancelled
      * (by `signal`, or by another recording starting).
      */
-    start(requestId: string, locale: string | null, signal: AbortSignal, onEvent: (event: DictationEvent) => void): Promise<string | null> {
+    start(
+      requestId: string, locale: string | null, signal: AbortSignal, onEvent: (event: DictationEvent) => void,
+      record: (options: MicrophoneOptions) => MicrophoneRecording,
+    ): Promise<string | null> {
       if (!isIncluded) return Promise.reject(new Error('Dictation is not available on this computer.'));
       recording?.settle({ text: null });
       const session = ++sessions;
       let resolve!: (text: string | null) => void;
       let reject!: (error: Error) => void;
       const transcript = new Promise<string | null>((done, fail) => { resolve = done; reject = fail; });
+      const over = new AbortController();
       const cancel = () => current.settle({ text: null });
       const current: Recording = {
-        requestId, session, samples: 0, phase: 'starting', onEvent,
+        requestId, session, samples: 0, microphone: null, onEvent,
         settle: (outcome) => {
           if (recording !== current) return;
           recording = null;
           signal.removeEventListener('abort', cancel);
+          over.abort();
           if ('error' in outcome) reject(outcome.error);
           else resolve(outcome.text);
           if ('text' in outcome && outcome.text === null) engine?.postMessage({ type: 'cancel', session });
@@ -198,40 +211,34 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
       recording = current;
       signal.addEventListener('abort', cancel, { once: true });
       if (signal.aborted) cancel();
-      model.getPath().then((modelPath) => {
+      const hear = (samples: Float32Array) => {
+        if (!current.samples) onEvent({ type: 'ready' });
+        current.samples += samples.length;
+        engine?.postMessage({ type: 'audio', session, samples });
+        onEvent({ type: 'level', value: measureLevel(samples) });
+        if (current.samples >= MAX_SAMPLES) current.microphone?.stop();
+      };
+      model.getPath().then(async (modelPath) => {
         if (recording !== current) return;
         if (!modelPath) throw new Error('Download the speech model in Settings › Dictation first.');
         clearTimeout(idle);
         getEngine().postMessage({ type: 'start', session, modelPath, locale: (locale && matchDictationLocale(locale)) ?? suggest() });
-        onEvent({ type: 'capture' });
+        current.microphone = record({ signal: over.signal, onSamples: hear });
+        const end = await current.microphone.ended;
+        if (recording !== current) return;
+        if (end === 'disconnected') onEvent({ type: 'disconnected' });
+        // Nothing was recorded, so there is nothing to wait for.
+        if (!current.samples) cancel();
+        else engine?.postMessage({ type: 'stop', session });
       }).catch((error: Error) => current.settle({ error }));
       return transcript;
     },
 
-    receiveAudio(requestId: string, samples: Float32Array) {
-      if (recording?.requestId !== requestId || recording.phase === 'stopping') return;
-      if (recording.phase === 'starting') {
-        recording.phase = 'recording';
-        recording.onEvent({ type: 'ready' });
-      }
-      recording.samples += samples.length;
-      engine?.postMessage({ type: 'audio', session: recording.session, samples });
-      const power = samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length;
-      // From -60 dB, a quiet room, to -10 dB.
-      recording.onEvent({ type: 'level', value: Math.max(0, Math.min(1, (10 * Math.log10(power + 1e-12) + 60) / 50)) });
-      if (recording.samples >= MAX_SAMPLES) this.stop(requestId);
-    },
-
     /** Ends the recording; the engine recognizes the rest and `start` resolves. */
     stop(requestId: string) {
-      if (recording?.requestId !== requestId || recording.phase === 'stopping') return;
-      // Nothing is recorded yet, so there is nothing to wait for.
-      if (recording.phase === 'starting') {
-        recording.settle({ text: null });
-        return;
-      }
-      recording.phase = 'stopping';
-      engine?.postMessage({ type: 'stop', session: recording.session });
+      if (recording?.requestId !== requestId) return;
+      if (recording.microphone) recording.microphone.stop();
+      else recording.settle({ text: null });
     },
 
     dispose() {

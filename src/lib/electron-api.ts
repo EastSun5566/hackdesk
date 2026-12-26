@@ -17,6 +17,7 @@ import type {
   LocalWorkspaceMutation,
 } from './local-vault';
 import type { DictationEvent, DictationInstallInput, DictationStartInput, DictationStatus } from './dictation';
+import type { MicrophoneRequest, MicrophoneResult } from './microphone';
 import type {
   NoteBacklinksInput,
   NoteBacklinksResponse,
@@ -605,10 +606,14 @@ export type HackDeskElectronAPI = {
     start: (input: DictationStartInput, onEvent: (event: DictationEvent) => void) => Promise<string | null>;
     stop: (requestId: string) => Promise<void>;
     cancel: (requestId: string) => Promise<void>;
-    /** Passes on what the microphone heard, after a `capture` event asked for it. */
-    sendAudio: (requestId: string, samples: Float32Array) => Promise<void>;
     /** Deletes the model that `install` downloaded, on Windows and Linux. */
     removeModel: () => Promise<void>;
+  };
+  /** Records when the main process asks. Optional for renderer hot reloads against an older preload. */
+  microphone?: {
+    onRequest: (listener: (request: MicrophoneRequest) => void) => () => void;
+    sendSamples: (id: string, samples: Float32Array) => Promise<void>;
+    sendResult: (result: MicrophoneResult) => Promise<void>;
   };
   /** Optional for renderer hot reloads against an older preload. */
   agentBridge?: {

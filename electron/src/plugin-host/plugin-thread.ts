@@ -30,6 +30,7 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
   let lastRequest = 0;
 
   function ask(make: (request: number) => FromPluginThread, { signal, onProgress }: CommandRunOptions = {}) {
+    const answered = new AbortController();
     return new Promise<unknown>((resolve, reject) => {
       lastRequest += 1;
       // First, because what a plugin gives may be something that can't be sent.
@@ -38,8 +39,9 @@ export function createPluginThread({ id, url, manifest, data }: PluginThreadData
       asked.set(request, { resolve, reject, onProgress });
       signal?.addEventListener('abort', () => {
         if (asked.delete(request)) send({ type: 'cancel', request });
-      }, { once: true });
-    });
+      }, { once: true, signal: answered.signal });
+      // One signal may be for many commands.
+    }).finally(() => { answered.abort(); });
   }
 
   const log = (level: 'log' | 'warn' | 'error', text: string) => send({ type: 'log', level, text: text.slice(0, MAX_PLUGIN_LOG_TEXT) });

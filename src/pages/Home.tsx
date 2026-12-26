@@ -22,6 +22,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { useTheme } from '@/components/theme-provider';
 import { parseDraftKey, toDocumentKey } from '@/core/documents/document-key';
+import { serveMicrophone } from '@/features/microphone/recorder';
 import type { AgentTabInput } from '@/lib/agent-bridge';
 import { getDesktopAPI } from '@/lib/desktop-api';
 import { DEFAULT_NOTE_FINDER_STATE } from '@/lib/electron-note-finder';
@@ -1170,6 +1171,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       ? current
       : new Set([...current, ...selectedNoteFolderIds])));
   }, [selectedNoteFolderIds, setExpandedFolderIds]);
+
+  useEffect(() => serveMicrophone(), []);
 
   // Translucency needs the vibrancy material only the macOS window has.
   const platform = api?.platform;

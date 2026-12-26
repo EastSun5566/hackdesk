@@ -28,12 +28,12 @@ import { createAgentNotes } from './agent-bridge/notes';
 import { createAgentBridge } from './agent-bridge/server';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
-import { setDictating } from './dictation/dictating-windows';
 import { createDictationService, locateSpeechHelper } from './dictation/dictation-service';
 import { createEngineDictationService, locateDictationEngine } from './dictation/engine-dictation-service';
 import { createSpeechModel } from './dictation/speech-model';
 import { createNoteIndexService } from './note-index/note-index-service';
 import { showMessageBox } from './message-box';
+import { receiveMicrophoneResult, receiveMicrophoneSamples, recordMicrophone } from './microphone';
 import { getHackDeskRootPath } from './paths';
 import { browseLocalDirectories, createLocalDirectory, resolveLocalDirectory } from './folder-picker';
 import { openExternalUrl, openHackmdEditor } from './url-policy';
@@ -57,9 +57,10 @@ import { isTrayAvailable } from './tray-availability';
 import { getLoginItem, setLoginItem } from './login-item';
 import { exportDebugLogs, recordFatalRendererError, writeLog } from './logging';
 import {
-  dictationAudioInputSchema,
   dictationInstallInputSchema,
   dictationStartInputSchema,
+  microphoneResultSchema,
+  microphoneSamplesSchema,
   noteSearchInputSchema,
   noteBacklinksInputSchema,
   resolveNoteLinkInputSchema,
@@ -183,16 +184,8 @@ export function registerIpcHandlers(
     const { sender } = event;
     const send = sendDictationEvent(sender, requestId);
     return dictationRequests.run(sender, requestId, signal => (
-      dictation.start(requestId, locale, signal, (dictationEvent) => {
-        // The window can use the microphone from here until the recording ends.
-        if (dictationEvent.type === 'capture') setDictating(sender, requestId);
-        send(dictationEvent);
-      })
-    )).finally(() => setDictating(sender, null, requestId));
-  });
-  ipcMain.handle(ELECTRON_CHANNELS.dictationAudio, (event, input) => {
-    const { requestId, samples } = validateIpcInput(ELECTRON_CHANNELS.dictationAudio, dictationAudioInputSchema, input);
-    if (dictationRequests.owns(event.sender, requestId)) engineDictation?.receiveAudio(requestId, samples);
+      dictation.start(requestId, locale, signal, send, options => recordMicrophone(sender, options))
+    ));
   });
   ipcMain.handle(ELECTRON_CHANNELS.dictationRemoveModel, () => engineDictation?.removeModel());
   ipcMain.handle(ELECTRON_CHANNELS.dictationStop, (event, requestId) => {
@@ -202,6 +195,13 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.dictationCancel, (event, requestId) => {
     const metadata = validateIpcInput(ELECTRON_CHANNELS.dictationCancel, requestOptionsSchema, { requestId })!;
     dictationRequests.cancel(event.sender, metadata.requestId);
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.microphoneSamples, (event, input) => {
+    const { id, samples } = validateIpcInput(ELECTRON_CHANNELS.microphoneSamples, microphoneSamplesSchema, input);
+    receiveMicrophoneSamples(event.sender, id, samples);
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.microphoneResult, (event, input) => {
+    receiveMicrophoneResult(event.sender, validateIpcInput(ELECTRON_CHANNELS.microphoneResult, microphoneResultSchema, input));
   });
   const { hackmd } = options;
   const { vault } = options.builtInPlugins;

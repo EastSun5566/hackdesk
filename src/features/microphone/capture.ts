@@ -1,4 +1,4 @@
-import { DICTATION_SAMPLE_RATE } from '@/lib/dictation';
+import { MICROPHONE_SAMPLE_RATE } from '@/lib/microphone';
 
 // A file of its own: the page's security policy allows no scripts from data URLs.
 import workletUrl from './capture-worklet.js?url&no-inline';
@@ -23,7 +23,7 @@ function describe(error: unknown) {
 }
 
 /**
- * Records the default microphone as one channel at the rate the recognizer takes. `onDisconnected` tells that
+ * Records the default microphone as one channel at `MICROPHONE_SAMPLE_RATE`. `onDisconnected` tells that
  * the microphone went away.
  */
 export function captureMicrophone(onSamples: (samples: Float32Array) => void, onDisconnected: () => void): MicrophoneCapture {
@@ -47,10 +47,10 @@ export function captureMicrophone(onSamples: (samples: Float32Array) => void, on
     if (stopping) return release();
     // Not sent for a track that is stopped here.
     stream.getAudioTracks()[0]?.addEventListener('ended', onDisconnected);
-    context = new AudioContext({ sampleRate: DICTATION_SAMPLE_RATE });
+    context = new AudioContext({ sampleRate: MICROPHONE_SAMPLE_RATE });
     await context.audioWorklet.addModule(workletUrl);
     if (stopping) return release();
-    worklet = new AudioWorkletNode(context, 'dictation-capture', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
+    worklet = new AudioWorkletNode(context, 'microphone-capture', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
     worklet.port.onmessage = ({ data }: MessageEvent<Float32Array | null>) => { if (data) onSamples(data); };
     context.createMediaStreamSource(stream).connect(worklet);
   };
