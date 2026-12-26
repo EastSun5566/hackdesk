@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { AI_PROVIDER_IDS, forEachAiProvider } from '../../../src/lib/ai';
 import { MAX_AGENT_EDITOR_TABS, MAX_AGENT_NOTE_LENGTH, MAX_AGENT_TAB_TITLE_LENGTH } from '../../../src/lib/agent-bridge';
 import type { NoteVersionRef } from '../../../src/lib/electron-api';
 import type { WorkspaceMethod, WorkspaceMethodArgs } from '../../../src/core/providers/note-provider';
@@ -87,17 +86,8 @@ const pinnedTeamIdsSchema = z.array(nonEmptyStringSchema).nullable().refine(
   'Pinned team IDs must be unique.',
 );
 
-const aiProviderIdSchema = z.enum(AI_PROVIDER_IDS);
-const aiDeliverySchema = z.enum(['replace', 'insert-below']);
 /** A BCP 47 tag such as zh-TW; the helper checks it against the languages macOS supports. */
 const dictationLocaleSchema = z.string().regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,4}$/).max(35);
-const aiProviderSettingsSchema = z.strictObject({
-  enabled: z.boolean(),
-  model: z.string().trim().min(1).max(200).nullable(),
-  commandPath: z.string().trim().min(1).max(4096).nullable(),
-  ignoreApiKey: z.boolean(),
-});
-
 export const settingsUpdateSchema = z.strictObject({
   title: optionalStringSchema,
   hackmdApiToken: optionalStringSchema,
@@ -117,18 +107,6 @@ export const settingsUpdateSchema = z.strictObject({
   }).optional(),
   onboarding: z.strictObject({
     hackmdTokenSetupDeferred: z.boolean(),
-  }).optional(),
-  ai: z.strictObject({
-    providers: z.strictObject(forEachAiProvider(() => aiProviderSettingsSchema)),
-    defaultProvider: aiProviderIdSchema.nullable(),
-    selectionChip: z.boolean(),
-    translateLanguage: z.string().trim().min(1).max(64),
-    customCommands: z.array(z.strictObject({
-      id: z.uuid(),
-      name: z.string().trim().min(1).max(60),
-      prompt: z.string().trim().min(1).max(2_000),
-      delivery: aiDeliverySchema,
-    })).max(50).refine(commands => new Set(commands.map(command => command.id)).size === commands.length, 'Command IDs must be unique.'),
   }).optional(),
   dictation: z.strictObject({
     enabled: z.boolean(),

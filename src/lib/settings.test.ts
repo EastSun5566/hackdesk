@@ -47,7 +47,6 @@ describe('settings helpers', () => {
       shortcuts: defaultSettings.shortcuts,
       keyboardNavigation: defaultSettings.keyboardNavigation,
       workspaceNavigation: defaultSettings.workspaceNavigation,
-      ai: defaultSettings.ai,
       dictation: defaultSettings.dictation,
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
@@ -133,40 +132,11 @@ describe('settings helpers', () => {
       .toEqual(defaultSettings.dictation);
   });
 
-  it('keeps AI providers off unless turned on and drops a damaged AI section', () => {
-    expect(defaultSettings.ai.providers.codex.enabled).toBe(false);
-    expect(defaultSettings.ai.providers.claude.enabled).toBe(false);
-    const stored = parseStoredSettings(JSON.stringify({
-      title: 'HackDesk',
-      ai: { providers: { claude: { enabled: true, model: 'haiku' } }, defaultProvider: 'claude' },
-    }));
-    expect(stored.ai.providers.claude).toEqual({ enabled: true, model: 'haiku', commandPath: null, ignoreApiKey: false });
-    expect(stored.ai.providers.codex.enabled).toBe(false);
-    // Settings saved before an agent was supported gain it, turned off.
-    expect(stored.ai.providers.opencode).toEqual({ enabled: false, model: null, commandPath: null, ignoreApiKey: false });
-    expect(parseStoredSettings('{"title":"HackDesk","ai":{"defaultProvider":"unknown"}}').ai).toEqual(defaultSettings.ai);
-  });
-
-  it('keeps saved AI commands and drops only a damaged one', () => {
-    const command = { id: '0b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: 'Meeting notes', prompt: 'Turn into meeting notes', delivery: 'insert-below' };
-    const stored = parseStoredSettings(JSON.stringify({
-      title: 'HackDesk',
-      ai: {
-        providers: { claude: { enabled: true } },
-        customCommands: [
-          command,
-          { id: '1b6a8f4e-2d64-4f0e-9a6c-3f1f2a1c9d10', name: '', prompt: 'x', delivery: 'replace' },
-          { ...command, name: 'Duplicate id' },
-          // Hand-edited ids that saving would reject.
-          { ...command, id: 'c1', name: 'Not a UUID' },
-          'junk',
-        ],
-      },
-    }));
-    expect(stored.ai.customCommands).toEqual([command]);
-    // A damaged command must not reset the provider switches with it.
-    expect(stored.ai.providers.claude.enabled).toBe(true);
-    expect(parseSettings('{"title":"HackDesk"}').ai.customCommands).toEqual([]);
+  it('keeps what AI had here as it was, for an older HackDesk', () => {
+    const ai = { providers: { claude: { enabled: true } }, customCommands: ['damaged'], later: 1 };
+    expect(parseStoredSettings(JSON.stringify({ title: 'HackDesk', ai })).ai).toEqual(ai);
+    expect(parseSettings(JSON.stringify({ title: 'HackDesk', ai })).ai).toEqual(ai);
+    expect(defaultSettings).not.toHaveProperty('ai');
   });
 
   it('parses appearance settings when present', () => {
@@ -188,7 +158,6 @@ describe('settings helpers', () => {
       shortcuts: defaultSettings.shortcuts,
       keyboardNavigation: defaultSettings.keyboardNavigation,
       workspaceNavigation: defaultSettings.workspaceNavigation,
-      ai: defaultSettings.ai,
       dictation: defaultSettings.dictation,
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
@@ -617,50 +586,6 @@ describe('settings helpers', () => {
   },
   "workspaceNavigation": {
     "pinnedTeamIds": null
-  },
-  "ai": {
-    "providers": {
-      "codex": {
-        "enabled": false,
-        "model": null,
-        "commandPath": null,
-        "ignoreApiKey": false
-      },
-      "claude": {
-        "enabled": false,
-        "model": null,
-        "commandPath": null,
-        "ignoreApiKey": false
-      },
-      "opencode": {
-        "enabled": false,
-        "model": null,
-        "commandPath": null,
-        "ignoreApiKey": false
-      },
-      "gemini": {
-        "enabled": false,
-        "model": null,
-        "commandPath": null,
-        "ignoreApiKey": false
-      },
-      "copilot": {
-        "enabled": false,
-        "model": null,
-        "commandPath": null,
-        "ignoreApiKey": false
-      },
-      "apple": {
-        "enabled": false,
-        "model": null,
-        "commandPath": null,
-        "ignoreApiKey": false
-      }
-    },
-    "defaultProvider": null,
-    "selectionChip": true,
-    "translateLanguage": "English",
-    "customCommands": []
   },
   "dictation": {
     "enabled": false,

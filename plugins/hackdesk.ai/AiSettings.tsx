@@ -1,36 +1,37 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { confirmDialog } from '@/components/ConfirmDialogHost';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Meter } from '@base-ui/react/meter';
+import {
+  Button,
+  confirmDialog,
+  Input,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectLabelValue,
+  SelectTrigger,
+  SettingsSection,
+  Switch,
+  toast,
+} from '@hackdesk/plugin/ui/proposed';
 import { ArrowDown, ArrowUp, Loader2, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/field';
-import { Select, SelectContent, SelectItem, SelectLabelValue, SelectTrigger } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
-import { toast } from '@/components/ui/toast';
 import {
   AI_PROVIDER_COMMANDS,
   AI_PROVIDER_IDS,
   AI_PROVIDER_TITLES,
   AI_SIGN_IN_COMMANDS,
   MAX_AI_CUSTOM_COMMANDS,
+  MAX_AI_PATH_CHARACTERS,
+  MAX_AI_TRANSLATE_LANGUAGE_CHARACTERS,
+  isAcpAgent,
   type AcpAgentId,
   type AiProviderId,
   type AiProviderStatus,
   type AiUsageWindow,
-  getAiErrorMessage,
-  isAcpAgent,
-  notifyAiSettingsChanged,
-  onAiSettingsChanged,
-} from '@/lib/ai';
-import { getHackDeskAPI } from '@/lib/electron-api';
-import { defaultAiSettings, type AiCustomCommand, type AiSettings } from '@/lib/settings';
-
+} from './ai';
 import { AiCommandDialog } from './AiCommandDialog';
-import { checkAiProvider } from './ai-plugin';
-import { createAiCustomCommand, updateAiCustomCommands } from './ai-commands';
-import { AgentAccessSection } from './AgentAccessSection';
-import { SettingsPage, SettingsSection } from './SettingsPrimitives';
+import { errorMessage } from './error-message';
+import { createAiCustomCommand, defaultAiSettings, type AiCustomCommand, type AiProviderSettings, type AiSettings, type AiSettingsStore } from './settings';
 
 const DEFAULT_MODEL_VALUE = '__default__';
 const PROVIDER_VENDORS: Record<Exclude<AiProviderId, AcpAgentId | 'apple'>, string> = { codex: 'OpenAI', claude: 'Anthropic' };
@@ -114,7 +115,7 @@ function ProviderCard({
 }: {
   id: AiProviderId;
   status: AiProviderStatus | undefined;
-  settings: AiSettings['providers'][AiProviderId];
+  settings: AiProviderSettings;
   isDefault: boolean;
   busy: boolean;
   onEnabledChange: (enabled: boolean) => void;
@@ -130,7 +131,7 @@ function ProviderCard({
   const ignoreKeyId = `settings-ai-${id}-ignore-api-key`;
   // Only Claude reads ANTHROPIC_API_KEY, and the choice only matters once a key is exported.
   const showApiKeyChoice = id === 'claude' && (status?.apiKeyInEnvironment || settings.ignoreApiKey);
-  const [commandPath, setCommandPath] = useState(settings.commandPath ?? '');
+  const [typedPath, setTypedPath] = useState<string | null>(null);
   const checking = status?.phase === 'checking';
   const modelLabels: Record<string, string> = {
     [DEFAULT_MODEL_VALUE]: 'Default',
@@ -225,14 +226,17 @@ function ProviderCard({
               <label htmlFor={pathId} className="font-medium">Command path</label>
               <Input
                 id={pathId}
-                value={commandPath}
+                value={typedPath ?? settings.commandPath ?? ''}
+                maxLength={MAX_AI_PATH_CHARACTERS}
                 placeholder={status?.command ?? 'Automatic'}
                 spellCheck={false}
                 disabled={busy}
-                onChange={event => setCommandPath(event.target.value)}
+                onChange={event => setTypedPath(event.target.value)}
                 onBlur={() => {
-                  const next = commandPath.trim() || null;
+                  if (typedPath === null) return;
+                  const next = typedPath.trim() || null;
                   if (next !== settings.commandPath) onCommandPathChange(next);
+                  setTypedPath(null);
                 }}
               />
             </div>
@@ -243,69 +247,58 @@ function ProviderCard({
   );
 }
 
-export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; resetSignal?: number }) {
-  const api = getHackDeskAPI();
-  const [aiSettings, setAiSettings] = useState<AiSettings | null>(null);
+type Check = (id: AiProviderId) => Promise<AiProviderStatus>;
+
+/** The AI settings. `check` finds a provider, and starts it when it is on. */
+export function AiSettingsSections({ active, settings, check }: { active: boolean; settings: AiSettingsStore; check: Check }) {
+  const aiSettings = useSyncExternalStore(settings.onDidChange, settings.get);
   const [statuses, setStatuses] = useState<Partial<Record<AiProviderId, AiProviderStatus>>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const checkedRef = useRef(false);
-  const lastResetSignal = useRef(0);
 
   const refresh = useCallback(async (id: AiProviderId) => {
     setStatuses(current => ({ ...current, [id]: { ...(current[id] ?? { id, enabled: false, message: null, version: null, command: null, plan: null, models: [], usage: null, apiKeyInEnvironment: false }), phase: 'checking' } }));
     try {
-      const status = await checkAiProvider(id);
+      const status = await check(id);
       setStatuses(current => ({ ...current, [id]: status }));
     } catch (refreshError) {
-      setError(getAiErrorMessage(refreshError));
+      setError(errorMessage(refreshError));
     }
-  }, []);
+  }, [check]);
 
-  // Checked only once the tab is opened: an enabled provider's check starts its CLI.
+  // Checked only once the page is on screen: an enabled provider's check starts its CLI.
   useEffect(() => {
-    if (!active || checkedRef.current || !api) return;
+    if (!active || checkedRef.current) return;
     checkedRef.current = true;
-    void api.settings.get().then(settings => setAiSettings(settings.ai ?? null));
     for (const id of AI_PROVIDER_IDS) void refresh(id);
-  }, [active, api, refresh]);
+  }, [active, refresh]);
 
-  // A command saved from the ⌘K menu while Settings is open shows up here too.
-  useEffect(() => {
-    if (!api) return undefined;
-    return onAiSettingsChanged(() => {
-      void api.settings.get().then(settings => setAiSettings(current => (current ? settings.ai ?? current : current)));
-    });
-  }, [api]);
-
-  const save = async (next: AiSettings, refreshId?: AiProviderId) => {
-    if (!api) return;
+  const save = async (changes: Partial<AiSettings>, refreshId?: AiProviderId) => {
     setBusy(true);
     setError(null);
     try {
-      const saved = await api.settings.update({ ai: next });
-      setAiSettings(saved.ai ?? next);
-      notifyAiSettingsChanged();
+      await settings.set(changes);
       if (refreshId) await refresh(refreshId);
     } catch (saveError) {
-      setError(getAiErrorMessage(saveError));
+      setError(errorMessage(saveError));
     } finally {
       setBusy(false);
     }
   };
 
-  const updateProvider = (id: AiProviderId, patch: Partial<AiSettings['providers'][AiProviderId]>, refreshAfter = false) => {
-    if (!aiSettings) return;
-    const providers = { ...aiSettings.providers, [id]: { ...aiSettings.providers[id], ...patch } };
-    const enabledIds = AI_PROVIDER_IDS.filter(providerId => providers[providerId].enabled);
-    const defaultProvider = aiSettings.defaultProvider && providers[aiSettings.defaultProvider].enabled
-      ? aiSettings.defaultProvider
-      : enabledIds[0] ?? null;
-    void save({ ...aiSettings, providers, defaultProvider }, refreshAfter ? id : undefined);
+  const updateProvider = (id: AiProviderId, patch: Partial<AiProviderSettings>, refreshAfter = false) => {
+    // As they are now: the user may have thought about a question meanwhile.
+    const current = settings.get();
+    const providers = { ...current.providers, [id]: { ...current.providers[id], ...patch } };
+    const defaultProvider = current.defaultProvider && providers[current.defaultProvider].enabled
+      ? current.defaultProvider
+      : AI_PROVIDER_IDS.find(providerId => providers[providerId].enabled) ?? null;
+    void save({ providers, defaultProvider }, refreshAfter ? id : undefined);
   };
 
   const handleEnabledChange = async (id: AiProviderId, enabled: boolean) => {
-    if (enabled && api) {
+    if (enabled) {
       const title = AI_PROVIDER_TITLES[id];
       const { confirmed } = await confirmDialog({
         title: `Turn on ${title}?`,
@@ -321,56 +314,19 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
     updateProvider(id, { enabled }, true);
   };
 
-  const revertProviders = () => {
-    if (!aiSettings) return;
-    void save({ ...aiSettings, providers: defaultAiSettings.providers, defaultProvider: null });
-  };
-
-  const revertEditorSection = () => {
-    if (!aiSettings) return;
-    void save({
-      ...aiSettings,
-      selectionChip: defaultAiSettings.selectionChip,
-      translateLanguage: defaultAiSettings.translateLanguage,
-    });
-  };
-
-  // The reset below runs the latest save, without re-running whenever save is recreated.
-  const saveRef = useRef(save);
-  useLayoutEffect(() => {
-    saveRef.current = save;
-  });
-  // The header Reset button reaches this self-saving page through its tab.
-  useEffect(() => {
-    if (!resetSignal || resetSignal === lastResetSignal.current) return;
-    lastResetSignal.current = resetSignal;
-    void (async () => {
-      try {
-        await updateAiCustomCommands(() => []);
-      } catch {
-        // Custom commands stay as they are; the slice below still resets.
-      }
-      void saveRef.current(defaultAiSettings);
-    })();
-  }, [resetSignal]);
-
-  if (!api) {
-    return <p className="text-sm text-text-subtle">AI providers are available in the HackDesk desktop app.</p>;
-  }
-
-  const enabledIds = aiSettings ? AI_PROVIDER_IDS.filter(id => aiSettings.providers[id].enabled) : [];
+  const enabledIds = AI_PROVIDER_IDS.filter(id => aiSettings.providers[id].enabled);
   const providerLabels = Object.fromEntries(enabledIds.map(id => [id, AI_PROVIDER_TITLES[id]]));
 
   return (
-    <SettingsPage>
+    <>
       <SettingsSection
         title="Providers"
         description="Uses the AI tools set up on this computer."
-        onRevert={revertProviders}
+        onRevert={() => void save({ providers: defaultAiSettings.providers, defaultProvider: null })}
         revertLabel="Turn providers off and clear the default"
       >
         {error ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
-        {aiSettings ? AI_PROVIDER_IDS.filter(id => isProviderListed(id, aiSettings, statuses[id])).map(id => (
+        {AI_PROVIDER_IDS.filter(id => isProviderListed(id, aiSettings, statuses[id])).map(id => (
           <ProviderCard
             key={id}
             id={id}
@@ -384,15 +340,13 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
             onIgnoreApiKeyChange={ignoreApiKey => updateProvider(id, { ignoreApiKey }, true)}
             onRefresh={() => void refresh(id)}
           />
-        )) : (
-          <p role="status" className="text-sm text-text-subtle">Loading…</p>
-        )}
+        ))}
       </SettingsSection>
 
-      {aiSettings && enabledIds.length > 1 ? (
+      {enabledIds.length > 1 ? (
         <SettingsSection
           title="Default provider"
-          onRevert={() => void save({ ...aiSettings, defaultProvider: null })}
+          onRevert={() => void save({ defaultProvider: null })}
           revertLabel="Clear the default provider"
         >
           <Select
@@ -400,7 +354,7 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
             value={aiSettings.defaultProvider ?? enabledIds[0]}
             onValueChange={(value) => {
               if (typeof value === 'string' && enabledIds.includes(value as AiProviderId)) {
-                void save({ ...aiSettings, defaultProvider: value as AiProviderId });
+                void save({ defaultProvider: value as AiProviderId });
               }
             }}
             items={enabledIds.map(id => ({ value: id, label: AI_PROVIDER_TITLES[id] }))}
@@ -415,10 +369,10 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
         </SettingsSection>
       ) : null}
 
-      {aiSettings && enabledIds.length > 0 ? (
+      {enabledIds.length > 0 ? (
         <SettingsSection
           title="In the editor"
-          onRevert={revertEditorSection}
+          onRevert={() => void save({ selectionChip: defaultAiSettings.selectionChip, translateLanguage: defaultAiSettings.translateLanguage })}
           revertLabel="Restore editor AI options"
         >
           <div className="flex items-center justify-between gap-3 text-sm">
@@ -427,27 +381,19 @@ export function AiSettingsPanel({ active, resetSignal = 0 }: { active: boolean; 
               id="settings-ai-selection-chip"
               checked={aiSettings.selectionChip}
               disabled={busy}
-              onCheckedChange={checked => void save({ ...aiSettings, selectionChip: checked })}
+              onCheckedChange={checked => void save({ selectionChip: checked })}
             />
           </div>
           <TranslateLanguageField
             value={aiSettings.translateLanguage}
             disabled={busy}
-            onCommit={translateLanguage => void save({ ...aiSettings, translateLanguage })}
+            onCommit={translateLanguage => void save({ translateLanguage })}
           />
         </SettingsSection>
       ) : null}
 
-      {aiSettings ? (
-        <CustomCommandsSection
-          commands={aiSettings.customCommands}
-          hasProvider={enabledIds.length > 0}
-          onChange={customCommands => setAiSettings(current => (current ? { ...current, customCommands } : current))}
-        />
-      ) : null}
-
-      <AgentAccessSection active={active} resetSignal={resetSignal} />
-    </SettingsPage>
+      <CustomCommandsSection commands={aiSettings.customCommands} hasProvider={enabledIds.length > 0} onChange={settings.changeCommands} />
+    </>
   );
 }
 
@@ -460,7 +406,7 @@ function CustomCommandsSection({
 }: {
   commands: AiCustomCommand[];
   hasProvider: boolean;
-  onChange: (commands: AiCustomCommand[]) => void;
+  onChange: AiSettingsStore['changeCommands'];
 }) {
   const [editor, setEditor] = useState<CommandEditor | null>(null);
   const full = commands.length >= MAX_AI_CUSTOM_COMMANDS;
@@ -469,32 +415,32 @@ function CustomCommandsSection({
   const move = async (index: number, offset: -1 | 1) => {
     const id = commands[index]?.id;
     try {
-      onChange(await updateAiCustomCommands((current) => {
+      await onChange((current) => {
         const from = current.findIndex(item => item.id === id);
         const to = from + offset;
         if (from < 0 || to < 0 || to >= current.length) return current;
         const next = [...current];
         [next[from], next[to]] = [next[to]!, next[from]!];
         return next;
-      }));
+      });
     } catch (error) {
-      toast.error(getAiErrorMessage(error));
+      toast.error(errorMessage(error));
     }
   };
 
   const remove = async (command: AiCustomCommand) => {
-    const confirmed = await confirmDialog({
+    const { confirmed } = await confirmDialog({
       title: `Delete "${command.name}"?`,
       message: 'This removes the command from the ⌘K menu.',
       confirmLabel: 'Delete',
       cancelLabel: 'Cancel',
       destructive: true,
     });
-    if (!confirmed?.confirmed) return;
+    if (!confirmed) return;
     try {
-      onChange(await updateAiCustomCommands(current => current.filter(item => item.id !== command.id)));
+      await onChange(current => current.filter(item => item.id !== command.id));
     } catch (error) {
-      toast.error(getAiErrorMessage(error));
+      toast.error(errorMessage(error));
     }
   };
 
@@ -551,9 +497,9 @@ function CustomCommandsSection({
             if (!open) setEditor(null);
           }}
           onSubmit={async (draft) => {
-            onChange(await updateAiCustomCommands(current => (editor.mode === 'new'
+            await onChange(current => (editor.mode === 'new'
               ? [...current, createAiCustomCommand(draft)]
-              : current.map(item => (item.id === editor.command.id ? { ...item, ...draft } : item)))));
+              : current.map(item => (item.id === editor.command.id ? { ...item, ...draft } : item))));
           }}
         />
       ) : null}
@@ -562,20 +508,20 @@ function CustomCommandsSection({
 }
 
 function TranslateLanguageField({ value, disabled, onCommit }: { value: string; disabled: boolean; onCommit: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <div className="grid gap-2 text-sm">
       <label htmlFor="settings-ai-translate-language" className="font-medium">Translate into</label>
       <Input
         id="settings-ai-translate-language"
-        value={draft}
-        maxLength={64}
+        value={draft ?? value}
+        maxLength={MAX_AI_TRANSLATE_LANGUAGE_CHARACTERS}
         disabled={disabled}
         onChange={event => setDraft(event.target.value)}
         onBlur={() => {
-          const next = draft.trim();
+          const next = draft?.trim();
           if (next && next !== value) onCommit(next);
-          else setDraft(value);
+          setDraft(null);
         }}
       />
     </div>

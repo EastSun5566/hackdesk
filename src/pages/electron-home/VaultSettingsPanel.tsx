@@ -3,13 +3,13 @@ import { AlertCircle, ArrowLeftRight, Check, FolderOpen, FolderPlus, HardDrive, 
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { Tooltip } from '@/components/ui/tooltip';
+import { SettingsPage, SettingsSection } from '@/components/SettingsPrimitives';
 import { FILE_MANAGER } from '@/lib/file-manager';
 import { cn } from '@/lib/utils';
 
 import type { ElectronSafeSettings } from '@/lib/electron-api';
 import { getActiveLocalVaultPath, getLocalWorkspaces, type LocalVaultEntry, type LocalWorkspaceEntry } from '@/lib/settings';
 
-import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 import { localVaultFolderName } from './workspace-root-labels';
 
 const ROW_CLASS = 'flex flex-wrap items-center justify-between gap-3';

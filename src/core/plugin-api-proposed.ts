@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 import type { EditorComponent } from './editor-host';
 import type { PluginApi, PluginUser } from './plugin-api';
@@ -41,6 +41,14 @@ export type CommandRunOptions = {
   onProgress?: (value: unknown) => void;
 };
 
+/** What a plugin shows on a page of Settings. */
+export type SettingsPageEntry = {
+  /** `active` is whether its page is on screen. Settings searches the others, too, so they are there but hidden. */
+  component: ComponentType<{ active: boolean }>;
+  /** Puts these settings back to their defaults, when the user resets the page. */
+  reset: () => Promise<void>;
+};
+
 export type ProposedApi = {
   commands: {
     /**
@@ -62,6 +70,10 @@ export type ProposedApi = {
      * when the user cancels.
      */
     save: (file: { name: string; text: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
+  };
+  settings: {
+    /** Shows a `settings` slot entry this plugin's `plugin.json` declares. */
+    register: (entryId: string, entry: SettingsPageEntry) => void;
   };
 };
 

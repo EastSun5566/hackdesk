@@ -113,7 +113,15 @@ const plugins = createUserPlugins({
   },
   onDidChangeData: change => {
     pluginHost.receiveData(change);
+    builtInPlugins.receiveData(change);
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change);
+  },
+  // Until it became a plugin, AI had its settings in `settings.json`. They stay there for an older HackDesk.
+  oldData: {
+    'hackdesk.ai': async () => {
+      const { ai } = await readStoredSettings();
+      return ai === undefined ? null : { storage: ai };
+    },
   },
   background: pluginHost,
   log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
@@ -135,7 +143,7 @@ const builtInPlugins = startBuiltInPlugins({
     dataFolder: getHackDeskRootPath(),
     findHelper: name => findNativeHelper(app, name),
   },
-  readAiSettings: async () => (await readStoredSettings()).ai,
+  data: plugins.data,
   hackmd: hackmd.api,
   listFolders: async () => {
     const settings = await readStoredSettings();

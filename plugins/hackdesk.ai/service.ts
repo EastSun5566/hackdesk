@@ -1,8 +1,6 @@
 import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import type { AiSettings } from '@hackdesk/plugin/main/proposed';
-
 import {
   AI_PROVIDER_COMMANDS,
   AI_PROVIDER_IDS,
@@ -20,12 +18,13 @@ import { claudeProvider } from './claude-cli';
 import { createCodexProvider } from './codex-app-server';
 import { resolveCommand, type LocatorOptions } from './executable-locator';
 import type { AiProviderAdapter, ProviderLaunch } from './provider-types';
+import type { AiSettings } from './settings';
 
 type AiServiceOptions = {
   appVersion: string;
   /** `~/.hackdesk/ai`; each provider gets its own private, empty working folder inside. */
   rootPath: string;
-  readSettings: () => Promise<AiSettings>;
+  getSettings: () => AiSettings;
   adapters?: Partial<Record<AiProviderId, AiProviderAdapter>>;
   locator?: LocatorOptions;
   locateApple: () => ReturnType<typeof locateAppleIntelligence>;
@@ -96,7 +95,7 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   async function check(id: AiProviderId): Promise<AiProviderStatus> {
-    const settings = await options.readSettings();
+    const settings = options.getSettings();
     const enabled = settings.providers[id].enabled;
     const located = await locate(id, settings);
     if (!located.ok) {
@@ -131,7 +130,7 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   async function ask({ provider, prompt, instructions }: AiQuestion, signal: AbortSignal, onDelta: (text: string) => void) {
-    const settings = await options.readSettings();
+    const settings = options.getSettings();
     const { enabled, model } = settings.providers[provider];
     const title = AI_PROVIDER_TITLES[provider];
     if (!enabled) throw new Error(`Turn on ${title} in Settings › AI before using it.`);
@@ -156,7 +155,7 @@ export function createAiService(options: AiServiceOptions) {
   async function prewarm(id: AiProviderId) {
     const adapter = adapters[id];
     if (!adapter.prewarm) return;
-    const settings = await options.readSettings();
+    const settings = options.getSettings();
     if (!settings.providers[id].enabled) return;
     const launch = await resolveLaunch(id, settings);
     if ('error' in launch) return;
@@ -164,7 +163,8 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   /** Called after settings change: a provider switched off must not keep a process running. */
-  function applySettings(settings: AiSettings) {
+  function stopUnused() {
+    const settings = options.getSettings();
     for (const id of AI_PROVIDER_IDS) {
       if (!settings.providers[id].enabled) adapters[id].dispose?.();
     }
@@ -174,5 +174,5 @@ export function createAiService(options: AiServiceOptions) {
     for (const adapter of Object.values(adapters)) adapter.dispose?.();
   }
 
-  return { refresh, ask, prewarm, applySettings, dispose };
+  return { refresh, ask, prewarm, stopUnused, dispose };
 }

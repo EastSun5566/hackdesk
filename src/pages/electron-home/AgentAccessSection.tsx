@@ -12,13 +12,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { SettingsActionRow, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 import type { AgentBridgeInfo, AgentSkillTarget, HackDeskCommandInfo } from '@/lib/agent-bridge';
 import { getAiErrorMessage } from '@/lib/ai';
 import { writeClipboardText } from '@/lib/clipboard';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { defaultAgentBridgeSettings } from '@/lib/settings';
-
-import { SettingsActionRow, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 

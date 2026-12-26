@@ -23,12 +23,17 @@ type OpenFile = Record<PluginDataKind, Map<string, unknown>> & {
   temporary: string | null;
 };
 
+/** By the plugin's id. Gives null when it had none. */
+export type OldPluginData = Record<string, () => Promise<{ storage: unknown } | null>>;
+
 type PluginDataOptions = {
   /** `~/.hackdesk/plugin-data`, with a file for each plugin. */
   folder: string;
   /** Whether there is such a plugin. One that was just removed may still want to write. */
   exists: (id: string) => boolean;
   trashItem: (path: string) => Promise<void>;
+  /** What a plugin starts with while it has no file, from where its data was before. */
+  old?: OldPluginData;
   /** Calls every window when a value changed. */
   onDidChange: (change: PluginDataChange) => void;
   log: (message: string, error?: unknown) => void;
@@ -39,33 +44,48 @@ function toData({ settings, storage }: OpenFile): PluginData {
 }
 
 /** What the user chose in each plugin's settings, and what plugins store. */
-export function createPluginData({ folder, exists, trashItem, onDidChange, log }: PluginDataOptions) {
+export function createPluginData({ folder, exists, trashItem, old = {}, onDidChange, log }: PluginDataOptions) {
   const files = new Map<string, Promise<OpenFile>>();
   const opened = new Map<string, OpenFile>();
   let disposed = false;
   const pathOf = (id: string) => join(folder, `${id}.json`);
 
-  async function read(id: string): Promise<PluginData> {
+  /** What the plugin had before it kept its data itself, or null. */
+  async function readOld(id: string): Promise<PluginData | null> {
     try {
-      return dataSchema.parse(JSON.parse(await readFile(pathOf(id), 'utf8')));
+      const data = Object.hasOwn(old, id) ? await old[id]() : null;
+      return data && dataSchema.parse(data);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      log(`the old data of plugin ${id} could not be read`, error);
+      return null;
+    }
+  }
+
+  async function read(id: string): Promise<{ data: PluginData; isOld: boolean }> {
+    let data: PluginData | null = null;
+    try {
+      return { data: dataSchema.parse(JSON.parse(await readFile(pathOf(id), 'utf8'))), isOld: false };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        data = await readOld(id);
+      } else {
         log(`the data of plugin ${id} could not be read`, error);
         // The next write would lose what someone may still repair.
         await rename(pathOf(id), join(folder, `${id}.damaged.json`)).catch(() => undefined);
       }
-      return { settings: {}, storage: {} };
     }
+    return { data: data ?? { settings: {}, storage: {} }, isOld: data !== null };
   }
 
   function open(id: string) {
     let file = files.get(id);
     if (!file) {
-      file = read(id).then(({ settings, storage }) => {
+      file = read(id).then(({ data: { settings, storage }, isOld }) => {
         const made: OpenFile = {
           settings: new Map(Object.entries(settings)), storage: new Map(Object.entries(storage)), changed: false, saving: null, temporary: null,
         };
         opened.set(id, made);
+        if (isOld) save(id, made).catch((error: unknown) => log(`the data of plugin ${id} could not be written`, error));
         return made;
       });
       files.set(id, file);
@@ -109,7 +129,7 @@ export function createPluginData({ folder, exists, trashItem, onDidChange, log }
     async readAll(): Promise<Record<string, PluginData>> {
       const names = await readdir(folder).catch(() => []);
       const ids = names.flatMap((name) => (name.endsWith('.json') && isPluginId(name.slice(0, -5)) ? [name.slice(0, -5)] : []));
-      await Promise.all(ids.map(open));
+      await Promise.all([...new Set([...ids, ...Object.keys(old)])].map(open));
       // All at once, so that no change that a window hears of before this answer is missing from it.
       return Object.fromEntries([...opened].map(([id, file]) => [id, toData(file)]));
     },

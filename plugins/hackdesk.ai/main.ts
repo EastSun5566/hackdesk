@@ -5,6 +5,7 @@ import { definePlugin } from '@hackdesk/plugin/main/proposed';
 import { AI_PROVIDER_IDS, type AiProviderId } from './ai';
 import { locateAppleIntelligence } from './apple-intelligence';
 import { createAiService, type AiQuestion } from './service';
+import { openAiSettings } from './settings';
 
 /** More than the longest text the app sends, with what goes around it. */
 const MAX_CHARACTERS = 250_000;
@@ -26,16 +27,17 @@ function readQuestion(args: unknown): AiQuestion {
 }
 
 export default definePlugin((hd) => {
-  const { aiSettings, app, commands } = hd.proposed;
+  const { app, commands } = hd.proposed;
+  const settings = openAiSettings(hd.storage);
   const service = createAiService({
     appVersion: app.version,
     rootPath: join(app.dataFolder, 'ai'),
-    readSettings: aiSettings.get,
+    getSettings: settings.get,
     locateApple: () => locateAppleIntelligence(app),
   });
   commands.handle('hackdesk.ai.ask', (args, { signal, progress }) => service.ask(readQuestion(args), signal, progress));
   commands.handle('hackdesk.ai.check', (args) => service.refresh(readProvider(args)));
   commands.handle('hackdesk.ai.prepare', (args) => service.prewarm(readProvider(args)));
-  aiSettings.onDidChange(service.applySettings);
+  settings.onDidChange(service.stopUnused);
   hd.onStop(service.dispose);
 });

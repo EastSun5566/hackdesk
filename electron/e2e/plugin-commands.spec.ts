@@ -3,7 +3,7 @@ import { access, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
 import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
-import { defaultSettings } from '../../src/lib/settings';
+import { defaultAiSettings } from '../../plugins/hackdesk.ai/settings';
 import { expect, primary, runCommand, test } from './fixtures/hackdesk';
 import { turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
 
@@ -151,12 +151,12 @@ test('a coding agent runs the commands of plugins', async ({ hackdesk }) => {
 test('a coding agent asks an AI provider only when it is on', async ({ hackdesk }) => {
   test.slow(process.platform === 'win32', 'PowerShell takes seconds to start.');
   const { executable } = await createFakeCli('claude');
-  const { claude } = defaultSettings.ai.providers;
+  const { claude } = defaultAiSettings.providers;
   const { home } = await hackdesk({
     vault: { 'Note.md': '# Note' },
     settings: {
       agentBridge: { enabled: true },
-      ai: { ...defaultSettings.ai, providers: { ...defaultSettings.ai.providers, claude: { ...claude, enabled: true, commandPath: executable } } },
+      ai: { ...defaultAiSettings, providers: { ...defaultAiSettings.providers, claude: { ...claude, enabled: true, commandPath: executable } } },
     },
   });
   await expect.poll(() => access(join(home, '.hackdesk/agent-bridge.json')).then(() => true, () => false)).toBe(true);

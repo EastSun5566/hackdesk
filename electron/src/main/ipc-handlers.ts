@@ -333,7 +333,6 @@ export function registerIpcHandlers(
     if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) hackmd.clearCache();
     if (update.offline) noteIndex.setKeepHackmdNotes(update.offline.keepHackmdNotes);
     if (update.agentBridge) void agentBridge.setEnabled(update.agentBridge.enabled);
-    if (nextSettings.ai) options.builtInPlugins.receiveAiSettings(nextSettings.ai);
     options.onSettingsUpdated?.(nextSettings);
     return nextSettings;
   });

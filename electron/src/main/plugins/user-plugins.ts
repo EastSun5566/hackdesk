@@ -10,7 +10,7 @@ import type { PluginManifest, PluginPermission } from '../../../../src/core/plug
 import type { PluginDataChange, PluginLogEntry, PluginSecretUpdate, RunningPlugin, RunningPlugins, SafeMode, UserPlugin, UserPlugins } from '../../../../src/lib/user-plugins';
 import { renameOver } from '../../../../src/lib/rename-over';
 import { buildPlugin, hasChanged, readPluginManifest, type BuiltPlugin } from './build-plugin';
-import { createPluginData } from './plugin-data';
+import { createPluginData, type OldPluginData } from './plugin-data';
 import { createPluginSecrets } from './plugin-secrets';
 import type { PluginHost } from './plugin-host';
 import { createPluginLogs } from './plugin-logs';
@@ -53,6 +53,8 @@ type UserPluginsOptions = {
   onDidChange: (running: RunningPlugins) => void;
   /** Calls the windows when a plugin's settings or what it stored changed. */
   onDidChangeData: (change: PluginDataChange) => void;
+  /** What a plugin had before it kept its data itself, by its id. */
+  oldData?: OldPluginData;
   /** What runs the plugins' `main.ts`. */
   background?: Pick<PluginHost, 'run' | 'getProblem'>;
   log: (message: string, error?: unknown) => void;
@@ -74,14 +76,14 @@ function message(error: unknown) {
  * - `plugin-secrets/<id>.json`: the passwords and keys the user gave it, encrypted.
  * - `plugins-starting`: is there while plugins start, so also after HackDesk crashed doing that.
  */
-export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, onDidChangeData, background, log, home = homedir() }: UserPluginsOptions) {
+export function createUserPlugins({ root, askedForSafeMode, esbuildPath, trashItem, onDidChange, onDidChangeData, oldData, background, log, home = homedir() }: UserPluginsOptions) {
   const pluginsFolder = join(root, 'plugins');
   const buildsFolder = join(root, 'plugin-builds');
   const statePath = join(root, 'plugins.json');
   const startingPath = join(root, 'plugins-starting');
 
   const exists = (id: string) => id.startsWith('hackdesk.') || existsSync(join(pluginsFolder, id));
-  const data = createPluginData({ folder: join(root, 'plugin-data'), exists, trashItem, onDidChange: onDidChangeData, log });
+  const data = createPluginData({ folder: join(root, 'plugin-data'), exists, trashItem, old: oldData, onDidChange: onDidChangeData, log });
   const secrets = createPluginSecrets({ folder: join(root, 'plugin-secrets'), exists, trashItem, log });
   let safeMode: SafeMode | null = askedForSafeMode ? 'asked' : null;
   /** `failed`: a window crashed or hung as the plugins started, and has not come back. */

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 import { getAiErrorMessage } from '@/lib/ai';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { defaultQuickCaptureSettings, type QuickCaptureSettings } from '@/lib/settings';
-
-import { SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 
 const TRAY_DESCRIPTION = 'Closing the last window leaves HackDesk in the tray, with Quick Hack ready. Quit from the tray icon\'s menu.';
 const NO_TRAY_DESCRIPTION = 'Your desktop shows no tray icons, so HackDesk quits when its last window closes. '

@@ -7,7 +7,8 @@ import { aiInline, openAiInlineMenu, type AiInlineHost } from './extension';
 import { finishAiInlineRun, getAiInlineState, startAiInlineRun } from './state';
 import { dictation, toggleDictation, type DictationHost } from '../dictation/extension';
 
-import { defaultSettings } from '@/lib/settings';
+import type { PluginDataUpdate, PluginDataUpdateResult } from '@/lib/user-plugins';
+import { aiSettingsWith, receiveAiSettings } from '@/test/fake-ai';
 
 import { AiInlinePanel, looksCutOff } from './AiInlinePanel';
 import type { AiInlineController } from './useAiInline';
@@ -164,10 +165,11 @@ describe('AiInlinePanel', () => {
   });
 
   it('offers to save a typed request as a command, but not a saved one', async () => {
-    const update = vi.fn(async (input: { ai: typeof defaultSettings.ai }) => ({ ai: input.ai }));
+    const setData = vi.fn(async ({ value }: PluginDataUpdate): Promise<PluginDataUpdateResult> => ({ value }));
+    receiveAiSettings(aiSettingsWith(['claude']));
     window.hackdeskAPI = {
       getRuntimeEnvironment: () => 'electron',
-      settings: { get: vi.fn(async () => ({ ai: defaultSettings.ai })), update },
+      plugins: { setData },
     } as unknown as typeof window.hackdeskAPI;
     const preview = (lastRun: AiInlineController['lastRun']) => {
       const context = setup('Hello wrold', { lastRun });
@@ -187,10 +189,11 @@ describe('AiInlinePanel', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save as command/ }));
     expect(screen.getByLabelText('Name')).toHaveValue('Make it formal');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(update).toHaveBeenCalledOnce());
-    expect(update.mock.calls[0]![0].ai.customCommands).toEqual([
-      expect.objectContaining({ name: 'Make it formal', prompt: 'Make it formal', delivery: 'replace' }),
-    ]);
+    await waitFor(() => expect(setData).toHaveBeenCalledOnce());
+    expect(setData.mock.calls[0]![0]).toEqual({
+      id: 'hackdesk.ai', kind: 'storage', key: 'customCommands',
+      value: [{ id: expect.any(String), name: 'Make it formal', prompt: 'Make it formal', delivery: 'replace' }],
+    });
   });
 
   it('replaces the text when a previewed answer is accepted', () => {

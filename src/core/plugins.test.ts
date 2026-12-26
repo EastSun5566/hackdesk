@@ -319,6 +319,19 @@ describe('loading plugins', () => {
     expect(editors()).toEqual([expect.objectContaining({ ...editor, pluginId: 'hackdesk.pad' })]);
     await expect(editors()[0].load()).resolves.toBe(Editor);
   });
+
+  it('loads what a plugin shows in Settings', async () => {
+    const shown = { component: () => null, reset: async () => undefined };
+    const slot = { slot: 'settings', id: 'hackdesk.pad.settings', title: 'Pad', page: 'ai' };
+    const { settings, slots } = load([source(
+      { ...manifest('hackdesk.pad', []), contributes: { slots: [slot] } } as never,
+      (hd) => { hd.proposed.settings.register('hackdesk.pad.settings', shown); },
+      { builtIn: true },
+    )]);
+    expect(slots()).toEqual([]);
+    expect(settings()).toEqual([expect.objectContaining({ ...slot, pluginId: 'hackdesk.pad' })]);
+    await expect(settings()[0].load()).resolves.toBe(shown);
+  });
 });
 
 describe('plugins that come and go', () => {

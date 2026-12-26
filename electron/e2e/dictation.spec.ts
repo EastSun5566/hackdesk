@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
+import { defaultAiSettings } from '../../plugins/hackdesk.ai/settings';
 import { createFakeSpeechHelper } from '../src/main/dictation/fake-speech-helper';
 import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
@@ -32,8 +33,8 @@ async function launch({ withAi = false } = {}) {
     dictation: { enabled: true, locale: 'en-US' },
     ...(claude ? {
       ai: {
-        ...defaultSettings.ai,
-        providers: { ...defaultSettings.ai.providers, claude: { ...defaultSettings.ai.providers.claude, enabled: true, commandPath: claude.executable } },
+        ...defaultAiSettings,
+        providers: { ...defaultAiSettings.providers, claude: { ...defaultAiSettings.providers.claude, enabled: true, commandPath: claude.executable } },
         defaultProvider: 'claude',
       },
     } : {}),

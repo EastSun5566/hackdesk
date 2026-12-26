@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 import { getAiErrorMessage } from '@/lib/ai';
 import { getHackDeskAPI, type LoginItemState } from '@/lib/electron-api';
 import { defaultStartupSettings, type StartupSettings } from '@/lib/settings';
-
-import { SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 
 const OPEN_AT_LOGIN_DESCRIPTION = 'Open HackDesk when you log in to your computer.';
 const REQUIRES_APPROVAL_DESCRIPTION = 'To finish, allow HackDesk in System Settings, General, Login Items.';

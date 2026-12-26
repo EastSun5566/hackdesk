@@ -2,7 +2,7 @@ import type { PluginDataKind } from '@/lib/user-plugins';
 
 import type { EditorComponent } from './editor-host';
 import type { CommandHandler, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
-import type { BuiltInPluginApi, CommandRunOptions, ProposedApi } from './plugin-api-proposed';
+import type { BuiltInPluginApi, CommandRunOptions, ProposedApi, SettingsPageEntry } from './plugin-api-proposed';
 import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
 import { readDeclaredSetting } from './plugin-settings';
 
@@ -16,7 +16,7 @@ export type PluginDataStore = {
 /** What the app gives plugins besides what they register. */
 type PluginServices = Omit<PluginApi, 'commands' | 'fences' | 'onStop' | 'plugins' | 'settings' | 'slots' | 'storage' | 'views'> & {
   data: PluginDataStore;
-  proposed: Omit<ProposedApi, 'commands' | 'editors'> & { commands: Omit<ProposedApi['commands'], 'run'> };
+  proposed: Omit<ProposedApi, 'commands' | 'editors' | 'settings'> & { commands: Omit<ProposedApi['commands'], 'run'> };
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: PluginApi['commands']['run'];
   /** A plugin could not start, run a command or clean up. */
@@ -50,7 +50,8 @@ type Drawn<Entry, Component> = Entry & {
 
 type Contributes = PluginManifest['contributes'];
 /** What a window draws. The main process has the tray's menu. */
-export type PluginSlot = Drawn<Exclude<Contributes['slots'][number], { slot: 'menu.tray' }>, SlotComponent>;
+export type PluginSlot = Drawn<Exclude<Contributes['slots'][number], { slot: 'menu.tray' | 'settings' }>, SlotComponent>;
+export type PluginSettingsEntry = Drawn<Extract<Contributes['slots'][number], { slot: 'settings' }>, SettingsPageEntry>;
 export type PluginViewEntry = Drawn<Contributes['views'][number], ViewComponent>;
 /** Its `id` is the language, as a note writes it. */
 export type PluginFence = Drawn<{ id: string; title: string }, FenceRenderer>;
@@ -75,6 +76,7 @@ type Run = {
   /** What it offers the plugins that require it. */
   offer?: (user: PluginUser) => unknown;
   slots: PluginSlot[];
+  settings: PluginSettingsEntry[];
   views: PluginViewEntry[];
   fences: PluginFence[];
   editors: PluginEditorEntry[];
@@ -151,7 +153,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     const { id: pluginId, contributes } = manifest;
     const run: Run = {
       source, manifest, needs, started: null, error: null, stopped: false, onStop: [],
-      handlers: new Map(), components: new Map(), slots: [], views: [], fences: [], editors: [],
+      handlers: new Map(), components: new Map(), slots: [], settings: [], views: [], fences: [], editors: [],
     };
     runCount += 1;
     const drawn = <Entry extends { id: string }, Component>(entry: Entry): Drawn<Entry, Component> => ({
@@ -165,7 +167,8 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
         return run.components.get(entry.id) as Component;
       },
     });
-    run.slots = contributes.slots.flatMap((entry) => (entry.slot === 'menu.tray' ? [] : [drawn(entry)]));
+    run.slots = contributes.slots.flatMap((entry) => (entry.slot === 'menu.tray' || entry.slot === 'settings' ? [] : [drawn(entry)]));
+    run.settings = contributes.slots.flatMap((entry) => (entry.slot === 'settings' ? [drawn(entry)] : []));
     run.views = contributes.views.map((entry) => drawn(entry));
     run.fences = contributes.fences.map(({ language, title }) => drawn({ id: language, title }));
     run.editors = contributes.editors.map((entry) => drawn(entry));
@@ -299,7 +302,12 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
       notes: { ...services.notes, onDidChange: listenTo(services.notes.onDidChange) },
       get proposed() {
         if (!run.source.builtIn) throw new Error('hd.proposed may still change, so only built-in plugins can use it.');
-        return { ...proposed, commands: { ...proposed.commands, run: runAndFollow }, editors: { register: registerIn(run.editors) } };
+        return {
+          ...proposed,
+          commands: { ...proposed.commands, run: runAndFollow },
+          editors: { register: registerIn(run.editors) },
+          settings: { register: registerIn(run.settings) },
+        };
       },
       commands: {
         handle: (commandId, handler) => {
@@ -415,6 +423,7 @@ export function createPlugins({ runAppCommand, proposed, data, onError, ...servi
     /** `runAnyCommand` for a command that takes a while: it can report before it is done, and be cancelled. */
     runAndFollow,
     slots: () => [...runs.values()].flatMap((run) => run.slots),
+    settings: () => [...runs.values()].flatMap((run) => run.settings),
     views: () => [...runs.values()].flatMap((run) => run.views),
     fences: () => [...runs.values()].flatMap((run) => run.fences),
     editors: () => [...runs.values()].flatMap((run) => run.editors),

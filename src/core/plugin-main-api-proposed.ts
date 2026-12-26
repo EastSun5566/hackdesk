@@ -1,5 +1,4 @@
 import type { RepositoryValue } from '@/lib/electron-api';
-import type { AiSettings } from '@/lib/settings';
 
 import type { PluginMainApi } from './plugin-main-api';
 import type { ListedNote, NoteProvider, WorkspaceChange, WorkspaceLists } from './providers/note-provider';
@@ -28,7 +27,6 @@ export {
 export { asBoolean, asNullableString, asString, getJsonArray, parseTimestamp, toMillis } from '@/lib/json-values';
 export { isMacOS26OrLater } from '@/lib/macos';
 export { renameOver } from '@/lib/rename-over';
-export type { AiSettings } from '@/lib/settings';
 export { buildSearchPath, pathDelimiter, pathKey, readLoginShellPath } from '@/lib/terminal-path';
 export type {
   CreateFolderInput,
@@ -171,11 +169,6 @@ export type ProposedMainApi = {
     /** The path of a program that comes with HackDesk on macOS, or null when this build has none. */
     findHelper: (name: string) => string | null;
   };
-  /** For `hackdesk.ai` alone, until it keeps its settings itself. Other plugins get an error. */
-  aiSettings: {
-    get: () => Promise<AiSettings>;
-    onDidChange: (listener: (settings: AiSettings) => void) => void;
-  };
   /** For `hackdesk.hackmd` alone. Other plugins get an error. */
   hackmd: { request: HackmdRequest; cache: HackmdCache };
   files: {
@@ -200,8 +193,11 @@ export type ProposedMainApi = {
   };
 };
 
-/** What the `main.ts` of a built-in plugin gets. */
-export type BuiltInMainApi = Pick<PluginMainApi, 'onStop'> & { proposed: ProposedMainApi };
+/**
+ * What the `main.ts` of a built-in plugin gets. `activate` runs before what plugins store has been read, so `storage`
+ * has it from when a command runs.
+ */
+export type BuiltInMainApi = Pick<PluginMainApi, 'onStop' | 'storage'> & { proposed: ProposedMainApi };
 
 /** `definePlugin` of `@hackdesk/plugin/main`, for a built-in plugin. `activate` runs as HackDesk starts. */
 export function definePlugin(activate: (hd: BuiltInMainApi) => void) {

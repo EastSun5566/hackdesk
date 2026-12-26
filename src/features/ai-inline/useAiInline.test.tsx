@@ -1,26 +1,23 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { notifyAiSettingsChanged, type AiProviderId } from '@/lib/ai';
-import type { AiCustomCommand } from '@/lib/settings';
-import { aiSettingsWith, createFakeAi } from '@/test/fake-ai';
+import type { AiProviderId } from '@/lib/ai';
+import { aiSettingsWith, createFakeAi, receiveAiSettings } from '@/test/fake-ai';
 
 import { closeAiInline, getAiInlineState } from './state';
 import { useAiInline, type AiInline } from './useAiInline';
 
 /** Settings and AI providers the test can change, as Settings would. */
 function installApi(providers: AiProviderId[] = ['claude']) {
-  const saved = { providers, customCommands: [] as AiCustomCommand[] };
   const { plugins, ask, cancel, prepare } = createFakeAi();
-  const readSettings = vi.fn(async () => ({ ai: aiSettingsWith(saved.providers, { customCommands: saved.customCommands }) }));
+  receiveAiSettings(aiSettingsWith(providers));
   window.hackdeskAPI = {
     getRuntimeEnvironment: () => 'electron',
-    settings: { get: readSettings },
     plugins,
   } as unknown as typeof window.hackdeskAPI;
-  return { saved, ask, cancel, prepare, readSettings };
+  return { ask, cancel, prepare };
 }
 
 let ai: AiInline;
@@ -54,8 +51,8 @@ afterEach(() => {
 
 describe('useAiInline', () => {
   it('runs a saved command with its placement and reloads commands when Settings saves', async () => {
-    const { saved, ask } = installApi();
-    saved.customCommands = [{ id: 'c1', name: 'To-dos', prompt: 'List the to-dos', delivery: 'insert-below' }];
+    const { ask } = installApi();
+    receiveAiSettings(aiSettingsWith(['claude'], { customCommands: [{ id: crypto.randomUUID(), name: 'To-dos', prompt: 'List the to-dos', delivery: 'insert-below' }] }));
     render(<Note />);
     const view = openEditor();
     await waitFor(() => expect(openMenu()).toBe(true));
@@ -65,8 +62,7 @@ describe('useAiInline', () => {
     await waitFor(() => expect(ask).toHaveBeenCalledOnce());
     expect(ask.mock.calls[0]![0].prompt).toContain('reply with only the new text to add after it: "List the to-dos"');
 
-    saved.customCommands = [];
-    act(() => notifyAiSettingsChanged());
+    act(() => receiveAiSettings(aiSettingsWith(['claude'])));
     act(() => view.dispatch({ effects: closeAiInline.of(null) }));
     openMenu();
     await waitFor(() => expect(screen.queryByText('To-dos')).toBeNull());
@@ -75,14 +71,12 @@ describe('useAiInline', () => {
   });
 
   it('picks up a provider turned on in Settings without reopening the note', async () => {
-    const api = installApi([]);
+    installApi([]);
     render(<Note />);
     const view = openEditor();
-    await waitFor(() => expect(api.readSettings).toHaveBeenCalledOnce());
     expect(openMenu()).toBe(false);
 
-    api.saved.providers = ['claude'];
-    act(() => notifyAiSettingsChanged());
+    act(() => receiveAiSettings(aiSettingsWith(['claude'])));
     await waitFor(() => expect(openMenu()).toBe(true));
     view.destroy();
   });
@@ -106,12 +100,8 @@ describe('useAiInline', () => {
 
     act(() => view.dispatch({ effects: closeAiInline.of(null) }));
     expect(api.cancel).toHaveBeenCalledOnce();
-    api.saved.providers = ['apple'];
     api.ask.mockClear();
-    api.readSettings.mockClear();
-    act(() => notifyAiSettingsChanged());
-    await waitFor(() => expect(api.readSettings).toHaveBeenCalled());
-    await act(async () => undefined);
+    act(() => receiveAiSettings(aiSettingsWith(['apple'])));
     const apple = await fix();
     expect(apple).toMatchObject({ provider: 'apple', prompt: expect.stringContaining('<selection>\nHelo.\n</selection>') });
     expect(apple.prompt).not.toMatch(/<before>|<after>/);

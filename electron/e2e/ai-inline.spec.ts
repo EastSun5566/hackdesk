@@ -5,7 +5,8 @@ import { join, resolve } from 'node:path';
 
 import { createFakeAppleHelper } from '../../plugins/hackdesk.ai/fake-apple-helper';
 import { createFakeCli } from '../../plugins/hackdesk.ai/fake-cli-fixtures';
-import { defaultSettings, type AiCustomCommand } from '../../src/lib/settings';
+import { defaultAiSettings, type AiCustomCommand } from '../../plugins/hackdesk.ai/settings';
+import { defaultSettings } from '../../src/lib/settings';
 import { definedEnvironment } from './fixtures/environment';
 
 const repoRoot = resolve(import.meta.dirname, '../..');
@@ -25,8 +26,8 @@ async function launch(customCommands: AiCustomCommand[] = [], provider: 'claude'
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
     ai: {
-      ...defaultSettings.ai,
-      providers: { ...defaultSettings.ai.providers, [provider]: { enabled: true, model: null, commandPath: provider === 'apple' ? null : fake.executable } },
+      ...defaultAiSettings,
+      providers: { ...defaultAiSettings.providers, [provider]: { enabled: true, model: null, commandPath: provider === 'apple' ? null : fake.executable } },
       defaultProvider: provider,
       customCommands,
     },

@@ -1,41 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 
-import { AI_PROVIDER_IDS, onAiSettingsChanged, type AiProviderId } from '@/lib/ai';
-import { getHackDeskAPI } from '@/lib/electron-api';
-import type { AppSettings } from '@/lib/settings';
+import { AI_PROVIDER_IDS, type AiProviderId } from '@/lib/ai';
+
+import { aiSettings } from './ai-plugin';
 
 /**
- * The AI providers turned on in Settings › AI, and the one to use: the default when it is on,
- * otherwise the first. Read once, and again whenever Settings › AI saves.
+ * The AI providers turned on in Settings › AI, and the one to use: the one chosen here until the settings change,
+ * otherwise the default when it is on, otherwise the first.
  */
 export function useAiProviders() {
-  const api = getHackDeskAPI();
-  const [state, setState] = useState<{ providers: AiProviderId[]; settings: Partial<AppSettings['ai']> | undefined }>({
-    providers: [],
-    settings: undefined,
-  });
-  const [providerId, setProviderId] = useState<AiProviderId | null>(null);
+  const settings = useSyncExternalStore(aiSettings.onDidChange, aiSettings.get);
+  const [chosen, setChosen] = useState<{ id: AiProviderId; settings: typeof settings } | null>(null);
+  const { providers, preferred } = useMemo(() => {
+    const on = AI_PROVIDER_IDS.filter(id => settings.providers[id].enabled);
+    const { defaultProvider } = settings;
+    return { providers: on, preferred: defaultProvider && on.includes(defaultProvider) ? defaultProvider : on[0] ?? null };
+  }, [settings]);
+  const setProviderId = useCallback((id: AiProviderId) => setChosen({ id, settings }), [settings]);
 
-  useEffect(() => {
-    if (!api) return undefined;
-    let generation = 0;
-    const load = () => {
-      const current = ++generation;
-      void api.settings.get().then((settings) => {
-        if (current !== generation) return;
-        const enabled = AI_PROVIDER_IDS.filter(id => settings.ai?.providers[id].enabled);
-        const preferred = settings.ai?.defaultProvider;
-        setState({ providers: enabled, settings: settings.ai });
-        setProviderId(preferred && enabled.includes(preferred) ? preferred : enabled[0] ?? null);
-      }).catch(() => undefined);
-    };
-    load();
-    const unsubscribe = onAiSettingsChanged(load);
-    return () => {
-      generation += 1;
-      unsubscribe();
-    };
-  }, [api]);
-
-  return { providers: state.providers, settings: state.settings, providerId, setProviderId };
+  return { providers, settings, providerId: chosen?.settings === settings ? chosen.id : preferred, setProviderId };
 }

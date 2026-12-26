@@ -2,7 +2,9 @@ import { vi } from 'vitest';
 
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 import { forEachAiProvider, type AiProviderId, type AiProviderStatus } from '@/lib/ai';
-import { defaultSettings, type AiSettings } from '@/lib/settings';
+import { loadPluginData } from '@/pages/electron-home/plugin-data';
+
+import { defaultAiSettings, type AiSettings } from '../../plugins/hackdesk.ai/settings';
 
 type Question = { provider: AiProviderId; instructions: string; prompt: string };
 type Plugins = NonNullable<HackDeskElectronAPI['plugins']>;
@@ -24,6 +26,11 @@ export function createFakeAi({ ask = () => new Promise<string>(() => undefined),
 
 /** The AI settings with only these providers on. */
 export function aiSettingsWith(providers: AiProviderId[], more: Partial<AiSettings> = {}): AiSettings {
-  const { ai } = defaultSettings;
-  return { ...ai, providers: forEachAiProvider(id => ({ ...ai.providers[id], enabled: providers.includes(id) })), ...more };
+  return { ...defaultAiSettings, providers: forEachAiProvider(id => ({ ...defaultAiSettings.providers[id], enabled: providers.includes(id) })), ...more };
 }
+
+/** What plugins keep when the AI plugin has these settings. */
+export const aiPluginData = (settings: AiSettings) => ({ 'hackdesk.ai': { settings: {}, storage: settings } });
+
+/** Gives this window these AI settings, as another window changing them would. */
+export const receiveAiSettings = (settings: AiSettings) => loadPluginData(aiPluginData(settings));

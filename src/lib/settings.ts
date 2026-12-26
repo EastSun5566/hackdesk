@@ -1,15 +1,6 @@
 import { z } from 'zod';
 
 import { DEFAULT_TITLE } from '@/constants';
-import {
-  AI_PROVIDER_IDS,
-  MAX_AI_COMMAND_NAME_CHARACTERS,
-  MAX_AI_COMMAND_PROMPT_CHARACTERS,
-  MAX_AI_CUSTOM_COMMANDS,
-  forEachAiProvider,
-  type AiDelivery,
-  type AiProviderId,
-} from '@/lib/ai';
 import { APP_ICON_IDS, DEFAULT_APP_ICON } from '@/lib/app-icons';
 import { MAX_DICTATION_LOCALE_LENGTH } from '@/lib/dictation';
 import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
@@ -98,32 +89,6 @@ export type WorkspaceNavigationSettings = {
   pinnedTeamIds: string[] | null;
 };
 
-export type AiProviderSettings = {
-  /** Off until the user turns it on: the switch is the user's grant to run that CLI. */
-  enabled: boolean;
-  model: string | null;
-  commandPath: string | null;
-  /** Claude only: run without ANTHROPIC_API_KEY so the claude.ai sign-in is used. */
-  ignoreApiKey: boolean;
-};
-
-/** A prompt saved under a name, offered in the ⌘K menu. */
-export type AiCustomCommand = {
-  id: string;
-  name: string;
-  prompt: string;
-  delivery: AiDelivery;
-};
-
-export type AiSettings = {
-  providers: Record<AiProviderId, AiProviderSettings>;
-  defaultProvider: AiProviderId | null;
-  /** Shows the "✦ AI" button after selecting text with the mouse. */
-  selectionChip: boolean;
-  translateLanguage: string;
-  customCommands: AiCustomCommand[];
-};
-
 export type DictationSettings = {
   /** Off until the user turns it on in Settings, which is their consent to microphone use. */
   enabled: boolean;
@@ -181,16 +146,6 @@ export const defaultShortcutSettings: ShortcutSettings = {};
 
 export const defaultWorkspaceNavigationSettings: WorkspaceNavigationSettings = {
   pinnedTeamIds: null,
-};
-
-const defaultAiProviderSettings: AiProviderSettings = { enabled: false, model: null, commandPath: null, ignoreApiKey: false };
-
-export const defaultAiSettings: AiSettings = {
-  providers: forEachAiProvider(() => defaultAiProviderSettings),
-  defaultProvider: null,
-  selectionChip: true,
-  translateLanguage: 'English',
-  customCommands: [],
 };
 
 export type QuickCaptureSettings = {
@@ -752,41 +707,6 @@ const shortcutSettingsSchema = z.record(shortcutCommandIdSchema, shortcutConfigS
   .refine((value) => Object.keys(value).length <= MAX_SHORTCUTS, { message: 'Too many shortcuts.' })
   .transform((value): ShortcutSettings => value)
   .default({});
-const aiProviderSettingsSchema = z.object({
-  enabled: z.boolean().default(false),
-  model: z.string().trim().min(1).max(200).nullable().default(null),
-  commandPath: z.string().trim().min(1).max(4096).nullable().default(null),
-  ignoreApiKey: z.boolean().default(false),
-}).default(defaultAiProviderSettings);
-export const aiCustomCommandSchema = z.object({
-  // Saving requires a UUID, so an entry without one is dropped here instead of breaking every save.
-  id: z.uuid(),
-  name: z.string().trim().min(1).max(MAX_AI_COMMAND_NAME_CHARACTERS),
-  prompt: z.string().trim().min(1).max(MAX_AI_COMMAND_PROMPT_CHARACTERS),
-  delivery: z.enum(['replace', 'insert-below']),
-});
-/**
- * One damaged command is dropped on its own: failing the whole list would reset the `ai` section,
- * and with it the provider switches.
- */
-const aiCustomCommandsSchema = z.array(z.unknown()).default([]).transform((items): AiCustomCommand[] => {
-  const seen = new Set<string>();
-  const commands: AiCustomCommand[] = [];
-  for (const item of items) {
-    const result = aiCustomCommandSchema.safeParse(item);
-    if (!result.success || seen.has(result.data.id)) continue;
-    seen.add(result.data.id);
-    commands.push(result.data);
-  }
-  return commands.slice(0, MAX_AI_CUSTOM_COMMANDS);
-});
-const aiSettingsSchema = z.object({
-  providers: z.object(forEachAiProvider(() => aiProviderSettingsSchema)).default(defaultAiSettings.providers),
-  defaultProvider: z.enum(AI_PROVIDER_IDS).nullable().default(null),
-  selectionChip: z.boolean().default(true),
-  translateLanguage: z.string().trim().min(1).max(64).default('English'),
-  customCommands: aiCustomCommandsSchema,
-}).default(defaultAiSettings);
 const offlineSettingsSchema = z.object({
   keepHackmdNotes: z.boolean().default(true),
 }).default(defaultOfflineSettings);
@@ -864,7 +784,8 @@ export const settingsSchema = z.object({
   workspaceNavigation: z.object({
     pinnedTeamIds: pinnedTeamIdsSchema.default(null),
   }).default(defaultWorkspaceNavigationSettings),
-  ai: aiSettingsSchema,
+  /** What AI had here before it became a plugin, as it was. The plugin copied it; an older HackDesk still reads it. */
+  ai: z.unknown().optional(),
   dictation: dictationSettingsSchema,
   offline: offlineSettingsSchema,
   agentBridge: agentBridgeSettingsSchema,
@@ -886,7 +807,6 @@ export const defaultSettings: AppSettings = {
   shortcuts: defaultShortcutSettings,
   keyboardNavigation: { characterShortcutsEnabled: true, keyHintsVisible: true },
   workspaceNavigation: defaultWorkspaceNavigationSettings,
-  ai: defaultAiSettings,
   dictation: defaultDictationSettings,
   offline: defaultOfflineSettings,
   agentBridge: defaultAgentBridgeSettings,
@@ -929,7 +849,7 @@ const storedSettingsSchema = z.object({
   shortcuts: storedShortcutSettingsSchema.default(defaultSettings.shortcuts),
   keyboardNavigation: settingsSchema.shape.keyboardNavigation.catch(defaultSettings.keyboardNavigation),
   workspaceNavigation: settingsSchema.shape.workspaceNavigation.catch(defaultSettings.workspaceNavigation),
-  ai: settingsSchema.shape.ai.catch(defaultSettings.ai),
+  ai: settingsSchema.shape.ai,
   dictation: settingsSchema.shape.dictation.catch(defaultSettings.dictation),
   offline: settingsSchema.shape.offline.catch(defaultSettings.offline),
   agentBridge: settingsSchema.shape.agentBridge.catch(defaultSettings.agentBridge),

@@ -29,9 +29,9 @@ beforeEach(async () => {
   await writeFile(join(root, 'a', 'One.md'), 'First');
   startVault({
     onStop: (callback) => { stop = callback as () => void; },
+    storage: null as never,
     proposed: {
       commands: { handle: vi.fn() },
-      aiSettings: null as never,
       app: null as never,
       hackmd: null as never,
       files,

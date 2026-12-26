@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PluginDataChange } from '../../../../src/lib/user-plugins';
 import { renameOver } from '../../../../src/lib/rename-over';
-import { createPluginData } from './plugin-data';
+import { createPluginData, type OldPluginData } from './plugin-data';
 
 vi.mock('../../../../src/lib/rename-over', { spy: true });
 
@@ -25,7 +25,7 @@ beforeEach(async () => {
 });
 afterEach(() => rm(join(folder, '..'), { recursive: true, force: true }));
 
-const start = () => createPluginData({ folder, exists: (id) => !removed.has(id), trashItem, onDidChange: (change) => told.push(change), log });
+const start = (old?: OldPluginData) => createPluginData({ old, folder, exists: (id) => !removed.has(id), trashItem, onDidChange: (change) => told.push(change), log });
 const store = (key: string, value: unknown, id = ID) => ({ id, kind: 'storage' as const, key, value });
 const onDisk = async (id = ID) => JSON.parse(await readFile(join(folder, `${id}.json`), 'utf8')) as unknown;
 
@@ -82,6 +82,34 @@ describe('what plugins keep', () => {
     await data.set(store('done', 1));
     expect(await readFile(join(folder, `${ID}.damaged.json`), 'utf8')).toBe('{"storage": {"done": 3');
     expect(await start().readAll()).toEqual({ [ID]: { settings: {}, storage: { done: 1 } } });
+  });
+
+  describe('from before a plugin kept it', () => {
+    it('is copied once, so that it does not come back when the plugin changes it', async () => {
+      const old = vi.fn(async () => ({ storage: { language: 'Japanese', chip: false } }));
+      expect(await start({ [ID]: old }).readAll()).toEqual({ [ID]: { settings: {}, storage: { language: 'Japanese', chip: false } } });
+      await vi.waitFor(async () => expect(await onDisk()).toMatchObject({ storage: { language: 'Japanese' } }));
+
+      const data = start({ [ID]: old });
+      await data.set(store('language', undefined));
+      expect(old).toHaveBeenCalledOnce();
+      expect(await start({ [ID]: old }).readAll()).toEqual({ [ID]: { settings: {}, storage: { chip: false } } });
+    });
+
+    it('is there for a change that comes first', async () => {
+      await start({ [ID]: async () => ({ storage: { language: 'Japanese', chip: false } }) }).set(store('chip', true));
+      expect(await onDisk()).toEqual({ settings: {}, storage: { language: 'Japanese', chip: true } });
+    });
+
+    it('is nothing when there was none, or it can not be read', async () => {
+      const empty = { [ID]: { settings: {}, storage: {} } };
+      expect(await start({ [ID]: async () => null }).readAll()).toEqual(empty);
+      expect(log).not.toHaveBeenCalled();
+      expect(await start({ [ID]: async () => ({ storage: 'damaged' }) }).readAll()).toEqual(empty);
+      expect(await start({ [ID]: async () => { throw new Error('No.'); } }).readAll()).toEqual(empty);
+      expect(log).toHaveBeenCalledTimes(2);
+      expect(existsSync(folder)).toBe(false);
+    });
   });
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('says when it could not be written', async () => {

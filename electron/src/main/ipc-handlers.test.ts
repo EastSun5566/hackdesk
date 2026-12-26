@@ -193,7 +193,6 @@ import { registerIpcHandlers } from './ipc-handlers';
 import { createHackmdProvider, type HackmdNotes } from '../../../plugins/hackdesk.hackmd/provider';
 import { getWindowMenuBar, popupWindowMenu } from './app-menu';
 import type { BuiltInPlugins } from './plugins/built-in-plugins';
-import { defaultSettings } from '../../../src/lib/settings';
 import type { PluginHost } from './plugins/plugin-host';
 import type { UserPluginsService } from './plugins/user-plugins';
 
@@ -256,13 +255,12 @@ const vault = {
   revealFolder: vi.fn<WorkspaceProvider['revealFolder']>(async () => undefined),
 };
 const onDidChange = vi.fn<BuiltInPlugins['onDidChange']>();
-const receiveAiSettings = vi.fn<BuiltInPlugins['receiveAiSettings']>();
 const onDidChangeNotes = vi.fn<BuiltInPlugins['onDidChangeNotes']>();
 const notes = new Map([['hackmd', createHackmdProvider(hackmdMock.notes, (change) => onDidChangeNotes.mock.lastCall![0]('hackmd', change))]]);
 
 const register = (options: Partial<Parameters<typeof registerIpcHandlers>[1]> = {}) => registerIpcHandlers(windowManager, {
   hackmd: hackmdMock,
-  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null, receiveAiSettings },
+  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null, receiveData: () => undefined },
   ...options,
 });
 
@@ -464,14 +462,6 @@ describe('registerIpcHandlers', () => {
     // Off still runs through the bridge, which clears a credentials file left by an earlier crash.
     expect(agentBridgeMock.setEnabled).toHaveBeenCalledWith(false);
     expect(agentBridgeMock.setEnabled).not.toHaveBeenCalledWith(true);
-  });
-
-  it('tells the AI plugin what the AI settings are after each save', async () => {
-    register();
-    const ai = { ...defaultSettings.ai, translateLanguage: 'Japanese' };
-    settingsMock.updateStoredSettings.mockResolvedValueOnce({ ai } as never);
-    await ipcHandlers.get(ELECTRON_CHANNELS.settingsUpdate)!({}, { ai });
-    expect(receiveAiSettings).toHaveBeenCalledExactlyOnceWith(ai);
   });
 
   it('keeps cached HackMD notes across settings saves unless the token changes', async () => {

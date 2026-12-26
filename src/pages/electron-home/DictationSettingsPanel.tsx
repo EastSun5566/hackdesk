@@ -6,12 +6,11 @@ import { Download, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectLabelValue, SelectTrigger } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
+import { SettingsPage, SettingsSection } from '@/components/SettingsPrimitives';
 import { getAiErrorMessage } from '@/lib/ai';
 import { notifyDictationSettingsChanged, type DictationStatus } from '@/lib/dictation';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { defaultDictationSettings, type DictationSettings } from '@/lib/settings';
-
-import { SettingsPage, SettingsSection } from './SettingsPrimitives';
 
 const SYSTEM_LOCALE_VALUE = '__system__';
 

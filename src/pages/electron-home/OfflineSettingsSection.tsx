@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { SettingsActionRow, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 import { getAiErrorMessage } from '@/lib/ai';
 import { getHackDeskAPI } from '@/lib/electron-api';
 import type { NoteIndexStatus } from '@/lib/note-index';
 import { defaultOfflineSettings, type OfflineSettings } from '@/lib/settings';
-
-import { SettingsActionRow, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 
 function formatBytes(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;

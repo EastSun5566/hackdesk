@@ -12,13 +12,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { SettingsActionRow, SettingsPage, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
 
 import { getHackDeskAPI } from '@/lib/electron-api';
 import { isBetaVersion } from '@/lib/version';
 import { version as packageVersion } from '../../../package.json';
 
-
-import { SettingsActionRow, SettingsPage, SettingsSection, SettingsSwitchRow } from './SettingsPrimitives';
 import { setSplitStatusLine, useSplitStatusLine } from './split-status-line-preference';
 
 const RELEASES_URL = 'https://github.com/EastSun5566/hackdesk/releases';

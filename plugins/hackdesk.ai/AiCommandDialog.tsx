@@ -1,18 +1,26 @@
 import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Field, FieldLabel, Input, Textarea } from '@/components/ui/field';
-import { RadioGroup, RadioGroupDot, RadioGroupItem } from '@/components/ui/radio-group';
 import {
-  MAX_AI_COMMAND_NAME_CHARACTERS,
-  MAX_AI_COMMAND_PROMPT_CHARACTERS,
-  getAiErrorMessage,
-  type AiDelivery,
-} from '@/lib/ai';
+  Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  FieldLabel,
+  Input,
+  RadioGroup,
+  RadioGroupDot,
+  RadioGroupItem,
+  Textarea,
+} from '@hackdesk/plugin/ui/proposed';
 
-import type { AiCommandDraft } from './ai-commands';
+import { MAX_AI_COMMAND_NAME_CHARACTERS, MAX_AI_COMMAND_PROMPT_CHARACTERS, type AiDelivery } from './ai';
+import { errorMessage } from './error-message';
+import type { AiCommandDraft } from './settings';
 
 const NAME_ID = 'ai-command-name';
 const PROMPT_ID = 'ai-command-prompt';
@@ -55,7 +63,7 @@ export function AiCommandDialog({
       await onSubmit({ name, prompt, delivery: draft.delivery });
       onOpenChange(false);
     } catch (submitError) {
-      setError(getAiErrorMessage(submitError));
+      setError(errorMessage(submitError));
     } finally {
       setSaving(false);
     }
