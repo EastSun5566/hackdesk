@@ -50,7 +50,8 @@ export function createAgentBridge({ credentialsPath, log, ...dependencies }: Age
     const server = createServer((request, response) => {
       const url = request.url ?? '/';
       const send = ({ status, headers, body }: AgentBridgeResponse) => {
-        response.writeHead(status, { ...headers, 'cache-control': 'no-store' });
+        // By its length, the hackdesk command knows an answer that broke off.
+        response.writeHead(status, { ...headers, 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) });
         response.end(body);
       };
       void readBody(request).then((body) => {

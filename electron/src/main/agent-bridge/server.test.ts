@@ -8,7 +8,7 @@ import type { CliAnswer, CliInput } from './cli';
 import { createAgentBridge } from './server';
 
 function send(port: number, token: string, form = new FormData()) {
-  return new Promise<{ status: number; exit?: string; body: string }>((resolve, reject) => {
+  return new Promise<{ status: number; exit?: string; length?: string; body: string }>((resolve, reject) => {
     const { headers, body } = new Request('http://127.0.0.1', { method: 'POST', body: form });
     void new Response(body).bytes().then((bytes) => {
       const outgoing = httpRequest({
@@ -18,7 +18,7 @@ function send(port: number, token: string, form = new FormData()) {
         let text = '';
         response.setEncoding('utf8');
         response.on('data', (chunk: string) => { text += chunk; });
-        response.on('end', () => resolve({ status: response.statusCode ?? 0, exit: response.headers['hackdesk-exit'] as string | undefined, body: text }));
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, exit: response.headers['hackdesk-exit'] as string | undefined, length: response.headers['content-length'], body: text }));
       });
       outgoing.on('error', reject);
       outgoing.end(bytes);
@@ -71,7 +71,7 @@ describe('agent bridge server', () => {
 
     const credentials = await readCredentials(credentialsPath);
     expect(credentials).toEqual({ version: 1, port: bridge.getPort(), token: expect.any(String), pid: process.pid });
-    await expect(send(credentials.port, credentials.token)).resolves.toEqual({ status: 200, exit: '0', body: 'Done.\n' });
+    await expect(send(credentials.port, credentials.token)).resolves.toEqual({ status: 200, exit: '0', length: '6', body: 'Done.\n' });
     await expect(send(credentials.port, 'wrong')).resolves.toMatchObject({ status: 401 });
   });
 
@@ -84,6 +84,10 @@ describe('agent bridge server', () => {
 
     await send(port, token, form);
     expect(run).toHaveBeenLastCalledWith({ args: ['write'], stdin: '# 週會筆記' });
+
+    // It says how long the answer is, so the command knows one that broke off.
+    run.mockResolvedValueOnce({ exit: 0, output: '週會' });
+    expect(await send(port, token, form)).toEqual({ status: 200, exit: '0', length: '6', body: '週會' });
   });
 
   it('stops listening and removes its credentials when turned off', async () => {

@@ -88,6 +88,8 @@ function Send-Command([object[]]$Arguments, [byte[]]$Stdin = $null) {
       if ($null -eq $response) { throw }
     }
     $response.GetResponseStream().CopyTo($body)
+    # Windows PowerShell takes an answer that broke off for a whole one.
+    if ($response.ContentLength -gt $body.Length) { throw 'The answer broke off.' }
   } catch {
     Fail 'HackDesk is not answering. Open HackDesk and check Settings > AI > Agent access.'
   }
