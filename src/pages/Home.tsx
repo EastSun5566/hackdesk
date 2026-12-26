@@ -1212,12 +1212,12 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const { openAgentTab: openAgentTabIn } = noteWorkspace;
   const openAgentTab = useCallback((input: AgentTabInput) => {
     const { vault } = input;
-    if (!vault || (scope.type === 'local' && listsForNote(parseDraftKey(input.draftKey)!))) return openAgentTabIn(input, scopeStorageKey);
+    if (!vault || (scope.type === 'local' && findLocalNote(parseDraftKey(input.draftKey)!.id))) return openAgentTabIn(input, scopeStorageKey);
     const sharesWorkspace = localWorkspaceId && openLocalWorkspace?.vaultIds.includes(vault.settingsId);
     return openAgentTabIn(input, getScopeStorageKey({
       type: 'local', label: '', vaultId: vault.vaultId, ...(sharesWorkspace ? { workspaceId: localWorkspaceId } : {}),
     }));
-  }, [listsForNote, localWorkspaceId, openAgentTabIn, openLocalWorkspace, scope.type, scopeStorageKey]);
+  }, [findLocalNote, localWorkspaceId, openAgentTabIn, openLocalWorkspace, scope.type, scopeStorageKey]);
 
   // The window can act on a request from outside: open a path, or take a Quick Hack capture.
   const readyForOutsideRequests = settingsReady && !vaultSession.isChanging && (startup.workspaceResolved || usingInitialDrafts);
