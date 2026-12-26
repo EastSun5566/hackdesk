@@ -3,19 +3,17 @@ import { join } from 'node:path';
 
 import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
 import { mustAsk, type UserPlugin, type UserPlugins } from '../../../../src/lib/user-plugins';
+import type { AskUser } from '../agent-bridge/questions';
 import type { AgentWindowResult } from '../agent-bridge/window';
 import { checkPlugin } from './check-plugin';
-import type { PluginQuestions } from './plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugin-tools';
 import type { UserPluginsService } from './user-plugins';
 
 type PluginCommandsOptions = {
   plugins: UserPluginsService;
-  questions: PluginQuestions;
   tools: PluginTools;
   /** Where the user's code editor finds the types. */
   typesFolder: string;
-  hasWindow: () => boolean;
   /** Starts the plugin's `main.ts`, and gives what is wrong with it. Null when it has none. */
   startInBackground: (id: string) => Promise<{ problem: string | null } | null>;
   /** Starts the plugin's code in a window, and gives what is wrong with it. */
@@ -60,7 +58,7 @@ function ignoreFileErrors(list: UserPlugins): UserPlugins {
  * What `hackdesk plugin` does. Each gives a sentence for the agent that ran it, or fails with an error that
  * says what to fix.
  */
-export function createPluginCommands({ plugins, questions, tools, typesFolder, hasWindow, startInBackground, startInWindow }: PluginCommandsOptions) {
+export function createPluginCommands({ plugins, tools, typesFolder, startInBackground, startInWindow }: PluginCommandsOptions) {
   async function find(id: string) {
     const { plugins: list } = await plugins.list();
     const plugin = list.find((candidate) => candidate.id === id);
@@ -69,12 +67,12 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
   }
 
   /** What the user allows the plugin, after asking them when HackDesk has to. */
-  async function getConsent(plugin: UserPlugin) {
+  async function getConsent(plugin: UserPlugin, ask: AskUser) {
     if (!mustAsk(plugin)) return undefined;
-    if (!hasWindow()) throw new Error('HackDesk has to ask the user about this plugin. Open a HackDesk window, then try again.');
-    const allowed = await questions.ask(plugin, plugin.allowed ? 'reload' : 'turn-on');
-    if (!allowed) throw new Error(`The user did not allow ${plugin.title}. Ask them before you try again.`);
-    return allowed;
+    if (!await ask({ kind: 'plugin', plugin, about: plugin.allowed ? 'reload' : 'turn-on' })) {
+      throw new Error(`The user did not allow ${plugin.title}. Ask them before you try again.`);
+    }
+    return plugin.files?.permissions ?? [];
   }
 
   /** Starts a plugin that was turned on just now: most mistakes only show then. */
@@ -115,18 +113,18 @@ export function createPluginCommands({ plugins, questions, tools, typesFolder, h
       await checkPlugin(join(plugins.folder, id), id, tools);
       return `${title} has no errors.`;
     },
-    async apply(id: string) {
+    async apply(id: string, ask: AskUser) {
       const plugin = await find(id);
       await checkPlugin(join(plugins.folder, id), id, tools);
-      return start(await plugins.apply(id, await getConsent(plugin)), id);
+      return start(await plugins.apply(id, await getConsent(plugin, ask)), id);
     },
-    async turnOn(id: string) {
+    async turnOn(id: string, ask: AskUser) {
       const plugin = await find(id);
       if (plugin.allowed) {
         return start(ignoreFileErrors(await plugins.turnOn(id)), id);
       }
       if (plugin.error) throw new Error(plugin.error);
-      return start(await plugins.turnOn(id, await getConsent(plugin)), id);
+      return start(await plugins.turnOn(id, await getConsent(plugin, ask)), id);
     },
     async rollback(id: string) {
       await find(id);

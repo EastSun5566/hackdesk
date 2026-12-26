@@ -6,9 +6,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { buildPluginTools } from '../../../../scripts/plugin-tools';
 import type { PluginQuestion } from '../../../../src/lib/user-plugins';
+import type { AskUser } from '../agent-bridge/questions';
 import type { AgentWindowResult } from '../agent-bridge/window';
 import { createPluginCommands } from './plugin-commands';
-import { createPluginQuestions } from './plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugin-tools';
 import { createUserPlugins } from './user-plugins';
 
@@ -19,10 +19,10 @@ let output: string;
 let tools: PluginTools;
 let home: string;
 let root: string;
-let asked: (PluginQuestion | null)[];
+let asked: PluginQuestion[];
+let answers: ((allowed: boolean) => void)[];
 let startInWindow: ReturnType<typeof vi.fn<(id: string) => Promise<AgentWindowResult<string | null>>>>;
 let startInBackground: ReturnType<typeof vi.fn<(id: string) => Promise<{ problem: string | null } | null>>>;
-const hasWindow = vi.fn(() => true);
 
 /** A question comes after the type check, which takes a while on a busy computer. */
 const ASKS = { timeout: 10_000 };
@@ -40,7 +40,7 @@ beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), 'hackdesk-commands-'));
   root = join(home, '.hackdesk');
   asked = [];
-  hasWindow.mockReturnValue(true);
+  answers = [];
   startInBackground = vi.fn(async () => null);
   startInWindow = vi.fn(async () => ({ status: 'answered' as const, value: null }));
 });
@@ -50,16 +50,19 @@ function start({ askedForSafeMode = false } = {}) {
   const plugins = createUserPlugins({
     root, home, askedForSafeMode, trashItem: (path) => rm(path, { recursive: true }), onDidChange: () => undefined, onDidChangeData: () => undefined, log: () => undefined,
   });
-  const questions = createPluginQuestions((question) => asked.push(question));
+  const ask: AskUser = (question) => new Promise((resolve) => {
+    asked.push(question as PluginQuestion);
+    answers.push(resolve);
+  });
+  const { apply, turnOn, ...rest } = createPluginCommands({ plugins, tools, typesFolder: join(root, 'plugin-types'), startInBackground, startInWindow });
   return {
-    questions,
     plugins,
-    commands: createPluginCommands({ plugins, questions, tools, typesFolder: join(root, 'plugin-types'), hasWindow, startInBackground, startInWindow }),
+    commands: { ...rest, apply: (id: string) => apply(id, ask), turnOn: (id: string) => turnOn(id, ask) },
     /** Answers the next question. */
     answer: async (allowed: boolean) => {
-      const question = await vi.waitFor(() => { const current = questions.current(); expect(current).not.toBeNull(); return current!; }, ASKS);
-      questions.answer(question.key, allowed);
-      return question;
+      const resolve = await vi.waitFor(() => { const next = answers.shift(); expect(next).toBeDefined(); return next!; }, ASKS);
+      resolve(allowed);
+      return asked.at(-1)!;
     },
   };
 }
@@ -243,11 +246,9 @@ describe('hackdesk plugin', () => {
     await expect(commands.logs('me.none')).rejects.toThrow('There is no plugin me.none');
   });
 
-  it('says that it needs a window to ask, and that nothing runs in safe mode', async () => {
+  it('says that nothing runs in safe mode', async () => {
     const { commands, answer } = start({ askedForSafeMode: true });
     await commands.create(ID);
-    hasWindow.mockReturnValueOnce(false);
-    await expect(commands.apply(ID)).rejects.toThrow('Open a HackDesk window');
     const applied = commands.apply(ID);
     await answer(true);
     expect(await applied).toContain('HackDesk is running without plugins');
@@ -271,42 +272,6 @@ describe('hackdesk plugin', () => {
 
   it('gives the guide it ships with', async () => {
     expect(await start().commands.readGuide()).toContain('# Write a HackDesk plugin');
-  });
-});
-
-describe('questions for the user', () => {
-  it('waits for one answer however often an agent asks, and asks anew when the plugin changed', async () => {
-    const { commands, questions } = start();
-    await commands.create(ID);
-    const both = [commands.apply(ID), commands.apply(ID)];
-    await vi.waitFor(() => expect(asked).toHaveLength(2), ASKS);
-    const [first] = asked;
-    expect(asked[1]!.key).toBe(first!.key);
-
-    await uses('files');
-    both.push(commands.apply(ID));
-    await vi.waitFor(() => expect(asked).toHaveLength(3), ASKS);
-    const second = questions.current()!;
-    expect(second.key).not.toBe(first!.key);
-    questions.answer(first!.key, true);
-    expect(questions.current()).toBe(second);
-    questions.answer(second.key, true);
-    await expect(Promise.all(both)).resolves.toHaveLength(3);
-    expect(questions.current()).toBeNull();
-    expect((await commands.list()).plugins).toMatchObject([{ allowed: ['files'] }]);
-  });
-
-  it('asks about one plugin at a time', async () => {
-    const { commands, questions, answer } = start();
-    await commands.create(ID);
-    await commands.create('me.other');
-    const first = commands.apply(ID);
-    await vi.waitFor(() => expect(questions.current()?.plugin.id).toBe(ID), ASKS);
-    const second = commands.apply('me.other');
-    await vi.waitFor(() => expect(asked).toHaveLength(2), ASKS);
-    expect((await answer(true)).plugin.id).toBe(ID);
-    expect((await answer(true)).plugin.id).toBe('me.other');
-    await Promise.all([first, second]);
   });
 });
 

@@ -12,6 +12,7 @@ import type { AgentEditor, AgentTextChange } from './editor';
 import { GUIDE } from './guide';
 import { getTextVersion, type AgentNotes } from './notes';
 import { PLUGIN_HELP, runPluginCommand } from './plugin-cli';
+import type { AgentQuestions, AskUser } from './questions';
 import { getAnswer, type AgentWindowResult } from './window';
 
 /** The window used last. */
@@ -26,6 +27,7 @@ type Dependencies = {
   notes: AgentNotes;
   editor: AgentEditor;
   window: AgentWindow;
+  questions: AgentQuestions;
   plugins?: PluginCommands;
   /** The plugins that are on, built-in ones included. */
   listPlugins: () => Promise<PluginManifest[]>;
@@ -108,7 +110,7 @@ function getUsage(action: AgentAction) {
  * What the hackdesk command does for agents (RFC 0002). The command itself knows none of this: it passes on what it was
  * given, so a change here needs no new command.
  */
-export function createAgentCommands({ notes, editor, window, plugins, listPlugins, runPluginCommand: runInPlugin }: Dependencies) {
+export function createAgentCommands({ notes, editor, window, questions, plugins, listPlugins, runPluginCommand: runInPlugin }: Dependencies) {
   const listActions = async () => getAgentActions(await listPlugins());
   const listOpenUris = async () => {
     const result = await window.snapshot();
@@ -291,7 +293,7 @@ export function createAgentCommands({ notes, editor, window, plugins, listPlugin
     ].join('\n') + '\n';
   }
 
-  async function answer(name: string | undefined, args: string[], stdin: string | undefined): Promise<string> {
+  async function answer(name: string | undefined, args: string[], stdin: string | undefined, ask: AskUser): Promise<string> {
     switch (name) {
       case undefined:
       case 'help':
@@ -334,7 +336,7 @@ export function createAgentCommands({ notes, editor, window, plugins, listPlugin
         return run(args);
       case 'plugin':
         if (!plugins) throw new CliError('This HackDesk has no plugins.');
-        return runPluginCommand(plugins, args);
+        return runPluginCommand(plugins, args, ask);
       default: {
         const now = Object.hasOwn(REPLACED, name) ? REPLACED[name] : undefined;
         throw new CliError(now ? `hackdesk ${name} is gone. Run: ${now}` : `HackDesk has no command ${name}. Run: hackdesk help`, 2);
@@ -342,12 +344,25 @@ export function createAgentCommands({ notes, editor, window, plugins, listPlugin
     }
   }
 
+  async function answerQuestion(args: string[]) {
+    const { words } = readOptions('answer', args, {});
+    if (words.length !== 1) throw new CliError('Give the id of the question, which the command that asked printed.', 2);
+    return questions.wait(words[0]);
+  }
+
+  const toFailure = (error: unknown): CliAnswer => ({
+    exit: error instanceof CliError ? error.exit : 1, output: `${error instanceof Error ? error.message : String(error)}\n`,
+  });
+
   return async ({ args: [name, ...args], stdin }: CliInput): Promise<CliAnswer> => {
-    try {
-      return { exit: 0, output: await answer(name, args, stdin) };
-    } catch (error) {
-      if (error instanceof NeedsStdin) return { exit: 1, output: 'It needs standard input.\n', needsStdin: true };
-      return { exit: error instanceof CliError ? error.exit : 1, output: `${error instanceof Error ? error.message : String(error)}\n` };
-    }
+    if (name === 'answer') return answerQuestion(args).catch(toFailure);
+    return questions.run(async (ask) => {
+      try {
+        return { exit: 0, output: await answer(name, args, stdin, ask) };
+      } catch (error) {
+        if (error instanceof NeedsStdin) return { exit: 1, output: 'It needs standard input.\n', needsStdin: true };
+        return toFailure(error);
+      }
+    });
   };
 }

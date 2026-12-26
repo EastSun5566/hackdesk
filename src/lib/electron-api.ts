@@ -4,7 +4,7 @@ import type { PluginProvider } from '@/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists, WorkspaceMethod, WorkspaceMethodArgs, WorkspaceMethodResult } from '@/core/providers/note-provider';
 import type { PluginPermission } from '@/core/plugin-manifest';
 
-import type { AgentActionInput, AgentBridgeInfo, AgentRequestAck, AgentTabInput } from './agent-bridge';
+import type { AgentActionInput, AgentBridgeInfo, AgentQuestion, AgentRequestAck, AgentTabInput } from './agent-bridge';
 import type { HackmdNotePathInput } from './hackmd-path';
 import type {
   ChooseLocalVaultResult,
@@ -28,7 +28,7 @@ import type {
   ResolveNoteLinkInput,
 } from './note-index';
 import type { AppSettings } from './settings';
-import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins, UserPlugins } from './user-plugins';
+import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult, PluginLogEntry, PluginSecretUpdate, RunningPlugins, UserPlugins } from './user-plugins';
 import type { WindowTranslucency } from './window-translucency';
 
 export type RuntimeEnvironment = 'electron' | 'web';
@@ -628,6 +628,10 @@ export type HackDeskElectronAPI = {
     /** Links ~/.local/bin/hackdesk to HackDesk's command (macOS, Linux). */
     installCommand?: () => Promise<AgentBridgeInfo>;
     removeCommand?: () => Promise<AgentBridgeInfo>;
+    /** What agents ask the user, or null. It is the same in every window. */
+    getQuestion?: () => Promise<AgentQuestion | null>;
+    onDidAsk?: (callback: (question: AgentQuestion | null) => void) => () => void;
+    answer?: (id: string, agrees: boolean) => Promise<void>;
   };
   /** Optional for renderer hot reloads against an older preload. */
   noteIndex?: {
@@ -682,9 +686,6 @@ export type HackDeskElectronAPI = {
     openFolder: () => Promise<void>;
     onDidChange: (callback: (running: RunningPlugins) => void) => () => void;
     /** What the user should answer for a coding agent, or null. */
-    getQuestion?: () => Promise<PluginQuestion | null>;
-    onDidAsk?: (callback: (question: PluginQuestion | null) => void) => () => void;
-    answer?: (key: string, allowed: boolean) => Promise<void>;
     log?: (entry: PluginLogEntry) => Promise<void>;
     /** Runs a command of a plugin in its `main.ts`. `cancelRun` with the same `requestId` ends it. */
     runInBackground?: (commandId: string, args: unknown, follow?: { requestId: string; onProgress?: (value: unknown) => void }) => Promise<unknown>;

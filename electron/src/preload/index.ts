@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { SaveRequest } from '../../../src/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
 import type { PluginPermission } from '../../../src/core/plugin-manifest';
-import type { AgentRequestAck } from '../../../src/lib/agent-bridge';
+import type { AgentQuestion, AgentRequestAck } from '../../../src/lib/agent-bridge';
 import type {
   ConfirmDialogOptions,
   ElectronSettingsUpdate,
@@ -33,7 +33,7 @@ import type {
   LocalWorkspaceMutation,
   LocalVaultVaultIdInput,
 } from '../../../src/lib/local-vault';
-import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins } from '../../../src/lib/user-plugins';
+import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginSecretUpdate, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
 import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
 import type { MicrophoneRequest, MicrophoneResult } from '../../../src/lib/microphone';
@@ -120,6 +120,17 @@ const api: HackDeskElectronAPI = {
     resetAccess: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeResetAccess),
     installCommand: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeInstallCommand),
     removeCommand: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeRemoveCommand),
+    getQuestion: () => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeGetQuestion),
+    onDidAsk: (callback: (question: AgentQuestion | null) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, question: AgentQuestion | null) => {
+        callback(question);
+      };
+      ipcRenderer.on(ELECTRON_CHANNELS.agentBridgeAsked, listener);
+      return () => {
+        ipcRenderer.removeListener(ELECTRON_CHANNELS.agentBridgeAsked, listener);
+      };
+    },
+    answer: (id: string, agrees: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.agentBridgeAnswer, id, agrees),
   },
   noteIndex: {
     search: (input: NoteSearchInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.noteIndexSearch, input),
@@ -178,17 +189,6 @@ const api: HackDeskElectronAPI = {
         ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsChanged, listener);
       };
     },
-    getQuestion: () => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsGetQuestion),
-    onDidAsk: (callback: (question: PluginQuestion | null) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, question: PluginQuestion | null) => {
-        callback(question);
-      };
-      ipcRenderer.on(ELECTRON_CHANNELS.pluginsAsked, listener);
-      return () => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.pluginsAsked, listener);
-      };
-    },
-    answer: (key: string, allowed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsAnswer, key, allowed),
     log: (entry: PluginLogEntry) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsLog, entry),
     runInBackground,
     cancelRun: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsCancelRun, requestId),

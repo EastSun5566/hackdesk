@@ -113,10 +113,8 @@ export type UserPlugins = {
   safeMode: SafeMode | null;
 };
 
-/** What a coding agent waits for: whether a plugin may run, or may use more than before. */
+/** Whether a plugin may run, or may use more than before. */
 export type PluginQuestion = {
-  /** Another one when what the plugin says it uses has changed, so an answer can't be about something else. */
-  key: string;
   about: 'turn-on' | 'reload';
   plugin: UserPlugin;
 };

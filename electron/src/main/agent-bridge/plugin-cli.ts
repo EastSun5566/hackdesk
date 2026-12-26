@@ -1,5 +1,6 @@
 import type { PluginCommands } from '../plugins/plugin-commands';
 import { CliError, readOptions } from './cli';
+import type { AskUser } from './questions';
 
 export const PLUGIN_HELP = `hackdesk plugin docs                  the guide to writing plugins; read it first
 hackdesk plugin list                  the plugins and what is wrong with them (JSON)
@@ -16,8 +17,8 @@ Write a plugin when the user wants HackDesk to do something new: a command, a sh
 beside it, a fence that draws something, a change to the editor. Its files are in ~/.hackdesk/plugins/<id>/, and you may
 edit them directly.
 
-- The first apply waits until the user allows the plugin in HackDesk: tell them before you run it. If your shell gives up
-  first, the question stays; run apply again. If they say no, ask what they want instead of trying again.
+- The first apply asks the user to allow the plugin in HackDesk: tell them before you run it. If they say no, ask what
+  they want instead of trying again.
 - List in "permissions" everything the plugin uses. Listing more later asks the user again.
 - Edit and apply until it says that the plugin works. Then tell the user how to use it.
 - When the user says a plugin doesn't work, read its logs first. If they don't say enough, add console.log calls, apply,
@@ -31,7 +32,7 @@ const ACTIONS = {
 } as const;
 
 /** `hackdesk plugin …` (RFC 0001, Agents). */
-export async function runPluginCommand(plugins: PluginCommands, args: string[]) {
+export async function runPluginCommand(plugins: PluginCommands, args: string[], ask: AskUser) {
   const { words: [action, id, ...rest], options } = readOptions('plugin', args, { with: 'value' });
   const isKnown = action !== undefined && (['list', 'docs', 'new'].includes(action) || Object.hasOwn(ACTIONS, action));
   if (!isKnown) {
@@ -45,6 +46,6 @@ export async function runPluginCommand(plugins: PluginCommands, args: string[]) 
   if (!id || rest.length > 0) throw new CliError(`plugin ${action} takes the id of one plugin, like me.daily.`, 2);
   const said = action === 'new'
     ? await plugins.create(id, { withMain: options.with === 'main' })
-    : await plugins[ACTIONS[action as keyof typeof ACTIONS]](id);
+    : await plugins[ACTIONS[action as keyof typeof ACTIONS]](id, ask);
   return `${said}\n`;
 }

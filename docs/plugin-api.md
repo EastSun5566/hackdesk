@@ -21,7 +21,7 @@ This makes a small plugin that works, in `~/.hackdesk/plugins/me.daily`. Edit it
 hackdesk plugin apply me.daily
 ```
 
-`apply` checks the plugin's types, builds it, and starts it in the open window. It prints what is wrong, with the file and line, or that the plugin works. The first time, it waits until the user allows the plugin in HackDesk, and again when `permissions` lists more than they allowed. If your shell stops waiting, the question stays: run the same command again.
+`apply` checks the plugin's types, builds it, and starts it in the open window. It prints what is wrong, with the file and line, or that the plugin works. The first time, it waits until the user allows the plugin in HackDesk, and again when `permissions` lists more than they allowed. If they haven't answered after 50 seconds, it prints the `hackdesk answer` command that waits for them.
 
 | Command | What it does |
 | --- | --- |

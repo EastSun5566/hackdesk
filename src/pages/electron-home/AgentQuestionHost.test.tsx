@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PluginQuestion } from '@/lib/user-plugins';
+import type { AgentQuestion } from '@/lib/agent-bridge';
 
-import { AgentPluginQuestion } from './PluginQuestionDialog';
+import { AgentQuestionHost } from './AgentQuestionHost';
 
-const question = (key: string, title = 'Daily'): PluginQuestion => ({
-  key,
+const question = (id: string, title = 'Daily'): AgentQuestion => ({
+  id,
+  kind: 'plugin',
   about: 'turn-on',
   plugin: {
     id: 'me.daily', title, description: '', version: '0.1.0', path: '~/.hackdesk/plugins/me.daily',
@@ -14,8 +15,8 @@ const question = (key: string, title = 'Daily'): PluginQuestion => ({
   },
 });
 
-let ask: (question: PluginQuestion | null) => void;
-let current: Promise<PluginQuestion | null>;
+let ask: (question: AgentQuestion | null) => void;
+let current: Promise<AgentQuestion | null>;
 const answer = vi.fn(async () => undefined);
 const stop = vi.fn();
 
@@ -23,19 +24,19 @@ beforeEach(() => {
   current = Promise.resolve(null);
   window.hackdeskAPI = {
     getRuntimeEnvironment: () => 'electron',
-    plugins: { getQuestion: () => current, onDidAsk: (callback: typeof ask) => { ask = callback; return stop; }, answer },
+    agentBridge: { getQuestion: () => current, onDidAsk: (callback: typeof ask) => { ask = callback; return stop; }, answer },
   } as unknown as typeof window.hackdeskAPI;
 });
 afterEach(() => { delete window.hackdeskAPI; vi.clearAllMocks(); });
 
 const open = async () => {
-  const view = render(<AgentPluginQuestion />);
+  const view = render(<AgentQuestionHost />);
   await act(async () => undefined);
   return view;
 };
 const click = (name: string) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
 
-describe('a coding agent\'s question about a plugin', () => {
+describe('a coding agent\'s question', () => {
   it('says who asks and what the plugin uses, and passes on the answer', async () => {
     const { unmount } = await open();
     expect(screen.queryByRole('alertdialog')).toBeNull();
@@ -60,7 +61,7 @@ describe('a coding agent\'s question about a plugin', () => {
     expect(screen.getByRole('alertdialog', { name: 'Turn on “Daily”?' })).toBeInTheDocument();
     unmount();
 
-    render(<AgentPluginQuestion />);
+    render(<AgentQuestionHost />);
     await act(async () => ask(question('2', 'Other')));
     expect(screen.getByRole('alertdialog', { name: 'Turn on “Other”?' })).toBeInTheDocument();
   });
@@ -71,5 +72,26 @@ describe('a coding agent\'s question about a plugin', () => {
     act(() => ask(null));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('asks before something that can’t be undone', async () => {
+    await open();
+    act(() => ask({ id: '1', kind: 'confirm', title: 'Delete “Plan”?', detail: 'You cannot undo this.', confirmLabel: 'Delete', destructive: true }));
+    expect(screen.getByRole('alertdialog', { name: 'Delete “Plan”?' })).toHaveTextContent('You cannot undo this. A coding agent asked for this.');
+    await click('Delete');
+    expect(answer).toHaveBeenCalledExactlyOnceWith('1', true);
+  });
+
+  it('shows an edit before it is made', async () => {
+    await open();
+    const review = (id: string): AgentQuestion => ({ id, kind: 'review', title: 'Plan', before: 'Ship it.', after: 'Ship nothing.' });
+    act(() => ask(review('1')));
+    expect(screen.getByRole('dialog', { name: 'An agent wants to edit Plan' })).toBeInTheDocument();
+    await click('Accept');
+    act(() => ask(review('2')));
+    await click('Reject');
+    act(() => ask(review('3')));
+    await click('Close');
+    expect(answer.mock.calls).toEqual([['1', true], ['2', false], ['3', false]]);
   });
 });

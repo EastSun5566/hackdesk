@@ -8,6 +8,7 @@ import { CliError } from './cli';
 import { createAgentCommands, type AgentWindow } from './commands';
 import type { AgentEditor } from './editor';
 import { getTextVersion, type AgentNotes } from './notes';
+import { createAgentQuestions } from './questions';
 
 const journal = parsePluginManifest({
   id: 'me.journal', version: '0.1.0', api: '1', title: 'Journal',
@@ -50,7 +51,8 @@ const plugins = Object.fromEntries((['list', 'create', 'check', 'apply', 'turnOn
   .map((name) => [name, vi.fn()])) as unknown as { [Name in keyof PluginCommands]: ReturnType<typeof vi.fn<PluginCommands[Name]>> };
 const runPluginCommand = vi.fn<(id: string, args: unknown) => Promise<unknown>>();
 
-const cli = createAgentCommands({ notes, editor, window: appWindow, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal], runPluginCommand });
+const questions = createAgentQuestions({ onDidChange: () => undefined, hasWindow: () => true });
+const cli = createAgentCommands({ notes, editor, window: appWindow, questions, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal], runPluginCommand });
 const run = (...args: string[]) => cli({ args });
 
 beforeEach(() => {
@@ -327,7 +329,7 @@ describe('plugin', () => {
     for (const [action, method] of [['check', 'check'], ['apply', 'apply'], ['on', 'turnOn'], ['off', 'turnOff'], ['remove', 'remove'], ['rollback', 'rollback'], ['logs', 'logs']] as const) {
       plugins[method].mockResolvedValue(`${method} is done.`);
       expect(await run('plugin', action, 'me.daily')).toEqual({ exit: 0, output: `${method} is done.\n` });
-      expect(plugins[method]).toHaveBeenCalledWith('me.daily');
+      expect(plugins[method]).toHaveBeenCalledWith('me.daily', expect.any(Function));
     }
     plugins.create.mockResolvedValue('Made it.');
     await run('plugin', 'new', 'me.daily');

@@ -97,7 +97,7 @@ import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
 import { buildAgentEditorSnapshot, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
 import { AgentEditsProvider } from './electron-home/AgentEdits';
-import { AgentPluginQuestion } from './electron-home/PluginQuestionDialog';
+import { AgentQuestionHost } from './electron-home/AgentQuestionHost';
 import { useAgentActions } from './electron-home/useAgentActions';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
 import { useWorkbenchPanelState } from './electron-home/useWorkbenchPanelState';
@@ -1600,7 +1600,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
             templates={noteTemplates.templates}
             onChoose={noteTemplates.chooseTemplate}
           />
-          <AgentPluginQuestion />
+          <AgentQuestionHost />
           {folderPicker.dialog}
           <ConfirmDialogHost />
           {shortcutHelp ? <KeyboardShortcutsDialog
