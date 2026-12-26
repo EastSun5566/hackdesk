@@ -1,0 +1,51 @@
+name: macOS E2E
+
+# The whole E2E suite on macOS, including the macOS-only app-lifecycle spec. CI (build.yml) calls it for
+# pushes to main and for pull requests with the label `full-macos`. Adding that label runs it at once.
+on:
+  workflow_call:
+  pull_request:
+    types: [labeled]
+
+# A new push ends the run that the label started. Another label must not end it.
+concurrency:
+  group: e2e-macos-${{ github.ref }}-${{ github.event.action == 'labeled' && github.event.label.name != 'full-macos' && github.run_id || 'full' }}
+  cancel-in-progress: true
+
+jobs:
+  e2e-macos:
+    name: e2e macos (${{ matrix.shard }}/3)
+    if: github.event.action != 'labeled' || github.event.label.name == 'full-macos'
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm run build
+      - run: pnpm exec playwright test --config electron/playwright.config.ts --shard="$SHARD/3"
+        env:
+          SHARD: ${{ matrix.shard }}
+      # Also after a run that passed only on retry: the failed attempt's trace is the only record of a
+      # flaky test, and the job is green then.
+      - name: Upload Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-macos-report-${{ matrix.shard }}
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
