@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import { expect, openPluginsPage, type HackDesk } from './hackdesk';
@@ -9,6 +9,17 @@ export async function writePluginFiles(home: string, id: string, files: Record<s
     await mkdir(dirname(file), { recursive: true });
     await writeFile(file, text);
   }
+}
+
+/** A plugin as the docs have it: the first example of each language in this section. */
+export async function readPluginInDocs(heading: string) {
+  // Git checks the file out with CRLF on Windows.
+  const docs = (await readFile(join(import.meta.dirname, '../../../docs/plugin-api.md'), 'utf8')).replaceAll('\r\n', '\n');
+  const section = docs.split(`\n## ${heading}\n`)[1].split('\n## ')[0];
+  return Object.fromEntries(Object.entries({ 'plugin.json': 'json', 'main.ts': 'ts', 'ui.tsx': 'tsx' }).flatMap(([file, language]) => {
+    const example = section.split(`\`\`\`${language}\n`)[1]?.split('\n```')[0];
+    return example ? [[file, example]] : [];
+  }));
 }
 
 /** Turns on a plugin in Settings, and allows it what it says it uses. */

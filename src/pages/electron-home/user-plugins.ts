@@ -8,7 +8,7 @@ import type { RunningPlugin, RunningPlugins, SafeMode } from '@/lib/user-plugins
 
 import { loadPluginData, receivePluginData } from './plugin-data';
 import { startPluginLogs } from './plugin-log';
-import { plugins } from './plugins';
+import { plugins, setBuiltInsOff } from './plugins';
 import { runInBackground } from './run-in-background';
 
 /** Plugins that let a window run this long have started. */
@@ -96,8 +96,9 @@ export function useUserPlugins(openPluginsPage: () => void) {
     const ready = (api.readData?.() ?? Promise.resolve({})).then(loadPluginData, (error: unknown) => {
       console.error('What plugins keep could not be read.', error);
     });
-    const run = ({ plugins: running }: RunningPlugins) => ready.then(() => {
+    const run = ({ plugins: running, off }: RunningPlugins) => ready.then(() => {
       if (closed) return;
+      setBuiltInsOff(off);
       runUserPlugins(running);
       clearTimeout(timer);
       timer = setTimeout(() => { void api.confirmStarted(); }, STARTED_AFTER_MS);

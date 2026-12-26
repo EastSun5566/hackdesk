@@ -25,10 +25,14 @@ export type NoteEvent = 'will-save' | 'did-save';
 
 export type ToPluginThread =
   | { type: 'command'; request: number; commandId: string; args: unknown }
+  /** Nobody waits for that command any more. */
+  | { type: 'cancel'; request: number }
   | { type: 'provider'; request: number; scheme: string; method: ProviderMethod; args: unknown[] }
   /** The answer to `will-save` has what to change in the note. */
   | { type: 'note-event'; request: number; event: NoteEvent; note: PluginDocument }
   | { type: 'answer'; request: number; value?: unknown; error?: string }
+  /** What the command the plugin runs reports before it is done. */
+  | { type: 'progress'; request: number; value: unknown }
   | { type: 'data'; change: PluginDataChange }
   | { type: 'stop' }
   | { type: 'ping' };
@@ -39,6 +43,8 @@ export type FromPluginThread =
   | { type: 'failed'; error: string; log: string }
   /** `handled` is false when the plugin has no handler for the command. */
   | { type: 'done'; request: number; handled: boolean; value?: unknown; error?: string }
+  /** What a command reports before it is done. */
+  | { type: 'progress'; request: number; value: unknown }
   /** The plugin registered a provider, and what it can do. */
   | { type: 'provides'; scheme: string; methods: ProviderMethod[] }
   /** The events the plugin wants now. */
@@ -46,6 +52,8 @@ export type FromPluginThread =
   | { type: 'log'; level: PluginLogEntry['level']; text: string }
   | { type: 'notify'; message: string; description?: string }
   | { type: 'run-command'; request: number; commandId: string; args: unknown }
+  /** The plugin doesn't wait for that command any more. */
+  | { type: 'cancel'; request: number }
   /** The answer to both is an `OpenedText`. */
   | { type: 'open-note'; request: number; uri: string }
   | { type: 'edit-note'; request: number; uri: string; opened: OpenedText; edits: TextEdit[] }

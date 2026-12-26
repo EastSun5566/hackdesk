@@ -33,14 +33,6 @@ export type AppCommand = {
   current?: string;
 };
 
-/** How to follow a command while it runs. */
-export type CommandRunOptions = {
-  /** Ends it: `run` fails with the signal's reason at once, and the command is told. */
-  signal?: AbortSignal;
-  /** Gets what the command reports before it is done. */
-  onProgress?: (value: unknown) => void;
-};
-
 /** What a plugin shows on a page of Settings. */
 export type SettingsPageEntry = {
   /** `active` is whether its page is on screen. Settings searches the others, too, so they are there but hidden. */
@@ -51,11 +43,6 @@ export type SettingsPageEntry = {
 
 export type ProposedApi = {
   commands: {
-    /**
-     * `hd.commands.run` for a command that takes a while. Only one the `main.ts` of a built-in plugin handles
-     * hears of `signal` and can report; any other just runs.
-     */
-    run: (commandId: string, args?: unknown, options?: CommandRunOptions) => Promise<unknown>;
     /** Everything the window can do now, as the command palette lists it. */
     list: () => AppCommand[];
   };

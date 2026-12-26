@@ -81,6 +81,57 @@ describe('the thread of a plugin\'s main.ts', () => {
     await expect(hd.commands.run('hackdesk.search.quick-open', () => undefined)).rejects.toThrow('clone');
   });
 
+  it('reports what a command says before it is done, and tells it when nobody waits any more', async () => {
+    let go!: () => void;
+    const { receive, take } = await start((hd) => {
+      hd.commands.handle(`${ID}.start`, async (_args, { signal, progress }) => {
+        progress('Hel');
+        await new Promise<void>((resolve) => { go = resolve; signal.addEventListener('abort', () => resolve()); });
+        progress('lo');
+        signal.throwIfAborted();
+        return 'Hello';
+      });
+    });
+    take();
+    const done = receive({ type: 'command', request: 1, commandId: `${ID}.start`, args: null });
+    expect(take()).toEqual([{ type: 'progress', request: 1, value: 'Hel' }]);
+    go();
+    await done;
+    expect(take()).toEqual([{ type: 'progress', request: 1, value: 'lo' }, { type: 'done', request: 1, handled: true, value: 'Hello' }]);
+
+    const cancelled = receive({ type: 'command', request: 2, commandId: `${ID}.start`, args: null });
+    take();
+    await receive({ type: 'cancel', request: 2 });
+    await cancelled;
+    // It reports nothing more, and that it was cancelled is no error for the log.
+    expect(take()).toEqual([{ type: 'done', request: 2, handled: true, error: expect.any(String) }]);
+  });
+
+  it('follows a command it runs, its own and any other', async () => {
+    let hd!: PluginMainApi;
+    const { receive, take } = await start((given) => {
+      hd = given;
+      hd.commands.handle(`${ID}.start`, (_args, { signal, progress }) => { progress(signal.aborted); });
+    });
+    take();
+    const onProgress = vi.fn();
+    await hd.commands.run(`${ID}.start`, undefined, { onProgress });
+    expect(onProgress).toHaveBeenLastCalledWith(false);
+
+    const controller = new AbortController();
+    const running = hd.commands.run('hackdesk.ai.ask', 1, { signal: controller.signal, onProgress });
+    await receive({ type: 'progress', request: 1, value: 'Hel' });
+    expect(onProgress).toHaveBeenLastCalledWith('Hel');
+    take();
+    controller.abort(new Error('Enough'));
+    await expect(running).rejects.toThrow('Enough');
+    expect(take()).toEqual([{ type: 'cancel', request: 1 }]);
+    await receive({ type: 'progress', request: 1, value: 'lo' });
+    expect(onProgress).toHaveBeenCalledTimes(2);
+    await expect(hd.commands.run('hackdesk.ai.ask', 1, { signal: controller.signal })).rejects.toThrow('Enough');
+    expect(take()).toEqual([]);
+  });
+
   it('asks HackDesk for a secret each time, and only for one it declares', async () => {
     let hd!: PluginMainApi;
     const { receive, take } = await start((given) => { hd = given; });

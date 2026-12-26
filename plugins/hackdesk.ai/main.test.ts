@@ -58,9 +58,9 @@ beforeEach(async () => {
       set: vi.fn(),
       onDidChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     },
+    commands: { handle: (id, handler) => { handlers.set(id, handler); return () => undefined; } },
     proposed: {
       app: { version: '1.0.0', isPackaged: true, dataFolder, findHelper: () => null },
-      commands: { handle: (id, handler) => { handlers.set(id, handler); } },
     } as Partial<BuiltInMainApi['proposed']> as BuiltInMainApi['proposed'],
   });
 });

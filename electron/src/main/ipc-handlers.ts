@@ -13,7 +13,7 @@ import type {
   ThemeSurfaceInput,
   RequestOptions,
 } from '../../../src/lib/electron-api';
-import { BUILT_IN_MANIFESTS } from '../../../src/core/built-in-manifests';
+import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
 import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import type { DictationEvent } from '../../../src/lib/dictation';
@@ -233,7 +233,10 @@ export function registerIpcHandlers(
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack } : outcome;
         },
       },
-      listPlugins: async () => [...BUILT_IN_MANIFESTS, ...(await plugins?.listRunning() ?? []).map(({ manifest }) => manifest)],
+      listPlugins: async () => {
+        const { plugins: running, off } = await plugins?.listRunning() ?? { plugins: [], off: [] };
+        return [...listBuiltInManifests(off), ...running.map(({ manifest }) => manifest)];
+      },
       runPluginCommand: async (commandId, args) => {
         if (!pluginHost) throw new Error('This HackDesk has no plugins.');
         return pluginHost.runAnywhere(commandId, args);

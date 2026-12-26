@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import {
   countWordsInText, definePlugin, fuzzySearch, minimalChange, splitFrontMatter,
-  type OpenedNote, type PluginDocument, type PluginMainApi, type ProvidedFolder, type ProvidedNote, type Provider, type TextEdit, type WillSaveListener,
+  type CommandRun, type CommandRunOptions, type OpenedNote, type PluginDocument, type PluginMainApi, type ProvidedFolder, type ProvidedNote, type Provider, type TextEdit, type WillSaveListener,
 } from '@hackdesk/plugin/main';
 
 type Kept = ProvidedNote & { text: string; version: number };
@@ -99,8 +99,18 @@ export default definePlugin((hd: PluginMainApi) => {
     const edited = await note.edit(minimalChange(note.text, `${note.text}\nFrom main`));
     await edited.edit([{ from: edited.text.length, insert: ', twice' }]);
   });
+  const wait = async (by: unknown, { signal, progress }: CommandRun) => {
+    const cancelled = new Promise((resolve) => { signal.addEventListener('abort', resolve); });
+    progress(by);
+    await cancelled;
+    log(`waited for ${by}`);
+  };
+  hd.commands.handle('sample.background.wait', wait);
   hd.commands.handle('sample.background.report', async () => {
     await hd.storage.set('runs', (hd.storage.get<number>('runs') ?? 0) + 1);
+    const controller = new AbortController();
+    const options: CommandRunOptions = { signal: controller.signal, onProgress: () => controller.abort() };
+    await hd.commands.run('sample.background.wait', 'main', options).catch(() => undefined);
     const token = await hd.secrets.get('token');
     const { echo } = await hd.commands.run('sample.window.echo', { text: 'from main' }) as { echo: { text: string } };
     hd.ui.notify('Sample is done', { description: 'In the background' });

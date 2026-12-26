@@ -52,5 +52,8 @@ the editor.
 What `@hackdesk/plugin` and `@hackdesk/plugin/main` have is a promise to the plugins people write. The ones in
 [`scripts/fixtures/plugin-api-v1`](../scripts/fixtures/plugin-api-v1/README.md) use all of it, and tests run them.
 
+The user can turn off `hackdesk.ai`, and no other. To let them turn off another one, add it to `CAN_BE_OFF` in
+`src/core/built-in-manifests.ts`: its commands then leave the menus with it.
+
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
 and logged; the rest of HackDesk keeps working.

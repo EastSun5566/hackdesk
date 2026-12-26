@@ -1,8 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
 import type { NoteOpener } from '../../../../src/core/documents/open-notes';
-import type { PluginDocument } from '../../../../src/core/plugin-api';
-import type { CommandRun } from '../../../../src/core/plugin-main-api-proposed';
+import type { CommandRun, PluginDocument } from '../../../../src/core/plugin-api';
 import { getMethodFeatures, type PluginProvider } from '../../../../src/core/providers/features';
 import type { NoteProvider } from '../../../../src/core/providers/note-provider';
 import { createPluginProvider, type ProviderMethod } from '../../../../src/core/providers/plugin-provider';
@@ -76,7 +75,9 @@ type Run = {
   plugin: RunningPlugin;
   ready: ReturnType<typeof deferred<void>>;
   /** What it was asked to do: to run a command, or to hear of a note. */
-  asked: Map<number, ReturnType<typeof deferred<Answer>>>;
+  asked: Map<number, ReturnType<typeof deferred<Answer>> & { progress?: CommandRun['progress'] }>;
+  /** The commands it runs and waits for. */
+  running: Map<number, AbortController>;
   /** What it listens to. */
   events: Set<NoteEvent>;
   /** What it is told no more, whatever it listens to. */
@@ -142,6 +143,8 @@ export function createPluginHost(options: PluginHostOptions) {
     run.ready.reject(new Error(reason));
     for (const waiting of run.asked.values()) waiting.reject(new Error(reason));
     run.asked.clear();
+    for (const controller of run.running.values()) controller.abort();
+    run.running.clear();
     run.gone.resolve();
   }
 
@@ -179,7 +182,7 @@ export function createPluginHost(options: PluginHostOptions) {
     const { id, manifest } = plugin;
     if (problems.delete(id)) options.onDidChange();
     lastKey += 1;
-    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), events: new Set(), muted: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
+    const run: Run = { key: lastKey, plugin, ready: deferred(), asked: new Map(), running: new Map(), events: new Set(), muted: new Set(), early: [], starting: null, stopping: null, gone: deferred() };
     runs.set(id, run);
     runsByKey.set(run.key, run);
     const readPath = manifest.permissions.includes('shell') ? options.readPath : () => null;
@@ -264,11 +267,27 @@ export function createPluginHost(options: PluginHostOptions) {
       case 'notify':
         options.notify(message.message, message.description);
         return;
-      case 'run-command':
+      case 'progress':
+        run.asked.get(message.request)?.progress?.(message.value);
+        return;
+      case 'run-command': {
+        const { request, commandId, args } = message;
         // The thread has looked for its own handler.
-        answer(run, message.request, ownerOf(message.commandId)?.id === id
-          ? options.runInWindow(message.commandId, message.args)
-          : runAnywhere(message.commandId, message.args));
+        if (ownerOf(commandId)?.id === id) {
+          answer(run, request, options.runInWindow(commandId, args));
+          return;
+        }
+        const controller = new AbortController();
+        run.running.set(request, controller);
+        answer(run, request, runAnywhere(commandId, args, {
+          signal: controller.signal,
+          progress: (value) => { if (run.running.has(request)) post(run, { type: 'progress', request, value }); },
+        }).finally(() => run.running.delete(request)));
+        return;
+      }
+      case 'cancel':
+        run.running.get(message.request)?.abort();
+        run.running.delete(message.request);
         return;
       case 'open-note':
         answer(run, message.request, options.getNoteOpener().open(message.uri));
@@ -295,12 +314,13 @@ export function createPluginHost(options: PluginHostOptions) {
     [...plugins.values()].find(({ manifest }) => manifest.contributes.commands.some(({ id }) => id === commandId))
   );
 
-  function ask(run: Run, make: (request: number) => ToPluginThread) {
+  function ask(run: Run, make: (request: number) => ToPluginThread, progress?: CommandRun['progress']) {
     lastRequest += 1;
+    const request = lastRequest;
     const waiting = deferred<Answer>();
-    run.asked.set(lastRequest, waiting);
-    post(run, make(lastRequest));
-    return waiting.promise;
+    run.asked.set(request, { ...waiting, progress });
+    post(run, make(request));
+    return { request, promise: waiting.promise };
   }
 
   /** Runs a command in the `main.ts` of its plugin, which starts for it. Null when it has none, or doesn't handle it. */
@@ -309,15 +329,23 @@ export function createPluginHost(options: PluginHostOptions) {
     if (!plugin) return options.runBuiltIn(commandId, args, follow);
     const run = runs.get(plugin.id) ?? start(plugin);
     await run.ready.promise;
-    const done = await ask(run, (request) => ({ type: 'command', request, commandId, args }));
-    return done.handled ? done : null;
+    follow?.signal.throwIfAborted();
+    const { request, promise } = ask(run, (asked) => ({ type: 'command', request: asked, commandId, args }), follow?.progress);
+    const cancel = () => post(run, { type: 'cancel', request });
+    follow?.signal.addEventListener('abort', cancel);
+    try {
+      const done = await promise;
+      return done.handled ? done : null;
+    } finally {
+      follow?.signal.removeEventListener('abort', cancel);
+    }
   }
 
   async function callProvider(plugin: RunningPlugin, scheme: string, method: ProviderMethod, args: unknown[]) {
     if (plugins.get(plugin.id)?.build !== plugin.build) throw new Error(`${plugin.manifest.title} was turned off or reloaded.`);
     const run = runs.get(plugin.id) ?? start(plugin);
     await run.ready.promise;
-    const answer = ask(run, (request) => ({ type: 'provider', request, scheme, method, args }));
+    const { promise: answer } = ask(run, (request) => ({ type: 'provider', request, scheme, method, args }));
     const late = deferred<never>();
     const timer = setTimeout(() => late.reject(new Error(`${plugin.manifest.title} did not answer within ${PROVIDER_WITHIN_MS / 1000} seconds.`)), PROVIDER_WITHIN_MS);
     try {
@@ -352,8 +380,8 @@ export function createPluginHost(options: PluginHostOptions) {
   }
 
   /** Runs any command: one a `main.ts` handles, or else in a window. */
-  async function runAnywhere(commandId: string, args: unknown) {
-    const done = await runInBackground(commandId, args);
+  async function runAnywhere(commandId: string, args: unknown, follow?: CommandRun) {
+    const done = await runInBackground(commandId, args, follow);
     return done ? done.value : options.runInWindow(commandId, args);
   }
 
@@ -401,7 +429,7 @@ export function createPluginHost(options: PluginHostOptions) {
       return [{
         key: run.key,
         pluginId,
-        tell: async (note: PluginDocument) => (await ask(run, (request) => ({ type: 'note-event', request, event, note }))).value,
+        tell: async (note: PluginDocument) => (await ask(run, (request) => ({ type: 'note-event', request, event, note })).promise).value,
         log: (text: string) => options.addToLog({ id: pluginId, level: 'error' as const, text }),
         stopListening: (problem: string) => {
           run.muted.add(event);

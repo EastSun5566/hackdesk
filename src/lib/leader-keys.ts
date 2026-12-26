@@ -3,6 +3,7 @@ import {
   getActionLabel,
   getElectronAction,
   getResolvedActionShortcut,
+  isElectronAction,
   type ElectronActionContext,
 } from './electron-actions';
 import type { ElectronActionId } from './electron-api';
@@ -94,7 +95,8 @@ export function getLeaderLevel(path: string[], {
   return {
     path,
     title,
-    items: Object.entries(entries).map(([key, entry]): LeaderItem => {
+    // The plugin of a command may be off.
+    items: Object.entries(entries).filter(([, entry]) => typeof entry !== 'string' || isElectronAction(entry)).map(([key, entry]): LeaderItem => {
       if (typeof entry !== 'string') return { key, label: entry.label };
       const action = getElectronAction(entry);
       return {

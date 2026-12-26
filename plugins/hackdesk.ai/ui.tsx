@@ -17,7 +17,7 @@ export default definePlugin((hd) => {
   const inline = createInlineAi({
     settings,
     ask: async (question, { signal, onProgress }) => (
-      await hd.proposed.commands.run('hackdesk.ai.ask', question, { signal, onProgress: (text) => onProgress(text as string) }) as string
+      await hd.commands.run('hackdesk.ai.ask', question, { signal, onProgress: (text) => onProgress(text as string) }) as string
     ),
     // Asking says what is wrong when it can't start.
     prepare: (provider) => { hd.commands.run('hackdesk.ai.prepare', { provider }).catch(() => undefined); },

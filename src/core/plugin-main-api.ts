@@ -4,7 +4,7 @@ export { splitFrontMatter } from '@/lib/front-matter';
 export { fuzzySearch } from '@/lib/fuzzy-search';
 export { countWordsInText } from '@/lib/count-words';
 export { minimalChange } from './documents/minimal-change';
-export type { PluginDocument, TextEdit } from './plugin-api';
+export type { CommandRun, CommandRunOptions, PluginDocument, TextEdit } from './plugin-api';
 
 /**
  * `@hackdesk/plugin/main`: what a plugin's `main.ts` may import from HackDesk (RFC 0001, API v1).
@@ -90,7 +90,7 @@ export type PluginMainApi = {
     handle: PluginApi['commands']['handle'];
     /**
      * Runs any command. One of HackDesk's own, or one a `ui.tsx` handles, runs in the window used last, and
-     * fails when none is open.
+     * fails when none is open. It reports nothing, and doesn't hear of `signal`.
      */
     run: PluginApi['commands']['run'];
   };

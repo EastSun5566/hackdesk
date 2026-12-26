@@ -10,6 +10,7 @@
     "commands": [
       { "id": "sample.background.report", "title": "Sample Background Report" },
       { "id": "sample.background.edit", "title": "Sample Background Edit", "args": { "type": "object", "properties": { "uri": { "type": "string" } }, "required": ["uri"] } },
+      { "id": "sample.background.wait", "title": "Sample Background Wait" },
       { "id": "sample.background.start", "title": "Sample Background Start" }
     ],
     "slots": [{ "slot": "menu.tray", "command": "sample.background.report" }],

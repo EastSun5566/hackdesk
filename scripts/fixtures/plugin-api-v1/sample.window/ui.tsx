@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import {
   countWordsInText, createFuzzySearch, definePlugin, fuzzySearch, minimalChange, splitFrontMatter,
-  type CommandHandler, type Fence, type FenceRenderer, type PickItem, type PickOptions, type PluginApi, type PluginDocument, type PluginNote,
+  type CommandHandler, type CommandRun, type Fence, type FenceRenderer, type PickItem, type PickOptions, type PluginApi, type PluginDocument, type PluginNote,
   type PluginUser, type SlotComponent, type TextEdit, type ViewComponent, type ViewDocument, type WorkspaceFolder, type WorkspaceNote,
 } from '@hackdesk/plugin';
 
@@ -92,7 +92,11 @@ export default definePlugin((hd: PluginApi) => {
 
   const stopEcho = hd.commands.handle('sample.window.echo', () => 'replaced');
   stopEcho();
-  hd.commands.handle('sample.window.echo', (args) => ({ echo: args }));
+  hd.commands.handle('sample.window.echo', (args, { signal, progress }: CommandRun) => {
+    signal.throwIfAborted();
+    progress('heard');
+    return { echo: args };
+  });
 
   hd.commands.handle('sample.window.go', async () => {
     const folder = hd.folders.list().find(({ title }) => title === 'Plans');

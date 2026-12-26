@@ -260,7 +260,7 @@ const notes = new Map([['hackmd', createHackmdProvider(hackmdMock.notes, (change
 
 const register = (options: Partial<Parameters<typeof registerIpcHandlers>[1]> = {}) => registerIpcHandlers(windowManager, {
   hackmd: hackmdMock,
-  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null, receiveData: () => undefined },
+  builtInPlugins: { vault: vault as Partial<WorkspaceProvider> as WorkspaceProvider, notes, onDidChange, onDidChangeNotes, runCommand: async () => null, receiveData: () => undefined, setOff: () => undefined },
   ...options,
 });
 
@@ -281,7 +281,7 @@ describe('registerIpcHandlers', () => {
 
   it('gives a window what the command it ran reports, and lets only that window cancel it', async () => {
     const runCommand = vi.fn<PluginHost['runCommand']>(async () => 'done');
-    const plugins = { listRunning: async () => [] } as Partial<UserPluginsService> as UserPluginsService;
+    const plugins = { listRunning: async () => ({ plugins: [], off: [], safeMode: null }) } as Partial<UserPluginsService> as UserPluginsService;
     const registration = register({ plugins, pluginHost: { runCommand } as Partial<PluginHost> as PluginHost });
     const run = ipcHandlers.get(ELECTRON_CHANNELS.pluginsRunInBackground)!;
     const cancel = ipcHandlers.get(ELECTRON_CHANNELS.pluginsCancelRun)!;
@@ -1083,6 +1083,17 @@ describe('registerIpcHandlers', () => {
 
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'no-window' });
     await expect(run({ args: ['run', 'close-book'] })).resolves.toMatchObject({ exit: 1, output: expect.stringContaining('No HackDesk window is open.') });
+  });
+
+  it('gives agents no command of a built-in plugin that is off', async () => {
+    const off: string[] = [];
+    const plugins = { listRunning: async () => ({ plugins: [], off, safeMode: null }) } as Partial<UserPluginsService> as UserPluginsService;
+    register({ plugins });
+    const { run } = createAgentBridgeMock.mock.calls.at(-1)![0] as import('./agent-bridge/router').AgentBridgeDependencies;
+    windowManager.requestForAgent.mockResolvedValue({ status: 'no-window' });
+    await expect(run({ args: ['help', 'hackdesk.ai.check'] })).resolves.toMatchObject({ exit: 0 });
+    off.push('hackdesk.ai');
+    await expect(run({ args: ['help', 'hackdesk.ai.check'] })).resolves.toMatchObject({ exit: 2, output: expect.stringContaining('no command hackdesk.ai.check') });
   });
 
   it('passes on what the user decides about plugins, validated', async () => {

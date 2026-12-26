@@ -1,4 +1,4 @@
-import { BUILT_IN_MANIFESTS } from '@/core/built-in-manifests';
+import { BUILT_IN_MANIFESTS, canBeOff } from '@/core/built-in-manifests';
 import type { CommandEffect, PluginCommand, PluginIconName, PluginManifest } from '@/core/plugin-manifest';
 import type { ProviderFeature } from '@/core/providers/features';
 
@@ -1297,12 +1297,16 @@ export function getElectronActions(): readonly ElectronActionDefinition[] {
 }
 
 /**
- * Sets which plugins there are besides the built-in ones. The built-in ones' commands always stay, since
- * HackDesk's menus name them; running one whose plugin is off says so.
+ * Sets which plugins there are. The commands of a built-in one stay without it, since HackDesk's menus name
+ * them and running one says what is wrong, unless it is one that the user can turn off.
  */
 export function setPluginsWithActions(manifests: PluginManifest[]) {
+  const given = new Set(manifests.map(({ id }) => id));
   const builtIn = new Set(BUILT_IN_MANIFESTS.map(({ id }) => id));
-  current = listActions([...BUILT_IN_MANIFESTS, ...manifests.filter(({ id }) => !builtIn.has(id))]);
+  current = listActions([
+    ...BUILT_IN_MANIFESTS.filter(({ id }) => given.has(id) || !canBeOff(id)),
+    ...manifests.filter(({ id }) => !builtIn.has(id)),
+  ]);
 }
 
 export function isPluginCommand(actionId: ElectronActionId): actionId is PluginCommandId {
