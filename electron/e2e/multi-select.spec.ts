@@ -91,6 +91,19 @@ test('several notes and folders of a Local Vault are copied, moved and deleted t
   for (const name of [first, middle]) await expect(page.getByRole('tab', { name })).toHaveCount(0);
 });
 
+test('a note selected with its folder is dragged as part of it', async ({ hackdesk }) => {
+  const { page, vault } = await hackdesk({ vault: { 'Archive/list.txt': '', 'Trip/Plan.md': '# Plan\n', 'Trip/Map.md': '# Map\n' } });
+  await row(page, 'Plan').click();
+  await expect(page.getByRole('tab', { name: 'Plan', selected: true })).toBeVisible();
+  await row(page, 'Trip').click({ modifiers: ['ControlOrMeta'] });
+  await row(page, 'Plan').click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Move 1 Item to…' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await dragOnto(page, 'Plan', 'Archive');
+  await page.mouse.up();
+  await expect.poll(async () => (await readdir(join(vault, 'Archive', 'Trip')).catch(() => [])).sort()).toEqual(['Map.md', 'Plan.md']);
+});
+
 test('HackMD notes selected with the keyboard are moved and deleted together, and come back', async ({ hackdesk }) => {
   const { page, hackmdRequests } = await hackdesk({
     settings: { hackmdApiToken: 'fake-hackmd-token' },

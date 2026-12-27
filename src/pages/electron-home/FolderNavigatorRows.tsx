@@ -277,25 +277,26 @@ export function SelectedItemsMenu({ rowId, items, onMove, onDelete }: {
 }) {
   const { features, copyItems } = useContext(RowOperationsContext);
   const count = countTreeItems(items);
+  const what = `${count} ${count === 1 ? 'Item' : 'Items'}`;
   const areFiles = features.includes('files');
   return (
     <>
       {areFiles && copyItems ? (
         <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => copyItems(items))}>
           <Copy aria-hidden="true" className="h-4 w-4" />
-          Copy {count} Items
+          Copy {what}
           <CopyMenuShortcut />
         </ContextMenuItem>
       ) : null}
       {onMove ? (
         <ContextMenuItem disabled={!canDoWithTreeItems(features, items, 'move')} onSelect={() => runAfterMenuClose(rowId, () => onMove(items))}>
           <FolderOpen aria-hidden="true" className="h-4 w-4" />
-          Move {count} Items to…
+          Move {what} to…
         </ContextMenuItem>
       ) : null}
       <ContextMenuItem destructive disabled={!canDoWithTreeItems(features, items, 'delete')} onSelect={() => runAfterMenuClose(rowId, () => onDelete(items))}>
         <Trash2 aria-hidden="true" className="h-4 w-4" />
-        {areFiles ? `Move ${count} Items to Trash` : `Delete ${count} Items`}
+        {areFiles ? `Move ${what} to Trash` : `Delete ${what}`}
       </ContextMenuItem>
     </>
   );

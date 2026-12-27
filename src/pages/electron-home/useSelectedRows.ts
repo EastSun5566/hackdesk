@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { FolderTree } from '@/lib/hackmd-folders';
 
 import type { TreeFocusItem } from './folder-tree-focus';
-import { countTreeItems, getTreeItems, type TreeItems } from './tree-items';
+import { getTreeItems, type TreeItems } from './tree-items';
 
 type Selection = {
   rowIds: ReadonlySet<string>;
@@ -77,11 +77,8 @@ export function useSelectedRows({ tree, items, highlightedId }: {
 
   const getItems = (): TreeItems | null => (rowIds.size > 0 ? getTreeItems(tree, rowIds) : null);
 
-  /** All that is selected, when this row is one of several; null when it is on its own. */
-  const getItemsWith = (rowId: string | null) => {
-    const selected = rowId !== null && rowIds.has(rowId) ? getItems() : null;
-    return selected && countTreeItems(selected) > 1 ? selected : null;
-  };
+  /** All that is selected, when this row is one of several; null when it is on its own. A note with its folder is one item. */
+  const getItemsWith = (rowId: string | null) => (rowIds.size > 1 && rowId !== null && rowIds.has(rowId) ? getItems() : null);
 
   return { rowIds, clear, toggle, selectTo, extend, selectAll, getItems, getItemsWith };
 }
