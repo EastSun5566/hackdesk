@@ -49,7 +49,7 @@ export async function buildTargets(watch = false): Promise<void> {
   /** The process that turns speech into text on Windows and Linux. */
   const dictationEngineOptions: BuildOptions = {
     ...common,
-    entryPoints: ['electron/src/dictation-engine/engine.ts'],
+    entryPoints: ['plugins/hackdesk.dictation/engine/engine.ts'],
     outfile: 'electron/dist/dictation-engine.cjs',
     plugins: [...common.plugins!, dictationEnginePlugin],
     // Read only to look for libraries that HackDesk names itself.

@@ -210,6 +210,22 @@ describe('loading plugins', () => {
     await expect(runCommand('acme.a.run')).rejects.toThrow('acme.a did not handle acme.a.run.');
   });
 
+  it('runs a private command only for its own plugin', async () => {
+    const own = { ...manifest('hackdesk.pad', ['read']), contributes: { commands: [{ id: 'hackdesk.pad.read', title: 'Read', private: true }] } };
+    const run: PluginApi['commands']['run'][] = [];
+    const plugins = load([
+      source(own as never, (hd) => {
+        hd.commands.handle('hackdesk.pad.read', () => 'read');
+        run.push(hd.commands.run);
+      }, { builtIn: true }),
+      source(manifest('acme.a', ['run']), (hd) => { run.push(hd.commands.run); }),
+    ]);
+    await plugins.start('hackdesk.pad');
+    await plugins.start('acme.a');
+    await expect(run[0]!('hackdesk.pad.read')).resolves.toBe('read');
+    await expect(run[1]!('hackdesk.pad.read')).rejects.toThrow('Only hackdesk.pad itself can run hackdesk.pad.read.');
+  });
+
   describe('a command that takes a while', () => {
     const onError = vi.fn();
     afterEach(() => { onError.mockReset(); });

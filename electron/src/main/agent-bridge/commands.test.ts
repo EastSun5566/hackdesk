@@ -23,6 +23,9 @@ const journal = parsePluginManifest({
     ],
   },
 }, { builtIn: false });
+const pad = parsePluginManifest({
+  id: 'hackdesk.pad', version: '0.1.0', api: '1', title: 'Pad', contributes: { commands: [{ id: 'hackdesk.pad.read', title: 'Read Pad', effect: 'read', private: true }] },
+}, { builtIn: true });
 
 const PLAN = 'vault://v1/Plan.md';
 const OTHER = 'hackmd://note/n2';
@@ -54,7 +57,7 @@ const runPluginCommand = vi.fn<(id: string, args: unknown) => Promise<unknown>>(
 const questions = createAgentQuestions({ onDidChange: () => undefined, hasWindow: () => true });
 const canSave = vi.fn<() => Promise<boolean>>();
 const save = vi.fn<(uri: string) => Promise<boolean>>();
-const cli = createAgentCommands({ notes, editor, window: appWindow, questions, canSave, save, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal], runPluginCommand });
+const cli = createAgentCommands({ notes, editor, window: appWindow, questions, canSave, save, plugins, listPlugins: async () => [...BUILT_IN_MANIFESTS, journal, pad], runPluginCommand });
 const run = (...args: string[]) => cli({ args });
 
 beforeEach(() => {
@@ -248,6 +251,12 @@ describe('commands', () => {
     expect(lines['me.journal.add']).toBe('me.journal.add --text <text> [--times <integer>]\tedit\tAdds a line.');
     // One that has no description says what it is called.
     expect(lines['me.journal.show']).toBe('me.journal.show [--note <uri>]\tview\tMark in Journal');
+  });
+
+  it('has none that a plugin keeps to itself', async () => {
+    expect((await run('commands')).output).not.toContain('hackdesk.pad');
+    expect(await run('run', 'hackdesk.pad.read')).toEqual(failed(2, 'no command hackdesk.pad.read'));
+    expect(runPluginCommand).not.toHaveBeenCalled();
   });
 
   it('finds some by all of the words', async () => {

@@ -168,6 +168,12 @@ describe('electron action registry', () => {
       expect(isPluginView('acme.board.board')).toBe(false);
     });
 
+    it('leaves out what a plugin keeps to itself', () => {
+      const commands = BUILT_IN_MANIFESTS.flatMap(({ contributes }) => contributes.commands).filter((command) => command.private);
+      expect(commands.map(({ id }) => id)).toContain('hackdesk.dictation.record');
+      expect(commands.filter(({ id }) => isElectronAction(id))).toEqual([]);
+    });
+
     it('keeps the commands of a built-in one that is missing, unless the user can turn it off', () => {
       const all = getElectronActions().map(({ id }) => id);
       setPluginsWithActions([]);

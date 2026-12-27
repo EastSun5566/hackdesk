@@ -1,10 +1,9 @@
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
-import type { DictationEvent, DictationStatus } from '../../../../src/lib/dictation';
-import { MICROPHONE_SAMPLE_RATE } from '../../../../src/lib/microphone';
-import type { FromDictationEngine, ToDictationEngine } from '../../shared/dictation-engine';
-import type { MicrophoneOptions, MicrophoneRecording } from '../microphone';
+import { MICROPHONE_SAMPLE_RATE, type MicrophoneRecording, type PluginProcess, type ProposedMainApi } from '@hackdesk/plugin/main/proposed';
+
+import type { DictationEvent, DictationService, DictationStatus } from './dictation';
+import type { FromDictationEngine, ToDictationEngine } from './engine/messages';
 import type { SpeechModel } from './speech-model';
 
 /** The languages Qwen3-ASR recognizes, with Chinese by the characters it is written in. */
@@ -17,14 +16,7 @@ const MAX_SAMPLES = MICROPHONE_SAMPLE_RATE * 60 * 5;
 const IDLE_MS = 60_000;
 const CHECK_TIMEOUT_MS = 15_000;
 
-type EngineProcess = {
-  postMessage: (message: ToDictationEngine) => void;
-  on: {
-    (event: 'message', listener: (message: FromDictationEngine) => void): unknown;
-    (event: 'exit', listener: (code: number) => void): unknown;
-  };
-  kill: () => boolean;
-};
+type EngineProcess = PluginProcess<ToDictationEngine, FromDictationEngine>;
 
 /** The closest language the recognizer has: zh-Hant-TW is zh-TW, and en-US is en. */
 export function matchDictationLocale(tag: string) {
@@ -41,19 +33,16 @@ export function matchDictationLocale(tag: string) {
  * What Windows and Linux recognize speech with, or null where the system has a recognizer that HackDesk's
  * helper uses. Development and tests may name a stand-in for either.
  */
-export function locateDictationEngine(app: { isPackaged: boolean; getAppPath: () => string }) {
+export function locateEngine(app: Pick<ProposedMainApi['app'], 'isPackaged' | 'findHelper'>) {
   const environment = app.isPackaged ? {} : process.env;
   const script = environment.HACKDESK_DICTATION_ENGINE;
   if (!script && (process.platform === 'darwin' || environment.HACKDESK_SPEECH_HELPER)) return null;
-  const libraries = app.isPackaged
-    ? join(process.resourcesPath, 'native', 'dictation-engine')
-    : join(app.getAppPath(), 'build', 'native', 'dictation-engine');
-  const library = join(libraries, process.platform === 'win32' ? 'transcribe.dll' : 'libtranscribe.so');
+  const library = app.findHelper(`dictation-engine/${process.platform === 'win32' ? 'transcribe.dll' : 'libtranscribe.so'}`);
   return {
-    script: script ?? join(__dirname, 'dictation-engine.cjs'),
+    script: script ?? 'dictation-engine.cjs',
     modelPath: environment.HACKDESK_DICTATION_MODEL ?? null,
-    isIncluded: Boolean(script) || existsSync(library),
-    env: { ...process.env, TRANSCRIBE_LIBRARY: library, HACKDESK_KOFFI: join(libraries, 'koffi.node') } as Record<string, string>,
+    isIncluded: Boolean(script ?? library),
+    env: (library ? { TRANSCRIBE_LIBRARY: library, HACKDESK_KOFFI: join(dirname(library), 'koffi.node') } : {}) as Record<string, string>,
   };
 }
 
@@ -63,19 +52,17 @@ function measureLevel(samples: Float32Array) {
   return Math.max(0, Math.min(1, (10 * Math.log10(power + 1e-12) + 60) / 50));
 }
 
-/**
- * Speech recognition with HackDesk's own engine. One recording runs at a time across all windows; starting
- * another cancels the first.
- */
-export function createEngineDictationService({ isIncluded, fork, model, getPreferredLanguages, log }: {
+/** Speech recognition with HackDesk's own engine. */
+export function createEngineService({ isIncluded, start: startEngine, model, record, getPreferredLanguages, log }: {
   isIncluded: boolean;
-  fork: () => EngineProcess;
+  start: () => EngineProcess;
   model: SpeechModel;
+  record: ProposedMainApi['microphone']['record'];
   getPreferredLanguages: () => string[];
   log: (message: string) => void;
-}) {
+}): DictationService {
   type Recording = {
-    requestId: string;
+    id: string;
     session: number;
     samples: number;
     microphone: MicrophoneRecording | null;
@@ -115,7 +102,7 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
 
   function getEngine() {
     if (engine) return engine;
-    const started = fork();
+    const started = startEngine();
     engine = started;
     started.on('message', (message) => { if (engine === started) receive(message); });
     started.on('exit', (code) => {
@@ -149,7 +136,7 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
   const suggest = () => getPreferredLanguages().map(matchDictationLocale).find(locale => locale !== null) ?? 'en';
 
   return {
-    async status(): Promise<DictationStatus> {
+    async status() {
       const unavailable = (message: string): DictationStatus => ({ available: false, message, locales: [], installed: [], suggested: null });
       if (!isIncluded) return unavailable('Dictation is not available on this computer.');
       problem ??= check();
@@ -167,7 +154,7 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
       };
     },
 
-    install: (_locale: string, signal: AbortSignal, onProgress: (fraction: number) => void) => model.install(signal, onProgress),
+    install: (_locale, signal, onProgress) => model.install(signal, onProgress),
 
     async removeModel() {
       recording?.settle({ text: null });
@@ -179,14 +166,7 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
       await model.remove();
     },
 
-    /**
-     * Records until `stop` and resolves with the transcript, or with null when cancelled
-     * (by `signal`, or by another recording starting).
-     */
-    start(
-      requestId: string, locale: string | null, signal: AbortSignal, onEvent: (event: DictationEvent) => void,
-      record: (options: MicrophoneOptions) => MicrophoneRecording,
-    ): Promise<string | null> {
+    start(id, locale, signal, onEvent) {
       if (!isIncluded) return Promise.reject(new Error('Dictation is not available on this computer.'));
       recording?.settle({ text: null });
       const session = ++sessions;
@@ -196,7 +176,7 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
       const over = new AbortController();
       const cancel = () => current.settle({ text: null });
       const current: Recording = {
-        requestId, session, samples: 0, microphone: null, onEvent,
+        id, session, samples: 0, microphone: null, onEvent,
         settle: (outcome) => {
           if (recording !== current) return;
           recording = null;
@@ -234,9 +214,8 @@ export function createEngineDictationService({ isIncluded, fork, model, getPrefe
       return transcript;
     },
 
-    /** Ends the recording; the engine recognizes the rest and `start` resolves. */
-    stop(requestId: string) {
-      if (recording?.requestId !== requestId) return;
+    stop(id) {
+      if (recording?.id !== id) return;
       if (recording.microphone) recording.microphone.stop();
       else recording.settle({ text: null });
     },

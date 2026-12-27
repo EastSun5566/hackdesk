@@ -155,4 +155,8 @@ test('a coding agent sees which AI providers are ready, and asks one only when t
   await expect(question).toContainText('Helo');
   await question.getByRole('button', { name: 'Cancel' }).click();
   expect(await asking).toMatchObject({ code: 1, out: '', error: expect.stringContaining('The user said no.') });
+
+  // It can't use the microphone.
+  expect((await hackdeskCommand(home, 'commands')).out).not.toContain('hackdesk.dictation');
+  expect(await hackdeskCommand(home, 'run', 'hackdesk.dictation.status')).toMatchObject({ code: 2, out: '', error: expect.stringContaining('no command hackdesk.dictation.status') });
 });

@@ -1,4 +1,4 @@
-import type { DictationEvent } from '../../../src/lib/dictation';
+import type { DictationEvent } from '../dictation';
 
 export type ToDictationEngine =
   /** Loads the native library, to find out whether it can run on this computer. */

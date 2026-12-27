@@ -186,7 +186,7 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     });
     if (process.platform !== 'darwin') {
       // Loads the real speech recognizer from the package, without its model.
-      const dictation = await page.evaluate(() => window.hackdeskAPI!.dictation!.status());
+      const dictation = await page.evaluate(() => window.hackdeskAPI!.plugins!.runInBackground!('hackdesk.dictation.status', undefined));
       expect(dictation).toMatchObject({ available: true, message: null, model: { installed: false } });
     }
     if (isAppImage || isDeb) {

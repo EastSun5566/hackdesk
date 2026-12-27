@@ -1,8 +1,8 @@
 import { rm } from 'node:fs/promises';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import type { DictationEvent } from '../../../../src/lib/dictation';
-import { createDictationService } from './dictation-service';
+import type { DictationEvent } from './dictation';
+import { createHelperService } from './helper-service';
 import { createFakeSpeechHelper, type FakeSpeechMode } from './fake-speech-helper';
 
 const directories: string[] = [];
@@ -10,7 +10,7 @@ const directories: string[] = [];
 async function service(mode: FakeSpeechMode = 'ok') {
   const fake = await createFakeSpeechHelper(mode);
   directories.push(fake.directory);
-  return createDictationService(() => ({ path: fake.executable, unsupportedReason: null }));
+  return createHelperService(() => ({ path: fake.executable, unsupportedReason: null }));
 }
 
 /** Starts a recording and resolves once the helper has heard something. */
@@ -39,10 +39,10 @@ describe.skipIf(process.platform === 'win32')('dictation service', () => {
   });
 
   it('explains instead of running when the system or build cannot dictate', async () => {
-    const old = createDictationService(() => ({ path: null, unsupportedReason: 'Dictation needs macOS 26 or later.' }));
+    const old = createHelperService(() => ({ path: null, unsupportedReason: 'Dictation needs macOS 26 or later.' }));
     await expect(old.status()).resolves.toMatchObject({ available: false, message: 'Dictation needs macOS 26 or later.' });
     expect(() => old.start('a', null, new AbortController().signal, () => undefined)).toThrow('macOS 26');
-    const missing = createDictationService(() => ({ path: null, unsupportedReason: null }));
+    const missing = createHelperService(() => ({ path: null, unsupportedReason: null }));
     await expect(missing.status()).resolves.toMatchObject({ available: false, message: expect.stringContaining('does not include dictation') });
   });
 
