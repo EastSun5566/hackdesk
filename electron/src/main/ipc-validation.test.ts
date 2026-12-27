@@ -198,15 +198,19 @@ describe('IPC runtime validation', () => {
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { startup: { startInBackground: true, openAtLogin: true } })).toThrow();
   });
 
+  it('validates tray settings updates', () => {
+    expect(validateIpcInput('settings:update', settingsUpdateSchema, { tray: { keepRunning: true } }))
+      .toEqual({ tray: { keepRunning: true } });
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { tray: { keepRunning: 'yes' } })).toThrow();
+    // Only the app records that it has shown the tray hint.
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { tray: { keepRunning: true, hintShown: true } })).toThrow();
+  });
+
   it('validates Quick Hack settings updates', () => {
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: true } }))
       .toEqual({ quickCapture: { keepOpen: true } });
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: 'yes' } })).toThrow();
     expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: true, extra: 1 } })).toThrow();
-    expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepRunningInTray: true } }))
-      .toEqual({ quickCapture: { keepRunningInTray: true } });
-    // Only the app records that it has shown the tray hint.
-    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { trayHintShown: true } })).toThrow();
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { pinShortcut: 'mod+alt+k' } }))
       .toEqual({ quickCapture: { pinShortcut: 'mod+alt+k' } });
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { pinShortcut: 'none' } }))

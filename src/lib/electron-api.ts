@@ -50,6 +50,7 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
   offline?: AppSettings['offline'];
   agentBridge?: AppSettings['agentBridge'];
   quickCapture?: AppSettings['quickCapture'];
+  tray?: AppSettings['tray'];
   startup?: AppSettings['startup'];
   appIcon?: AppSettings['appIcon'];
   shouldShowHackmdOnboarding: boolean;
@@ -60,6 +61,7 @@ export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appear
   quickCapture?: Partial<AppSettings['quickCapture']>;
   /** The switches left out keep their saved values. */
   agentBridge?: Partial<AppSettings['agentBridge']>;
+  tray?: Partial<AppSettings['tray']>;
   hackmdApiToken?: string;
   /** Labels a newly connected account; also renames the active one when replacing its token. */
   hackmdAccountLabel?: string;

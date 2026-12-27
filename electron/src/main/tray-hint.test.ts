@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createTrayHint, trayHintText } from './tray-hint';
 
-function setup(trayHintShown = false) {
-  const stored = { trayHintShown, toggleShortcut: 'control+alt+h' };
+function setup(hintShown = false) {
+  const stored = { hintShown, toggleShortcut: 'control+alt+h' };
   const options = {
     readSettings: vi.fn(async () => ({ ...stored })),
     markShown: vi.fn(async () => {
-      stored.trayHintShown = true;
+      stored.hintShown = true;
     }),
     notify: vi.fn(),
     platform: 'linux' as const,

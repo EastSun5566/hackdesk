@@ -105,8 +105,6 @@ describe('Electron settings', () => {
       keepOpen: false,
       pinShortcut: 'mod+shift+p',
       toggleShortcut: 'control+alt+h',
-      keepRunningInTray: false,
-      trayHintShown: false,
     };
     expect((await getSafeSettings()).quickCapture).toEqual(defaults);
     const saved = await updateStoredSettings({ quickCapture: { keepOpen: true } });
@@ -120,6 +118,19 @@ describe('Electron settings', () => {
     // Saving another section keeps them.
     expect((await updateStoredSettings({ title: 'Other' })).quickCapture)
       .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
+  });
+
+  it('persists each tray setting without changing the other, and moves the old ones for good', async () => {
+    expect((await updateStoredSettings({ tray: { keepRunning: true } })).tray).toEqual({ keepRunning: true, hintShown: false });
+    expect((await updateStoredSettings({ tray: { hintShown: true } })).tray).toEqual({ keepRunning: true, hintShown: true });
+
+    await writeFile(getSettingsPath(), JSON.stringify({ title: 'HackDesk', quickCapture: { keepRunningInTray: true, trayHintShown: true } }));
+    expect((await getSafeSettings()).tray).toEqual({ keepRunning: true, hintShown: true });
+    await updateStoredSettings({ tray: { keepRunning: false } });
+    const stored = JSON.parse(await readFile(getSettingsPath(), 'utf8'));
+    expect(stored.tray).toEqual({ keepRunning: false, hintShown: true });
+    expect(stored.quickCapture).not.toHaveProperty('keepRunningInTray');
+    expect((await getSafeSettings()).tray).toEqual({ keepRunning: false, hintShown: true });
   });
 
   it('persists the startup setting and keeps it when another section saves', async () => {

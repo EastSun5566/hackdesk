@@ -320,8 +320,11 @@ function followPlugins({ plugins: running, off }: RunningPlugins) {
 }
 
 const showTrayHintOnce = createTrayHint({
-  readSettings: async () => (await readStoredSettings()).quickCapture,
-  markShown: () => updateStoredSettings({ quickCapture: { trayHintShown: true } }),
+  readSettings: async () => {
+    const { tray: { hintShown }, quickCapture: { toggleShortcut } } = await readStoredSettings();
+    return { hintShown, toggleShortcut };
+  },
+  markShown: () => updateStoredSettings({ tray: { hintShown: true } }),
   notify: (title, body) => {
     showNotification({ title, body, onClick: () => windowManager.showAndFocusMainWindow() });
   },
@@ -335,7 +338,6 @@ const trayBackground: TrayBackground = {
 };
 
 function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
-  windowManager.setKeepRunningInTray(settings.keepRunningInTray, trayBackground);
   windowManager.setQuickCaptureKeepOpen(settings.keepOpen);
   windowManager.setQuickCapturePinShortcut(settings.pinShortcut);
   quickHackShortcut = settings.toggleShortcut;
@@ -357,6 +359,7 @@ app.whenReady().then(async () => {
     onSettingsUpdated: (settings) => {
       refreshMenus(settings);
       if (settings.quickCapture) applyQuickCaptureSettings(settings.quickCapture);
+      if (settings.tray) windowManager.setKeepRunningInTray(settings.tray.keepRunning, trayBackground);
       if (settings.appIcon) setAppIcon(settings.appIcon);
       updateDockMenu(settings, openWorkspaceWindow);
     },
@@ -374,6 +377,7 @@ app.whenReady().then(async () => {
   ipcHandlers.applyStoredSettings(storedSettings);
   setAppIcon(storedSettings.appIcon);
   applyQuickCaptureSettings(storedSettings.quickCapture);
+  windowManager.setKeepRunningInTray(storedSettings.tray.keepRunning, trayBackground);
   refreshMenus(storedSettings);
   updateDockMenu(storedSettings, openWorkspaceWindow);
   // The tray comes first, so a launch at login that starts in the background has one to wait for.
@@ -382,7 +386,7 @@ app.whenReady().then(async () => {
   const startInBackground = await shouldStartInBackground({
     openedAtLogin,
     startInBackground: storedSettings.startup.startInBackground,
-    keepRunningInTray: storedSettings.quickCapture.keepRunningInTray,
+    keepRunningInTray: storedSettings.tray.keepRunning,
     waitForTray: () => waitForTray(trayBackground.hasTray, { stop: () => windowRequestedDuringStartup }),
   });
   if (openedAtLogin) writeLog('main', `opened at login; ${startInBackground ? 'started in the background' : 'opening a window'}`);

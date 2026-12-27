@@ -149,7 +149,7 @@ test('with Keep running in the tray turned on, closing the window leaves HackDes
 
     await closeMainWindows(app);
     // The notice is recorded once HackDesk has sent it.
-    await expect.poll(async () => (await readSettings()).quickCapture).toMatchObject({ trayHintShown: true });
+    await expect.poll(async () => (await readSettings()).tray).toEqual({ keepRunning: true, hintShown: true });
     expect(exited).toBe(false);
     await expect.poll(() => panel.notifications().length, { message: 'Electron sends Linux notifications through libnotify4' })
       .toBe(1);
@@ -186,7 +186,7 @@ test('the timer in the plugin guide goes on after the window closed, and says wh
   try {
     const { app, page, home } = await hackdesk({
       vault: { 'Note.md': '# Note\n' },
-      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true } },
+      settings: { tray: { keepRunning: true, hintShown: true } },
     });
     const folder = join(home, '.hackdesk/plugins/me.daily');
     await mkdir(folder, { recursive: true });
@@ -223,7 +223,7 @@ test('plugins put commands in the tray menu, which run without a window or bring
   try {
     const desk = await hackdesk({
       vault: { 'Note.md': '# Note\n' },
-      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true } },
+      settings: { tray: { keepRunning: true, hintShown: true } },
     });
     const commands = [['count', 'Count Files'], ['ask', 'Ask'], ['fail', 'Fail']].map(([name, title]) => ({ id: `me.tray.${name}`, title }));
     await writePluginFiles(desk.home, 'me.tray', {
@@ -281,6 +281,8 @@ test('opened at login with Start in background on, HackDesk waits in the tray un
       args: ['--hackdesk-login'],
       settings: {
         startup: { startInBackground: true },
+        // As HackDesk saved it before the tray's settings had a place of their own.
+        tray: undefined,
         quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true },
       },
     });

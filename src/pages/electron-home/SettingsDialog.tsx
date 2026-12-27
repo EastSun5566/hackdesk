@@ -167,7 +167,6 @@ function SettingsDialogContent({
   const [focusRequest, setFocusRequest] = useState<{ target: HTMLElement } | null>(null);
   const [chosenTab, setActiveTab] = useState<SettingsTab>(initialTab);
   // Start in background needs the tray that the Quick Hack section turns on.
-  const [trayReady, setTrayReady] = useState(false);
   const pluginSettings = usePluginContributions().settings;
   const settingsOn = (tab: SettingsTab) => pluginSettings.filter(({ page }) => page === tab);
   const tabs = listSettingsTabs(pluginSettings);
@@ -586,11 +585,9 @@ function SettingsDialogContent({
                     <QuickCaptureSettingsSection
                       active={open && activeTab === 'general'}
                       resetSignal={resetRequest?.tab === 'general' ? resetRequest.nonce : 0}
-                      onTrayReadyChange={setTrayReady}
                     />
                     <StartupSettingsSection
                       active={open && activeTab === 'general'}
-                      trayReady={trayReady}
                       resetSignal={resetRequest?.tab === 'general' ? resetRequest.nonce : 0}
                     />
                   </SettingsPage>

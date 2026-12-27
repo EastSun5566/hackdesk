@@ -12,7 +12,7 @@ const LOGIN_FLAG = '--hackdesk-login';
 const repoRoot = resolve(import.meta.dirname, '../..');
 const startsInBackground = {
   startup: { startInBackground: true },
-  quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true },
+  tray: { ...defaultSettings.tray, keepRunning: true },
 };
 
 async function openSettings(page: Page) {
