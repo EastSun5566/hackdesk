@@ -104,6 +104,7 @@ import { DropFolderHighlight, FolderDropHighlight, FolderTreeRow } from './Folde
 import { canDoWithTreeItems, canMoveTreeItems, countTreeItems, getTreeItems, type TreeItems } from './tree-items';
 import { ActionShortcutContext } from './ActionShortcutContext';
 import { useFileClipboard } from './useFileClipboard';
+import { useUndoKeys } from './useUndoKeys';
 import { getTreeTarget, useFileDrop, type FilesToAdd } from './useFileDrop';
 import { TREE_ROW_GAP_PX, VirtualTreeRows } from './VirtualTreeRows';
 import { RepositoryNotice } from './RepositoryNotice';
@@ -286,6 +287,8 @@ export type FolderNavigatorActions = {
   onFilesAdd: (files: FilesToAdd, folderId: string | null, from: 'drop' | 'paste') => void;
   /** Puts notes and folders on the clipboard as files. */
   onCopyItems: (items: TreeItems) => void;
+  /** Takes the last move back, or makes it again. */
+  onStepMoves: (kind: 'undo' | 'redo') => void;
   onDeleteItems: (items: TreeItems) => void;
   /** Moves them into a folder, or to the top level for null. */
   onMoveItems: (items: TreeItems, folderId: string | null) => void;
@@ -795,6 +798,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
     onCopy: actions.onCopyItems,
     onPaste: actions.onFilesAdd,
   });
+  useUndoKeys(trashActive ? null : scroller, actions.onStepMoves);
 
   return (
     // One context menu and one hover card for every row in the list (see row-overlays.tsx).

@@ -73,6 +73,7 @@ type WorkspaceActions = {
   showTabView: (tabId: string, viewId: string | null) => void;
   handleExportNoteMarkdown: ElectronHomeWorkspaceProps['navigator']['actions']['onExportNoteMarkdown'];
   handleImportMarkdownNote: ElectronHomeWorkspaceProps['navigator']['actions']['onImportMarkdown'];
+  stepMoves: ElectronHomeWorkspaceProps['navigator']['actions']['onStepMoves'];
   handleRowsDrag: ElectronHomeWorkspaceProps['navigator']['actions']['onRowsDrag'];
   handleFilesAdd: ElectronHomeWorkspaceProps['navigator']['actions']['onFilesAdd'];
   handleCreateNoteFromTemplate: () => void;
@@ -500,6 +501,7 @@ export function useHomeWorkspaceProps({
         onImportMarkdown: actions.handleImportMarkdownNote,
         onFilesAdd: actions.handleFilesAdd,
         onRowsDrag: actions.handleRowsDrag,
+        onStepMoves: actions.stepMoves,
         onCreateFromTemplate: actions.handleCreateNoteFromTemplate,
         onOpenPalette: actions.openPalette,
         onOpenSettings: () => (displayScope.type === 'plugin' ? overlayControls.openSettings('plugins') : actions.openHackmdTokenSetup()),

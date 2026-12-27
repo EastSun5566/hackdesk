@@ -247,7 +247,7 @@ const vault = {
   createFolder: vi.fn<WorkspaceProvider['createFolder']>(async () => ({ id: 'made', lists: vaultLists })),
   importFolder: vi.fn<WorkspaceProvider['importFolder']>(async () => ({ id: 'copied', lists: vaultLists })),
   updateFolder: vi.fn<WorkspaceProvider['updateFolder']>(async () => ({ id: 'renamed', lists: vaultLists })),
-  moveFolder: vi.fn<WorkspaceProvider['moveFolder']>(async () => ({ lists: vaultLists })),
+  moveFolder: vi.fn<WorkspaceProvider['moveFolder']>(async () => ({ id: 'local-folder:Projects/Old ', lists: vaultLists })),
   deleteFolder: vi.fn<WorkspaceProvider['deleteFolder']>(async () => ({ lists: vaultLists })),
   revealNote: vi.fn<WorkspaceProvider['revealNote']>(async () => undefined),
   revealFolder: vi.fn<WorkspaceProvider['revealFolder']>(async () => undefined),
@@ -820,10 +820,10 @@ describe('registerIpcHandlers', () => {
     ['updateFolder', ['vault-1', 'local-folder:Projects/Old', { name: 'Design' }],
       'updateFolder', ['vault-1', 'local-folder:Projects/Old', { name: 'Design' }], { id: 'renamed' }],
     ['moveFolder', ['vault-1', 'local-folder:Old ', { from: null, to: 'local-folder:Projects' }],
-      'moveFolder', ['vault-1', 'local-folder:Old ', 'local-folder:Projects'], undefined],
+      'moveFolder', ['vault-1', 'local-folder:Old ', 'local-folder:Projects'], { id: 'local-folder:Projects/Old ' }],
     ['deleteFolder', ['vault-1', 'local-folder:Old'], 'deleteFolder', ['vault-1', 'local-folder:Old'], undefined],
-    ['moveNote', [VAULT_NOTE, null],
-      'moveNote', ['local-1', null], { kind: 'vault', document: toDocumentSummary(vaultNote.note, 'Body', vaultLists) }],
+    ['moveNote', [VAULT_NOTE, null, 'Plan'],
+      'moveNote', ['local-1', null, 'Plan'], { kind: 'vault', document: toDocumentSummary(vaultNote.note, 'Body', vaultLists) }],
     ['deleteNote', [VAULT_NOTE], 'delete', ['local-1'], undefined],
     ['addImage', [VAULT_NOTE, IMAGE], 'addImage', ['local-1', IMAGE], { link: 'attachments/a.png' }],
   ])('makes %s in the Local Vault, and tells every window', async (method, args, name, sent, expected) => {
@@ -984,7 +984,7 @@ describe('registerIpcHandlers', () => {
   it.each<[string, unknown[], string, unknown[], object, unknown, unknown?]>([
     ['createFolder', [{ name: 'Work', icon: '1F4C1', parent: 'top' }], 'createFolder', [{ name: 'Work', icon: '1F4C1', parentFolderId: 'top' }], { lists: ['folders'] }, made, made],
     ['updateFolder', ['folder-1', { name: 'Work', color: null }], 'updateFolder', ['folder-1', { name: 'Work', color: null }], { lists: ['folders'] }, made, made],
-    ['moveFolder', ['folder-1', { from: null, to: 'top' }], 'updateFolder', ['folder-1', { parentFolderId: 'top' }], { lists: ['folders'] }, made],
+    ['moveFolder', ['folder-1', { from: null, to: 'top' }], 'updateFolder', ['folder-1', { parentFolderId: 'top' }], { lists: ['folders'] }, made, { id: 'folder-1' }],
     // The notes in the folder move out of it.
     ['deleteFolder', ['folder-1'], 'removeFolder', ['folder-1'], { lists: ['notes', 'folders'] }, undefined],
     ['restoreNotes', [['note-1', 'note-2']], 'restore', [['note-1', 'note-2']], { lists: ['notes', 'trash'], noteIds: ['note-2'] }, RESTORED, RESTORED],

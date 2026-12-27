@@ -844,6 +844,14 @@ describe('the files of a Local Vault', () => {
     expect(await readNote(folders, document.id)).toMatchObject({ relativePath: 'Stable.md', content: 'Body' });
   });
 
+  it('says where a moved folder is, and calls a note moved back what it was called', async () => {
+    await newNote({ title: 'Plan', parentPath: 'Archive', content: 'Old' });
+    const { document: plan } = await newNote({ title: 'Plan', parentPath: 'Trip', content: 'New' });
+    expect((await moveNote(folders, { noteId: plan.id, parentPath: 'Archive' })).document.relativePath).toBe('Archive/Plan 2.md');
+    expect((await moveNote(folders, { noteId: plan.id, parentPath: 'Trip', title: 'Plan' })).document).toMatchObject({ relativePath: 'Trip/Plan.md', content: 'New' });
+    expect((await moveTo('Trip', 'Archive')).folder.id).toBe('local-folder:Archive/Trip');
+  });
+
   it('preserves descendant note ids when a folder is renamed', async () => {
     await mkdir(join(vaultPath, 'Projects', 'Nested'), { recursive: true });
     await mkdir(join(vaultPath, 'Archive', 'Renamed'), { recursive: true });

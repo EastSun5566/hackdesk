@@ -991,12 +991,12 @@ export async function writeNote(folders: Folders, input: { noteId: string; title
   });
 }
 
-export async function moveNote(folders: Folders, input: { noteId: string; parentPath: string | null }): Promise<DocumentChange> {
+export async function moveNote(folders: Folders, input: { noteId: string; parentPath: string | null; title?: string }): Promise<DocumentChange> {
   const vaultRoot = await requireNoteVaultRoot(folders, input.noteId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, input.noteId);
     const source = resolveInsideVault(vaultRoot, note.relativePath);
-    const target = await createUniqueMarkdownPath(vaultRoot, normalizeRelativePath(input.parentPath), note.title);
+    const target = await createUniqueMarkdownPath(vaultRoot, normalizeRelativePath(input.parentPath), input.title ?? note.title);
     await rename(source, target);
     await moveManifestNotePath(vaultRoot, note.relativePath, toVaultRelativePath(vaultRoot, target));
     const document = await readNoteUnlocked(vaultRoot, input.noteId);
@@ -1099,7 +1099,7 @@ export async function renameFolder(folders: Folders, input: { vaultId: string; r
   });
 }
 
-export async function moveFolder(folders: Folders, input: { vaultId: string; relativePath: string; parentPath: string | null }): Promise<{ snapshot: VaultSnapshot }> {
+export async function moveFolder(folders: Folders, input: { vaultId: string; relativePath: string; parentPath: string | null }): Promise<FolderChange> {
   const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const source = await resolveVaultChild(vaultRoot, input.relativePath);
@@ -1109,8 +1109,10 @@ export async function moveFolder(folders: Folders, input: { vaultId: string; rel
     const target = join(targetDirectory, basename(source));
     await assertCanonicalInsideVault(vaultRoot, target);
     await rename(source, target);
-    await remapManifestFolder(vaultRoot, normalizeRelativePath(input.relativePath)!, toVaultRelativePath(vaultRoot, target));
-    return { snapshot: await scanVaultUnlocked(vaultRoot) };
+    const relativePath = toVaultRelativePath(vaultRoot, target);
+    await remapManifestFolder(vaultRoot, normalizeRelativePath(input.relativePath)!, relativePath);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
+    return { folder: getMutatedFolder(snapshot, relativePath), snapshot };
   });
 }
 

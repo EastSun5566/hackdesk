@@ -448,7 +448,7 @@ const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceM
     content: z.string(),
     ...noteDetailsSchema.pick({ description: true, tags: true, readPermission: true, writePermission: true }).shape,
   })]),
-  moveNote: z.tuple([providerNoteSchema, idSchema.nullable()]),
+  moveNote: z.tuple([providerNoteSchema, idSchema.nullable(), nonEmptyStringSchema.optional()]),
   deleteNote: z.tuple([providerNoteSchema]),
   addImage: z.tuple([providerNoteSchema, uploadNoteImageInputSchema]),
   createFolder: z.tuple([nameOrNoneSchema, z.strictObject({

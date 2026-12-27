@@ -8,7 +8,8 @@ import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import { getFoldersQueryKey, getScopeStorageKey, getWorkspaceQueryKey } from './repository';
 import type { WorkspaceScope } from './types';
 
-export type NoteMove = { note: NoteSummary; targetFolderId: string | null };
+/** `title` is what the note is called there, when that isn't what it is called now. */
+export type NoteMove = { note: NoteSummary; targetFolderId: string | null; title?: string };
 
 /** A move of this window that is on its way to HackMD. */
 export type PendingMove = { name: 'move-note'; variables: NoteMove } | { name: 'move-folder'; variables: FolderDropOperation };

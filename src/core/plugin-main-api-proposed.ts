@@ -101,14 +101,15 @@ export type WorkspaceProvider = {
   write: (id: string, note: { title?: string; text: string; revision: string }) => Promise<ChangedNote>;
   create: (workspace: string, note: { title: string; text: string; folder: string | null }) => Promise<ChangedNote>;
   /** Null takes the note out of every folder. */
-  moveNote: (id: string, folder: string | null) => Promise<ChangedNote>;
+  /** Called `title` there, or as it is called now. */
+  moveNote: (id: string, folder: string | null, title?: string) => Promise<ChangedNote>;
   delete: (id: string) => Promise<Changed>;
 
   createFolder: (workspace: string, folder: { name: string; parent: string | null }) => Promise<Changed & { id: string }>;
   /** Copies a folder on this computer, with all it holds, into a workspace. */
   importFolder: (workspace: string, folder: { path: string; parent: string | null }) => Promise<Changed & { id: string }>;
   updateFolder: (workspace: string, id: string, folder: { name: string }) => Promise<Changed & { id: string }>;
-  moveFolder: (workspace: string, id: string, parent: string | null) => Promise<Changed>;
+  moveFolder: (workspace: string, id: string, parent: string | null) => Promise<Changed & { id: string }>;
   deleteFolder: (workspace: string, id: string) => Promise<Changed>;
 
   /** Keeps an image for a note, and gives the link to it as the note's text has it. */

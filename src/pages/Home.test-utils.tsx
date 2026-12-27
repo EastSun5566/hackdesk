@@ -398,7 +398,8 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
         if (scheme === 'hackmd') {
           if (method === 'createFolder' || method === 'updateFolder') return { id: folder.id };
           if (method === 'moveNote') return { kind: 'hackmd', document };
-          if (method === 'moveFolder' || method === 'deleteFolder' || method === 'deleteNote') return undefined;
+          if (method === 'moveFolder') return { id: args[1] };
+          if (method === 'deleteFolder' || method === 'deleteNote') return undefined;
         }
         return main.providers.has(scheme) ? callProvider(main.providers, { scheme, method, args }) : undefined;
       }) as unknown as HackDeskElectronAPI['providers']['call'],

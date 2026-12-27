@@ -134,6 +134,7 @@ export function createPluginProvider(scheme: string, callPlugin: CallPlugin): No
     updateFolder: async (_workspace, folder, { name }) => await change('updateFolder', [folder, { title: name }], folderSchema.nullish()) ?? { id: folder },
     async moveFolder(_workspace, folder, { from, to }) {
       if (from !== to) await change('moveFolder', [folder, to], z.unknown());
+      return { id: folder };
     },
     async deleteFolder(_workspace, folder) {
       await change('deleteFolder', [folder], z.unknown());

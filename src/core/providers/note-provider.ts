@@ -48,7 +48,8 @@ export type NoteProvider = {
   write: (note: NoteIdentity, input: { title: string; content: string; base: BaseNote }) => Promise<WrittenNote | { changed: DocumentSummary }>;
   create: (place: NewNotePlace, input: NewNote) => Promise<WrittenNote>;
   /** Takes a note to another folder of its workspace, or out of every folder. */
-  moveNote: (note: NoteIdentity, folder: string | null) => Promise<SavedNote>;
+  /** With a title, for a provider with files, it is called that there: moving it back undoes the name a file of the same name gave it. */
+  moveNote: (note: NoteIdentity, folder: string | null, title?: string) => Promise<SavedNote>;
   deleteNote: (note: NoteIdentity) => Promise<void>;
   /** Keeps an image for a note, and gives the link to it as the note's text has it. */
   addImage?: (note: NoteIdentity, image: UploadNoteImageInput, signal?: AbortSignal) => Promise<UploadNoteImageResult>;
@@ -57,7 +58,8 @@ export type NoteProvider = {
   importFolder?: (workspace: string, folder: { path: string; parent: string | null }) => Promise<{ id: string }>;
   /** Gives the folder's id, which a provider can make from its name. */
   updateFolder: (workspace: string | null, folder: string, details: FolderDetails) => Promise<{ id: string }>;
-  moveFolder: (workspace: string | null, folder: string, move: FolderMove) => Promise<void>;
+  /** Gives the folder's id, which a provider can make from where it is. */
+  moveFolder: (workspace: string | null, folder: string, move: FolderMove) => Promise<{ id: string }>;
   deleteFolder: (workspace: string | null, folder: string) => Promise<void>;
   /** Shows a note's file in the system's file manager. */
   revealNote?: (note: NoteIdentity) => Promise<void>;

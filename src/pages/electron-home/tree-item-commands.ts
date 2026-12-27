@@ -2,10 +2,9 @@ import { confirmDialog } from '@/components/ConfirmDialogHost';
 import { toast } from '@/components/ui/toast';
 import { getProviderName, getWorkspaceProvider, workspaceHas } from '@/core/providers/features';
 import type { NoteSummary } from '@/lib/electron-api';
-import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import type { FolderTree } from '@/lib/hackmd-folders';
 
-import type { NoteMove } from './pending-moves';
+import type { PendingMove } from './pending-moves';
 import { canMoveTreeItems, countTreeItems, describeTreeItems, type TreeItems } from './tree-items';
 import type { WorkspaceScope } from './types';
 import type { OverlayControls } from './workbench-overlays';
@@ -27,12 +26,12 @@ function getDeleteQuestion(scope: WorkspaceScope, items: TreeItems) {
 }
 
 /** Moves and deletes notes and folders of the tree: one, or several that are selected together. */
-export function createTreeItemCommands({ tree, scope, overlayControls, moveNote, moveFolder, deleteItems, requestDeleteNote, requestDeleteFolder }: {
+export function createTreeItemCommands({ tree, scope, overlayControls, runMoves, deleteItems, requestDeleteNote, requestDeleteFolder }: {
   tree: FolderTree;
   scope: WorkspaceScope;
   overlayControls: OverlayControls;
-  moveNote: (move: NoteMove) => void;
-  moveFolder: (move: FolderDropOperation) => void;
+  /** Makes these moves as one action. */
+  runMoves: (moves: PendingMove[]) => void;
   deleteItems: (items: TreeItems) => Promise<void>;
   requestDeleteNote: (note: NoteSummary) => void;
   requestDeleteFolder: (folderId: string) => void;
@@ -43,8 +42,13 @@ export function createTreeItemCommands({ tree, scope, overlayControls, moveNote,
         toast.error('Choose a folder outside the folder being moved.');
         return;
       }
-      for (const { id, parentId } of items.folders) if (parentId !== folderId) moveFolder({ folderId: id, from: parentId, to: folderId });
-      for (const note of items.notes) if ((note.folderPaths?.at(-1)?.id ?? null) !== folderId) moveNote({ note, targetFolderId: folderId });
+      const moves: PendingMove[] = [
+        ...items.folders.filter(({ parentId }) => parentId !== folderId)
+          .map(({ id, parentId }) => ({ name: 'move-folder' as const, variables: { folderId: id, from: parentId, to: folderId } })),
+        ...items.notes.filter((note) => (note.folderPaths?.at(-1)?.id ?? null) !== folderId)
+          .map((note) => ({ name: 'move-note' as const, variables: { note, targetFolderId: folderId } })),
+      ];
+      if (moves.length > 0) runMoves(moves);
     },
     moveItemsRequest: (items: TreeItems) => overlayControls.set('picker', { mode: 'move-items', search: '', target: { type: 'items', items } }),
     deleteItemsRequest: async (items: TreeItems) => {

@@ -1,5 +1,5 @@
 import { KeyboardNavigation } from './electron-home/KeyboardNavigation';
-import { getNoteFeatures, getWorkspaceFeatures } from '@/core/providers/features';
+import { getNoteFeatures, getWorkspaceFeatures, workspaceHas } from '@/core/providers/features';
 import { LocalVaultNameContext, NoteSummaryLookupContext, TeamNameLookupContext } from '@/pages/electron-home/NoteSummaryCard';
 import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { DialogReturnFocusProvider } from '@/components/ui/dialog';
@@ -109,6 +109,7 @@ import { localVaultFolderName } from './electron-home/workspace-root-labels';
 import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
 import { useAddFiles } from './electron-home/useAddFiles';
 import { useFileDragOut } from './electron-home/useFileDragOut';
+import { useMoveHistory } from './electron-home/useMoveHistory';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { createTreeItemCommands } from './electron-home/tree-item-commands';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
@@ -706,6 +707,13 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     clearSaveFailure,
   });
   const textSearch = useNoteTextSearch(scope, finderActive ? deferredFinderState.query : '', folderTree);
+  const moveHistory = useMoveHistory({
+    scopeKey: scopeStorageKey,
+    tree: folderTree,
+    keepsFolderOrder: workspaceHas(scope, 'folderOrder'),
+    moveNote: mutations.moveNoteMutation.mutateAsync,
+    moveFolder: mutations.moveFolderMutation.mutateAsync,
+  });
   const workbenchNavigator = useWorkbenchNavigator({
     deferredFinderState,
     expandNavigator,
@@ -713,11 +721,11 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     focusNavigator: () => focusZone('navigator'),
     moveNote: (operation) => {
       const move = { note: operation.note.note, targetFolderId: operation.targetFolderId };
-      mutations.moveNoteMutation.mutateAsync(move).then(({ note }) => {
-        if (currentScopeKeyRef.current !== scopeStorageKey) return;
+      void moveHistory.run([{ name: 'move-note', variables: move }]).then(([moved]) => {
+        if (!moved?.note || currentScopeKeyRef.current !== scopeStorageKey) return;
         setSelectedFolderId(move.targetFolderId ?? UNFILED_FOLDER_ID);
-        void requestSelectNote(note, { trackRecent: true });
-      }, () => undefined);
+        void requestSelectNote(moved.note, { trackRecent: true });
+      });
     },
     requestSelectNote,
     selectedFolderId,
@@ -827,7 +835,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     hasLocalVault: hasConfiguredLocalVault,
     hasToken,
     canStartDraft: usingInitialDrafts,
-    moveFolder: mutations.moveFolderMutation.mutate,
+    moveFolder: (move) => void moveHistory.run([{ name: 'move-folder', variables: move }]),
     onChooseLocalVault: () => {
       void localVaultActions.chooseLocalVault();
     },
@@ -1244,8 +1252,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     tree: folderTree,
     scope,
     overlayControls,
-    moveNote: mutations.moveNoteMutation.mutate,
-    moveFolder: mutations.moveFolderMutation.mutate,
+    runMoves: (moves) => void moveHistory.run(moves),
     deleteItems: mutations.deleteItems,
     requestDeleteNote: handleDeleteRequest,
     requestDeleteFolder: folderCommands.handleDeleteFolderRequest,
@@ -1427,6 +1434,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       handleImportMarkdownNote,
       handleFilesAdd: fileDragOut.dropFiles,
       handleRowsDrag: fileDragOut.followDrag,
+      stepMoves: (kind) => moveHistory[kind](),
       handleCreateNoteFromTemplate: folderCommands.handleCreateNoteFromTemplate,
       handleHackmdDisconnected,
       handleNoteKeep,

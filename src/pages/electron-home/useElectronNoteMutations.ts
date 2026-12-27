@@ -29,6 +29,7 @@ import {
 } from './repository';
 import { noteVersionsKeys } from './useNoteVersions';
 import { noteCommentsKeys } from './useNoteComments';
+import { getDone } from './get-done';
 import { countTreeItems, describeTreeItems, type TreeItems } from './tree-items';
 import { RESTORE_BATCH_SIZE, RESTORE_FAILURE_MESSAGES } from './useTrash';
 import type { NoteDocumentDraft } from './note-workspace';
@@ -145,11 +146,6 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
 /** Of several requests that fail alike, one message is enough. */
 function showFailure(name: string, error: Error, fallback: string) {
   toast.error(error instanceof Error ? error.message : fallback, { id: name });
-}
-
-/** What the requests that went through gave. Each of the others said why it didn't. */
-async function getDone<T>(requests: Promise<T>[]) {
-  return (await Promise.allSettled(requests)).flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
 }
 
 type UpdateNoteMutationVariables = {
@@ -585,8 +581,8 @@ export function useElectronNoteMutations({
 
   const moveNoteMutation = useWorkspaceMutation(scope, 'move-note', {
     oneAtATime: true,
-    mutationFn: async ({ note, targetFolderId }: NoteMove) => {
-      const { kind, document } = await requireApi().providers.call(note.provider, 'moveNote', toNoteIdentity(note), targetFolderId);
+    mutationFn: async ({ note, targetFolderId, title }: NoteMove) => {
+      const { kind, document } = await requireApi().providers.call(note.provider, 'moveNote', toNoteIdentity(note), targetFolderId, ...(title === undefined ? [] : [title]));
       // Moving a file saves no text, so the tab keeps the revision its text is based on.
       return { note: kind === 'vault' ? { ...document, content: null } : document, targetFolderId };
     },
@@ -645,7 +641,7 @@ export function useElectronNoteMutations({
     oneAtATime: true,
     mutationFn: async ({ folderId, ...move }: FolderDropOperation) => {
       const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
-      await requireApi().providers.call(provider, 'moveFolder', workspace, folderId, move);
+      return requireApi().providers.call(provider, 'moveFolder', workspace, folderId, move);
     },
     onSuccess: (_moved, variables) => {
       if (!isToldLists) keepMove(queryClient, scope, { name: 'move-folder', variables });

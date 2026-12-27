@@ -119,7 +119,7 @@ export default definePlugin((hd) => {
     create: (vaultId, { title, text, folder }) => (
       changeNote(createNote(folders, { vaultId, title, content: text, parentPath: toParentPath(folder) }))
     ),
-    moveNote: (noteId, folder) => changeNote(moveNote(folders, { noteId, parentPath: toParentPath(folder) })),
+    moveNote: (noteId, folder, title) => changeNote(moveNote(folders, { noteId, parentPath: toParentPath(folder), title })),
     delete: (noteId) => change(trashNote(folders, { noteId }, files.trash)),
 
     createFolder: (vaultId, { name, parent }) => (
@@ -132,7 +132,7 @@ export default definePlugin((hd) => {
       changeFolder(renameFolder(folders, { vaultId, relativePath: toFolderPath(id), name }))
     ),
     moveFolder: async (vaultId, id, parent) => (
-      change(moveFolder(folders, { vaultId, relativePath: toFolderPath(id), parentPath: toParentPath(parent) }))
+      changeFolder(moveFolder(folders, { vaultId, relativePath: toFolderPath(id), parentPath: toParentPath(parent) }))
     ),
     deleteFolder: async (vaultId, id) => change(trashFolder(folders, { vaultId, relativePath: toFolderPath(id) }, files.trash)),
 

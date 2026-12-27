@@ -24,7 +24,7 @@ describe('commands for several notes and folders', () => {
     folders: folders.map((id) => tree.nodesById.get(id)!),
   });
   const actions = {
-    overlayControls: { set: vi.fn() } as never, moveNote: vi.fn(), moveFolder: vi.fn(), deleteItems: vi.fn(async () => undefined),
+    overlayControls: { set: vi.fn() } as never, runMoves: vi.fn(), deleteItems: vi.fn(async () => undefined),
     requestDeleteNote: vi.fn(), requestDeleteFolder: vi.fn(),
   };
   const personal: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
@@ -33,14 +33,15 @@ describe('commands for several notes and folders', () => {
 
   it('move what is not in the folder already', () => {
     getCommands().moveItems(pick(['plan', 'one'], ['trip', 'inside']), 'work');
-    expect(actions.moveNote.mock.calls).toEqual([[{ note: expect.objectContaining({ id: 'one' }), targetFolderId: 'work' }]]);
-    expect(actions.moveFolder.mock.calls).toEqual([[{ folderId: 'trip', from: null, to: 'work' }]]);
+    expect(actions.runMoves).toHaveBeenCalledExactlyOnceWith([
+      { name: 'move-folder', variables: { folderId: 'trip', from: null, to: 'work' } },
+      { name: 'move-note', variables: { note: expect.objectContaining({ id: 'one' }), targetFolderId: 'work' } },
+    ]);
   });
 
   it.each(['work', 'inside'])('move nothing when one of the folders would go into itself, as %s', (target) => {
     getCommands().moveItems(pick(['one'], ['work']), target);
-    expect(actions.moveNote).not.toHaveBeenCalled();
-    expect(actions.moveFolder).not.toHaveBeenCalled();
+    expect(actions.runMoves).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledOnce();
   });
 
