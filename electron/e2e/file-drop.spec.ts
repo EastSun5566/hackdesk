@@ -79,7 +79,7 @@ test('Markdown files dropped on a HackMD workspace become notes, and folders are
   const created = async () => (await hackmdRequests()).filter(({ method }) => method === 'POST').map(({ path, body }) => ({ path, body }));
 
   await (await dragFiles(page, [join(outside, 'Trip')], 'folder:projects')).drop();
-  await expect(page.getByText('Folders can’t be added to HackMD. Drop Markdown files instead.')).toBeVisible();
+  await expect(page.getByText('Folders can’t be added to HackMD. Add Markdown files instead.')).toBeVisible();
   expect(await created()).toEqual([]);
 
   await (await dragFiles(page, [join(outside, 'agenda.md')], 'folder:projects')).drop();

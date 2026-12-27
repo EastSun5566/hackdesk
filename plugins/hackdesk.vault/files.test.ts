@@ -62,8 +62,8 @@ import {
   readNote,
   readNotesForIndex,
   renameFolder,
-  revealFolder,
-  revealNote,
+  withFolderPath,
+  withNotePath,
   revealVault,
   scanVault,
   scanVaultById,
@@ -629,14 +629,14 @@ describe('the files of a Local Vault', () => {
     const showItemInFolder = vi.fn();
 
     await revealVault(folders, vaultId, openPath);
-    await revealNote(folders, note.id, showItemInFolder);
-    await revealFolder(folders, { vaultId, relativePath: 'Projects' }, showItemInFolder);
+    await withNotePath(folders, note.id, showItemInFolder);
+    await withFolderPath(folders, { vaultId, relativePath: 'Projects' }, showItemInFolder);
     const canonicalVaultPath = await realpath(vaultPath);
 
     expect(openPath).toHaveBeenCalledWith(canonicalVaultPath);
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, note.relativePath));
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, 'Projects'));
-    await expect(revealFolder(folders, { vaultId, relativePath: '../outside' }, showItemInFolder)).rejects.toThrow('outside the local vault');
+    await expect(withFolderPath(folders, { vaultId, relativePath: '../outside' }, showItemInFolder)).rejects.toThrow('outside the local vault');
   });
 
   it('imports attachments beside the note and returns an encoded relative link', async () => {
@@ -721,9 +721,18 @@ describe('the files of a Local Vault', () => {
       await newFolder({ name: 'Projects' });
       const copy = (path: string, parentPath: string | null) => importFolder(folders, { vaultId, path, parentPath });
       await expect(copy(join(homePath, 'secret.md'), null)).rejects.toThrow('Only folders');
-      await expect(copy(join(vaultPath, 'Projects'), 'Projects')).rejects.toThrow('into itself');
+      await newFolder({ name: 'Inside', parentPath: 'Projects' });
+      await expect(copy(join(vaultPath, 'Projects'), 'Projects/Inside')).rejects.toThrow('into itself');
       await expect(copy(vaultPath, null)).rejects.toThrow('into itself');
-      expect(await readdir(join(vaultPath, 'Projects'))).toEqual([]);
+      expect(await readdir(join(vaultPath, 'Projects', 'Inside'))).toEqual([]);
+    });
+
+    it('goes beside itself when it is put into itself', async () => {
+      await newFolder({ name: 'Projects' });
+      await copyTrip('Projects');
+      const { folder } = await importFolder(folders, { vaultId, path: join(vaultPath, 'Projects', 'Trip'), parentPath: 'Projects/Trip' });
+      expect(folder.relativePath).toBe('Projects/Trip 2');
+      expect((await readdir(join(vaultPath, 'Projects', 'Trip 2'))).sort()).toEqual(['Day 1', 'Plan.md', 'map.png']);
     });
   });
 

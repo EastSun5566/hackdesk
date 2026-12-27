@@ -51,6 +51,9 @@ export type HomeLocalVaultActions = {
   refreshLocalVault: () => Promise<void>;
   revealLocalFolder: (folderId: string) => void;
   revealLocalNote: (note: NoteIdentity) => void;
+  /** Put a folder or a note on the clipboard as a file. */
+  copyLocalFolder: (folderId: string) => void;
+  copyLocalNote: (note: NoteIdentity) => void;
 };
 
 export function useHomeLocalVaultActions({
@@ -144,6 +147,19 @@ export function useHomeLocalVaultActions({
       toast.error(error instanceof Error ? error.message : 'Failed to reveal local folder.');
     });
   }, [revealFolder]);
+
+  const copyLocalNote = useCallback((note: NoteIdentity) => {
+    api?.providers.call('vault', 'copyNote', toNoteIdentity(note)).catch((error) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to copy the file.');
+    });
+  }, [api]);
+
+  const copyLocalFolder = useCallback((folderId: string) => {
+    if (!localVaultId) return;
+    api?.providers.call('vault', 'copyFolder', localVaultId, folderId).catch((error) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to copy the folder.');
+    });
+  }, [api, localVaultId]);
 
   const forgetLocalVault = useCallback(async (vaultId?: string) => {
     if (!folders) {
@@ -262,5 +278,7 @@ export function useHomeLocalVaultActions({
     refreshLocalVault,
     revealLocalFolder,
     revealLocalNote,
+    copyLocalFolder,
+    copyLocalNote,
   };
 }

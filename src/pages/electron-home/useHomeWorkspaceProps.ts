@@ -69,7 +69,7 @@ type WorkspaceActions = {
   showTabView: (tabId: string, viewId: string | null) => void;
   handleExportNoteMarkdown: ElectronHomeWorkspaceProps['navigator']['actions']['onExportNoteMarkdown'];
   handleImportMarkdownNote: ElectronHomeWorkspaceProps['navigator']['actions']['onImportMarkdown'];
-  handleFilesDrop: ElectronHomeWorkspaceProps['navigator']['actions']['onFilesDrop'];
+  handleFilesAdd: ElectronHomeWorkspaceProps['navigator']['actions']['onFilesAdd'];
   handleCreateNoteFromTemplate: () => void;
   handleHackmdDisconnected: () => void;
   handleNoteSelect: ElectronHomeWorkspaceProps['navigator']['actions']['onNoteSelect'];
@@ -454,6 +454,8 @@ export function useHomeWorkspaceProps({
           actions.handleNoteSelect(note);
         },
         onNoteRevealInFinder: localVaultActions.revealLocalNote,
+        onCopyNoteFile: localVaultActions.copyLocalNote,
+        onCopyFolder: localVaultActions.copyLocalFolder,
         onFinderStateChange: actions.setFinderState,
         onRefresh: refreshWorkspace,
         onCreate: () => actions.chooseNewNoteLocation(selectedFolderId),
@@ -489,7 +491,7 @@ export function useHomeWorkspaceProps({
         onExportNoteMarkdown: actions.handleExportNoteMarkdown,
         onDeleteNote: actions.handleDeleteRequest,
         onImportMarkdown: actions.handleImportMarkdownNote,
-        onFilesDrop: actions.handleFilesDrop,
+        onFilesAdd: actions.handleFilesAdd,
         onCreateFromTemplate: actions.handleCreateNoteFromTemplate,
         onOpenPalette: actions.openPalette,
         onOpenSettings: () => (displayScope.type === 'plugin' ? overlayControls.openSettings('plugins') : actions.openHackmdTokenSetup()),

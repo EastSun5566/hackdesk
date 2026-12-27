@@ -91,5 +91,7 @@ export function createVaultProvider(vault: WorkspaceProvider, onLists: OnVaultLi
     },
     revealNote: ({ id }) => vault.revealNote(id),
     revealFolder: (workspace, folder) => vault.revealFolder(workspace, folder),
+    copyNote: ({ id }) => vault.copyNote(id),
+    copyFolder: (workspace, folder) => vault.copyFolder(workspace, folder),
   };
 }

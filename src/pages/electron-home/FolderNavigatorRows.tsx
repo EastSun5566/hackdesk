@@ -46,7 +46,7 @@ import { Tooltip } from '@/components/ui/tooltip';
 import { FILE_MANAGER } from '@/lib/file-manager';
 import { cn } from '@/lib/utils';
 
-import { ActionMenuShortcut, useActionShortcut } from './ActionShortcutContext';
+import { ActionMenuShortcut, CopyMenuShortcut, useActionShortcut } from './ActionShortcutContext';
 import { EntityRow } from './interaction-primitives';
 import { NoteSummaryCard } from './NoteSummaryCard';
 import { COLLAPSE_ICON_CLASS, FOCUS_RING_INSET_CLASS, formatCompactDate, formatDate } from './ui';
@@ -70,6 +70,9 @@ export const RowOperationsContext = createContext<{
   moveNote?: (note: NoteSummary) => void;
   moveFolder?: (id: string) => void;
   copyNoteContent?: (note: NoteSummary) => void;
+  /** Put a note or folder on the clipboard as a file, in a workspace of files. */
+  copyNoteFile?: (note: NoteSummary) => void;
+  copyFolder?: (id: string) => void;
 }>({ features: getFeatures('hackmd') });
 
 function InlineName({ value, label, icon, height, onCancel, onSave }: { value: string; label: string; icon: ReactNode; height: 'folder' | 'note' | 'detail'; onCancel: () => void; onSave: (name: string) => void }) {
@@ -355,6 +358,13 @@ function NoteRowView({
             Copy Content
           </ContextMenuItem>
         ) : null}
+        {isFile && operations.copyNoteFile ? (
+          <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyNoteFile?.(entry.note))}>
+            <Copy aria-hidden="true" className="h-4 w-4" />
+            Copy File
+            <CopyMenuShortcut />
+          </ContextMenuItem>
+        ) : null}
         {hasWebLinks || operations.copyNoteContent ? <ContextMenuSeparator /> : null}
         {isFile && onRevealInFinder ? (
           <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRevealInFinder(entry.note))}>
@@ -551,6 +561,13 @@ function FolderButtonView({
       </ContextMenuItem> : null}
       {has('renameFolders') && has('folderDetails') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRenameFolder(node.id))}><FolderPen aria-hidden="true" className="h-4 w-4" />Edit Folder</ContextMenuItem> : null}
       {operations.moveFolder && has('moveFolders') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.moveFolder?.(node.id))}><FolderOpen aria-hidden="true" className="h-4 w-4" />Move to…</ContextMenuItem> : null}
+      {isLocalFolder && operations.copyFolder ? (
+        <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyFolder?.(node.id))}>
+          <Copy aria-hidden="true" className="h-4 w-4" />
+          Copy Folder
+          <CopyMenuShortcut />
+        </ContextMenuItem>
+      ) : null}
       {isLocalFolder && onRevealInFinder ? (
         <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRevealInFinder(node.id))}>
           <FolderOpen aria-hidden="true" className="h-4 w-4" />
@@ -1239,8 +1256,10 @@ export function TreeBlankArea({
       <ContextMenuTrigger asChild>
         <div
           data-testid="tree-top-level"
+          // A click gives it the focus, so files can be pasted at the top level.
+          tabIndex={-1}
           onClick={onSelect}
-          className="mt-0.5 min-h-10 flex-1"
+          className="mt-0.5 min-h-10 flex-1 outline-none"
         />
       </ContextMenuTrigger>
       {hasNewNotes || hasNewFolders ? <ContextMenuContent>

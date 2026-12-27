@@ -35,6 +35,8 @@ Create a folder with **New Folder**. Drag notes and folders to move them, or use
 
 Drag Markdown files from Finder, File Explorer, or another app onto the sidebar to add copies; the originals stay where they are. A Local Vault also takes whole folders with their images and other files. Drop a folder on **Files** to choose between copying it and opening it where it is. Hold files over a closed folder to open it.
 
+Copying and pasting works too. Select a folder or note in the sidebar and press **Cmd+V** / **Ctrl+V** to add files copied in another app. In a Local Vault, **Cmd+C** / **Ctrl+C**, or **Copy File** and **Copy Folder** in the row's menu, copies the file or folder itself, to paste in HackDesk, Finder, File Explorer, or another app.
+
 Press **Cmd+P** / **Ctrl+P** to find notes and folders in **Quick Open**. Press **Cmd+Shift+P** / **Ctrl+Shift+P** to find actions in the **Command Palette**.
 
 ## Arrange tabs and panes

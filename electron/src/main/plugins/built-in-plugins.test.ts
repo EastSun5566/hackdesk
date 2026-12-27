@@ -41,7 +41,7 @@ beforeEach(async () => {
     data,
     hackmd: { request, cache } as unknown as Parameters<typeof startBuiltInPlugins>[0]['hackmd'],
     listFolders: async () => [{ id: 'stored', path: folder }],
-    files: { trash: vi.fn(), show: vi.fn(), open: vi.fn() },
+    files: { trash: vi.fn(), show: vi.fn(), copy: vi.fn(), open: vi.fn() },
     log: vi.fn(),
   });
 });

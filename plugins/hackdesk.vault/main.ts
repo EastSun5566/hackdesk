@@ -16,8 +16,8 @@ import {
   readNotesForIndex,
   readVaultIdentity,
   renameFolder,
-  revealFolder,
-  revealNote,
+  withFolderPath,
+  withNotePath,
   revealVault,
   scanVault,
   scanVaultById,
@@ -134,10 +134,12 @@ export default definePlugin((hd) => {
     addImage: (noteId, { fileName, bytes }) => change(addImage(folders, { noteId, fileName, bytes })),
     readImage: ({ workspace, id, path, link }) => readImage(folders, { vaultId: workspace, noteId: id, relativePath: path, link }),
 
-    revealNote: (id) => revealNote(folders, id, files.show),
+    revealNote: (id) => withNotePath(folders, id, files.show),
     revealFolder: async (vaultId, id) => (
-      id === null ? revealVault(folders, vaultId, files.open) : revealFolder(folders, { vaultId, relativePath: toFolderPath(id) }, files.show)
+      id === null ? revealVault(folders, vaultId, files.open) : withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, files.show)
     ),
+    copyNote: (id) => withNotePath(folders, id, files.copy),
+    copyFolder: async (vaultId, id) => withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, files.copy),
   });
 
   hd.onStop(() => {

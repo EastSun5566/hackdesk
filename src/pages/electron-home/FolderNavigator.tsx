@@ -97,7 +97,8 @@ import {
   WorkspaceRootTreeRow,
 } from './FolderNavigatorRows';
 import { FolderDropHighlight, FolderTreeRow, NoteDropFolderHighlight } from './FolderTreeRow';
-import { useFileDrop, type DroppedFiles } from './useFileDrop';
+import { useFileClipboard } from './useFileClipboard';
+import { useFileDrop, type FilesToAdd } from './useFileDrop';
 import { TREE_ROW_GAP_PX, VirtualTreeRows } from './VirtualTreeRows';
 import { RepositoryNotice } from './RepositoryNotice';
 import { SkippedFilesNotice } from './SkippedFilesNotice';
@@ -273,8 +274,11 @@ export type FolderNavigatorActions = {
   onCollapseAllFolders?: () => void;
   onFolderRevealInFinder: (folderId: string) => void;
   onImportMarkdown: () => void;
-  /** Files were dropped from another app, for a folder or the top level. */
-  onFilesDrop: (files: DroppedFiles, folderId: string | null) => void;
+  /** Files were dropped or pasted, for a folder or the top level. */
+  onFilesAdd: (files: FilesToAdd, folderId: string | null, from: 'drop' | 'paste') => void;
+  /** Puts a note or folder on the clipboard as a file. */
+  onCopyNoteFile: (note: NoteSummary) => void;
+  onCopyFolder: (folderId: string) => void;
   onNoteMove: (operation: NoteDropOperation) => void;
   onNoteSelect: (note: NoteSummary) => void;
   /** Opens a note in a tab that stays: what double-clicking it in the sidebar does. */
@@ -409,7 +413,7 @@ function FolderNavigatorPanel({
 }: FolderNavigatorProps) {
   const { trash, history } = useSidebarPanels(trashSource);
   const { features } = status;
-  const { onRenameNoteInline, onRenameFolderInline, onMoveNoteRequest, onMoveFolderRequest, onCopyNoteContent } = actions;
+  const { onRenameNoteInline, onRenameFolderInline, onMoveNoteRequest, onMoveFolderRequest, onCopyNoteContent, onCopyNoteFile, onCopyFolder } = actions;
   // Every row reads this, so a new object would render them all again. `actions` is a new object
   // on each render, but its callbacks stay the same.
   const rowOperations = useMemo(() => ({
@@ -419,7 +423,9 @@ function FolderNavigatorPanel({
     moveNote: onMoveNoteRequest,
     moveFolder: onMoveFolderRequest,
     copyNoteContent: onCopyNoteContent,
-  }), [features, onCopyNoteContent, onMoveFolderRequest, onMoveNoteRequest, onRenameFolderInline, onRenameNoteInline]);
+    copyNoteFile: onCopyNoteFile,
+    copyFolder: onCopyFolder,
+  }), [features, onCopyFolder, onCopyNoteContent, onCopyNoteFile, onMoveFolderRequest, onMoveNoteRequest, onRenameFolderInline, onRenameNoteInline]);
   return (
     <PanelShell
       id={id}
@@ -745,13 +751,25 @@ const MemoNavigatorContent = memo(function NavigatorContent({
   const pinnedRootShown = !trashActive && !isFinderMode && !status.isLoading && hasTreeContent;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const overflow = useScrollOverflow(scroller, 'y');
+  const takesFiles = !trashActive && !isFinderMode && !status.isLoading && status.canCreate && status.features.includes('newNotes');
+  const openSectionId = !isFinderMode && scope.type === 'local' && localWorkspaceName ? workspaceFolders?.find((folder) => folder.active)?.id ?? null : null;
   const { dropFolder, dropHandlers } = useFileDrop({
-    enabled: !trashActive && !isFinderMode && !status.isLoading && status.canCreate && status.features.includes('newNotes'),
+    enabled: takesFiles,
     tree,
-    openSectionId: scope.type === 'local' && localWorkspaceName ? workspaceFolders?.find((folder) => folder.active)?.id ?? null : null,
+    openSectionId,
     collapsedFolderIds: layout.collapsedFolderIds,
     onOpenFolder: actions.onFolderToggle,
-    onDrop: actions.onFilesDrop,
+    onDrop: (files, folderId) => actions.onFilesAdd(files, folderId, 'drop'),
+  });
+  useFileClipboard({
+    container: scroller,
+    tree,
+    openSectionId,
+    copiesFiles: status.features.includes('files'),
+    takesFiles,
+    onCopyNote: actions.onCopyNoteFile,
+    onCopyFolder: actions.onCopyFolder,
+    onPaste: actions.onFilesAdd,
   });
 
   return (

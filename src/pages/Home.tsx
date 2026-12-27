@@ -106,7 +106,7 @@ import { useWorkbenchTabLifecycle } from './electron-home/useWorkbenchTabLifecyc
 import { useHomeLocalVaultActions } from './electron-home/useHomeLocalVaultActions';
 import { localVaultFolderName } from './electron-home/workspace-root-labels';
 import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
-import { useAddDroppedFiles } from './electron-home/useAddDroppedFiles';
+import { useAddFiles } from './electron-home/useAddFiles';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
@@ -1234,7 +1234,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     }, [openNoteTarget]),
   });
 
-  const handleFilesDrop = useAddDroppedFiles({ api, scope, addFiles: mutations.addFilesMutation.mutate, openPath: requestOpenPath });
+  const handleFilesAdd = useAddFiles({ api, scope, addFiles: mutations.addFilesMutation.mutate, openPath: requestOpenPath });
 
   useElectronHomeShellEffects({
     api,
@@ -1409,7 +1409,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       handleExportNoteMarkdown,
       showTabView,
       handleImportMarkdownNote,
-      handleFilesDrop: (files, folderId) => void handleFilesDrop(files, folderId),
+      handleFilesAdd: (files, folderId, from) => void handleFilesAdd(files, folderId, from),
       handleCreateNoteFromTemplate: folderCommands.handleCreateNoteFromTemplate,
       handleHackmdDisconnected,
       handleNoteKeep,

@@ -16,7 +16,7 @@ import type {
   UpdateNoteInput,
   UploadNoteImageInput,
 } from '@/lib/electron-api';
-import { readDroppedNote } from '@/lib/electron-note-portability';
+import { readNoteFile } from '@/lib/electron-note-portability';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
@@ -464,7 +464,7 @@ export function useElectronNoteMutations({
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to import markdown note.'),
   });
 
-  /** Adds what was dropped from another app one by one, so one that can't be added doesn't stop the others. */
+  /** Adds what was dropped or pasted one by one, so one that can't be added doesn't stop the others. */
   const addFilesMutation = useWorkspaceMutation(scope, 'add-files', {
     mutationFn: async ({ notes, folderPaths, parentFolderId }: AddFilesVariables) => {
       const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
@@ -474,7 +474,7 @@ export function useElectronNoteMutations({
           .then((folder) => added.folders.push(folder), (error: unknown) => added.errors.push(error));
       }
       for (const file of notes) {
-        await readDroppedNote(file, workspaceHas(scope, 'files'))
+        await readNoteFile(file, workspaceHas(scope, 'files'))
           .then((note) => workspaceOperations().importNote({ ...note, parentFolderId }))
           .then((note) => added.notes.push(note), (error: unknown) => added.errors.push(error));
       }

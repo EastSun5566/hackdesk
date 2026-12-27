@@ -118,6 +118,9 @@ export type WorkspaceProvider = {
   revealNote: (id: string) => Promise<void>;
   /** Shows a folder there, or the workspace itself for null. */
   revealFolder: (workspace: string, folder: string | null) => Promise<void>;
+  /** Puts a note's file on the clipboard. */
+  copyNote: (id: string) => Promise<void>;
+  copyFolder: (workspace: string, folder: string) => Promise<void>;
 };
 
 export type HackmdRequestInit = {
@@ -167,6 +170,8 @@ export type ProposedMainApi = {
     trash: (path: string) => Promise<void>;
     /** Shows a file or folder where it is, in the system's file manager. */
     show: (path: string) => void;
+    /** Puts a file or folder on the clipboard, to paste there or in another app. */
+    copy: (path: string) => Promise<void>;
     /** Opens a folder there. */
     open: (path: string) => Promise<void>;
   };

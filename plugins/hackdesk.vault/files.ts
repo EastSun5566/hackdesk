@@ -33,7 +33,7 @@ import type { DocumentChange, FolderChange, VaultDocument, VaultFolder, VaultNot
 type Folders = () => Promise<SettingsFolder[]>;
 type TrashItem = (path: string) => Promise<void>;
 type OpenPath = (path: string) => Promise<void>;
-type ShowItemInFolder = (path: string) => void;
+type OnPath = (path: string) => void | Promise<void>;
 
 type FileIdentity = { dev: string; ino: string; birthtimeNs: string };
 type ManifestNote = { id: string; contentHash?: string; fileIdentity?: FileIdentity };
@@ -646,16 +646,17 @@ export async function revealVault(folders: Folders, vaultId: string, openPath: O
   await openPath(await requireVaultRoot(folders, vaultId));
 }
 
-export async function revealNote(folders: Folders, noteId: string, showItemInFolder: ShowItemInFolder) {
+/** Hands over where a note's file is, to show or copy it. */
+export async function withNotePath(folders: Folders, noteId: string, onPath: OnPath) {
   const vaultRoot = await requireNoteVaultRoot(folders, noteId);
   await enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, noteId);
-    showItemInFolder(resolveInsideVault(vaultRoot, note.relativePath));
+    await onPath(resolveInsideVault(vaultRoot, note.relativePath));
   });
 }
 
-export async function revealFolder(folders: Folders, { vaultId, relativePath }: { vaultId: string; relativePath: string }, showItemInFolder: ShowItemInFolder) {
-  showItemInFolder(resolveInsideVault(await requireVaultRoot(folders, vaultId), relativePath));
+export async function withFolderPath(folders: Folders, { vaultId, relativePath }: { vaultId: string; relativePath: string }, onPath: OnPath) {
+  await onPath(resolveInsideVault(await requireVaultRoot(folders, vaultId), relativePath));
 }
 
 /**
@@ -1012,7 +1013,8 @@ export async function createFolder(folders: Folders, input: { vaultId: string; n
 
 /**
  * Copies a folder from elsewhere on this computer, with its images and other files but without links and the folders
- * a vault ignores. The original stays where it is, and a folder here that has its name is left alone.
+ * a vault ignores. The original stays where it is, and a folder here that has its name is left alone. A folder put
+ * into itself goes beside itself, since pasting a folder just copied means that.
  */
 export async function importFolder(folders: Folders, input: { vaultId: string; path: string; parentPath: string | null }): Promise<FolderChange> {
   const vaultRoot = await requireVaultRoot(folders, input.vaultId);
@@ -1022,8 +1024,9 @@ export async function importFolder(folders: Folders, input: { vaultId: string; p
     throw new Error(`“${basename(source)}” holds more than ${VAULT_SIZE_LIMIT.toLocaleString()} files and folders.`);
   }
   return enqueueVaultOperation(vaultRoot, async () => {
-    const parentPath = normalizeRelativePath(input.parentPath);
+    let parentPath = normalizeRelativePath(input.parentPath);
     const name = sanitizeFolderName(basename(source));
+    if (parentPath && resolveInsideVault(vaultRoot, parentPath) === source) parentPath = parentPath.split('/').slice(0, -1).join('/') || null;
     const directory = resolveInsideVault(vaultRoot, parentPath);
     if (directory === source || directory.startsWith(`${source}${sep}`)) throw new Error(`“${name}” can’t be copied into itself.`);
     const target = await createUniqueFolder(vaultRoot, parentPath, name);

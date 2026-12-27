@@ -6,16 +6,16 @@ import { getNoteCurrentFolderId, parseNoteDragId } from '@/lib/hackmd-note-dnd';
 /** How long files are held over a closed folder before it opens. */
 const OPEN_FOLDER_MS = 700;
 
-/** What was dropped on the note tree from another app. */
-export type DroppedFiles = {
+/** Files that were dropped or pasted on the note tree. */
+export type FilesToAdd = {
   notes: File[];
   folders: File[];
   /** How many files are neither. */
   others: number;
 };
 
-function readDroppedFiles({ items }: DataTransfer): DroppedFiles {
-  const dropped: DroppedFiles = { notes: [], folders: [], others: 0 };
+export function readFilesToAdd({ items }: DataTransfer): FilesToAdd {
+  const dropped: FilesToAdd = { notes: [], folders: [], others: 0 };
   for (const item of Array.from(items)) {
     const file = item.kind === 'file' ? item.getAsFile() : null;
     if (!file) continue;
@@ -32,18 +32,18 @@ function canHoldNotes({ items }: DataTransfer) {
 }
 
 /**
- * The folder that files over `target` go into: a folder's row stands for the folder and a note's for the one it is in.
- * Null is the top level, and undefined is nowhere. `openSectionId` is set while several folders of a workspace show.
+ * The note or folder that `target` is on, or neither for the top level. A note comes with the folder it is in, which is
+ * where files put on it go. Undefined is nowhere. `openSectionId` is set while several folders of a workspace show.
  */
-function getDropFolder(target: Element, tree: FolderTree, openSectionId: string | null) {
+export function getTreeTarget(target: Element, tree: FolderTree, openSectionId: string | null) {
   // Only the open folder of a workspace takes files, so nothing lands in one that is not under the pointer.
   if (openSectionId !== null && target.closest<HTMLElement>('[data-workspace-folder-id]')?.dataset.workspaceFolderId !== openSectionId) return undefined;
   const rowId = target.closest<HTMLElement>('[data-folder-tree-row-id]')?.dataset.folderTreeRowId ?? '';
   const noteId = parseNoteDragId(rowId);
   const note = noteId ? tree.allNotes.find((entry) => entry.note.id === noteId) : undefined;
-  if (note) return getNoteCurrentFolderId(note);
+  if (note) return { note: note.note, folderId: getNoteCurrentFolderId(note) };
   const folderId = rowId.startsWith('folder:') ? rowId.slice('folder:'.length) : '';
-  return tree.nodesById.has(folderId) ? folderId : null;
+  return { folderId: tree.nodesById.has(folderId) ? folderId : null };
 }
 
 /**
@@ -56,7 +56,7 @@ export function useFileDrop({ enabled, tree, openSectionId, collapsedFolderIds, 
   openSectionId: string | null;
   collapsedFolderIds: Set<string>;
   onOpenFolder: (folderId: string) => void;
-  onDrop: (files: DroppedFiles, folderId: string | null) => void;
+  onDrop: (files: FilesToAdd, folderId: string | null) => void;
 }) {
   // What the files over the tree would go into; undefined without any.
   const [dropFolder, setDropFolder] = useState<string | null | undefined>(undefined);
@@ -69,7 +69,7 @@ export function useFileDrop({ enabled, tree, openSectionId, collapsedFolderIds, 
 
   if (!enabled) return { dropFolder: undefined, dropHandlers: undefined };
   const getTarget = (event: DragEvent) => (
-    event.target instanceof Element && canHoldNotes(event.dataTransfer) ? getDropFolder(event.target, tree, openSectionId) : undefined
+    event.target instanceof Element && canHoldNotes(event.dataTransfer) ? getTreeTarget(event.target, tree, openSectionId)?.folderId : undefined
   );
   return {
     dropFolder,
@@ -90,7 +90,7 @@ export function useFileDrop({ enabled, tree, openSectionId, collapsedFolderIds, 
         const folder = getTarget(event);
         if (folder === undefined) return;
         event.preventDefault();
-        onDrop(readDroppedFiles(event.dataTransfer), folder);
+        onDrop(readFilesToAdd(event.dataTransfer), folder);
       },
     },
   };
