@@ -5,13 +5,14 @@ import { TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 
 import { searchSettings, type SettingsSearchResult } from './settings-search';
-import { SETTINGS_TABS } from './SettingsDialogConfig';
+import type { SettingsTabEntry } from './SettingsDialogConfig';
 import { FOCUS_RING_CLASS } from './ui';
 
 const RESULTS_ID = 'settings-search-results';
 const resultId = (index: number) => `settings-search-result-${index}`;
 
-export function SettingsTabs({ dialogRef, onNavigate }: {
+export function SettingsTabs({ tabs, dialogRef, onNavigate }: {
+  tabs: SettingsTabEntry[];
   dialogRef: RefObject<HTMLDivElement | null>;
   onNavigate: (result: SettingsSearchResult) => void;
 }) {
@@ -101,7 +102,7 @@ export function SettingsTabs({ dialogRef, onNavigate }: {
           variant="vertical"
           className="flex min-h-0 flex-1 overflow-y-auto"
         >
-          {SETTINGS_TABS.map(tab => (
+          {tabs.map(tab => (
             <TabsTrigger
               key={tab.id}
               value={tab.id}

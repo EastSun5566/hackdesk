@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ConfirmDialogHost, resetConfirmDialogs } from '@/components/ConfirmDialogHost';
@@ -8,7 +8,7 @@ import { createFakeDictation, receiveDictationSettings } from '@/test/fake-dicta
 
 import type { DictationStatus } from '../../../plugins/hackdesk.dictation/dictation';
 import type { DictationSettings } from '../../../plugins/hackdesk.dictation/settings';
-import { usePluginContributions } from './plugins';
+import { setBuiltInsOff, usePluginContributions } from './plugins';
 import { PluginSettings } from './PluginSettings';
 import { renderSettingsDialog } from './SettingsDialog.test-utils';
 
@@ -120,6 +120,28 @@ describe('the settings of the dictation plugin', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(removeModel).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'Download' })).not.toBeInTheDocument();
+  });
+
+  it('take their page with them when the plugin is turned off', async () => {
+    setup(ready);
+    renderSettingsDialog();
+    const page = () => screen.queryByRole('tab', { name: 'Dictation (Experimental)' });
+    const heading = () => document.querySelector('header h2');
+    fireEvent.click(page()!);
+    expect(heading()).toHaveTextContent('Dictation');
+    try {
+      act(() => setBuiltInsOff(['hackdesk.dictation']));
+      expect(page()).toBeNull();
+      expect(heading()).toHaveTextContent('General');
+      fireEvent.change(screen.getByRole('combobox', { name: 'Search settings' }), { target: { value: 'dictation' } });
+      // Its switch on the Plugins page is still found.
+      expect(screen.queryAllByRole('option').map(option => option.getAttribute('aria-label')).filter(label => !label?.endsWith(', Plugins'))).toEqual([]);
+      fireEvent.change(screen.getByRole('combobox', { name: 'Search settings' }), { target: { value: '' } });
+      act(() => setBuiltInsOff([]));
+      expect(page()).not.toBeNull();
+    } finally {
+      act(() => setBuiltInsOff([]));
+    }
   });
 
   it('are on their page in Settings, which checks nothing before it is shown and resets them', async () => {

@@ -15,6 +15,7 @@ import { pickFromList } from './pick-from-list';
 import { createOverlayWrapper } from './test-overlays';
 import { usePluginWorkbench } from './usePluginWorkbench';
 import { WorkbenchPicker } from './WorkbenchPicker';
+import { SETTINGS_TABS } from './SettingsDialogConfig';
 import { getActionCommands, getChoiceCommands } from './workbench-commands';
 import { useOverlay } from './WorkbenchOverlaysContext';
 
@@ -75,7 +76,7 @@ function renderWorkbench(initial: Partial<WorkbenchState> = {}) {
         ...getActionCommands(state.context, { shortcuts: state.shortcuts, platform: 'darwin', characterShortcutsEnabled: true }),
         ...state.extraCommands ?? [],
       ],
-      listChoices: () => getChoiceCommands({ ...state, ...calls, themePresets: HACKDESK_THEME_PRESETS }),
+      listChoices: () => getChoiceCommands({ ...state, ...calls, themePresets: HACKDESK_THEME_PRESETS, settingsTabs: SETTINGS_TABS }),
       runAction: calls.runAction,
       showEditor: calls.showEditor,
       showFinderResults: calls.showFinderResults,
