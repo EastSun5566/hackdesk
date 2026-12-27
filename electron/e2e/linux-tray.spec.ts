@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { defaultSettings } from '../../src/lib/settings';
-import { expect, openPluginsPage, test } from './fixtures/hackdesk';
+import { expect, openPluginsPage, primary, test } from './fixtures/hackdesk';
 import { turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
 
 // scripts/e2e-linux-tray.sh runs this in its own D-Bus session, with a Python that has dbus and gi.
@@ -127,15 +127,23 @@ test('Quit in the tray menu quits HackDesk', async ({ hackdesk }) => {
   } finally { await panel.stop(); }
 });
 
-test('with Keep running in the tray on, closing the window leaves HackDesk in the tray, and says so once', async ({ hackdesk }) => {
+test('with Keep running in the tray turned on, closing the window leaves HackDesk in the tray, and says so once', async ({ hackdesk }) => {
   const panel = await startPanelTray();
   try {
-    const { app, page, readSettings } = await hackdesk({
-      vault: { 'Note.md': '# Note\n' },
-      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true } },
-    });
+    const { app, page, readSettings } = await hackdesk({ vault: { 'Note.md': '# Note\n' } });
     await expect(page.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
     await panel.item();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await page.keyboard.press(`${primary}+,`);
+      await expect(dialog).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await dialog.getByRole('tab', { name: 'General', exact: true }).click();
+    const keepRunning = dialog.getByRole('switch', { name: 'Keep running in the tray' });
+    await keepRunning.click();
+    await expect(keepRunning).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
     let exited = false;
     app.process().once('exit', () => { exited = true; });
 
