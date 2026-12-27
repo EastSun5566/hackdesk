@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComponentProps } from 'react';
 
@@ -130,6 +130,7 @@ function renderFolderNavigator(overrides: FolderNavigatorPropsOverrides = {}) {
       onFolderToggle: vi.fn(),
       onFolderRevealInFinder: vi.fn(),
       onImportMarkdown: vi.fn(),
+      onRowsDrag: vi.fn(() => null),
       onFilesAdd: vi.fn(),
       onCopyItems: vi.fn(),
       onDeleteItems: vi.fn(),
@@ -815,6 +816,36 @@ describe('FolderNavigator', () => {
 
     expect(onFolderToggle).toHaveBeenCalledWith('projects');
     expect(onNoteSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'nested-note' }));
+  });
+
+  it('tells which rows of a workspace of files the pointer drags, until the drag ends', async () => {
+    const stop = vi.fn();
+    const onRowsDrag = vi.fn(() => stop);
+    const drag = (name: string) => {
+      fireEvent.pointerDown(screen.getByRole('treeitem', { name }), { button: 0, isPrimary: true, clientX: 10, clientY: 10 });
+      fireEvent.pointerMove(document, { clientX: 30, clientY: 10 });
+    };
+    renderFolderNavigator({ scope: { type: 'local', label: 'Work', vaultId: 'vault-a' }, actions: { onRowsDrag } });
+    drag('Loose note');
+    expect(onRowsDrag).toHaveBeenCalledExactlyOnceWith({ notes: [expect.objectContaining({ id: 'loose-note' })], folders: [] });
+    expect(stop).not.toHaveBeenCalled();
+    fireEvent.pointerUp(document);
+    expect(stop).toHaveBeenCalledOnce();
+
+    drag('Projects');
+    expect(onRowsDrag).toHaveBeenLastCalledWith({ notes: [], folders: [expect.objectContaining({ id: 'projects' })] });
+    fireEvent.pointerCancel(document);
+    expect(stop).toHaveBeenCalledTimes(2);
+
+    // HackMD notes are no files.
+    cleanup();
+    onRowsDrag.mockClear();
+    renderFolderNavigator({ actions: { onRowsDrag } });
+    drag('Loose note');
+    expect(onRowsDrag).not.toHaveBeenCalled();
+    fireEvent.pointerCancel(document);
+    // dnd-kit takes the click after a drag for 50 ms, which would be one of the next test.
+    await new Promise((resolve) => { setTimeout(resolve, 60); });
   });
 
   it('keeps busy folder drag handles focusable but non-draggable', () => {

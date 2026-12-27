@@ -740,6 +740,10 @@ export type HackDeskElectronAPI = {
     openTextFile: (input: OpenTextFileInput) => Promise<OpenTextFileResult | null>;
     /** Where a file or folder dropped on the page is on this computer. */
     getPathForFile: (file: File) => string;
+    /** Gets the files of notes and folders of a Local Vault ready for `startFileDrag`, and gives where they are. */
+    prepareFileDrag: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<string[]>;
+    /** Has the system take over the drag, with those files. The button must be down. */
+    startFileDrag: () => Promise<void>;
     onCommand: (callback: (command: HackDeskCommandPaletteCommand) => void) => () => void;
     onCloseRequest: (callback: (request: HackDeskCloseRequest) => void) => () => void;
     confirmClose: () => Promise<void>;

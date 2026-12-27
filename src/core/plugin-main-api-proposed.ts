@@ -118,6 +118,8 @@ export type WorkspaceProvider = {
   revealNote: (id: string) => Promise<void>;
   /** Shows a folder there, or the workspace itself for null. */
   revealFolder: (workspace: string, folder: string | null) => Promise<void>;
+  /** Where the files of notes and folders are on this computer. */
+  getFiles: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<string[]>;
   /** Puts the files of notes and folders on the clipboard. */
   copyFiles: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<void>;
 };

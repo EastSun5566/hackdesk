@@ -1,5 +1,5 @@
-import { app, clipboard, dialog, ipcMain as electronIpcMain, net, shell, utilityProcess } from 'electron';
-import type { IpcMainInvokeEvent, MessageBoxOptions, WebContents } from 'electron';
+import { app, clipboard, dialog, ipcMain as electronIpcMain, nativeImage, net, shell, utilityProcess } from 'electron';
+import type { IpcMainInvokeEvent, MessageBoxOptions, NativeImage, WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
@@ -104,7 +104,7 @@ import {
 /** What a window asks of a provider that changes nothing. */
 const READING_METHODS = new Set<WorkspaceMethod>([
   'list', 'listNotes', 'listFolders', 'read', 'readDocument', 'resolveLink', 'listHistory', 'listTrash', 'listVersions', 'getVersion', 'compareVersions',
-  'listComments', 'revealNote', 'revealFolder', 'copyFiles',
+  'listComments', 'revealNote', 'revealFolder', 'getFiles', 'copyFiles',
 ]);
 
 export function registerIpcHandlers(
@@ -577,6 +577,21 @@ export function registerIpcHandlers(
         windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, call.scheme);
       }
     }
+  });
+  // Ready before the pointer leaves the window: the system can only take a drag while the button is down.
+  const preparedDrags = new WeakMap<WebContents, { files: string[]; icon: NativeImage }>();
+  ipcMain.handle(ELECTRON_CHANNELS.appPrepareFileDrag, async ({ sender }, workspace: unknown, items: unknown) => {
+    preparedDrags.delete(sender);
+    const { method, args } = validateIpcInput(ELECTRON_CHANNELS.appPrepareFileDrag, providerCallSchema, { scheme: 'vault', method: 'getFiles', args: [workspace, items] });
+    const files = await callProvider(providers, { scheme: 'vault', method, args }) as string[];
+    // Linux has none for a folder, and Electron starts no drag without an icon.
+    const icon = await app.getFileIcon(files[0]).catch(() => nativeImage.createEmpty());
+    preparedDrags.set(sender, { files, icon: icon.isEmpty() ? nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 0xcc), { width: 32, height: 32 }) : icon });
+    return files;
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.appStartFileDrag, ({ sender }) => {
+    const drag = preparedDrags.get(sender);
+    if (drag) sender.startDrag({ file: drag.files[0], ...drag });
   });
   ipcMain.handle(ELECTRON_CHANNELS.providersListPlugins, async () => {
     // The plugin host hears which plugins are on once they have been read, as HackDesk starts.

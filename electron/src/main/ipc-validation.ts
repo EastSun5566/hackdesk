@@ -443,13 +443,16 @@ const noteLinkSchema = z.string().trim().min(1).max(2_000);
 const idSchema = z.string().min(1);
 const providerNoteSchema = z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: idSchema });
 const inWorkspace = z.tuple([nameOrNoneSchema]);
+const treeItemIdsSchema = z.strictObject({ notes: z.array(idSchema), folders: z.array(idSchema) });
+
 const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceMethodArgs<Method>> } = {
   listNotes: inWorkspace,
   listFolders: inWorkspace,
   list: z.tuple([nonEmptyStringSchema]),
   revealNote: z.tuple([providerNoteSchema]),
   revealFolder: z.tuple([nonEmptyStringSchema, idSchema.nullable()]),
-  copyFiles: z.tuple([nonEmptyStringSchema, z.strictObject({ notes: z.array(idSchema), folders: z.array(idSchema) })]),
+  getFiles: z.tuple([nonEmptyStringSchema, treeItemIdsSchema]),
+  copyFiles: z.tuple([nonEmptyStringSchema, treeItemIdsSchema]),
   read: z.tuple([providerNoteSchema]),
   write: z.tuple([providerNoteSchema, z.strictObject({
     title: z.string(),

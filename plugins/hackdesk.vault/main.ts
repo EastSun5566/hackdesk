@@ -143,6 +143,7 @@ export default definePlugin((hd) => {
     revealFolder: async (vaultId, id) => (
       id === null ? revealVault(folders, vaultId, files.open) : withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, files.show)
     ),
+    getFiles,
     copyFiles: async (vaultId, items) => files.copy(await getFiles(vaultId, items)),
   });
 

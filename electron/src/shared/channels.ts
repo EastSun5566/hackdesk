@@ -88,6 +88,8 @@ export const ELECTRON_CHANNELS = {
   appSetThemeSurface: 'app:set-theme-surface',
   appSetWindowTranslucency: 'app:set-window-translucency',
   appSetMenuShortcutsIgnored: 'app:set-menu-shortcuts-ignored',
+  appPrepareFileDrag: 'app:prepare-file-drag',
+  appStartFileDrag: 'app:start-file-drag',
   appNewWindow: 'app:new-window',
   appGetWindowPresentationState: 'app:get-window-presentation-state',
   appWindowPresentationStateChanged: 'app:window-presentation-state-changed',

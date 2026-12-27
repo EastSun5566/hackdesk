@@ -262,6 +262,7 @@ function createProps(overrides: Partial<ElectronHomeWorkspaceProps> = {}): Elect
       },
       actions: {
         onChooseLocalVault: noop,
+        onRowsDrag: () => null,
         onFolderRevealInFinder: noop,
         onNoteRevealInFinder: noop,
         onCopyNoteLink: noop,

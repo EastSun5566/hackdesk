@@ -9,7 +9,7 @@ import type { WorkspaceLists } from '@/core/providers/note-provider';
 import type { LocalWorkspaceMutation } from '@/lib/local-vault';
 import { getActiveLocalVaultPath, getActiveLocalWorkspace } from '@/lib/settings';
 
-import type { TreeItems } from './tree-items';
+import { getTreeItemIds, type TreeItems } from './tree-items';
 import type { WorkspaceScope } from './types';
 import { localVaultFolderName } from './workspace-root-labels';
 import type { LocalVaultFolders, OpenedLocalVault } from './useLocalVaultSession';
@@ -148,10 +148,9 @@ export function useHomeLocalVaultActions({
     });
   }, [revealFolder]);
 
-  const copyLocalItems = useCallback(({ notes, folders: copied }: TreeItems) => {
+  const copyLocalItems = useCallback((items: TreeItems) => {
     if (!localVaultId) return;
-    const ids = { notes: notes.map(({ id }) => id), folders: copied.map(({ id }) => id) };
-    api?.providers.call('vault', 'copyFiles', localVaultId, ids).catch((error) => {
+    api?.providers.call('vault', 'copyFiles', localVaultId, getTreeItemIds(items)).catch((error) => {
       toast.error(error instanceof Error ? error.message : 'Failed to copy the files.');
     });
   }, [api, localVaultId]);

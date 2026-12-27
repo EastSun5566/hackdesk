@@ -45,6 +45,9 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
 - For changes to the tray, also run `xvfb-run --auto-servernum scripts/e2e-linux-tray.sh` (Linux,
   needs python3-dbus, python3-gi and libnotify4). It drives the tray icon over StatusNotifierItem and dbusmenu,
   as KDE Plasma and most other Linux panels do. CI runs it in the third E2E shard.
+- For changes to dragging in the note tree, also run `scripts/e2e-linux-drag-out.sh` (Linux, needs Xvfb, openbox and
+  xdotool). It drags notes out onto another app with the real pointer: Playwright's never leaves the page, so no other
+  spec sees the system's drag. CI runs it in the third E2E shard.
 - For changes to auto-updates or to how Linux releases are built, run `scripts/e2e-linux-updates.sh`
   after `pnpm run build` (Linux, needs Xvfb, xdotool, FUSE 2 and root or passwordless sudo; it
   installs the .deb). It builds 900.0.0 and 900.0.1 releases and checks that the AppImage and the

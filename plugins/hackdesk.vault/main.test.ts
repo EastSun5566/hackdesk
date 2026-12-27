@@ -129,8 +129,11 @@ describe('the Local Vault', () => {
     await vault.revealFolder(workspace, null);
     expect(files.show.mock.calls).toEqual([[join(root, 'a', 'One.md')], [join(root, 'a', 'Plans')]]);
     expect(files.open).toHaveBeenCalledExactlyOnceWith(join(root, 'a'));
-    await vault.copyFiles(workspace, { notes: [id], folders: ['local-folder:Plans'] });
-    expect(files.copy).toHaveBeenCalledExactlyOnceWith([join(root, 'a', 'Plans'), join(root, 'a', 'One.md')]);
+    const items = { notes: [id], folders: ['local-folder:Plans'] };
+    const paths = [join(root, 'a', 'Plans'), join(root, 'a', 'One.md')];
+    expect(await vault.getFiles(workspace, items)).toEqual(paths);
+    await vault.copyFiles(workspace, items);
+    expect(files.copy).toHaveBeenCalledExactlyOnceWith(paths);
   });
 
   it('reads many notes of a folder it has read', async () => {

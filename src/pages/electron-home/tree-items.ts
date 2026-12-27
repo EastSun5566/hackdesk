@@ -11,6 +11,10 @@ export function countTreeItems({ notes, folders }: { notes: unknown[]; folders: 
   return notes.length + folders.length;
 }
 
+export function getTreeItemIds({ notes, folders }: TreeItems) {
+  return { notes: notes.map(({ id }) => id), folders: folders.map(({ id }) => id) };
+}
+
 /** The notes and folders of these rows, without those that are in a folder of theirs. */
 export function getTreeItems(tree: FolderTree, rowIds: ReadonlySet<string>): TreeItems {
   const isOutermost = ({ folderPath }: { folderPath: { id: string }[] }, id?: string) => (

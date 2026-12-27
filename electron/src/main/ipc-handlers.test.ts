@@ -78,15 +78,18 @@ const folderPickerMock = vi.hoisted(() => ({
   resolveLocalDirectory: vi.fn(async (path: string) => path),
 }));
 
+const getFileIconMock = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({
   shell: { trashItem: vi.fn() },
   app: {
     getName: vi.fn(() => 'HackDesk'),
     getVersion: vi.fn(() => '1.0.0'),
     getAppPath: vi.fn(() => '/app'),
+    getFileIcon: getFileIconMock,
     getPath: vi.fn((name: string) => (name === 'userData' ? join(tmpdir(), 'hackdesk-ipc-handlers-test') : '/home/test')),
   },
   clipboard: clipboardMock,
+  nativeImage: { createEmpty: () => ({ isEmpty: () => true }), createFromBitmap: () => 'a plain square' },
   dialog: {
     showMessageBox: vi.fn(async () => ({ response: 1 })),
   },
@@ -254,6 +257,7 @@ const vault = {
   deleteFolder: vi.fn<WorkspaceProvider['deleteFolder']>(async () => ({ lists: vaultLists })),
   revealNote: vi.fn<WorkspaceProvider['revealNote']>(async () => undefined),
   revealFolder: vi.fn<WorkspaceProvider['revealFolder']>(async () => undefined),
+  getFiles: vi.fn<NonNullable<WorkspaceProvider['getFiles']>>(async () => ['/vault/Projects', '/vault/One.md']),
   copyFiles: vi.fn<WorkspaceProvider['copyFiles']>(async () => undefined),
 };
 const onDidChange = vi.fn<BuiltInPlugins['onDidChange']>();
@@ -740,6 +744,31 @@ describe('registerIpcHandlers', () => {
     await callProvider('vault', 'copyFiles', 'vault-1', items);
     expect(vault.copyFiles).toHaveBeenCalledExactlyOnceWith('vault-1', items);
     expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
+  });
+
+  it('gets the files of a drag ready with an icon, and starts only a drag that is ready', async () => {
+    register();
+    const sender = { startDrag: vi.fn() };
+    const items = { notes: ['local-1'], folders: ['local-folder:Projects'] };
+    const prepare = (what: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.appPrepareFileDrag)!({ sender }, 'vault-1', what);
+    const start = () => ipcHandlers.get(ELECTRON_CHANNELS.appStartFileDrag)!({ sender });
+    start();
+    expect(sender.startDrag).not.toHaveBeenCalled();
+
+    const icon = { isEmpty: () => false };
+    getFileIconMock.mockResolvedValueOnce(icon).mockRejectedValueOnce(new Error('A folder has none.'));
+    const files = ['/vault/Projects', '/vault/One.md'];
+    expect(await prepare(items)).toEqual(files);
+    start();
+    expect(sender.startDrag).toHaveBeenLastCalledWith({ file: files[0], files, icon });
+    await prepare(items);
+    start();
+    expect(sender.startDrag).toHaveBeenLastCalledWith({ file: files[0], files, icon: 'a plain square' });
+
+    // Files that cannot be found leave none of the drag before.
+    await expect(prepare({ notes: 'local-1' })).rejects.toThrow('Invalid');
+    start();
+    expect(sender.startDrag).toHaveBeenCalledTimes(2);
   });
 
   it('chooses a vault from an in-app picker path after resolving it, with no native dialog', async () => {

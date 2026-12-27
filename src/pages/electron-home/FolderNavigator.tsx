@@ -101,7 +101,7 @@ import {
   WorkspaceRootTreeRow,
 } from './FolderNavigatorRows';
 import { DropFolderHighlight, FolderDropHighlight, FolderTreeRow } from './FolderTreeRow';
-import { canDoWithTreeItems, canMoveTreeItems, countTreeItems, type TreeItems } from './tree-items';
+import { canDoWithTreeItems, canMoveTreeItems, countTreeItems, getTreeItems, type TreeItems } from './tree-items';
 import { ActionShortcutContext } from './ActionShortcutContext';
 import { useFileClipboard } from './useFileClipboard';
 import { getTreeTarget, useFileDrop, type FilesToAdd } from './useFileDrop';
@@ -280,6 +280,8 @@ export type FolderNavigatorActions = {
   onCollapseAllFolders?: () => void;
   onFolderRevealInFinder: (folderId: string) => void;
   onImportMarkdown: () => void;
+  /** The pointer began to drag these in a workspace of files. Returns what to call when the tree's own drag ends. */
+  onRowsDrag: (items: TreeItems) => (() => void) | null;
   /** Files were dropped or pasted, for a folder or the top level. */
   onFilesAdd: (files: FilesToAdd, folderId: string | null, from: 'drop' | 'paste') => void;
   /** Puts notes and folders on the clipboard as files. */
@@ -1160,6 +1162,7 @@ function NavigatorTree({
   const noteDrop = useWorkspaceNoteDrop();
   const notePointerRef = useRef<{ x: number; y: number } | null>(null);
   const stopNotePointerRef = useRef<(() => void) | null>(null);
+  const stopFileDragRef = useRef<(() => void) | null>(null);
   // dnd-kit scrolls a list by the pointer's height alone, so a note held low over the panes would
   // keep scrolling the tree. Only scroll a list while the pointer is beside it.
   const autoScroll = useMemo(() => ({
@@ -1432,9 +1435,13 @@ function NavigatorTree({
       return;
     }
     const noteId = parseNoteDragId(activeId);
-    const items = selectedRows.getItemsWith(noteId ? createNoteFocusId(noteId) : createFolderFocusId(activeId));
+    const rowId = noteId ? createNoteFocusId(noteId) : createFolderFocusId(activeId);
+    const items = selectedRows.getItemsWith(rowId);
     if (!items) selectedRows.clear();
     setDraggedItems(items);
+    if (status.features.includes('files') && event.activatorEvent instanceof PointerEvent) {
+      stopFileDragRef.current = actions.onRowsDrag(items ?? getTreeItems(tree, new Set([rowId])));
+    }
     if (noteId) {
       setActiveNoteId(noteId);
       setActiveFolderId(null);
@@ -1456,6 +1463,11 @@ function NavigatorTree({
     setKeyboardFolderDrag(!trackPointer(event) && !items);
   };
 
+  const endFileDrag = () => {
+    stopFileDragRef.current?.();
+    stopFileDragRef.current = null;
+  };
+
   const endNotePointerDrag = () => {
     stopNotePointerRef.current?.();
     stopNotePointerRef.current = null;
@@ -1466,6 +1478,7 @@ function NavigatorTree({
 
   const handleDragEnd = (event: DragEndEvent) => {
     const activeId = String(event.active.id);
+    endFileDrag();
     const notePoint = endNotePointerDrag();
     const droppedNoteId = parseNoteDragId(activeId);
     if (droppedNoteId && notePoint && noteDrop) {
@@ -1556,6 +1569,7 @@ function NavigatorTree({
   };
 
   const handleDragCancel = () => {
+    endFileDrag();
     if (endNotePointerDrag()) noteDrop?.preview(null);
     endPointerFolderDrag();
     setActiveFolderId(null);

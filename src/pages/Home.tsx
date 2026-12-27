@@ -107,6 +107,7 @@ import { useHomeLocalVaultActions } from './electron-home/useHomeLocalVaultActio
 import { localVaultFolderName } from './electron-home/workspace-root-labels';
 import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
 import { useAddFiles } from './electron-home/useAddFiles';
+import { useFileDragOut } from './electron-home/useFileDragOut';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { createTreeItemCommands } from './electron-home/tree-item-commands';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
@@ -1248,6 +1249,12 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     requestDeleteFolder: folderCommands.handleDeleteFolderRequest,
   });
   const handleFilesAdd = useAddFiles({ api, scope, addFiles: mutations.addFilesMutation.mutate, openPath: requestOpenPath });
+  const fileDragOut = useFileDragOut({
+    api,
+    localVaultId: vaultSession.vaultId,
+    moveItems: itemCommands.moveItems,
+    addFiles: (files, folderId, from) => void handleFilesAdd(files, folderId, from),
+  });
 
   useElectronHomeShellEffects({
     api,
@@ -1416,7 +1423,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       handleExportNoteMarkdown,
       showTabView,
       handleImportMarkdownNote,
-      handleFilesAdd: (files, folderId, from) => void handleFilesAdd(files, folderId, from),
+      handleFilesAdd: fileDragOut.dropFiles,
+      handleRowsDrag: fileDragOut.followDrag,
       handleCreateNoteFromTemplate: folderCommands.handleCreateNoteFromTemplate,
       handleHackmdDisconnected,
       handleNoteKeep,
