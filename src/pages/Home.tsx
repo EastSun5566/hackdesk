@@ -110,7 +110,7 @@ import { useAddFiles } from './electron-home/useAddFiles';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
-import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
+import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, noteIdentityMatches, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
 import { closedSyncKeys, draftSyncKey, EMPTY_SYNC_ACTIVITY, isSyncSaving, noteSyncKey, syncActivityReducer } from './electron-home/note-sync-activity';
 import { EMPTY_FOLDERS, EMPTY_NOTES, getNoteQueryKey, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
 import {
@@ -600,11 +600,10 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       noteWorkspace.closeByNoteIdentity(note);
       if (currentScopeKeyRef.current === scopeStorageKey) overlayControls.set('deleteNote', null);
     },
-    onNoteMoved: (note, targetFolderId) => {
+    onNoteMoved: (note) => {
       noteWorkspace.syncNoteSummary(note);
-      if (currentScopeKeyRef.current !== scopeStorageKey) return;
-      setSelectedFolderId(targetFolderId ?? UNFILED_FOLDER_ID);
-      void requestSelectNote(note, { trackRecent: true });
+      // The selected folder goes with the open note, so the tree goes on to highlight that note.
+      if (noteIdentityMatches(selectedNote, note)) setSelectedFolderId(note.folderPaths?.at(-1)?.id ?? UNFILED_FOLDER_ID);
     },
   });
   const saveDraftNote = useCallback((tab: DraftOpenNoteTab, input: { title?: string; content?: string }, newTitle?: string) => {
@@ -710,10 +709,12 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     finderActive,
     focusNavigator: () => focusZone('navigator'),
     moveNote: (operation) => {
-      mutations.moveNoteMutation.mutate({
-        note: operation.note.note,
-        targetFolderId: operation.targetFolderId,
-      });
+      const move = { note: operation.note.note, targetFolderId: operation.targetFolderId };
+      mutations.moveNoteMutation.mutateAsync(move).then(({ note }) => {
+        if (currentScopeKeyRef.current !== scopeStorageKey) return;
+        setSelectedFolderId(move.targetFolderId ?? UNFILED_FOLDER_ID);
+        void requestSelectNote(note, { trackRecent: true });
+      }, () => undefined);
     },
     requestSelectNote,
     selectedFolderId,
@@ -758,6 +759,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const { getAutoSelectSuppressionKey } = useWorkbenchAutoSelection({
     autoSelectSuppressionRef,
     hasActiveDocument: Boolean(activeTab),
+    isDeleting: mutations.deleteNoteMutation.isPending || mutations.deleteFolderMutation.isPending,
     manualEmptyWorkspaceRef,
     requestSelectNote,
     scopeStorageKey,

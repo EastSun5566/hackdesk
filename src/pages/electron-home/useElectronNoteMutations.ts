@@ -12,6 +12,7 @@ import type {
   HackDeskElectronAPI,
   NoteSummary,
   RepositoryValue,
+  RestoreTrashResult,
   UpdateFolderInput,
   UpdateNoteInput,
   UploadNoteImageInput,
@@ -28,7 +29,8 @@ import {
 } from './repository';
 import { noteVersionsKeys } from './useNoteVersions';
 import { noteCommentsKeys } from './useNoteComments';
-import { RESTORE_FAILURE_MESSAGES } from './useTrash';
+import { countTreeItems, describeTreeItems, type TreeItems } from './tree-items';
+import { RESTORE_BATCH_SIZE, RESTORE_FAILURE_MESSAGES } from './useTrash';
 import type { NoteDocumentDraft } from './note-workspace';
 import { draftSyncKey, noteSyncKey, type SyncActivityEvent, type SyncKey } from './note-sync-activity';
 import type { SettingsFormInput, WorkspaceScope } from './types';
@@ -83,6 +85,8 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
   onSuccess?: (data: TData, variables: TVariables) => void;
   onError?: (error: Error) => void;
   sync?: MutationSync<TVariables>;
+  /** Waits for the workspace's other requests with this, so what each one says of the lists is newer. All are pending meanwhile. */
+  oneAtATime?: boolean;
 }) {
   const queryClient = useQueryClient();
   const scopeKey = getScopeStorageKey(scope);
@@ -90,6 +94,7 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
   const mutationKey = ['electron', 'workspace-mutation', name, scopeKey];
   const mutation = useMutation({
     mutationKey,
+    scope: operation.oneAtATime ? { id: `workspace-mutation ${scopeKey}` } : undefined,
     mutationFn: (request: Request) => request.operation.mutationFn(request.variables),
     onMutate: (request: Request) => ({ sync: reportSyncStart(request.operation.sync, request.variables) }),
     onSuccess: (data, request, context) => {
@@ -135,6 +140,16 @@ function useWorkspaceMutation<TData, TVariables>(scope: WorkspaceScope, name: st
     mutate: (variables: TVariables) => mutation.mutate({ scopeKey, variables, operation }),
     mutateAsync: (variables: TVariables) => mutation.mutateAsync({ scopeKey, variables, operation }),
   };
+}
+
+/** Of several requests that fail alike, one message is enough. */
+function showFailure(name: string, error: Error, fallback: string) {
+  toast.error(error instanceof Error ? error.message : fallback, { id: name });
+}
+
+/** What the requests that went through gave. Each of the others said why it didn't. */
+async function getDone<T>(requests: Promise<T>[]) {
+  return (await Promise.allSettled(requests)).flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
 }
 
 type UpdateNoteMutationVariables = {
@@ -282,8 +297,8 @@ export function useElectronNoteMutations({
   onFolderCreated: (folder: { id: string }) => void;
   onFolderRenamed: (folder: { id: string }) => void;
   onFolderDeleted: (folderId: string, parentFolderId: string | null) => void;
-  onNoteDeleted: (note: DocumentSummary) => void;
-  onNoteMoved: (note: NoteSummary, targetFolderId: string | null) => void;
+  onNoteDeleted: (note: NoteSummary) => void;
+  onNoteMoved: (note: NoteSummary) => void;
   /** Receives each note's save, delete and upload progress. */
   onSyncActivity?: (event: SyncActivityEvent) => void;
 }) {
@@ -533,8 +548,9 @@ export function useElectronNoteMutations({
   });
 
   const deleteNoteMutation = useWorkspaceMutation(scope, 'delete-note', {
+    oneAtATime: true,
     sync: { kind: 'delete', key: (note) => noteSyncKey(note), report: onSyncActivity },
-    mutationFn: async (note: DocumentSummary) => {
+    mutationFn: async (note: NoteSummary) => {
       await requireApi().providers.call(note.provider, 'deleteNote', toNoteIdentity(note));
       return note;
     },
@@ -546,30 +562,29 @@ export function useElectronNoteMutations({
         );
       }
       onNoteDeleted(note);
-      // HackMD keeps deleted personal notes in its trash. Team notes have no
-      // restore endpoint, so only personal notes offer Undo.
-      const canRestore = noteOperations(note).restoresFromTrash;
-      toast.success('Note deleted.', canRestore ? {
-        duration: NOTE_RESTORE_TOAST_MS,
-        action: { label: 'Undo', onClick: () => restoreNoteMutation.mutate(note) },
-      } : undefined);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to delete note.'),
+    onError: (error) => showFailure('delete-note', error, 'Failed to delete note.'),
   });
 
-  const restoreNoteMutation = useWorkspaceMutation(scope, 'restore-note', {
-    mutationFn: async (note: DocumentSummary) => {
-      const { [note.id]: outcome } = await requireApi().providers.call(note.provider, 'restoreNotes', note.workspace, [note.id]);
-      if (outcome.status === 'failure') throw new Error(RESTORE_FAILURE_MESSAGES[outcome.reason]);
-      return note;
+  const restoreNotesMutation = useWorkspaceMutation(scope, 'restore-notes', {
+    mutationFn: async (notes: NoteSummary[]) => {
+      const { provider, workspace } = notes[0];
+      const outcomes: RestoreTrashResult = {};
+      for (let start = 0; start < notes.length; start += RESTORE_BATCH_SIZE) {
+        const ids = notes.slice(start, start + RESTORE_BATCH_SIZE).map(({ id }) => id);
+        Object.assign(outcomes, await requireApi().providers.call(provider, 'restoreNotes', workspace, ids));
+      }
+      return { restored: notes.filter(({ id }) => outcomes[id]?.status === 'success'), failed: Object.values(outcomes).find((outcome) => outcome.status === 'failure') };
     },
-    onSuccess: (note) => {
-      toast.success(`Restored “${note.title || 'Untitled'}”.`);
+    onSuccess: ({ restored, failed }) => {
+      if (restored.length > 0) toast.success(`Restored ${restored.length === 1 ? `“${restored[0].title || 'Untitled'}”` : describeTreeItems({ notes: restored, folders: [] })}.`);
+      if (failed) toast.error(RESTORE_FAILURE_MESSAGES[failed.reason]);
     },
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to restore note.'),
   });
 
   const moveNoteMutation = useWorkspaceMutation(scope, 'move-note', {
+    oneAtATime: true,
     mutationFn: async ({ note, targetFolderId }: NoteMove) => {
       const { kind, document } = await requireApi().providers.call(note.provider, 'moveNote', toNoteIdentity(note), targetFolderId);
       // Moving a file saves no text, so the tab keeps the revision its text is based on.
@@ -577,9 +592,9 @@ export function useElectronNoteMutations({
     },
     onSuccess: ({ note, targetFolderId }) => {
       if (!isToldLists) keepMove(queryClient, scope, { name: 'move-note', variables: { note, targetFolderId } });
-      onNoteMoved(note, targetFolderId);
+      onNoteMoved(note);
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to move note.'),
+    onError: (error) => showFailure('move-note', error, 'Failed to move note.'),
   });
 
   const renameFolderMutation = useWorkspaceMutation(scope, 'rename-folder', {
@@ -598,6 +613,7 @@ export function useElectronNoteMutations({
   });
 
   const deleteFolderMutation = useWorkspaceMutation(scope, 'delete-folder', {
+    oneAtATime: true,
     mutationFn: async ({ folderId, parentFolderId }: { folderId: string; parentFolderId: string | null }) => {
       const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
       await requireApi().providers.call(provider, 'deleteFolder', workspace, folderId);
@@ -605,12 +621,28 @@ export function useElectronNoteMutations({
     },
     onSuccess: ({ folderId, parentFolderId }) => {
       onFolderDeleted(folderId, parentFolderId);
-      toast.success('Folder deleted.');
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to delete folder.'),
+    onError: (error) => showFailure('delete-folder', error, 'Failed to delete folder.'),
   });
 
+  /** Deletes notes and folders, and says once what is gone. */
+  const deleteItems = async (items: TreeItems) => {
+    const [notes, folders] = await Promise.all([
+      getDone(items.notes.map((note) => deleteNoteMutation.mutateAsync(note))),
+      getDone(items.folders.map(({ id, parentId }) => deleteFolderMutation.mutateAsync({ folderId: id, parentFolderId: parentId }))),
+    ]);
+    const count = countTreeItems({ notes, folders });
+    if (count === 0) return;
+    // HackMD keeps deleted personal notes in its trash. Team notes and folders have no restore endpoint.
+    const canRestore = folders.length === 0 && notes.every((note) => noteOperations(note).restoresFromTrash);
+    toast.success(`${count > 1 ? describeTreeItems({ notes, folders }) : notes.length ? 'Note' : 'Folder'} deleted.`, canRestore ? {
+      duration: NOTE_RESTORE_TOAST_MS,
+      action: { label: 'Undo', onClick: () => restoreNotesMutation.mutate(notes) },
+    } : undefined);
+  };
+
   const moveFolderMutation = useWorkspaceMutation(scope, 'move-folder', {
+    oneAtATime: true,
     mutationFn: async ({ folderId, ...move }: FolderDropOperation) => {
       const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
       await requireApi().providers.call(provider, 'moveFolder', workspace, folderId, move);
@@ -618,7 +650,7 @@ export function useElectronNoteMutations({
     onSuccess: (_moved, variables) => {
       if (!isToldLists) keepMove(queryClient, scope, { name: 'move-folder', variables });
     },
-    onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to move folder.'),
+    onError: (error) => showFailure('move-folder', error, 'Failed to move folder.'),
   });
 
   return {
@@ -635,6 +667,7 @@ export function useElectronNoteMutations({
     createFolderMutation,
     renameFolderMutation,
     deleteFolderMutation,
+    deleteItems,
     moveFolderMutation,
     moveNoteMutation,
     updateNoteMutation,
