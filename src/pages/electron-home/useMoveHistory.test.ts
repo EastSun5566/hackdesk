@@ -25,8 +25,8 @@ describe('taking moves back', () => {
     calls.push(`${folderId} to ${to}`);
     return { id: [to, folderId.split('/').at(-1)].filter(Boolean).join('/') };
   });
-  const render = (keepsFolderOrder = false) => renderHook(({ scopeKey }) => useMoveHistory({ scopeKey, tree, keepsFolderOrder, moveNote, moveFolder }), {
-    initialProps: { scopeKey: 'one' },
+  const render = (keepsFolderOrder = false) => renderHook((props) => useMoveHistory({ ...props, keepsFolderOrder, moveNote, moveFolder }), {
+    initialProps: { scopeKey: 'one', tree },
   });
   const settle = () => new Promise((resolve) => { setTimeout(resolve); });
   /** What was asked for since the last call. */
@@ -83,22 +83,43 @@ describe('taking moves back', () => {
     expect(await takeCalls()).toEqual(['plan to null as plan']);
   });
 
-  it('puts a folder back between the ones it was between, where folders have an order', async () => {
-    const { result: { current: history } } = render(true);
-    void history.run([folderMove({ folderId: 'b', from: null, to: null, siblings: ['b', 'work', 'a', 'c'] })]);
+  it('takes a move made again back from where it went then', async () => {
+    const { result: { current: history } } = render();
+    void history.run([noteMove({ note: note('plan'), targetFolderId: 'work' })]);
     void history.undo();
+    await takeCalls();
+    // A file of the same name came there in the meantime.
+    moveNote.mockResolvedValueOnce({ note: { ...note('plan'), title: 'plan 2' } });
+    void history.redo();
+    await takeCalls();
+    void history.undo();
+    expect(await takeCalls()).toEqual(['plan to null as plan']);
+  });
+
+  it('puts a folder back between the ones it was between, where folders have an order', async () => {
+    const { result, rerender } = render(true);
+    const back = { folderId: 'b', from: null, to: null, siblings: tree.roots.map(({ id }) => id) };
+    void result.current.run([folderMove({ folderId: 'b', from: null, to: null, siblings: ['b', 'work', 'a', 'c'] })]);
+    // The tree shows the move, also when the keys that take it back and make it again come right after each other.
+    rerender({ scopeKey: 'one', tree: buildHackmdFolderTree([], ['b', 'work', 'a', 'c'].map((id) => folder(id))) });
+    void result.current.undo();
     await settle();
-    expect(moveFolder).toHaveBeenLastCalledWith({ folderId: 'b', from: null, to: null, siblings: tree.roots.map(({ id }) => id) });
+    expect(moveFolder).toHaveBeenLastCalledWith(back);
+    void result.current.redo();
+    void result.current.undo();
+    await settle();
+    expect(moveFolder).toHaveBeenCalledTimes(4);
+    expect(moveFolder).toHaveBeenLastCalledWith(back);
   });
 
   it('keeps the moves of each workspace apart', async () => {
     const { result, rerender } = render();
     void result.current.run([noteMove({ note: note('one'), targetFolderId: 'work' })]);
     await takeCalls();
-    rerender({ scopeKey: 'two' });
+    rerender({ scopeKey: 'two', tree });
     void result.current.undo();
     expect(await takeCalls()).toEqual([]);
-    rerender({ scopeKey: 'one' });
+    rerender({ scopeKey: 'one', tree });
     void result.current.undo();
     expect(await takeCalls()).toEqual(['one to null']);
   });

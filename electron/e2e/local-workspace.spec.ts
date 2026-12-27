@@ -230,6 +230,53 @@ test('a row in another folder of the set opens that folder first, then does what
   }
 });
 
+test('undo takes a move back in the folder of the set where it was made', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'hackdesk-local-workspace-undo-'));
+  await mkdir(join(home, '.hackdesk'), { recursive: true });
+  // What the move leaves in A is in B from the start.
+  for (const folder of ['A/Archive', 'A/Trip', 'B/Archive/Trip']) await mkdir(join(home, folder), { recursive: true });
+  const vaultA = await realpath(join(home, 'A'));
+  const vaultB = await realpath(join(home, 'B'));
+  await writeFile(join(vaultA, 'Trip', 'Map.md'), '# Map\n');
+  await writeFile(join(vaultB, 'Archive', 'Trip', 'Other.md'), '# Other\n');
+  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
+    ...defaultSettings,
+    localVault: {
+      vaults: [{ id: 'vault-a', path: vaultA }, { id: 'vault-b', path: vaultB }],
+      activeVaultId: 'vault-a',
+      workspaces: [{ id: 'work', name: 'Work', vaultIds: ['vault-a', 'vault-b'] }],
+      activeWorkspaceId: 'work',
+    },
+    onboarding: { hackmdTokenSetupDeferred: true },
+  }));
+  const list = async (folder: string) => (await readdir(folder)).filter((name) => !name.startsWith('.')).sort();
+
+  const { app, page } = await launch(home);
+  try {
+    await expect(page.getByRole('button', { name: 'Hide A notes', exact: true })).toBeVisible();
+    const row = (name: string) => page.getByRole('tree').getByRole('treeitem', { name, exact: true });
+    const from = (await row('Trip').boundingBox())!;
+    const to = (await row('Archive').first().boundingBox())!;
+    await page.mouse.move(from.x + 40, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 48, from.y + from.height / 2, { steps: 2 });
+    await page.mouse.move(to.x + 40, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(() => list(vaultA)).toEqual(['Archive']);
+
+    await page.getByRole('button', { name: 'Open B', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Hide B notes', exact: true })).toBeVisible();
+    await page.keyboard.press(`${primary}+z`);
+    await page.getByRole('button', { name: 'Open A', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Hide A notes', exact: true })).toBeVisible();
+    await page.keyboard.press(`${primary}+z`);
+    await expect.poll(() => list(vaultA)).toEqual(['Archive', 'Trip']);
+    expect(await list(vaultB)).toEqual(['Archive']);
+  } finally {
+    await stop(app);
+  }
+});
+
 test('long folders of a set show their rows wherever the list is scrolled to', async () => {
   test.setTimeout(120_000);
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-local-workspace-long-'));

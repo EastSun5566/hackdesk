@@ -708,7 +708,8 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   });
   const textSearch = useNoteTextSearch(scope, finderActive ? deferredFinderState.query : '', folderTree);
   const moveHistory = useMoveHistory({
-    scopeKey: scopeStorageKey,
+    // A folder's id is only its path in the Local Vault, and a set of them shares its storage key.
+    scopeKey: scope.type === 'local' ? vaultSession.vaultId : scopeStorageKey,
     tree: folderTree,
     keepsFolderOrder: workspaceHas(scope, 'folderOrder'),
     moveNote: mutations.moveNoteMutation.mutateAsync,

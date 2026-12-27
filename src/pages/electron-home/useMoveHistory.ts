@@ -9,6 +9,8 @@ import type { NoteMove, PendingMove } from './pending-moves';
 
 type DoneMove = {
   move: PendingMove;
+  /** The folders next to it before, where folders have an order. */
+  siblings?: string[];
   /** Takes it back. */
   back: PendingMove;
   /** The note as it is after the move. */
@@ -34,7 +36,13 @@ export function useMoveHistory({ scopeKey, tree, keepsFolderOrder, moveNote, mov
     return history;
   };
 
-  const makeMove = async (move: PendingMove): Promise<DoneMove> => {
+  const getSiblings = (move: PendingMove) => {
+    if (move.name === 'move-note' || !keepsFolderOrder) return undefined;
+    const { from } = move.variables;
+    return ((from === null ? tree.roots : tree.nodesById.get(from)?.children) ?? []).map(({ id }) => id);
+  };
+
+  const makeMove = async (move: PendingMove, siblings = getSiblings(move)): Promise<DoneMove> => {
     if (move.name === 'move-note') {
       const { note: before } = move.variables;
       const { note } = await moveNote(move.variables);
@@ -43,9 +51,8 @@ export function useMoveHistory({ scopeKey, tree, keepsFolderOrder, moveNote, mov
       return { move, note, back: { name: 'move-note', variables: { note, targetFolderId: before.folderPaths?.at(-1)?.id ?? null, ...title } } };
     }
     const { from, to } = move.variables;
-    const siblings = keepsFolderOrder ? { siblings: ((from === null ? tree.roots : tree.nodesById.get(from)?.children) ?? []).map(({ id }) => id) } : {};
     const { id } = await moveFolder(move.variables);
-    return { move, back: { name: 'move-folder', variables: { folderId: id, from: to, to: from, ...siblings } } };
+    return { move, siblings, back: { name: 'move-folder', variables: { folderId: id, from: to, to: from, ...(siblings && { siblings }) } } };
   };
 
   const step = (from: 'undo' | 'redo', to: 'undo' | 'redo') => {
@@ -59,8 +66,9 @@ export function useMoveHistory({ scopeKey, tree, keepsFolderOrder, moveNote, mov
         // The last one first, so folders find the ones they were next to.
         const moves = [...done].reverse();
         history[to].push(getDone(moves.map(async (one) => {
-          const move = from === 'undo' ? one.back : one.move;
-          await (move.name === 'move-note' ? moveNote(move.variables) : moveFolder(move.variables));
+          // Made again, it can get another name than before.
+          if (from === 'redo') return makeMove(one.move, one.siblings);
+          await (one.back.name === 'move-note' ? moveNote(one.back.variables) : moveFolder(one.back.variables));
           return one;
         })));
         await history[to].at(-1);
@@ -73,7 +81,7 @@ export function useMoveHistory({ scopeKey, tree, keepsFolderOrder, moveNote, mov
     /** Moves these as one action. Gives those that were moved. */
     run: (moves: PendingMove[]) => {
       const history = getHistory();
-      const done = getDone(moves.map(makeMove));
+      const done = getDone(moves.map((move) => makeMove(move)));
       history.undo.push(done);
       history.redo = [];
       return done;
