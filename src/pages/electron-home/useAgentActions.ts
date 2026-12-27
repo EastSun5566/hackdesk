@@ -5,7 +5,7 @@ import { getActionDisabledReason, getActionLabel, getElectronAction, getElectron
 import type { ElectronActionId } from '@/lib/electron-api';
 
 import { getActiveEditor } from './agent-editor-snapshot';
-import { getAgentOperation, type AgentOperation, type AgentOperationContext } from './agent-operations';
+import { getAgentOperation, NotLoadedError, type AgentOperation, type AgentOperationContext } from './agent-operations';
 
 /** The main process waits a little longer, so an agent hears what went wrong here. */
 const WAIT_MS = 15_000;
@@ -103,7 +103,18 @@ export function useAgentActions(options: Options) {
       if (reason) return { error: reason };
       const action = getElectronAction(commandId);
       const label = getActionLabel(action, latest.current.actionContext);
-      const operation = getAgentOperation(commandId, args, latest.current.operations) ?? {
+      let given: AgentOperation | undefined;
+      const isReady = () => {
+        try {
+          given = getAgentOperation(commandId, args, latest.current.operations);
+          return true;
+        } catch (error) {
+          if (error instanceof NotLoadedError) return false;
+          throw error;
+        }
+      };
+      if (!await waitFor(isReady)) throw new NotLoadedError();
+      const operation = given ?? {
         ask: action.effect === 'confirm' ? { title: `Run “${label}”?`, detail: action.description, confirmLabel: 'Run' } : null,
         run: async () => {
           const done = latest.current.runAction(commandId, { quiet: true });

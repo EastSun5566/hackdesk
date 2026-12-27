@@ -127,6 +127,15 @@ describe('commands that ask', () => {
     expect(options.operations.deleteNote).toHaveBeenCalledOnce();
   });
 
+  it('waits for the note to load', async () => {
+    const { options, change, run } = setup();
+    const { operations } = options;
+    change({ actionContext: contextWith({ noteFeatures: ['deleteNotes'] }), operations: { ...operations, selectedDocument: undefined } });
+    expect(await run('delete-note')).toEqual({ error: 'The note has not loaded yet. Try again in a moment.' });
+    setTimeout(() => change({ operations }), 2_000);
+    expect(await run('delete-note')).toMatchObject({ ask: DELETE });
+  });
+
   it('asks about any other that reaches outside HackDesk by its name', async () => {
     const { options, change, run } = setup();
     change({ actionContext: contextWith({ noteFeatures: ['webLinks'] }) });

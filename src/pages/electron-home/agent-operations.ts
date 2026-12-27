@@ -35,6 +35,7 @@ export type AgentOperationContext = {
   templates: FolderTreeNote[];
   /** Null when there is no workspace to save a new note in yet. */
   saveDraft: ((tab: DraftOpenNoteTab, draft: { title: string; content: string }) => Promise<unknown>) | null;
+  /** With `newTitle`, which `draft` has too, it is renamed. */
   saveNote: (note: DocumentSummary, draft: { title: string; content: string }, newTitle?: string) => Promise<unknown>;
   duplicateNote: (note: DocumentSummary) => Promise<unknown>;
   saveAsTemplate: (draft: { title: string; content: string }) => Promise<unknown>;
@@ -50,6 +51,11 @@ export type AgentOperationContext = {
   planClose: (which: 'tab' | 'others' | 'right', tab: OpenNoteTab) => { question: ConfirmDialogOptions | null; close: () => void };
   clearOfflineCopies: () => Promise<unknown>;
 };
+
+/** The note is on its way, so trying again in a moment helps. */
+export class NotLoadedError extends Error {
+  constructor() { super('The note has not loaded yet. Try again in a moment.'); }
+}
 
 const toPath = (folder: FolderTreeNode) => folder.folderPath.map(({ name }) => name).join('/');
 
@@ -77,7 +83,7 @@ const titleOf = ({ title }: { title: string }) => title || 'Untitled';
 export function getAgentOperation(id: string, args: Record<string, unknown>, context: AgentOperationContext): AgentOperation | undefined {
   const { activeTab, selectedDocument, folderTree } = context;
   const getNote = () => {
-    if (!selectedDocument) throw new Error('The note has not loaded yet. Try again in a moment.');
+    if (!selectedDocument) throw new NotLoadedError();
     return selectedDocument;
   };
   const getTab = () => {
@@ -107,7 +113,7 @@ export function getAgentOperation(id: string, args: Record<string, unknown>, con
     case 'rename-note': {
       const note = getNote();
       const title = getText('title');
-      return { run: async () => { await context.saveNote(note, context.shown, title); return `Renamed it to ${title}, and saved it.`; } };
+      return { run: async () => { await context.saveNote(note, { ...context.shown, title }, title); return `Renamed it to ${title}, and saved it.`; } };
     }
     case 'duplicate-note': {
       const note = getNote();

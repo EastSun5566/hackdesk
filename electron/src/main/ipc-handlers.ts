@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain as electronIpcMain, net, shell, utilityProcess } from 'electron';
+import { app, clipboard, dialog, ipcMain as electronIpcMain, net, shell, utilityProcess } from 'electron';
 import type { IpcMainInvokeEvent, MessageBoxOptions, WebContents } from 'electron';
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -239,7 +239,7 @@ export function registerIpcHandlers(
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problems } : outcome;
         },
         runAction: async (input, windowId) => {
-          const window = windowId === undefined ? windowManager.getMainWindow() : BrowserWindow.fromId(windowId);
+          const window = windowId === undefined ? windowManager.getMainWindow() : windowManager.getMainWindows().find(({ id }) => id === windowId) ?? null;
           const outcome = await windowManager.requestForAgent('agent:run-action', input, window);
           return outcome.status === 'answered' ? { status: 'answered', value: { ...outcome.ack, windowId: window!.id } } : outcome;
         },

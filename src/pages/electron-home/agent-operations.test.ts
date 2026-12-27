@@ -14,7 +14,7 @@ describe('commands on notes', () => {
     expect(await get('save-note').run()).toBe('Saved.');
     await get('rename-note', { title: ' Later ' }).run();
     expect(context.saveNote).toHaveBeenNthCalledWith(1, context.selectedDocument, context.shown);
-    expect(context.saveNote).toHaveBeenNthCalledWith(2, context.selectedDocument, context.shown, 'Later');
+    expect(context.saveNote).toHaveBeenNthCalledWith(2, context.selectedDocument, { ...context.shown, title: 'Later' }, 'Later');
     expect(() => get('rename-note', { title: ' ' })).toThrow('--title is empty.');
   });
 
