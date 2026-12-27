@@ -128,6 +128,30 @@ describe('useWorkbenchShortcuts', () => {
     expect(vi.mocked(handlers.runAction).mock.calls).toEqual([['hackdesk.palette.show']]);
   });
 
+  it('gives a command for the editor its key before the editor, once while it is held', () => {
+    const handlers = createHandlers({ platform: 'linux' });
+    renderHook(() => useWorkbenchShortcuts(handlers));
+    const editor = document.createElement('div');
+    editor.dataset.hackdeskFocus = 'editor';
+    editor.innerHTML = '<p></p><div role="dialog"><input></div>';
+    document.body.append(editor);
+    const seen = vi.fn();
+    editor.addEventListener('keydown', seen);
+    const keys = { key: 'd', keyCode: 68, ctrlKey: true, shiftKey: true };
+    const text = editor.querySelector('p')!;
+    expect(fireEvent.keyDown(text, keys)).toBe(false);
+    expect(fireEvent.keyDown(text, { ...keys, repeat: true })).toBe(false);
+    expect(handlers.runAction).toHaveBeenCalledExactlyOnceWith('hackdesk.dictation.toggle');
+    expect(seen).not.toHaveBeenCalled();
+
+    // Other keys, those of a word being composed, and those for what is on top of the note are left alone.
+    fireEvent.keyDown(text, { ...keys, shiftKey: false });
+    fireEvent.keyDown(text, { ...keys, isComposing: true });
+    fireEvent.keyDown(editor.querySelector('input')!, keys);
+    expect(seen).toHaveBeenCalledTimes(3);
+    editor.remove();
+  });
+
   it('uses Ctrl+Shift+P and Ctrl+P on Windows', () => {
     const handlers = createHandlers({ platform: 'win32' });
 

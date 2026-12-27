@@ -1,7 +1,7 @@
 import { Prec, StateEffect, StateField, Transaction, type EditorState, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType, type DecorationSet } from '@codemirror/view';
 
-import type { DictationEvent } from '../../../plugins/hackdesk.dictation/dictation';
+import type { DictationEvent } from './dictation';
 
 /** `starting`: waiting for the microphone; `finishing`: stopped, recognizing the last words. */
 export type DictationPhase = 'idle' | 'starting' | 'recording' | 'finishing';
@@ -14,11 +14,13 @@ export type DictationState = {
   finals: string;
   volatile: string;
   level: number;
+  /** The keys that end it, such as "⇧⌘D", when it has some. */
+  shortcut: string;
   /** Counts sessions, so a late event from an old recording cannot land in a newer one. */
   session: number;
 };
 
-export const IDLE_DICTATION: DictationState = { phase: 'idle', from: 0, to: 0, finals: '', volatile: '', level: 0, session: 0 };
+export const IDLE_DICTATION: DictationState = { phase: 'idle', from: 0, to: 0, finals: '', volatile: '', level: 0, shortcut: '', session: 0 };
 
 /** A recording the host started for the editor. */
 export type DictationRecording = {
@@ -33,20 +35,18 @@ export type DictationHost = {
     onEvent: (event: DictationEvent) => void;
     /** The transcript, or null when the recording was cancelled. */
     onDone: (text: string | null) => void;
-    onError: (message: string) => void;
+    onError: () => void;
   }) => DictationRecording | null;
-  /** The pill's hint, such as "⇧⌘D". */
+  /** The keys of Start Dictation, or an empty text when it has none. */
   shortcutLabel: () => string;
-  /** Whether a key press is the Start Dictation shortcut. */
-  isShortcut: (event: KeyboardEvent) => boolean;
 };
 
-const beginDictation = StateEffect.define<{ from: number; to: number }>();
+const beginDictation = StateEffect.define<{ from: number; to: number; shortcut: string }>();
 const dictationEvent = StateEffect.define<{ session: number; event: DictationEvent }>();
 const finishDictation = StateEffect.define<number>();
 const endDictation = StateEffect.define<null>();
 
-export const dictationField = StateField.define<DictationState>({
+const dictationField = StateField.define<DictationState>({
   create: () => IDLE_DICTATION,
   update(value, tr) {
     let next = value;
@@ -148,7 +148,7 @@ export function toggleDictation(view: EditorView, host: DictationHost) {
   }
 
   const { from, to } = view.state.selection.main;
-  view.dispatch({ effects: beginDictation.of({ from, to }) });
+  view.dispatch({ effects: beginDictation.of({ from, to, shortcut: host.shortcutLabel() }) });
   const session = getDictationState(view.state).session;
   const isCurrent = () => recordings.get(view)?.session === session && getDictationState(view.state).session === session;
   const recording = host.start({
@@ -243,7 +243,7 @@ class PillWidget extends WidgetType {
     meter.style.setProperty('--dictation-level', String(this.level));
     hint.textContent = this.phase === 'starting' ? 'Starting…'
       : this.phase === 'finishing' ? 'Finishing…'
-        : `Listening · ${this.shortcut} or Enter to insert · Esc to cancel`;
+        : `Listening · ${this.shortcut ? `${this.shortcut} or ` : ''}Enter to insert · Esc to cancel`;
     return true;
   }
 
@@ -252,7 +252,7 @@ class PillWidget extends WidgetType {
   }
 }
 
-function buildDecorations(state: EditorState, host: DictationHost): DecorationSet {
+function buildDecorations(state: EditorState): DecorationSet {
   const session = getDictationState(state);
   if (session.phase === 'idle') return Decoration.none;
   const ranges = [];
@@ -260,48 +260,35 @@ function buildDecorations(state: EditorState, host: DictationHost): DecorationSe
   if (session.finals || session.volatile) {
     ranges.push(Decoration.widget({ widget: TranscriptWidget.at(state, session.from, session.finals, session.volatile), side: 1 }).range(session.to));
   }
-  ranges.push(Decoration.widget({ widget: new PillWidget(session.phase, session.level, host.shortcutLabel()), side: 2 }).range(session.to));
+  ranges.push(Decoration.widget({ widget: new PillWidget(session.phase, session.level, session.shortcut), side: 2 }).range(session.to));
   return Decoration.set(ranges, true);
 }
 
-function dictationKeymap(host: DictationHost) {
-  return Prec.highest([
-    // Ahead of the editor's own bindings: on Linux, Ctrl+Shift+D can also read as Mod-d (select next match).
-    EditorView.domEventHandlers({
-      keydown(event, view) {
-        if (event.repeat || !host.isShortcut(event)) return false;
-        event.preventDefault();
-        toggleDictation(view, host);
-        return true;
-      },
-    }),
-    keymap.of([
-      {
-        key: 'Enter',
-        run: (view) => {
-          const state = getDictationState(view.state);
-          if (state.phase !== 'recording') return state.phase !== 'idle';
-          const active = recordings.get(view);
-          if (active?.session !== state.session) return false;
-          active.recording.stop();
-          view.dispatch({ effects: finishDictation.of(state.session) });
-          return true;
-        },
-      },
-      {
-        key: 'Escape',
-        run: (view) => {
-          if (getDictationState(view.state).phase === 'idle') return false;
-          cancelRecording(view);
-          view.dispatch({ effects: endDictation.of(null) });
-          return true;
-        },
-      },
-    ]),
-  ]);
-}
+const dictationKeymap = Prec.highest(keymap.of([
+  {
+    key: 'Enter',
+    run: (view) => {
+      const state = getDictationState(view.state);
+      if (state.phase !== 'recording') return state.phase !== 'idle';
+      const active = recordings.get(view);
+      if (active?.session !== state.session) return false;
+      active.recording.stop();
+      view.dispatch({ effects: finishDictation.of(state.session) });
+      return true;
+    },
+  },
+  {
+    key: 'Escape',
+    run: (view) => {
+      if (getDictationState(view.state).phase === 'idle') return false;
+      cancelRecording(view);
+      view.dispatch({ effects: endDictation.of(null) });
+      return true;
+    },
+  },
+]));
 
-/** A note closed or switched mid-recording stops the microphone. */
+/** A note closed mid-recording, or the plugin turned off, stops the microphone. */
 const cancelOnDestroy = ViewPlugin.fromClass(class {
   constructor(private readonly view: EditorView) {}
 
@@ -367,12 +354,10 @@ const dictationTheme = EditorView.baseTheme({
  * Dictation into the note: what is heard shows at the cursor as decorations, and the transcript is
  * written in one undoable edit when the recording ends. Cancelling leaves the note untouched.
  */
-export function dictation(host: DictationHost): Extension {
-  return [
-    dictationField,
-    EditorView.decorations.compute([dictationField], state => buildDecorations(state, host)),
-    dictationKeymap(host),
-    cancelOnDestroy,
-    dictationTheme,
-  ];
-}
+export const dictation: Extension = [
+  dictationField,
+  EditorView.decorations.compute([dictationField], buildDecorations),
+  dictationKeymap,
+  cancelOnDestroy,
+  dictationTheme,
+];

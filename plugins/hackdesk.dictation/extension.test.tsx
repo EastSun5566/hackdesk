@@ -1,16 +1,15 @@
 import { EditorState, StateEffect, Transaction } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { EditorView } from '@codemirror/view';
 import { undo, history } from '@codemirror/commands';
-import { searchKeymap } from '@codemirror/search';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { DictationEvent } from '../../../plugins/hackdesk.dictation/dictation';
+import type { DictationEvent } from './dictation';
 
 import { dictation, getDictationState, joinDictation, toggleDictation, type DictationHost } from './extension';
 
 type Callbacks = Parameters<DictationHost['start']>[0];
 
-function setup(doc: string, cursor = doc.length) {
+function setup(doc: string, { cursor = doc.length, shortcut = '⇧⌘D' } = {}) {
   let callbacks: Callbacks | null = null;
   const recording = { stop: vi.fn(), cancel: vi.fn() };
   const host: DictationHost = {
@@ -18,12 +17,11 @@ function setup(doc: string, cursor = doc.length) {
       callbacks = next;
       return recording;
     },
-    shortcutLabel: () => '⇧⌘D',
-    isShortcut: event => event.key.toLowerCase() === 'd' && event.ctrlKey && event.shiftKey,
+    shortcutLabel: () => shortcut,
   };
   const view = new EditorView({
     parent: document.body.appendChild(document.createElement('div')),
-    state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), keymap.of(searchKeymap), dictation(host)] }),
+    state: EditorState.create({ doc, selection: { anchor: cursor }, extensions: [history(), dictation] }),
   });
   const send = (event: DictationEvent) => callbacks!.onEvent(event);
   return { view, host, recording, send, callbacks: () => callbacks! };
@@ -67,7 +65,7 @@ describe('dictation', () => {
     toggleDictation(view, host);
     send({ type: 'ready' });
     send({ type: 'final', text: 'Hello world.' });
-    callbacks().onError('The engine stopped.');
+    callbacks().onError();
     expect(view.state.doc.toString()).toBe('Notes: Hello world.');
     expect(getDictationState(view.state).phase).toBe('idle');
     view.destroy();
@@ -95,7 +93,7 @@ describe('dictation', () => {
   });
 
   it('keeps text typed while recording and replaces only the original selection', () => {
-    const { view, host, callbacks } = setup('Hi there', 8);
+    const { view, host, callbacks } = setup('Hi there');
     view.dispatch({ selection: { anchor: 3, head: 8 } });
     toggleDictation(view, host);
     // Typed at both edges of the selected "there" while the recording runs.
@@ -106,17 +104,17 @@ describe('dictation', () => {
     view.destroy();
   });
 
-  it('takes its shortcut before the editor keymap reads Ctrl+Shift+D as Mod-d', () => {
-    const { view, recording } = setup('one one');
-    // Linux reports the letter in lower case, which the search keymap would take as "select next match".
-    const event = new KeyboardEvent('keydown', { key: 'd', keyCode: 68, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
-    view.contentDOM.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
-    expect(getDictationState(view.state).phase).toBe('starting');
-    view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', keyCode: 68, ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
-    expect(recording.stop).toHaveBeenCalledOnce();
-    expect(view.state.selection.ranges).toHaveLength(1);
-    view.destroy();
+  it('says which keys end it, if there are any', () => {
+    const hint = (shortcut: string) => {
+      const { view, host, send } = setup('', { shortcut });
+      toggleDictation(view, host);
+      send({ type: 'ready' });
+      const text = view.dom.querySelector('.cm-dictation-hint')?.textContent;
+      view.destroy();
+      return text;
+    };
+    expect(hint('⇧⌘D')).toBe('Listening · ⇧⌘D or Enter to insert · Esc to cancel');
+    expect(hint('')).toBe('Listening · Enter to insert · Esc to cancel');
   });
 
   it('says it wrote the text and selects it, so AI can offer to clean it up', () => {
@@ -144,7 +142,7 @@ describe('dictation', () => {
 
   it('ends quietly when the host cannot record', () => {
     const { view } = setup('x');
-    const host: DictationHost = { start: () => null, shortcutLabel: () => '', isShortcut: () => false };
+    const host: DictationHost = { start: () => null, shortcutLabel: () => '' };
     expect(toggleDictation(view, host)).toBe(false);
     expect(getDictationState(view.state).phase).toBe('idle');
     view.destroy();

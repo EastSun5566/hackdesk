@@ -22,7 +22,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
 
 /** The icons HackDesk has for plugins. A new one is added when a plugin needs it. */
-const PLUGIN_ICONS = ['download', 'outline', 'search', 'slides', 'sparkles'] as const;
+const PLUGIN_ICONS = ['download', 'mic', 'outline', 'search', 'slides', 'sparkles'] as const;
 export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
 /** What a plugin can say it uses, as HackDesk shows it before the plugin first runs. One with a `main.ts` must say `background`. */

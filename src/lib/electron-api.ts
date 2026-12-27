@@ -434,7 +434,6 @@ export type ElectronActionId =
   | 'save-note'
   | 'find-in-note'
   | 'attach-image'
-  | 'dictate'
   | 'import-markdown-note'
   | 'open-note-web-editor'
   | 'show-note-versions'

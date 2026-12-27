@@ -149,6 +149,20 @@ test('lets go of the microphone when cancelled', async () => {
   }
 });
 
+test('lets go of the microphone when its note closes', async () => {
+  const { app, page } = await launch();
+  try {
+    const microphone = await watchMicrophone(page);
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
+    await page.keyboard.press(`${mod}+w`);
+    await expect(page.locator('.cm-editor')).toHaveCount(0);
+    await expect.poll(microphone.state).toBe('ended');
+  } finally {
+    await app.close();
+  }
+});
+
 test('says why it cannot record', async () => {
   const { app, page } = await launch();
   try {

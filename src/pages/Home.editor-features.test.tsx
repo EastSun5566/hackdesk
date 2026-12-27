@@ -10,9 +10,11 @@ import { createFakeDictation, dictationPluginData } from '@/test/fake-dictation'
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI } from '@/lib/electron-api';
 import { aiPluginData, aiSettingsWith, createFakeAi } from '@/test/fake-ai';
 
+import { setBuiltInsOff } from './electron-home/plugins';
 import {
   createApi,
   createDeferred,
+  createSafeSettings,
   document,
   findRenderedNoteTitle,
   note,
@@ -156,23 +158,60 @@ describe('Dictation in the open note', () => {
     act(() => view().dispatch({ selection: { anchor: view().state.doc.length } }));
     const before = view().state.doc.toString();
 
-    run('dictate');
+    run('hackdesk.dictation.toggle');
     await waitFor(() => expect(record).toHaveBeenCalledOnce());
     act(() => hear!({ type: 'ready' }));
     expect(within(view().dom).getByRole('status')).toHaveTextContent('Listening · ⇧⌘D or Enter to insert');
 
-    run('dictate');
+    run('hackdesk.dictation.toggle');
     await waitFor(() => expect(stop).toHaveBeenCalledExactlyOnceWith(record.mock.calls[0]![0].id));
     await act(async () => transcript.resolve('hello there'));
     expect(view().state.doc.toString()).toMatch(/hello there$/);
     expect(view().state.doc.toString().startsWith(before)).toBe(true);
   });
 
-  it('says where dictation works when it does not here', async () => {
-    const error = vi.spyOn(toast, 'error');
-    const { run } = await openNote();
-    run('dictate');
-    await waitFor(() => expect(error).toHaveBeenCalledWith('Dictation is available in the HackDesk desktop app on macOS 26 or later.'));
+  it('takes its keys before the editor does, and shows the ones that were chosen', async () => {
+    const { plugins, record } = createFakeDictation({
+      record: (_input, onEvent) => {
+        onEvent({ type: 'ready' });
+        return new Promise(() => undefined);
+      },
+    });
+    const { view } = await openNote({
+      plugins: asPluginsAPI({ ...plugins, readData: async () => dictationPluginData({ enabled: true, locale: null }) }),
+      settings: { get: async () => createSafeSettings({ shortcuts: { 'hackdesk.dictation.toggle': 'mod+b' } }) },
+    });
+    const text = view().state.doc.toString();
+    act(() => view().focus());
+    // ⌘B makes text bold in the editor.
+    fireEvent.keyDown(view().contentDOM, { key: 'b', keyCode: 66, metaKey: true });
+    await waitFor(() => expect(record).toHaveBeenCalledOnce());
+    expect(view().state.doc.toString()).toBe(text);
+    expect(within(view().dom).getByRole('status')).toHaveTextContent('Listening · ⌘B or Enter to insert');
+  });
+
+  it('records nothing until it is on in Settings, and says so', async () => {
+    const error = vi.spyOn(toast, 'error').mockClear();
+    const { plugins, record } = createFakeDictation();
+    const { view, run } = await openNote({ plugins: asPluginsAPI({ ...plugins, readData: async () => dictationPluginData({ enabled: false, locale: null }) }) });
+    run('hackdesk.dictation.toggle');
+    await waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith('Turn on dictation in Settings › Dictation first.'));
+    expect(record).not.toHaveBeenCalled();
+    expect(within(view().dom).queryByRole('status')).toBeNull();
+  });
+
+  it('stops recording when the plugin is turned off', async () => {
+    const { plugins, record, cancel } = createFakeDictation();
+    const { view, run } = await openNote({ plugins: asPluginsAPI({ ...plugins, readData: async () => dictationPluginData({ enabled: true, locale: null }) }) });
+    run('hackdesk.dictation.toggle');
+    await waitFor(() => expect(record).toHaveBeenCalledOnce());
+    try {
+      act(() => setBuiltInsOff(['hackdesk.dictation']));
+      await waitFor(() => expect(cancel).toHaveBeenCalledOnce());
+      expect(within(view().dom).queryByRole('status')).toBeNull();
+    } finally {
+      act(() => setBuiltInsOff([]));
+    }
   });
 });
 

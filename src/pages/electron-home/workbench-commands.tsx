@@ -32,7 +32,6 @@ import {
   LogIn,
   LogOut,
   Maximize2,
-  Mic,
   Moon,
   Palette,
   PanelLeft,
@@ -74,7 +73,7 @@ import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 import type { ThemeMode, ThemePreset, ThemePresetId } from '@/lib/themes';
 
 import { PluginIcon } from './PluginIcon';
-import { SETTINGS_TABS, type SettingsTab } from './SettingsDialogConfig';
+import type { SettingsTab, SettingsTabEntry } from './SettingsDialogConfig';
 
 const ACTION_ICONS: Record<Exclude<ElectronActionId, PluginCommandId>, ReactNode> = {
   'show-keyboard-shortcuts': <Keyboard className="h-4 w-4" />,
@@ -91,7 +90,6 @@ const ACTION_ICONS: Record<Exclude<ElectronActionId, PluginCommandId>, ReactNode
   'save-note': <Save className="h-4 w-4" />,
   'find-in-note': <Search className="h-4 w-4" />,
   'attach-image': <ImagePlus className="h-4 w-4" />,
-  'dictate': <Mic className="h-4 w-4" />,
   'import-markdown-note': <Upload className="h-4 w-4" />,
   'open-note-web-editor': <FileText className="h-4 w-4" />,
   'show-note-versions': <History className="h-4 w-4" />,
@@ -224,12 +222,13 @@ const THEME_MODE_COMMANDS: Array<{
 /** Commands that choose something: a theme, a Settings page, or whether HackMD is connected. */
 export function getChoiceCommands({
   hasHackmdApiToken, themeMode, themePresetId, themePresets,
-  connectHackmd, disconnectHackmd, openSettings, selectThemeMode, selectThemePreset,
+  settingsTabs, connectHackmd, disconnectHackmd, openSettings, selectThemeMode, selectThemePreset,
 }: {
   hasHackmdApiToken: boolean;
   themeMode: ThemeMode;
   themePresetId: ThemePresetId;
   themePresets: ThemePreset[];
+  settingsTabs: SettingsTabEntry[];
   connectHackmd: () => void;
   disconnectHackmd: () => void;
   openSettings: (tab: SettingsTab) => void;
@@ -254,7 +253,7 @@ export function getChoiceCommands({
       icon: <LogIn className="h-4 w-4" />,
       run: connectHackmd,
     },
-    ...SETTINGS_TABS.map((tab) => ({
+    ...settingsTabs.map((tab) => ({
       id: `open-settings.${tab.id}`,
       title: `Open Settings: ${tab.label}`,
       description: `Open the ${tab.label} page of Settings.`,
