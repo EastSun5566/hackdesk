@@ -131,8 +131,9 @@ function renderFolderNavigator(overrides: FolderNavigatorPropsOverrides = {}) {
       onFolderRevealInFinder: vi.fn(),
       onImportMarkdown: vi.fn(),
       onFilesAdd: vi.fn(),
-      onCopyNoteFile: vi.fn(),
-      onCopyFolder: vi.fn(),
+      onCopyItems: vi.fn(),
+      onDeleteItems: vi.fn(),
+      onMoveItems: vi.fn(),
       onNoteMove: vi.fn(),
       onNoteSelect: vi.fn(),
       onNoteRevealInFinder: vi.fn(),
@@ -1419,6 +1420,159 @@ describe('FolderNavigator', () => {
     expect(root).toHaveFocus();
     fireEvent.keyDown(root, { key: 'ArrowRight' });
     expect(screen.getByRole('treeitem', { name: 'Projects' })).toBeInTheDocument();
+  });
+});
+
+describe('FolderNavigator: several rows', () => {
+  beforeEach(() => window.localStorage.setItem('hackdesk_tag_grouping', 'false'));
+  afterEach(() => window.localStorage.clear());
+
+  const work = folder({ id: 'work', name: 'Work' });
+  const inside = folder({ id: 'inside', name: 'Inside', parentId: 'work' });
+  const trip = folder({ id: 'trip', name: 'Trip' });
+  const tree = buildHackmdFolderTree([
+    note({ id: 'deep', title: 'Deep', folderPaths: [work, inside] }),
+    note({ id: 'plan', title: 'Plan', folderPaths: [work] }),
+    note({ id: 'one', title: 'One' }),
+    note({ id: 'two', title: 'Two' }),
+  ], [work, inside, trip]);
+
+  function setup(overrides: FolderNavigatorPropsOverrides = {}) {
+    const actions = {
+      onNoteSelect: vi.fn(), onNoteKeep: vi.fn(), onFolderSelect: vi.fn(), onFolderToggle: vi.fn(), onDeleteNote: vi.fn(),
+      onCopyItems: vi.fn(), onDeleteItems: vi.fn(), onMoveItemsRequest: vi.fn(),
+    };
+    const view = renderFolderNavigator({ tree, entries: tree.allNotes, selection: { selectedFolderId: null, selectedNoteId: 'one' }, ...overrides, actions });
+    return { ...view, actions };
+  }
+  const row = (name: string) => screen.getByRole('treeitem', { name });
+  const getSelected = () => screen.getAllByRole('treeitem', { selected: true }).map((item) => item.getAttribute('aria-label'));
+  const names = ({ notes, folders }: { notes: { title: string }[]; folders: { name: string }[] }) => [...notes.map(({ title }) => title), ...folders.map(({ name }) => name)];
+  const key = (name: string, options: object = {}) => fireEvent.keyDown(document.activeElement!, { key: name, ...options });
+
+  it('adds and removes rows with Cmd-click, starting from the open note, and opens none', () => {
+    const { actions } = setup();
+    expect(screen.getByRole('tree')).toHaveAttribute('aria-multiselectable', 'true');
+    fireEvent.click(row('Two'), { metaKey: true });
+    fireEvent.click(row('Work'), { metaKey: true });
+    expect(getSelected()).toEqual(['Work', 'One', 'Two']);
+    expect(row('Work')).toHaveFocus();
+    fireEvent.click(row('Two'), { metaKey: true });
+    fireEvent.doubleClick(row('Two'), { metaKey: true });
+    expect(getSelected()).toEqual(['Work', 'One']);
+    for (const action of [actions.onNoteSelect, actions.onNoteKeep, actions.onFolderSelect, actions.onFolderToggle]) expect(action).not.toHaveBeenCalled();
+  });
+
+  it('leaves Ctrl-click, a right click on macOS, alone there', () => {
+    const { actions } = setup();
+    fireEvent.click(row('Two'), { ctrlKey: true });
+    expect(getSelected()).toEqual(['One']);
+    expect(actions.onNoteSelect).toHaveBeenCalledOnce();
+  });
+
+  it('selects the rows between with Shift-click, always from where the selection started', () => {
+    setup();
+    fireEvent.click(row('Inside'), { metaKey: true });
+    fireEvent.click(row('Plan'), { shiftKey: true });
+    expect(getSelected()).toEqual(['Inside', 'Deep', 'Plan']);
+    fireEvent.click(row('Work'), { shiftKey: true });
+    expect(getSelected()).toEqual(['Work', 'Inside']);
+  });
+
+  it.each([
+    ['a click', () => fireEvent.click(row('Two')), 'Two'],
+    ['an arrow key', () => { key('ArrowUp'); }, null],
+    ['Escape', () => { key('Escape'); }, null],
+  ])('goes back to one row with %s', (_, act, opened) => {
+    const { actions } = setup();
+    fireEvent.click(row('Work'), { metaKey: true });
+    act();
+    expect(getSelected()).toEqual(['One']);
+    if (opened) expect(actions.onNoteSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: opened }));
+    else expect(actions.onNoteSelect).not.toHaveBeenCalled();
+  });
+
+  it('goes back to one row when another note is opened elsewhere', () => {
+    const { props, rerender } = setup();
+    fireEvent.click(row('Work'), { metaKey: true });
+    rerender(<TooltipProvider><FolderNavigator {...props} selection={{ selectedFolderId: null, selectedNoteId: 'two' }} /></TooltipProvider>);
+    expect(getSelected()).toEqual(['Two']);
+  });
+
+  it('extends and shrinks the selection with Shift and the arrow keys', () => {
+    const { container } = setup();
+    focusTreeRow(container, 'note:plan');
+    key('ArrowDown', { shiftKey: true });
+    expect(getFocusedTreeRowId()).toBe('folder:trip');
+    expect(getSelected()).toEqual(['Plan', 'Trip']);
+    key('ArrowUp', { shiftKey: true });
+    key('ArrowUp', { shiftKey: true });
+    expect(getSelected()).toEqual(['Deep', 'Plan']);
+    key('End', { shiftKey: true });
+    expect(getSelected()).toEqual(['Plan', 'Trip', 'One', 'Two']);
+    key('Home', { shiftKey: true });
+    expect(getSelected()).toEqual(['Work', 'Inside', 'Deep', 'Plan']);
+  });
+
+  it('selects every row with Cmd+A, and leaves out what a selected folder holds', () => {
+    const { container, actions } = setup();
+    focusTreeRow(container, 'note:one');
+    key('a', { metaKey: true });
+    expect(getSelected()).toEqual(['Work', 'Inside', 'Deep', 'Plan', 'Trip', 'One', 'Two']);
+    key('Backspace', { metaKey: true });
+    expect(names(actions.onDeleteItems.mock.calls[0][0])).toEqual(['One', 'Two', 'Work', 'Trip']);
+    expect(actions.onDeleteNote).not.toHaveBeenCalled();
+  });
+
+  it('goes back to one row when a closed folder hides one that is selected', () => {
+    const { props, rerender } = setup();
+    fireEvent.click(row('Plan'), { metaKey: true });
+    fireEvent.click(row('Two'), { metaKey: true });
+    rerender(<TooltipProvider><FolderNavigator {...props} layout={{ ...props.layout, collapsedFolderIds: new Set(['work']) }} /></TooltipProvider>);
+    expect(getSelected()).toEqual(['One']);
+    rerender(<TooltipProvider><FolderNavigator {...props} /></TooltipProvider>);
+    expect(getSelected()).toEqual(['One']);
+  });
+
+  it('gives a selected row one menu for all of them', async () => {
+    const { actions } = setup({ scope: { type: 'local', label: 'Notes' } });
+    fireEvent.click(row('Work'), { metaKey: true });
+    fireEvent.contextMenu(row('Work'));
+    expect((await screen.findAllByRole('menuitem')).map((item) => item.textContent)).toEqual(['Copy 2 Items⌘C', 'Move 2 Items to…', 'Move 2 Items to Trash']);
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Copy/ }));
+    await waitFor(() => expect(actions.onCopyItems).toHaveBeenCalledOnce());
+    fireEvent.copy(row('Work'));
+    expect(actions.onCopyItems.mock.calls.map(([items]) => names(items))).toEqual([['One', 'Work'], ['One', 'Work']]);
+    fireEvent.contextMenu(row('One'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move 2 Items to…' }));
+    await waitFor(() => expect(names(actions.onMoveItemsRequest.mock.calls[0][0])).toEqual(['One', 'Work']));
+  });
+
+  it('offers nothing the workspace can not do with each of them', async () => {
+    const features = getFeatures('hackmd').filter((feature) => feature !== 'moveFolders' && feature !== 'deleteNotes');
+    const { actions } = setup({ status: { features } });
+    fireEvent.click(row('Work'), { metaKey: true });
+    key('Backspace', { metaKey: true });
+    fireEvent.contextMenu(row('Work'));
+    for (const name of ['Move 2 Items to…', 'Delete 2 Items']) expect(await screen.findByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
+    expect(actions.onDeleteItems).not.toHaveBeenCalled();
+  });
+
+  it('gives a row that is not selected its own menu, and ends the selection', async () => {
+    const { actions } = setup();
+    fireEvent.click(row('Work'), { metaKey: true });
+    fireEvent.contextMenu(row('Two'));
+    expect(getSelected()).toEqual(['One']);
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await waitFor(() => expect(actions.onDeleteNote).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'Two' })));
+  });
+
+  it("leaves a row's own buttons alone", () => {
+    const { actions } = setup();
+    fireEvent.click(row('Two'), { metaKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Work' }), { shiftKey: true });
+    expect(actions.onFolderToggle).toHaveBeenCalledExactlyOnceWith('work');
+    expect(getSelected()).toEqual(['One', 'Two']);
   });
 });
 

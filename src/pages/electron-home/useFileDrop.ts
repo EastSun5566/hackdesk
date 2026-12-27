@@ -32,7 +32,7 @@ function canHoldNotes({ items }: DataTransfer) {
 }
 
 /**
- * The note or folder that `target` is on, or neither for the top level. A note comes with the folder it is in, which is
+ * The note or folder that `target` is on, with its row, or neither for the top level. A note comes with the folder it is in, which is
  * where files put on it go. Undefined is nowhere. `openSectionId` is set while several folders of a workspace show.
  */
 export function getTreeTarget(target: Element, tree: FolderTree, openSectionId: string | null) {
@@ -41,9 +41,9 @@ export function getTreeTarget(target: Element, tree: FolderTree, openSectionId: 
   const rowId = target.closest<HTMLElement>('[data-folder-tree-row-id]')?.dataset.folderTreeRowId ?? '';
   const noteId = parseNoteDragId(rowId);
   const note = noteId ? tree.allNotes.find((entry) => entry.note.id === noteId) : undefined;
-  if (note) return { note: note.note, folderId: getNoteCurrentFolderId(note) };
+  if (note) return { rowId, note: note.note, folderId: getNoteCurrentFolderId(note) };
   const folderId = rowId.startsWith('folder:') ? rowId.slice('folder:'.length) : '';
-  return { folderId: tree.nodesById.has(folderId) ? folderId : null };
+  return tree.nodesById.has(folderId) ? { rowId, folderId } : { rowId: null, folderId: null };
 }
 
 /**

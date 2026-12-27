@@ -138,8 +138,13 @@ export default definePlugin((hd) => {
     revealFolder: async (vaultId, id) => (
       id === null ? revealVault(folders, vaultId, files.open) : withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, files.show)
     ),
-    copyNote: (id) => withNotePath(folders, id, files.copy),
-    copyFolder: async (vaultId, id) => withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, files.copy),
+    copyFiles: async (vaultId, { notes, folders: folderIds }) => {
+      const paths: string[] = [];
+      const addPath = (path: string) => { paths.push(path); };
+      for (const id of folderIds) await withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, addPath);
+      for (const id of notes) await withNotePath(folders, id, addPath);
+      await files.copy(paths);
+    },
   });
 
   hd.onStop(() => {

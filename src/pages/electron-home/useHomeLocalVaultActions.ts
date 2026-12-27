@@ -9,6 +9,7 @@ import type { WorkspaceLists } from '@/core/providers/note-provider';
 import type { LocalWorkspaceMutation } from '@/lib/local-vault';
 import { getActiveLocalVaultPath, getActiveLocalWorkspace } from '@/lib/settings';
 
+import type { TreeItems } from './tree-items';
 import type { WorkspaceScope } from './types';
 import { localVaultFolderName } from './workspace-root-labels';
 import type { LocalVaultFolders, OpenedLocalVault } from './useLocalVaultSession';
@@ -51,9 +52,8 @@ export type HomeLocalVaultActions = {
   refreshLocalVault: () => Promise<void>;
   revealLocalFolder: (folderId: string) => void;
   revealLocalNote: (note: NoteIdentity) => void;
-  /** Put a folder or a note on the clipboard as a file. */
-  copyLocalFolder: (folderId: string) => void;
-  copyLocalNote: (note: NoteIdentity) => void;
+  /** Puts notes and folders on the clipboard as files. */
+  copyLocalItems: (items: TreeItems) => void;
 };
 
 export function useHomeLocalVaultActions({
@@ -148,16 +148,11 @@ export function useHomeLocalVaultActions({
     });
   }, [revealFolder]);
 
-  const copyLocalNote = useCallback((note: NoteIdentity) => {
-    api?.providers.call('vault', 'copyNote', toNoteIdentity(note)).catch((error) => {
-      toast.error(error instanceof Error ? error.message : 'Failed to copy the file.');
-    });
-  }, [api]);
-
-  const copyLocalFolder = useCallback((folderId: string) => {
+  const copyLocalItems = useCallback(({ notes, folders: copied }: TreeItems) => {
     if (!localVaultId) return;
-    api?.providers.call('vault', 'copyFolder', localVaultId, folderId).catch((error) => {
-      toast.error(error instanceof Error ? error.message : 'Failed to copy the folder.');
+    const ids = { notes: notes.map(({ id }) => id), folders: copied.map(({ id }) => id) };
+    api?.providers.call('vault', 'copyFiles', localVaultId, ids).catch((error) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to copy the files.');
     });
   }, [api, localVaultId]);
 
@@ -278,7 +273,6 @@ export function useHomeLocalVaultActions({
     refreshLocalVault,
     revealLocalFolder,
     revealLocalNote,
-    copyLocalFolder,
-    copyLocalNote,
+    copyLocalItems,
   };
 }

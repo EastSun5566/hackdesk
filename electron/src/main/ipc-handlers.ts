@@ -104,7 +104,7 @@ import {
 /** What a window asks of a provider that changes nothing. */
 const READING_METHODS = new Set<WorkspaceMethod>([
   'list', 'listNotes', 'listFolders', 'read', 'readDocument', 'resolveLink', 'listHistory', 'listTrash', 'listVersions', 'getVersion', 'compareVersions',
-  'listComments', 'revealNote', 'revealFolder', 'copyNote', 'copyFolder',
+  'listComments', 'revealNote', 'revealFolder', 'copyFiles',
 ]);
 
 export function registerIpcHandlers(

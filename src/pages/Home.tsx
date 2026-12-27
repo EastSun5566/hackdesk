@@ -108,6 +108,7 @@ import { localVaultFolderName } from './electron-home/workspace-root-labels';
 import { useOpenPathRequests } from './electron-home/useOpenPathRequests';
 import { useAddFiles } from './electron-home/useAddFiles';
 import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
+import { createTreeItemCommands } from './electron-home/tree-item-commands';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
 import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, noteIdentityMatches, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
@@ -1236,6 +1237,16 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     }, [openNoteTarget]),
   });
 
+  const itemCommands = createTreeItemCommands({
+    tree: folderTree,
+    scope,
+    overlayControls,
+    moveNote: mutations.moveNoteMutation.mutate,
+    moveFolder: mutations.moveFolderMutation.mutate,
+    deleteItems: mutations.deleteItems,
+    requestDeleteNote: handleDeleteRequest,
+    requestDeleteFolder: folderCommands.handleDeleteFolderRequest,
+  });
   const handleFilesAdd = useAddFiles({ api, scope, addFiles: mutations.addFilesMutation.mutate, openPath: requestOpenPath });
 
   useElectronHomeShellEffects({
@@ -1257,25 +1268,19 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   }, [overlayControls]);
   const openSettingsTab = overlayControls.openSettings;
   const { handleNoteMove } = workbenchNavigator;
-  const moveSelectedNoteToFolder = useCallback((folder: FolderSearchResult) => {
+  const moveToPickedFolder = (folder: FolderSearchResult) => {
     // What the picker was opened for; closing it clears that (and hands back to New Note).
     const action = overlayStore.getState().picker?.target;
     const targetFolderId = folder.id === UNFILED_FOLDER_ID ? null : folder.id;
     if (action?.type === 'create') { setSelectedFolderId(targetFolderId ?? UNFILED_FOLDER_ID); return; }
-    if (action?.type === 'folder') {
-      const node = folderTree.nodesById.get(action.id);
-      const destination = targetFolderId ? folderTree.nodesById.get(targetFolderId) : null;
-      if (!node || targetFolderId === node.id || destination?.folderPath.some((part) => part.id === node.id)) { toast.error('Choose a folder outside the folder being moved.'); return; }
-      if (node.parentId !== targetFolderId) mutations.moveFolderMutation.mutate({ folderId: node.id, from: node.parentId, to: targetFolderId });
-      return;
-    }
+    if (action?.type === 'items') { itemCommands.moveItems(action.items, targetFolderId); return; }
     const entry = folderTree.allNotes.find(candidate => candidate.note.id === (action?.type === 'note' ? action.note.id : selectedNote?.id));
     if (!entry) {
       toast.info('Select a note in this workspace first.');
       return;
     }
     handleNoteMove({ note: entry, targetFolderId, changed: getNoteCurrentFolderId(entry) !== targetFolderId });
-  }, [folderTree, handleNoteMove, mutations.moveFolderMutation, overlayStore, selectedNote?.id, setSelectedFolderId]);
+  };
 
   const workspaceNavigation = useMemo(() => getWorkspaceNavigationTeams(
     teams,
@@ -1427,7 +1432,11 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       openTrashNote: (note) => void requestSelectNote(note, { focusEditor: true }),
       renameNoteInline: (note, name) => mutations.updateNoteMutation.mutate({ note, input: { title: name } }),
       moveNoteRequest: (note) => overlayControls.set('picker', { mode: 'move-note', search: '', target: { type: 'note', note } }),
-      moveFolderRequest: (id) => overlayControls.set('picker', { mode: 'move-folder', search: '', target: { type: 'folder', id } }),
+      moveFolderRequest: (id) => {
+        const folder = folderTree.nodesById.get(id);
+        if (folder) overlayControls.set('picker', { mode: 'move-folder', search: '', target: { type: 'items', items: { notes: [], folders: [folder] } } });
+      },
+      ...itemCommands,
       chooseNewNoteLocation: (folderId) => {
         folderCommands.handleCreateNoteInside(folderId);
       },
@@ -1478,7 +1487,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
       folderTree,
       selectedFolderId,
       onStateChange: (next) => overlayControls.set('picker', next),
-      onPickFolder: moveSelectedNoteToFolder,
+      onPickFolder: moveToPickedFolder,
       onClosed: handlePickerClosed,
     },
     overlayControls,

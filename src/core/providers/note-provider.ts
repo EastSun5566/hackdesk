@@ -63,9 +63,8 @@ export type NoteProvider = {
   revealNote?: (note: NoteIdentity) => Promise<void>;
   /** Shows a folder there, or the workspace itself for null. */
   revealFolder?: (workspace: string, folder: string | null) => Promise<void>;
-  /** Puts a note's file on the clipboard, to paste in the system's file manager or another app. */
-  copyNote?: (note: NoteIdentity) => Promise<void>;
-  copyFolder?: (workspace: string, folder: string) => Promise<void>;
+  /** Puts the files of notes and folders on the clipboard, to paste in the system's file manager or another app. */
+  copyFiles?: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<void>;
 
   // For a provider with `noteSettings` or `sharing`.
   /** A note with its details. When it can't be read, the last one that was comes with why. */

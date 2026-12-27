@@ -1,23 +1,24 @@
 import { useEffect } from 'react';
 
-import type { NoteSummary } from '@/lib/electron-api';
 import type { FolderTree } from '@/lib/hackmd-folders';
 
 import { shouldIgnoreFolderTreeKeydown } from './folder-tree-focus';
+import type { TreeItems } from './tree-items';
 import { getTreeTarget, readFilesToAdd, type FilesToAdd } from './useFileDrop';
 
 /**
- * Copies the focused note or folder of the note tree as a file, and adds files that are pasted there. The copy and paste
- * events come from the keyboard and from the Edit menu alike.
+ * Copies what is selected in the note tree as files, or else the focused note or folder, and adds files that are pasted
+ * there. The copy and paste events come from the keyboard and from the Edit menu alike.
  */
-export function useFileClipboard({ container, tree, openSectionId, copiesFiles, takesFiles, onCopyNote, onCopyFolder, onPaste }: {
+export function useFileClipboard({ container, tree, openSectionId, copiesFiles, takesFiles, getSelectedItems, onCopy, onPaste }: {
   container: HTMLElement | null;
   tree: FolderTree;
   openSectionId: string | null;
   copiesFiles: boolean;
   takesFiles: boolean;
-  onCopyNote: (note: NoteSummary) => void;
-  onCopyFolder: (folderId: string) => void;
+  /** What is selected in the tree that the focused element is in. */
+  getSelectedItems: (focused: Element) => TreeItems | null;
+  onCopy: (items: TreeItems) => void;
   onPaste: (files: FilesToAdd, folderId: string | null, from: 'paste') => void;
 }) {
   useEffect(() => {
@@ -34,10 +35,13 @@ export function useFileClipboard({ container, tree, openSectionId, copiesFiles, 
     };
     const handleCopy = (event: ClipboardEvent) => {
       const focused = getFocused();
-      const target = focused && copiesFiles ? getTreeTarget(focused, tree, openSectionId) : undefined;
-      if (target?.note) onCopyNote(target.note);
-      else if (target?.folderId) onCopyFolder(target.folderId);
-      else return;
+      if (!focused || !copiesFiles) return;
+      const target = getTreeTarget(focused, tree, openSectionId);
+      const folder = target?.folderId ? tree.nodesById.get(target.folderId) : undefined;
+      const items = getSelectedItems(focused)
+        ?? (target?.note ? { notes: [target.note], folders: [] } : folder && { notes: [], folders: [folder] });
+      if (!items) return;
+      onCopy(items);
       take(event);
     };
     const handlePaste = (event: ClipboardEvent) => {
@@ -53,5 +57,5 @@ export function useFileClipboard({ container, tree, openSectionId, copiesFiles, 
       window.removeEventListener('copy', handleCopy, true);
       window.removeEventListener('paste', handlePaste, true);
     };
-  }, [container, copiesFiles, onCopyFolder, onCopyNote, onPaste, openSectionId, takesFiles, tree]);
+  }, [container, copiesFiles, getSelectedItems, onCopy, onPaste, openSectionId, takesFiles, tree]);
 }

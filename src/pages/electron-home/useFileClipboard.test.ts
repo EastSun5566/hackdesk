@@ -3,17 +3,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FolderTree } from '@/lib/hackmd-folders';
 
+import type { TreeItems } from './tree-items';
 import { useFileClipboard } from './useFileClipboard';
 
 const note = { id: 'plan', provider: 'vault', workspace: null };
-const tree = { nodesById: new Map([['work', {}]]), allNotes: [{ note, folderPath: [{ id: 'work' }] }] } as unknown as FolderTree;
+const folder = { id: 'work' };
+const tree = { nodesById: new Map([['work', folder]]), allNotes: [{ note, folderPath: [{ id: 'work' }] }] } as unknown as FolderTree;
 
 describe('copying and pasting files on the note tree', () => {
-  const actions = { onCopyNote: vi.fn(), onCopyFolder: vi.fn(), onPaste: vi.fn() };
+  const actions = { onCopy: vi.fn(), onPaste: vi.fn() };
+  const getSelectedItems = vi.fn((_focused: Element): TreeItems | null => null);
   const fromEditor = vi.fn();
   const get = (id: string) => document.getElementById(id)!;
   const render = (options: { copiesFiles?: boolean; takesFiles?: boolean; openSectionId?: string } = {}) => renderHook(() => useFileClipboard({
-    container: get('sidebar'), tree, openSectionId: null, copiesFiles: true, takesFiles: true, ...actions, ...options,
+    container: get('sidebar'), tree, openSectionId: null, copiesFiles: true, takesFiles: true, getSelectedItems, ...actions, ...options,
   }));
   const file = new File(['# Plan'], 'Plan.md');
   const item = { kind: 'file', getAsFile: () => file, webkitGetAsEntry: () => ({ isDirectory: false }) };
@@ -40,10 +43,19 @@ describe('copying and pasting files on the note tree', () => {
     fireEvent.paste(get('editor'), { clipboardData: files });
     get('folder').focus();
     fireEvent.copy(get('editor'));
-    expect(actions.onCopyNote).toHaveBeenCalledExactlyOnceWith(note);
-    expect(actions.onCopyFolder).toHaveBeenCalledExactlyOnceWith('work');
+    expect(actions.onCopy.mock.calls).toEqual([[{ notes: [note], folders: [] }], [{ notes: [], folders: [folder] }]]);
     expect(actions.onPaste).toHaveBeenCalledExactlyOnceWith({ notes: [file], folders: [], others: 0 }, 'work', 'paste');
     expect(fromEditor).not.toHaveBeenCalled();
+  });
+
+  it('copy everything that is selected in the tree', () => {
+    const selected = { notes: [note], folders: [folder] } as unknown as TreeItems;
+    getSelectedItems.mockReturnValueOnce(selected);
+    render();
+    get('note').focus();
+    fireEvent.copy(get('editor'));
+    expect(actions.onCopy).toHaveBeenCalledExactlyOnceWith(selected);
+    expect(getSelectedItems).toHaveBeenCalledExactlyOnceWith(get('note'));
   });
 
   it.each(['editor', 'name'])('leave text alone while the focus is in the %s', (id) => {

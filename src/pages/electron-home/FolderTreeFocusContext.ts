@@ -4,13 +4,12 @@ import type { TreeFocusItem } from './folder-tree-focus';
 
 export type FolderTreeFocusState = {
   focusedId: string | null;
-  selectedId: string | null;
   items: Map<string, TreeFocusItem>;
 };
 
 /**
  * The tree's roving focus as a store rather than a context value: rows subscribe to their own
- * slice (tab stop, selection, depth), so a change elsewhere in the tree, such as a folder opening,
+ * slice (tab stop, depth), so a change elsewhere in the tree, such as a folder opening,
  * does not re-render every row.
  */
 export type FolderTreeFocusStore = {
@@ -47,7 +46,7 @@ export function useFolderTreeControlId(id: string, control: 'drag' | 'toggle') {
   return context ? `${context.treeId}-${encodeURIComponent(id)}-${control}` : undefined;
 }
 
-const NO_STORE: FolderTreeFocusStore = createFolderTreeFocusStore({ focusedId: null, selectedId: null, items: new Map() });
+const NO_STORE: FolderTreeFocusStore = createFolderTreeFocusStore({ focusedId: null, items: new Map() });
 
 export function useFolderTreeItem(id: string, selected: boolean, expanded?: boolean, controls: Array<'drag' | 'toggle'> = []): ButtonHTMLAttributes<HTMLButtonElement> | undefined {
   const context = useContext(FolderTreeFocusContext);
@@ -57,10 +56,10 @@ export function useFolderTreeItem(id: string, selected: boolean, expanded?: bool
     const state = store.getState();
     const item = state.items.get(id);
     if (!item) return '';
-    return `${state.focusedId === id ? 1 : 0}|${state.selectedId === id ? 1 : 0}|${item.depth}|${item.hasChildren ? 1 : 0}|${item.kind}|${item.position}|${item.siblingCount}`;
+    return `${state.focusedId === id ? 1 : 0}|${item.depth}|${item.hasChildren ? 1 : 0}|${item.kind}|${item.position}|${item.siblingCount}`;
   });
   if (!context || !slice) return undefined;
-  const [focused, isSelectedRow, depth, hasChildren, kind, position, siblingCount] = slice.split('|');
+  const [focused, depth, hasChildren, kind, position, siblingCount] = slice.split('|');
 
   // Own sibling controls without nesting native buttons. Only treeitems/groups
   // belong directly to a tree group in the accessibility tree.
@@ -75,7 +74,7 @@ export function useFolderTreeItem(id: string, selected: boolean, expanded?: bool
     'aria-level': Number(depth) + 1,
     'aria-posinset': Number(position),
     'aria-setsize': Number(siblingCount),
-    'aria-selected': selected && isSelectedRow === '1',
+    'aria-selected': selected,
     'aria-expanded': (kind === 'folder' || kind === 'root' || kind === 'tag-group') && hasChildren === '1' ? expanded : undefined,
     'aria-owns': ownedIds.length ? ownedIds.join(' ') : undefined,
     onFocus: () => context.onFocus(id),

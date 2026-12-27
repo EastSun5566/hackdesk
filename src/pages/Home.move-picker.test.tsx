@@ -58,6 +58,35 @@ describe('Home folder picker payload', () => {
     expect(screen.getByRole('treeitem', { name: note.title })).toHaveAttribute('aria-level', '3');
   });
 
+  it('moves several notes at once, and keeps the open one open', async () => {
+    const other = { ...note, id: 'note-2', shortId: 'note-2', title: 'Other note' };
+    const third = { ...note, id: 'note-3', shortId: 'note-3', title: 'Third note' };
+    const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, other, third] })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+    });
+    const { call } = api.providers;
+    const moved = (id: string) => ({ ...[note, other, third].find((candidate) => candidate.id === id)!, content: '', folderPaths: [folder] });
+    api.providers.call = vi.fn(async (scheme: string, method: string, ...args: unknown[]) => (
+      method === 'moveNote' ? { kind: 'hackmd', document: moved((args[0] as { id: string }).id) } : (call as (...args: unknown[]) => Promise<unknown>)(scheme, method, ...args)
+    )) as unknown as typeof call;
+    renderHome(api);
+    const row = (name: string) => screen.getByRole('treeitem', { name });
+    fireEvent.click(await screen.findByRole('treeitem', { name: other.title }));
+    await waitFor(() => expect(row(other.title)).toHaveAttribute('aria-selected', 'true'));
+
+    fireEvent.click(row(third.title), { metaKey: true });
+    fireEvent.contextMenu(row(third.title));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move 2 Items to…' }));
+    fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
+
+    await waitFor(() => expect(getChanges(api).map(([, method, target]) => [method, (target as { id: string }).id])).toEqual([['moveNote', 'note-2'], ['moveNote', 'note-3']]));
+    await waitFor(() => expect(row(third.title)).toHaveAttribute('aria-level', '3'));
+    await waitFor(() => expect(screen.getAllByRole('treeitem', { selected: true })).toEqual([row(other.title)]));
+  });
+
   async function openNewNoteWithTitle(title: string) {
     await openCreateMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: /^New Note⌘N$|^New Note$/ }));

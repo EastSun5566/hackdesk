@@ -23,6 +23,7 @@ import type { ElectronHomeWorkspaceProps } from './ElectronHomeWorkspace';
 import type { WorkbenchDocumentActions } from './DocumentActionsContext';
 import type { HomeLocalVaultActions } from './useHomeLocalVaultActions';
 import type { EditorRequest } from './useWorkbenchEditorRequests';
+import type { TreeItems } from './tree-items';
 import type { WorkspaceScope } from './types';
 import { getTabDraft, isDraftNoteTab, type DraftOpenNoteTab } from './note-workspace';
 import type { useElectronHomeStatus } from './useElectronHomeStatus';
@@ -53,6 +54,9 @@ type LocalDocumentRecovery = ReturnType<typeof useLocalDocumentRecovery>;
 type RemoteDocumentRecovery = ReturnType<typeof useRemoteDocumentRecovery>;
 
 type WorkspaceActions = {
+  deleteItemsRequest: (items: TreeItems) => Promise<void>;
+  moveItems: (items: TreeItems, folderId: string | null) => void;
+  moveItemsRequest: (items: TreeItems) => void;
   saveDraftNote: (tab: DraftOpenNoteTab, input: { title?: string; content?: string }, newTitle?: string) => void;
   /** Zooms or restores the target pane (defaulting to active pane), saying how to restore it. */
   togglePaneZoom: (paneId?: string) => void;
@@ -454,8 +458,10 @@ export function useHomeWorkspaceProps({
           actions.handleNoteSelect(note);
         },
         onNoteRevealInFinder: localVaultActions.revealLocalNote,
-        onCopyNoteFile: localVaultActions.copyLocalNote,
-        onCopyFolder: localVaultActions.copyLocalFolder,
+        onCopyItems: localVaultActions.copyLocalItems,
+        onDeleteItems: (items) => void actions.deleteItemsRequest(items),
+        onMoveItems: actions.moveItems,
+        onMoveItemsRequest: actions.moveItemsRequest,
         onFinderStateChange: actions.setFinderState,
         onRefresh: refreshWorkspace,
         onCreate: () => actions.chooseNewNoteLocation(selectedFolderId),

@@ -9,6 +9,8 @@ import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import type { TagGroup as FolderTreeTagGroup } from '@/lib/electron-tag-groups';
 
 import { createFolderTreeFocusStore } from './FolderTreeFocusContext';
+import { canDoWithTreeItems, type TreeItems } from './tree-items';
+import { useSelectedRows } from './useSelectedRows';
 
 import {
   buildFolderNavigatorFocusItems,
@@ -24,6 +26,7 @@ import {
 export type FolderTreeKeyboardActions = {
   onCreateNoteInside: (folderId: string | null) => void;
   onDeleteFolder: (folderId: string) => void;
+  onDeleteItems: (items: TreeItems) => void;
   onDeleteNote: (note: NoteSummary) => void;
   onFolderSelect: (folderId: string | null) => void;
   onFolderToggle: (folderId: string) => void;
@@ -44,6 +47,8 @@ export type UseFolderTreeKeyboardNavigationOptions = {
   features: readonly ProviderFeature[];
   treeId: string;
   selectedRowId: string | null;
+  /** The one row that shows as selected; null when that is the top level, or a note the selected folder doesn't have. */
+  highlightedRowId: string | null;
   actions: FolderTreeKeyboardActions;
   collapsedFolderIds: Set<string>;
   tree: FolderTree;
@@ -59,6 +64,7 @@ export function useFolderTreeKeyboardNavigation({
   features,
   treeId,
   selectedRowId,
+  highlightedRowId,
   actions,
   collapsedFolderIds,
   tree,
@@ -86,6 +92,7 @@ export function useFolderTreeKeyboardNavigation({
     () => rootSectionExpanded ? treeItems : treeItems.slice(0, 1),
     [rootSectionExpanded, treeItems],
   );
+  const selectedRows = useSelectedRows({ tree, items: focusItems, highlightedId: highlightedRowId });
   const [focusedId, setFocusedId] = useState(selectedRowId);
   // The tree's tab stop follows the selection: opening a note elsewhere (a tab, the palette) makes
   // its row the place Tab and Cmd+Shift+E land, not wherever focus last was in the tree.
@@ -181,8 +188,8 @@ export function useFolderTreeKeyboardNavigation({
   }, []);
   // Rows read focus through a store (see FolderTreeFocusContext), so the context value stays the
   // same and only rows whose slice changed re-render.
-  const [focusStore] = useState(() => createFolderTreeFocusStore({ focusedId: effectiveFocusedId, selectedId: selectedRowId, items: itemsById }));
-  focusStore.setState({ focusedId: effectiveFocusedId, selectedId: selectedRowId, items: itemsById });
+  const [focusStore] = useState(() => createFolderTreeFocusStore({ focusedId: effectiveFocusedId, items: itemsById }));
+  focusStore.setState({ focusedId: effectiveFocusedId, items: itemsById });
   useLayoutEffect(() => focusStore.notify());
   const focusContext = useMemo(() => ({ treeId, store: focusStore, onFocus }), [treeId, focusStore, onFocus]);
 
@@ -241,6 +248,32 @@ export function useFolderTreeKeyboardNavigation({
     const currentIndex = currentRowId ? focusItems.findIndex((item) => item.id === currentRowId) : -1;
     const currentItem = currentIndex >= 0 ? focusItems[currentIndex] : null;
 
+    if (event.shiftKey && !isPrimaryModifier && !event.altKey) {
+      const extendedTo = selectedRows.extend(event.key, currentRowId);
+      if (extendedTo !== undefined) {
+        event.preventDefault();
+        if (extendedTo) focusTreeItem(extendedTo);
+        return;
+      }
+    }
+
+    if (isPrimaryModifier && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'a') {
+      event.preventDefault();
+      selectedRows.selectAll();
+      return;
+    }
+
+    if (event.key === 'Escape' && selectedRows.rowIds.size > 0) {
+      event.preventDefault();
+      selectedRows.clear();
+      return;
+    }
+
+    // Moving on without Shift goes back to one row.
+    if (isCtrlNext || isCtrlPrevious || (isPlainKey && !event.ctrlKey && (event.key.length === 1 || /^(Arrow|Home|End|Enter)/.test(event.key)))) {
+      selectedRows.clear();
+    }
+
     if (isPrimaryModifier && event.shiftKey && event.key.toLowerCase() === 'n' && currentItem) {
       event.preventDefault();
       if (!features.includes('newNotes')) return;
@@ -271,6 +304,12 @@ export function useFolderTreeKeyboardNavigation({
 
     if (isPrimaryModifier && event.key === 'Backspace' && currentItem) {
       event.preventDefault();
+      const selectedItems = selectedRows.getItems();
+      if (selectedItems) {
+        if (canDoWithTreeItems(features, selectedItems, 'delete')) actions.onDeleteItems(selectedItems);
+        return;
+      }
+
       if (currentItem.kind === 'folder' && currentItem.folderId && currentItem.folderId !== UNFILED_FOLDER_ID) {
         if (features.includes('deleteFolders')) actions.onDeleteFolder(currentItem.folderId);
         return;
@@ -448,6 +487,7 @@ export function useFolderTreeKeyboardNavigation({
     onRootSectionToggle,
     rootSectionExpanded,
     runTypeahead,
+    selectedRows,
     tagGrouping,
   ]);
 
@@ -474,5 +514,5 @@ export function useFolderTreeKeyboardNavigation({
     };
   }, [handleTreeKeyDown, onFocus, treeRef]);
 
-  return { focusContext, treeItems, tabStopId: effectiveFocusedId, focusTreeItem, withTreeRow };
+  return { focusContext, treeItems, tabStopId: effectiveFocusedId, focusTreeItem, withTreeRow, selectedRows };
 }

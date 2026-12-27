@@ -254,8 +254,7 @@ const vault = {
   deleteFolder: vi.fn<WorkspaceProvider['deleteFolder']>(async () => ({ lists: vaultLists })),
   revealNote: vi.fn<WorkspaceProvider['revealNote']>(async () => undefined),
   revealFolder: vi.fn<WorkspaceProvider['revealFolder']>(async () => undefined),
-  copyNote: vi.fn<WorkspaceProvider['copyNote']>(async () => undefined),
-  copyFolder: vi.fn<WorkspaceProvider['copyFolder']>(async () => undefined),
+  copyFiles: vi.fn<WorkspaceProvider['copyFiles']>(async () => undefined),
 };
 const onDidChange = vi.fn<BuiltInPlugins['onDidChange']>();
 const onDidChangeNotes = vi.fn<BuiltInPlugins['onDidChangeNotes']>();
@@ -730,17 +729,16 @@ describe('registerIpcHandlers', () => {
     expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.providersDidChange, 'vault', vaultLists);
   });
 
-  it('shows or copies a folder or a note as a file, and tells no one', async () => {
+  it('shows a folder or a note as a file, or copies several, and tells no one', async () => {
     register();
     await callProvider('vault', 'revealNote', { provider: 'vault', workspace: null, id: 'local-1' });
     await callProvider('vault', 'revealFolder', 'vault-1', 'local-folder:Projects');
     await callProvider('vault', 'revealFolder', 'vault-1', null);
     expect(vault.revealNote).toHaveBeenCalledExactlyOnceWith('local-1');
     expect(vault.revealFolder.mock.calls).toEqual([['vault-1', 'local-folder:Projects'], ['vault-1', null]]);
-    await callProvider('vault', 'copyNote', { provider: 'vault', workspace: null, id: 'local-1' });
-    await callProvider('vault', 'copyFolder', 'vault-1', 'local-folder:Projects');
-    expect(vault.copyNote).toHaveBeenCalledExactlyOnceWith('local-1');
-    expect(vault.copyFolder).toHaveBeenCalledExactlyOnceWith('vault-1', 'local-folder:Projects');
+    const items = { notes: ['local-1'], folders: ['local-folder:Projects'] };
+    await callProvider('vault', 'copyFiles', 'vault-1', items);
+    expect(vault.copyFiles).toHaveBeenCalledExactlyOnceWith('vault-1', items);
     expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
   });
 

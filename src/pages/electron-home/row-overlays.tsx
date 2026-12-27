@@ -98,7 +98,11 @@ function setRowMenuOpen(row: HTMLElement | null, open: boolean) {
  * Hosts the context menu and hover card for the rows inside it. Renders no box of its own
  * (display: contents), so it never changes the layout around the rows.
  */
-export function RowOverlayHost({ children }: { children: ReactNode }) {
+export function RowOverlayHost({ getMenu, children }: {
+  /** Another menu for a row than its own, such as for all the rows selected with it. */
+  getMenu?: (row: HTMLElement) => (() => ReactNode) | null;
+  children: ReactNode;
+}) {
   const registry = useMemo<Registry>(() => new WeakMap(), []);
   const [menu, setMenu] = useState<MenuState>(CLOSED_MENU);
   const [card, setCard] = useState<CardState>(CLOSED_CARD);
@@ -115,7 +119,7 @@ export function RowOverlayHost({ children }: { children: ReactNode }) {
     // A menu of its own (the workspace row, the blank area) already took it.
     if (event.defaultPrevented) return;
     const row = registeredRow(registry, event.target, event.currentTarget);
-    const items = row ? registry.get(row)?.current.menu : null;
+    const items = row ? getMenu?.(row) ?? registry.get(row)?.current.menu : null;
     if (!row || !items) return;
     event.preventDefault();
     closeCard();

@@ -39,7 +39,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu';
 import type { NoteSummary } from '@/lib/electron-api';
-import { buildNoteDragId, parseNoteDragId } from '@/lib/hackmd-note-dnd';
+import { buildNoteDragId } from '@/lib/hackmd-note-dnd';
 import type { FolderTree, FolderTreeNode, FolderTreeNote } from '@/lib/hackmd-folders';
 import { createTagGroupFocusId } from '@/lib/electron-tag-groups';
 import { Tooltip } from '@/components/ui/tooltip';
@@ -54,6 +54,7 @@ import { isRootFolderDropTarget, ROOT_FOLDER_DROP_ID } from '@/lib/hackmd-folder
 import { FolderGlyph } from './FolderNavigatorGlyph';
 import { VirtualTreeRows } from './VirtualTreeRows';
 import { useRowOverlays } from './row-overlays';
+import { canDoWithTreeItems, countTreeItems, type TreeItems } from './tree-items';
 import { readStringArrayStorage, writeStringArrayStorage } from './ui-preferences';
 import { NoteKindIcon, useNoteKind, type NoteKind } from './note-kind';
 import { NoteMatchSnippet } from './NoteMatchSnippet';
@@ -70,9 +71,8 @@ export const RowOperationsContext = createContext<{
   moveNote?: (note: NoteSummary) => void;
   moveFolder?: (id: string) => void;
   copyNoteContent?: (note: NoteSummary) => void;
-  /** Put a note or folder on the clipboard as a file, in a workspace of files. */
-  copyNoteFile?: (note: NoteSummary) => void;
-  copyFolder?: (id: string) => void;
+  /** Puts notes and folders on the clipboard as files, in a workspace of files. */
+  copyItems?: (items: TreeItems) => void;
 }>({ features: getFeatures('hackmd') });
 
 function InlineName({ value, label, icon, height, onCancel, onSave }: { value: string; label: string; icon: ReactNode; height: 'folder' | 'note' | 'detail'; onCancel: () => void; onSave: (name: string) => void }) {
@@ -268,6 +268,39 @@ function runAfterMenuClose(rowId: string, action: () => void) {
   }, 0);
 }
 
+/** The menu of a row that is selected with others: what can be done with all of them. */
+export function SelectedItemsMenu({ rowId, items, onMove, onDelete }: {
+  rowId: string;
+  items: TreeItems;
+  onMove?: (items: TreeItems) => void;
+  onDelete: (items: TreeItems) => void;
+}) {
+  const { features, copyItems } = useContext(RowOperationsContext);
+  const count = countTreeItems(items);
+  const areFiles = features.includes('files');
+  return (
+    <>
+      {areFiles && copyItems ? (
+        <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => copyItems(items))}>
+          <Copy aria-hidden="true" className="h-4 w-4" />
+          Copy {count} Items
+          <CopyMenuShortcut />
+        </ContextMenuItem>
+      ) : null}
+      {onMove ? (
+        <ContextMenuItem disabled={!canDoWithTreeItems(features, items, 'move')} onSelect={() => runAfterMenuClose(rowId, () => onMove(items))}>
+          <FolderOpen aria-hidden="true" className="h-4 w-4" />
+          Move {count} Items to…
+        </ContextMenuItem>
+      ) : null}
+      <ContextMenuItem destructive disabled={!canDoWithTreeItems(features, items, 'delete')} onSelect={() => runAfterMenuClose(rowId, () => onDelete(items))}>
+        <Trash2 aria-hidden="true" className="h-4 w-4" />
+        {areFiles ? `Move ${count} Items to Trash` : `Delete ${count} Items`}
+      </ContextMenuItem>
+    </>
+  );
+}
+
 function NoteRowView({
   entry,
   selected,
@@ -358,8 +391,8 @@ function NoteRowView({
             Copy Content
           </ContextMenuItem>
         ) : null}
-        {isFile && operations.copyNoteFile ? (
-          <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyNoteFile?.(entry.note))}>
+        {isFile && operations.copyItems ? (
+          <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyItems?.({ notes: [entry.note], folders: [] }))}>
             <Copy aria-hidden="true" className="h-4 w-4" />
             Copy File
             <CopyMenuShortcut />
@@ -561,8 +594,8 @@ function FolderButtonView({
       </ContextMenuItem> : null}
       {has('renameFolders') && has('folderDetails') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => onRenameFolder(node.id))}><FolderPen aria-hidden="true" className="h-4 w-4" />Edit Folder</ContextMenuItem> : null}
       {operations.moveFolder && has('moveFolders') ? <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.moveFolder?.(node.id))}><FolderOpen aria-hidden="true" className="h-4 w-4" />Move to…</ContextMenuItem> : null}
-      {isLocalFolder && operations.copyFolder ? (
-        <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyFolder?.(node.id))}>
+      {isLocalFolder && operations.copyItems ? (
+        <ContextMenuItem onSelect={() => runAfterMenuClose(rowId, () => operations.copyItems?.({ notes: [], folders: [node] }))}>
           <Copy aria-hidden="true" className="h-4 w-4" />
           Copy Folder
           <CopyMenuShortcut />
@@ -1218,20 +1251,17 @@ export function isNoteDropOnTreeRoot(
   return activatorEvent.clientX + delta.x <= tree.getBoundingClientRect().right;
 }
 
-/** Lights up the whole tree while a dragged note would move to the top level. */
-export function TreeRootDropHighlight({ treeRef }: { treeRef: { current: HTMLElement | null } }) {
+/** Lights up the whole tree while what is dragged would move to the top level. */
+export function TreeRootDropHighlight({ treeRef, enabled }: { treeRef: { current: HTMLElement | null }; enabled: boolean }) {
   const [rootTarget, setRootTarget] = useState(false);
-  const { features } = useContext(RowOperationsContext);
   useDndMonitor({
     onDragMove(event) {
-      setRootTarget(parseNoteDragId(String(event.active.id)) !== null && (event.over
-        ? isRootFolderDropTarget(String(event.over.id))
-        : isNoteDropOnTreeRoot(event, treeRef.current)));
+      setRootTarget(event.over ? isRootFolderDropTarget(String(event.over.id)) : isNoteDropOnTreeRoot(event, treeRef.current));
     },
     onDragEnd() { setRootTarget(false); },
     onDragCancel() { setRootTarget(false); },
   });
-  if (!rootTarget || !features.includes('moveNotes')) return null;
+  if (!rootTarget || !enabled) return null;
   return <span aria-hidden="true" data-testid="note-drop-root-highlight" className="pointer-events-none absolute inset-0 rounded-md bg-background-primary-subtler/40" />;
 }
 
@@ -1274,6 +1304,11 @@ export function TreeBlankArea({
       </ContextMenuContent> : null}
     </ContextMenu>
   );
+}
+
+/** How many items are dragged, on the corner of the one under the pointer. */
+export function DragCount({ count }: { count: number }) {
+  return <span data-testid="drag-count" className="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-solid px-1.5 text-xs font-medium text-primary-solid-foreground">{count}</span>;
 }
 
 export function FolderDragOverlay({ node }: { node: FolderTreeNode | null }) {

@@ -1,13 +1,12 @@
 import { useDndContext, useDroppable } from '@dnd-kit/core';
-import { useContext, type CSSProperties, type ReactNode } from 'react';
+import { type CSSProperties, type ReactNode } from 'react';
 
-import type { FolderTreeNode, FolderTreeNote } from '@/lib/hackmd-folders';
-import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
-import { parseNoteDragId } from '@/lib/hackmd-note-dnd';
+import type { FolderTree, FolderTreeNode, FolderTreeNote } from '@/lib/hackmd-folders';
+import { getDropFolderId } from '@/lib/hackmd-note-dnd';
 import { cn } from '@/lib/utils';
 
 import type { FolderNavigatorActions, FolderNavigatorSelection, FolderNavigatorStatus, FolderTagGrouping } from './FolderNavigator';
-import { FolderButton, NoteRow, RowOperationsContext, TagGroupRow } from './FolderNavigatorRows';
+import { FolderButton, NoteRow, TagGroupRow } from './FolderNavigatorRows';
 import { normalizeCreateNoteFolderId, type TreeFocusItem } from './folder-tree-focus';
 import { TREE_ROW_GAP_PX, TREE_ROW_PITCH_PX } from './VirtualTreeRows';
 
@@ -22,41 +21,44 @@ export function FolderTreeRow({
   item,
   actions,
   selection,
+  selected,
   status,
   collapsedFolderIds,
   tagGrouping,
-  activeFolderId,
-  activeNoteId,
+  dragged,
+  dragsInto,
+  takesDrop,
   selectedFolderForNoteMove,
   onNoteMoveToSelectedFolder,
 }: {
   item: TreeFocusItem;
   actions: FolderNavigatorActions;
   selection: FolderNavigatorSelection;
+  selected: boolean;
   status: FolderNavigatorStatus;
   collapsedFolderIds: Set<string>;
   tagGrouping: FolderTagGrouping | null;
-  /** The folder and the note being dragged. */
-  activeFolderId: string | null;
-  activeNoteId: string | null;
+  /** Whether it is being dragged. */
+  dragged: boolean;
+  /** Whether what is being dragged goes into a folder: a note, or several items. A folder also goes beside another. */
+  dragsInto: boolean;
+  /** Whether what goes into a folder can go into this one. */
+  takesDrop: boolean;
   selectedFolderForNoteMove: FolderTreeNode | null;
   onNoteMoveToSelectedFolder: (entry: FolderTreeNote) => void;
 }) {
   const { selectedFolderId, selectedNoteId } = selection;
-  const movesNotes = status.features.includes('moveNotes');
   let row: ReactNode = null;
   if (item.node) {
     const { node } = item;
     row = (
       <FolderButton
         node={node}
-        // The open note's folder is the selected folder too; only the note row shows it, so one
-        // selection never lights up two rows.
-        selected={selectedFolderId === node.id && !(selectedNoteId && node.notes.some((entry) => entry.note.id === selectedNoteId))}
+        selected={selected}
         focusTarget={selectedFolderId === node.id && !selectedNoteId}
         collapsed={collapsedFolderIds.has(node.id)}
-        active={activeFolderId === node.id}
-        noteDropTarget={Boolean(activeNoteId) && movesNotes}
+        active={dragged}
+        noteDropTarget={dragsInto && takesDrop}
         disabledDrag={status.isMovingFolder || !status.features.includes('moveFolders')}
         onSelect={actions.onFolderSelect}
         onToggle={actions.onFolderToggle}
@@ -72,12 +74,10 @@ export function FolderTreeRow({
     const { note } = entry;
     const folderId = normalizeCreateNoteFolderId(item.parentFolderId);
     row = (
-      <NoteDropRow id={item.id} disabled={!folderId || !activeNoteId}>
+      <NoteDropRow id={item.id} disabled={!folderId || !dragsInto}>
         <NoteRow
           entry={entry}
-          // The open note shows as selected only while its folder is the selection; clicking another
-          // folder moves the one highlight there.
-          selected={note.id === selectedNoteId && (!selectedFolderId || selectedFolderId === (folderId ?? UNFILED_FOLDER_ID))}
+          selected={selected}
           focusTarget={note.id === selectedNoteId}
           onSelect={actions.onNoteSelect}
           onOpen={actions.onOpenNote}
@@ -90,9 +90,9 @@ export function FolderTreeRow({
           onRevealInFinder={actions.onNoteRevealInFinder}
           onMoveToSelectedFolder={onNoteMoveToSelectedFolder}
           selectedFolder={selectedFolderForNoteMove}
-          draggable={movesNotes}
+          draggable={status.features.includes('moveNotes')}
           disabledDrag={status.isMovingNote}
-          active={activeNoteId === note.id}
+          active={dragged}
           compact
         />
       </NoteDropRow>
@@ -137,14 +137,13 @@ function NoteDropRow({ id, disabled, children }: { id: string; disabled: boolean
   return <div ref={setNodeRef}>{children}</div>;
 }
 
-/** Lights up the folder a dragged note would drop into. */
-export function NoteDropFolderHighlight({ rows }: { rows: TreeFocusItem[] }) {
-  const { active, over } = useDndContext();
-  const { features } = useContext(RowOperationsContext);
-  if (!active || !over || !features.includes('moveNotes') || parseNoteDragId(String(active.id)) === null) return null;
-  const overId = String(over.id);
-  const overRow = rows.find((row) => row.id === overId);
-  return <FolderDropHighlight rows={rows} folderId={overRow ? overRow.parentFolderId : overId} testId="note-drop-folder-highlight" />;
+/** Lights up the folder that what is dragged would go into. */
+export function DropFolderHighlight({ rows, tree, takesDrop }: { rows: TreeFocusItem[]; tree: FolderTree; takesDrop: (folderId: string | null) => boolean }) {
+  const { over } = useDndContext();
+  const folderId = over ? getDropFolderId(tree, String(over.id)) : undefined;
+  // The top level has a highlight of its own (TreeRootDropHighlight).
+  if (!folderId || !takesDrop(folderId)) return null;
+  return <FolderDropHighlight rows={rows} folderId={folderId} testId="note-drop-folder-highlight" />;
 }
 
 /**

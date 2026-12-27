@@ -156,7 +156,7 @@ const builtInPlugins = startBuiltInPlugins({
     trash: path => shell.trashItem(path),
     show: path => shell.showItemInFolder(path),
     // Electron turns this into the system's own format for copied files.
-    copy: path => clipboard.write([new ClipboardItem({ 'text/uri-list': pathToFileURL(path).href })]),
+    copy: paths => clipboard.write([new ClipboardItem({ 'text/uri-list': paths.map(path => pathToFileURL(path).href).join('\r\n') })]),
     open: async (path) => {
       const problem = await shell.openPath(path);
       if (problem) throw new Error(problem);

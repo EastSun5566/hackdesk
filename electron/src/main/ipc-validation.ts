@@ -449,8 +449,7 @@ const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceM
   list: z.tuple([nonEmptyStringSchema]),
   revealNote: z.tuple([providerNoteSchema]),
   revealFolder: z.tuple([nonEmptyStringSchema, idSchema.nullable()]),
-  copyNote: z.tuple([providerNoteSchema]),
-  copyFolder: z.tuple([nonEmptyStringSchema, idSchema]),
+  copyFiles: z.tuple([nonEmptyStringSchema, z.strictObject({ notes: z.array(idSchema), folders: z.array(idSchema) })]),
   read: z.tuple([providerNoteSchema]),
   write: z.tuple([providerNoteSchema, z.strictObject({
     title: z.string(),
