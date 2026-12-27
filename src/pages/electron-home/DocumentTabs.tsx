@@ -1,3 +1,4 @@
+import { AgentEditsMark, useIsAgentEdited } from './AgentEdits';
 import { ActionMenuShortcut } from './ActionShortcutContext';
 import { useNoteSummaryLookup } from './NoteSummaryCard';
 import { NoteIcon, NoteKindIcon } from './note-kind';
@@ -94,6 +95,7 @@ function DocumentTab({
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const title = tab.title || 'Untitled';
+  const isAgentEdited = useIsAgentEdited(tab);
   // A preview tab is replaced by the next note opened from the sidebar; italics say so.
   const preview = isPreviewNoteTab(tab);
   const lookupNoteSummary = useNoteSummaryLookup();
@@ -147,6 +149,7 @@ function DocumentTab({
         aria-label={[
           title,
           preview ? 'preview' : null,
+          isAgentEdited ? 'edited by an agent' : null,
           isBlankNoteTab(tab) || syncState === 'saved' ? null : DOCUMENT_SYNC_STATE_LABELS[syncState],
         ].filter(Boolean).join(', ')}
         className="app-region-no-drag flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -174,6 +177,7 @@ function DocumentTab({
         </TooltipTrigger>
         <TooltipContent side="bottom" sideOffset={8}>{title}</TooltipContent>
       </TooltipRoot>
+      <AgentEditsMark tab={tab} tabIndex={focused ? 0 : -1} />
       <Button
         variant="tab-close"
         size="icon-sm"

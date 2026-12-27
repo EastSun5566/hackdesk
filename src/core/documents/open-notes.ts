@@ -6,7 +6,7 @@ import { parseResourceUri } from '../resource-uri';
 import { toDocumentText } from './document';
 import { toDocumentKey, toDraftKey, type NoteIdentity } from './document-key';
 import type { SaveRequest, SaveResult } from './save-notes';
-import type { OpenUnsavedText } from './unsaved-notes';
+import type { OpenUnsavedText, UnsavedNoteDetails } from './unsaved-notes';
 
 /**
  * Opens and edits any note without a window, for plugins (RFC 0001, Documents). An edit joins the note's
@@ -59,6 +59,20 @@ export function createNoteOpener({ notes, providers, save }: {
   const toOpenedText = ({ id, version, title, text }: OpenUnsavedText): OpenedText => ({ title, text, unsaved: { id, version } });
 
   return {
+    /** What there is of a note, for one that goes on to edit it: its unsaved text, and how to read the saved one. */
+    async look(uri: string) {
+      const { draftKey, kept } = await find(uri);
+      return {
+        draftKey,
+        peek: () => notes.peek(draftKey),
+        async read() {
+          const { title, content, target: { revision } } = await readSaved(uri, kept);
+          const details: UnsavedNoteDetails = { title, baseTitle: title, baseContent: content, ...(revision ? { baseRevision: revision } : {}) };
+          return { text: toDocumentText(content).toString(), details };
+        },
+      };
+    },
+
     async open(uri: string): Promise<OpenedText> {
       const { draftKey, kept } = await find(uri);
       const unsaved = notes.peek(draftKey);

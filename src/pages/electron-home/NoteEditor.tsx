@@ -3,6 +3,7 @@ import {
 } from 'react';
 
 import { useTheme } from '@/components/theme-provider';
+import { AGENT } from '@/core/documents/agent-edits';
 import { openDocument, OTHER_WINDOW } from '@/core/documents/open-documents';
 import { createReplica } from '@/core/documents/replica';
 import type { EditorHost } from '@/core/editor-host';
@@ -70,7 +71,7 @@ function useNoteDocument({ documentKey, value, onChange }: Pick<NoteEditorProps,
       version: document.version,
       origin: 'editor',
       send: document.receive,
-      apply: (changes, origin) => apply(changes, origin !== OTHER_WINDOW),
+      apply: (changes, origin) => apply(changes, origin === AGENT ? 'alone' : origin !== OTHER_WINDOW),
     });
     const text = document.text.toString();
     const unsubscribe = document.onDidChange(replica.receive);

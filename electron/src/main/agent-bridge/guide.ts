@@ -1,11 +1,14 @@
 /** What `hackdesk help` prints. The skill only says to run it, so this always fits the HackDesk that runs. */
-export const GUIDE = `HackDesk is the HackMD desktop app. This command sees what the user sees in it, finds and reads their notes, and runs
-HackDesk's commands.
+export const GUIDE = `HackDesk is the HackMD desktop app. This command sees what the user sees in it, finds, reads and edits their notes, and
+runs HackDesk's commands.
 
 hackdesk state                        the active note, the selection, the tabs and the workspaces (JSON)
 hackdesk search <text>                find notes by their text; --workspace <id>, --limit <n>
 hackdesk list                         every note; --workspace <id>, --limit <n>
 hackdesk read [<uri>]                 a note's Markdown, or the active one's; --json adds its title and version
+hackdesk edit [<uri>] --old … --new … replace a piece of a note's text, or of the active one's
+hackdesk write <uri> --version <v>    replace all of a note's text with standard input
+hackdesk new [--title <text>]         a new note with the text on standard input; prints its URI
 hackdesk commands [<text>]            what HackDesk and its plugins can do
 hackdesk run <id> [--note <uri>] …    run one of those
 hackdesk plugin …                     write plugins that add to HackDesk
@@ -18,6 +21,13 @@ Notes
 - read gives the text with the edits that are not saved yet, so read a note here and not from its file.
 - list and search give one note on each line: its URI, its title and, for search, the text around the match, between tabs.
 - Agents see the notes of the user's Local Vault folders, and the HackMD notes the user has opened in HackDesk.
+
+Editing
+- To change a note, use edit, for a small piece at a time. --old has to be in the note exactly once: copy it from read, with
+  enough around it. An empty --new takes it out.
+- write is for changing most of a note. Take the version from read --json or state; it fails when the note changed since.
+- Edits are not saved. The user sees them in HackDesk, can undo them and saves them. Tell the user what you changed.
+- Don't edit a note's file, as HackDesk may have newer text of it.
 
 Commands
 - commands gives one on each line: its id and arguments, its effect, what it does and, if it can't run now, why. Search it for

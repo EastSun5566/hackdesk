@@ -44,6 +44,9 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => { hackmd?
       }),
       save: vi.fn(saver.save),
       flush,
+      compareAgentEdits: vi.fn(async (key: string) => main.compareAgentEdits(key)),
+      undoAgentEdits: vi.fn(async (key: string) => main.undoAgentEdits(key, windowId)),
+      dismissAgentEdits: vi.fn(async (key: string) => main.dismissAgentEdits(key)),
       onMessage: (callback: typeof hear) => {
         hear = callback;
         return () => { hear = () => undefined; };
@@ -55,6 +58,8 @@ export function createMainProcess(kept: KeptNote[] = [], places: () => { hackmd?
     providers,
     flush,
     setNotKept: main.setNotKept,
+    startForAgent: main.startForAgent,
+    editForAgent: main.editForAgent,
     /** A save that wrote `submitted`, or else all there is, is done, and the note is now `note`. */
     saved(key: string, note: NoteSummary, submitted = submittedOf(key)) {
       main.saved(main.find(key)?.id ?? null, {

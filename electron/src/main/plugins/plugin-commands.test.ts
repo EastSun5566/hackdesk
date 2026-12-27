@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { buildPluginTools } from '../../../../scripts/plugin-tools';
 import type { PluginQuestion } from '../../../../src/lib/user-plugins';
-import type { AgentWindowResult } from '../agent-bridge/commands';
+import type { AgentWindowResult } from '../agent-bridge/window';
 import { createPluginCommands } from './plugin-commands';
 import { createPluginQuestions } from './plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugin-tools';

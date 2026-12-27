@@ -71,6 +71,11 @@ export function createUnsavedNotesWindows({ folder, providers, events, log }: {
     },
     save: saver.save,
     opener,
+    /** What agents do to notes. */
+    forAgents: { start: notes.startForAgent, edit: notes.editForAgent, countOpened: notes.countOpenedForAgent },
+    compareAgentEdits: notes.compareAgentEdits,
+    undoAgentEdits: (contents: WebContents, key: string) => notes.undoAgentEdits(key, idOf.get(contents) ?? null),
+    dismissAgentEdits: notes.dismissAgentEdits,
     finishSaves: saver.finish,
     /** Writes everything to disk now. Gives false when a note could not be written. */
     flush: files.flush,

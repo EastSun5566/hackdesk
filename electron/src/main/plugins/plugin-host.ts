@@ -35,7 +35,7 @@ type PluginHostOptions = {
   setData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
   getSecret: (id: string, name: string) => Promise<string | null>;
   notify: (message: string, description?: string) => void;
-  getNoteOpener: () => NoteOpener;
+  getNoteOpener: () => Pick<NoteOpener, 'open' | 'edit'>;
   /** Runs a command in a window. Fails when none is open. */
   runInWindow: (commandId: string, args: unknown) => Promise<unknown>;
   /** Runs a command in the `main.ts` of a built-in plugin, which is not in this host. Null when none handles it. */
