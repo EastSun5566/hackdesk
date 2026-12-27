@@ -15,7 +15,7 @@ test.skip(process.platform === 'darwin', 'On macOS the system recognizes speech;
  * Opens HackDesk on a one-note vault with dictation on. Chromium's fake microphone beeps once a second, and
  * the real recording code passes that to a stand-in for the engine.
  */
-async function launch({ model = 'stand-in.gguf' as string | null, downloaded = false, standIn = true } = {}) {
+async function launch({ model = 'stand-in.gguf' as string | null, downloaded = false, standIn = true, dictation = { enabled: true, locale: 'en' as string | null } } = {}) {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-dictation-engine-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
@@ -32,21 +32,31 @@ async function launch({ model = 'stand-in.gguf' as string | null, downloaded = f
     ...defaultSettings,
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
-    dictation: { enabled: true, locale: 'en' },
+    dictation,
   }));
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home, USERPROFILE: home };
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   if (standIn) env.HACKDESK_DICTATION_ENGINE = join(import.meta.dirname, 'fixtures/dictation-engine.cjs');
   if (model) env.HACKDESK_DICTATION_MODEL = model;
-  const app = await electron.launch({
-    args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`, '--use-fake-device-for-media-stream'],
-    cwd: repoRoot, env,
-  });
-  const page = await app.firstWindow();
-  await page.locator('.cm-line', { hasText: 'Notes:' }).click();
-  await page.keyboard.press('End');
-  return { app, page, models };
+  const open = async () => {
+    const app = await electron.launch({
+      args: [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`, '--use-fake-device-for-media-stream'],
+      cwd: repoRoot, env,
+    });
+    const page = await app.firstWindow();
+    await page.locator('.cm-line', { hasText: 'Notes:' }).click();
+    await page.keyboard.press('End');
+    return { app, page };
+  };
+  return { ...await open(), models, reopen: open };
+}
+
+async function openSettings(page: Page) {
+  await page.keyboard.press(`${mod}+,`);
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('tab', { name: /Dictation/ }).click();
+  return settings;
 }
 
 test('records the microphone, shows each segment, then inserts them in one undoable edit', async () => {
@@ -167,9 +177,7 @@ test('says that the speech model has to be downloaded first', async () => {
 test('runs the recognizer that comes with HackDesk', async () => {
   const { app, page } = await launch({ model: null, standIn: false });
   try {
-    await page.keyboard.press(`${mod}+,`);
-    const settings = page.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('tab', { name: /Dictation/ }).click();
+    const settings = await openSettings(page);
     // It offers the model only after the recognizer has loaded.
     await expect(settings.getByText('The speech model needs a one-time download (850 MB)')).toBeVisible();
   } finally {
@@ -184,14 +192,59 @@ test('finds the speech model that was downloaded before, and deletes it', async 
     await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
     await page.keyboard.press('Escape');
 
-    await page.keyboard.press(`${mod}+,`);
-    const settings = page.getByRole('dialog', { name: 'Settings' });
-    await settings.getByRole('tab', { name: /Dictation/ }).click();
+    const settings = await openSettings(page);
     await expect(settings.getByText('Speech model (850 MB)')).toBeVisible();
     await settings.getByRole('button', { name: 'Delete' }).click();
     await expect(settings.getByText('The speech model needs a one-time download (850 MB)')).toBeVisible();
     expect(await readdir(models)).toEqual([]);
   } finally {
     await app.close();
+  }
+});
+
+test('is off until the user turns it on in Settings, which keeps the switch and the language', async () => {
+  const { app, page, reopen } = await launch({ dictation: { enabled: false, locale: null } });
+  let running = app;
+  try {
+    const pill = page.locator('.cm-dictation-pill');
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.getByLabel('Notifications', { exact: true })).toContainText('Turn on dictation in Settings › Dictation first.');
+    await expect(pill).toHaveCount(0);
+
+    const settings = await openSettings(page);
+    const on = settings.getByRole('switch', { name: 'Dictate into notes' });
+    await on.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+    await expect(on).not.toBeChecked();
+    await on.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Turn On' }).click();
+    await expect(on).toBeChecked();
+    await settings.getByRole('combobox', { name: 'Language' }).click();
+    await page.getByRole('option', { name: 'Japanese' }).click();
+    await expect(settings.getByRole('combobox', { name: 'Language' })).toHaveText('Japanese');
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+
+    // The note that was open all along.
+    await page.locator('.cm-line', { hasText: 'Notes:' }).click();
+    await page.keyboard.press('End');
+    await page.keyboard.press(`${mod}+Shift+d`);
+    await expect(page.locator('.cm-dictation-text')).toHaveText(' Hello world.');
+    await page.keyboard.press('Escape');
+    await expect(pill).toHaveCount(0);
+
+    await app.close();
+    const again = await reopen();
+    running = again.app;
+    const reopened = await openSettings(again.page);
+    await expect(reopened.getByRole('switch', { name: 'Dictate into notes' })).toBeChecked();
+    await expect(reopened.getByRole('combobox', { name: 'Language' })).toHaveText('Japanese');
+
+    await reopened.getByRole('button', { name: /^Reset Dictation/ }).click();
+    await again.page.getByRole('alertdialog').getByRole('button', { name: 'Reset Dictation' }).click();
+    await expect(reopened.getByRole('switch', { name: 'Dictate into notes' })).not.toBeChecked();
+    await expect(reopened.getByRole('combobox', { name: 'Language' })).toHaveCount(0);
+  } finally {
+    await running.close();
   }
 });

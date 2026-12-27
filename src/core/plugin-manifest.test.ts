@@ -215,6 +215,7 @@ describe('plugin manifests', () => {
   it('takes its own part of a Settings page only from a built-in plugin, for the same reason', () => {
     const settings = (id: string, page = 'ai') => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { slots: [{ slot: 'settings', id: `${id}.settings`, title: 'Pad', page }] } });
     expect(() => parsePluginManifest(settings('hackdesk.pad'), { builtIn: true })).not.toThrow();
+    expect(() => parsePluginManifest(settings('hackdesk.pad', 'dictation'), { builtIn: true })).not.toThrow();
     expect(() => parsePluginManifest(settings('hackdesk.pad', 'general'), { builtIn: true })).toThrow(/contributes\.slots\.0\.page/);
     expect(() => parsePluginManifest(settings('acme.pad'), { builtIn: false })).toThrow('contributes.slots.0.slot: Only built-in plugins can draw their own settings for now.');
   });

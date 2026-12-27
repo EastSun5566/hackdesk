@@ -6,15 +6,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { toast } from '@/components/ui/toast';
 import type { AiProviderId } from '@/lib/ai';
 import type { DictationEvent } from '../../plugins/hackdesk.dictation/dictation';
-import { createFakeDictation } from '@/test/fake-dictation';
+import { createFakeDictation, dictationPluginData } from '@/test/fake-dictation';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI } from '@/lib/electron-api';
-import { defaultSettings } from '@/lib/settings';
 import { aiPluginData, aiSettingsWith, createFakeAi } from '@/test/fake-ai';
 
 import {
   createApi,
   createDeferred,
-  createSafeSettings,
   document,
   findRenderedNoteTitle,
   note,
@@ -154,8 +152,7 @@ describe('Dictation in the open note', () => {
         return transcript.promise;
       },
     });
-    const get = vi.fn(async () => createSafeSettings({ dictation: { ...defaultSettings.dictation, enabled: true } }));
-    const { view, run } = await openNote({ plugins: asPluginsAPI(plugins), settings: { get } });
+    const { view, run } = await openNote({ plugins: asPluginsAPI({ ...plugins, readData: async () => dictationPluginData({ enabled: true, locale: null }) }) });
     act(() => view().dispatch({ selection: { anchor: view().state.doc.length } }));
     const before = view().state.doc.toString();
 

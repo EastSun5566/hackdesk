@@ -5,6 +5,7 @@
   "title": "Dictation",
   "description": "Turns speech into text on this computer.",
   "contributes": {
+    "slots": [{ "slot": "settings", "id": "hackdesk.dictation.settings", "title": "Dictation", "page": "dictation" }],
     "commands": [
       { "id": "hackdesk.dictation.status", "title": "Check Dictation", "effect": "read", "private": true },
       { "id": "hackdesk.dictation.install", "title": "Download Language", "effect": "confirm", "private": true },

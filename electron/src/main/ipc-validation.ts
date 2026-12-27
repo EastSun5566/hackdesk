@@ -86,8 +86,6 @@ const pinnedTeamIdsSchema = z.array(nonEmptyStringSchema).nullable().refine(
   'Pinned team IDs must be unique.',
 );
 
-/** A BCP 47 tag such as zh-TW; the helper checks it against the languages macOS supports. */
-const dictationLocaleSchema = z.string().regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,4}$/).max(35);
 export const settingsUpdateSchema = z.strictObject({
   title: optionalStringSchema,
   hackmdApiToken: optionalStringSchema,
@@ -107,10 +105,6 @@ export const settingsUpdateSchema = z.strictObject({
   }).optional(),
   onboarding: z.strictObject({
     hackmdTokenSetupDeferred: z.boolean(),
-  }).optional(),
-  dictation: z.strictObject({
-    enabled: z.boolean(),
-    locale: dictationLocaleSchema.nullable(),
   }).optional(),
   offline: z.strictObject({
     keepHackmdNotes: z.boolean(),

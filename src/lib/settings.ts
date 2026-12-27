@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 import { DEFAULT_TITLE } from '@/constants';
 import { APP_ICON_IDS, DEFAULT_APP_ICON } from '@/lib/app-icons';
-import { MAX_DICTATION_LOCALE_LENGTH } from '@/lib/dictation';
 import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 import {
   DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT,
@@ -87,13 +86,6 @@ export type KeyboardNavigationSettings = {
 
 export type WorkspaceNavigationSettings = {
   pinnedTeamIds: string[] | null;
-};
-
-export type DictationSettings = {
-  /** Off until the user turns it on in Settings, which is their consent to microphone use. */
-  enabled: boolean;
-  /** A BCP 47 tag such as zh-TW, or null to follow the system's preferred languages. */
-  locale: string | null;
 };
 
 export type OfflineSettings = {
@@ -182,11 +174,6 @@ export const defaultOfflineSettings: OfflineSettings = {
 
 export const defaultAgentBridgeSettings: AgentBridgeSettings = {
   enabled: false,
-};
-
-export const defaultDictationSettings: DictationSettings = {
-  enabled: false,
-  locale: null,
 };
 
 const hexColorSchema = z.string().regex(/^#[\da-fA-F]{6}$/);
@@ -737,10 +724,6 @@ const storedQuickCaptureSettingsSchema = z.object({
   keepRunningInTray: quickCaptureSettingsSchema.unwrap().shape.keepRunningInTray.catch(defaultQuickCaptureSettings.keepRunningInTray),
   trayHintShown: quickCaptureSettingsSchema.unwrap().shape.trayHintShown.catch(defaultQuickCaptureSettings.trayHintShown),
 }).default(defaultQuickCaptureSettings);
-const dictationSettingsSchema = z.object({
-  enabled: z.boolean().default(false),
-  locale: z.string().trim().min(1).max(MAX_DICTATION_LOCALE_LENGTH).nullable().default(null),
-}).default(defaultDictationSettings);
 const pinnedTeamIdsSchema = z.array(z.string().trim().min(1)).nullable().refine(
   (teamIds) => teamIds === null || new Set(teamIds).size === teamIds.length,
   'Pinned team IDs must be unique.',
@@ -784,9 +767,9 @@ export const settingsSchema = z.object({
   workspaceNavigation: z.object({
     pinnedTeamIds: pinnedTeamIdsSchema.default(null),
   }).default(defaultWorkspaceNavigationSettings),
-  /** What AI had here before it became a plugin, as it was. The plugin copied it; an older HackDesk still reads it. */
+  /** What AI and dictation had here before they became plugins, as it was. The plugins copied it; an older HackDesk still reads it. */
   ai: z.unknown().optional(),
-  dictation: dictationSettingsSchema,
+  dictation: z.unknown().optional(),
   offline: offlineSettingsSchema,
   agentBridge: agentBridgeSettingsSchema,
   quickCapture: quickCaptureSettingsSchema,
@@ -807,7 +790,6 @@ export const defaultSettings: AppSettings = {
   shortcuts: defaultShortcutSettings,
   keyboardNavigation: { characterShortcutsEnabled: true, keyHintsVisible: true },
   workspaceNavigation: defaultWorkspaceNavigationSettings,
-  dictation: defaultDictationSettings,
   offline: defaultOfflineSettings,
   agentBridge: defaultAgentBridgeSettings,
   quickCapture: defaultQuickCaptureSettings,
@@ -851,7 +833,7 @@ const storedSettingsSchema = z.object({
   keyboardNavigation: settingsSchema.shape.keyboardNavigation.catch(defaultSettings.keyboardNavigation),
   workspaceNavigation: settingsSchema.shape.workspaceNavigation.catch(defaultSettings.workspaceNavigation),
   ai: settingsSchema.shape.ai,
-  dictation: settingsSchema.shape.dictation.catch(defaultSettings.dictation),
+  dictation: settingsSchema.shape.dictation,
   offline: settingsSchema.shape.offline.catch(defaultSettings.offline),
   agentBridge: settingsSchema.shape.agentBridge.catch(defaultSettings.agentBridge),
   quickCapture: storedQuickCaptureSettingsSchema.catch(defaultSettings.quickCapture),
