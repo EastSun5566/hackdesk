@@ -1,9 +1,11 @@
 import { vi } from 'vitest';
 
 import type { DictationEvent, DictationStatus } from '../../plugins/hackdesk.dictation/dictation';
+import type { DictationSettings } from '../../plugins/hackdesk.dictation/settings';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
+import { loadPluginData } from '@/pages/electron-home/plugin-data';
 
-type Recording = { id: string; locale: string | null };
+type Recording = { id: string };
 
 /** The `main.ts` of the dictation plugin, for the `plugins` of a window's API. A recording has no end unless `record` gives one. */
 export function createFakeDictation({ status = async () => { throw new Error('No status.'); }, install = async () => true, record = () => new Promise(() => undefined) }: {
@@ -28,3 +30,9 @@ export function createFakeDictation({ status = async () => { throw new Error('No
   };
   return { ...fake, plugins: { runInBackground, cancelRun: fake.cancel } };
 }
+
+/** What plugins keep when the dictation plugin has these settings. */
+export const dictationPluginData = (settings: DictationSettings) => ({ 'hackdesk.dictation': { settings: {}, storage: settings } });
+
+/** Gives this window these dictation settings, as another window changing them would. */
+export const receiveDictationSettings = (settings: DictationSettings) => loadPluginData(dictationPluginData(settings));

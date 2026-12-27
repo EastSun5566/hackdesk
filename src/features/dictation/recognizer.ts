@@ -1,32 +1,31 @@
-import type { DictationEvent, DictationStatus } from '../../../plugins/hackdesk.dictation/dictation';
-import type { CommandRunOptions } from '@/core/plugin-api';
+import type { DictationEvent } from '../../../plugins/hackdesk.dictation/dictation';
+import { openDictationSettings } from '../../../plugins/hackdesk.dictation/settings';
 import { getHackDeskAPI } from '@/lib/electron-api';
+import { pluginData } from '@/pages/electron-home/plugin-data';
 import { runInBackground } from '@/pages/electron-home/run-in-background';
 
-/** Cancelled before the plugin began, a command fails. Afterwards the plugin says how it ended. */
-const orWhenCancelled = <T>(signal: AbortSignal, running: Promise<T>, cancelled: T) => running.catch((error: unknown) => {
-  if (signal.aborted) return cancelled;
-  throw error;
+const ID = 'hackdesk.dictation';
+
+/** The settings that the plugin keeps. */
+export const dictationSettings = openDictationSettings({
+  get: <Value,>(key: string) => pluginData.get(ID, 'storage', key) as Value | undefined,
+  set: (key, value) => pluginData.set(ID, 'storage', key, value),
+  onDidChange: listener => pluginData.onDidChange(ID, 'storage', listener),
 });
 
-const run = <T>(name: string, args?: unknown, options?: CommandRunOptions) => (
-  runInBackground(`hackdesk.dictation.${name}`, args, options) as Promise<T>
-);
-
-/** The `main.ts` of `hackdesk.dictation`, for the editor and Settings until they are in that plugin too. */
+/** The `main.ts` of `hackdesk.dictation`, for the editor until its part of dictation is in that plugin too. */
 const recognizer = {
-  status: () => run<DictationStatus>('status'),
-  /** Resolves true once installed, or false when cancelled. */
-  install: (locale: string, { signal, onProgress }: { signal: AbortSignal; onProgress: (fraction: number) => void }) => (
-    orWhenCancelled(signal, run<boolean>('install', { locale }, { signal, onProgress: value => onProgress(value as number) }), false)
-  ),
-  /** Deletes the model that `install` downloaded, on Windows and Linux. */
-  removeModel: () => run<void>('remove-model'),
   /** Records until `stop`, then resolves with the transcript; null when cancelled. */
-  record: (input: { id: string; locale: string | null }, { signal, onEvent }: { signal: AbortSignal; onEvent: (event: DictationEvent) => void }) => (
-    orWhenCancelled(signal, run<string | null>('record', input, { signal, onProgress: value => onEvent(value as DictationEvent) }), null)
-  ),
-  stop: (id: string) => run<void>('stop', { id }),
+  async record(id: string, { signal, onEvent }: { signal: AbortSignal; onEvent: (event: DictationEvent) => void }) {
+    try {
+      return await runInBackground(`${ID}.record`, { id }, { signal, onProgress: value => onEvent(value as DictationEvent) }) as string | null;
+    } catch (error) {
+      // Cancelled before the plugin began, a command fails. Afterwards the plugin says how it ended.
+      if (signal.aborted) return null;
+      throw error;
+    }
+  },
+  stop: async (id: string) => { await runInBackground(`${ID}.stop`, { id }); },
 };
 
 /** Null outside the desktop app. */

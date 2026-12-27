@@ -109,7 +109,7 @@ const slotEntrySchema = z.discriminatedUnion('slot', [
    * Settings that need more than a form, drawn by the plugin (`hd.proposed.settings`). `page` is where Settings shows
    * them. More of its pages are added when a plugin needs them.
    */
-  z.strictObject({ slot: z.literal('settings'), ...slotEntry, page: z.literal('ai') }),
+  z.strictObject({ slot: z.literal('settings'), ...slotEntry, page: z.enum(['ai', 'dictation']) }),
 ]);
 
 /** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
