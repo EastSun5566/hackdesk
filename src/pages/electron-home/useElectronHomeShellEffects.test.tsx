@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setPluginProviders } from '@/core/providers/features';
 import { toast } from '@/components/ui/toast';
+import type { AgentTab, AgentTabInput } from '@/lib/agent-bridge';
 import type { HackDeskElectronAPI } from '@/lib/electron-api';
 
 import { plugins } from './plugins';
@@ -13,6 +14,7 @@ import { getQuickCaptureDraftError, useElectronHomeShellEffects } from './useEle
 
 const emptySnapshot = () => ({ workspace: null, tabs: [], activeTab: null });
 const agentActions = { listProblems: () => ({ 'close-book': 'No book is open.' }), run: vi.fn(async () => ({ said: 'Done.' })) };
+const openAgentTab = vi.fn((_input: AgentTabInput): AgentTab => ({ key: 'key', windowId: 'w1', opened: true, onScreen: true }));
 
 function createApiMock() {
   let commandListener: Parameters<NonNullable<HackDeskElectronAPI['app']['onCommand']>>[0] | null = null;
@@ -40,6 +42,7 @@ function createApiMock() {
     emitCommand: (command: Parameters<NonNullable<HackDeskElectronAPI['app']['onCommand']>>[0] extends (command: infer C) => void ? C : never) => commandListener?.(command),
     emitAgentCommand: (command:
       | { type: 'agent:editor-snapshot' }
+      | ({ type: 'agent:open-tab' } & AgentTabInput)
       | { type: 'agent:start-plugin'; pluginId: string }
       | { type: 'agent:run-command'; commandId: string; args: unknown }
       | { type: 'agent:list-problems' }
@@ -55,6 +58,27 @@ describe('useElectronHomeShellEffects', () => {
     window.localStorage.clear();
   });
 
+  it('opens a tab for an agent, once the window can', () => {
+    const { api, emitAgentCommand } = createApiMock();
+    const input: AgentTabInput = { draftKey: 'draft:d1', title: 'Plan', scopeKey: null, vault: null, mayOpen: true };
+    const options = {
+      api, expandedFolderIds: new Set<string>(), openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })), getAgentEditorSnapshot: emptySnapshot,
+      agentActions, openAgentTab, openPath: vi.fn(), runAction: vi.fn(), folderStateKey: null,
+    };
+    const { rerender } = renderHook((captureReady: boolean) => useElectronHomeShellEffects({ ...options, captureReady }), { initialProps: false });
+    emitAgentCommand({ type: 'agent:open-tab', ...input });
+    expect(openAgentTab).not.toHaveBeenCalled();
+    expect(api.app.resolveAgentRequest).toHaveBeenLastCalledWith({ requestId: 'agent-request', type: 'agent:open-tab', tab: { problem: 'not-ready' } });
+    rerender(true);
+    emitAgentCommand({ type: 'agent:open-tab', ...input }, Date.now() - 1);
+    expect(openAgentTab).not.toHaveBeenCalled();
+    emitAgentCommand({ type: 'agent:open-tab', ...input });
+    expect(openAgentTab).toHaveBeenCalledExactlyOnceWith(input);
+    expect(api.app.resolveAgentRequest).toHaveBeenLastCalledWith({
+      requestId: 'agent-request', type: 'agent:open-tab', tab: { key: 'key', windowId: 'w1', opened: true, onScreen: true },
+    });
+  });
+
   it('persists expanded folder ids by scope', () => {
     const scope: WorkspaceScope = { type: 'team', label: 'Design', teamPath: 'design' };
     const scopeStorageKey = getScopeStorageKey(scope);
@@ -64,6 +88,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: scopeStorageKey,
@@ -81,6 +106,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -111,6 +137,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -138,6 +165,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -169,6 +197,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -193,6 +222,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -221,6 +251,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -248,6 +279,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: () => snapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -270,6 +302,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
@@ -294,6 +327,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -312,6 +346,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
@@ -345,6 +380,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
+      openAgentTab,
       openPath,
       runAction,
       folderStateKey: 'personal',
@@ -368,6 +404,7 @@ describe('useElectronHomeShellEffects', () => {
       openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
       getAgentEditorSnapshot,
       agentActions,
+      openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',

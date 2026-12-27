@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { toast } from '@/components/ui/toast';
 import { workspaceHas } from '@/core/providers/features';
-import type { AgentActionInput, AgentActionResult, AgentEditorSnapshot } from '@/lib/agent-bridge';
+import type { AgentActionInput, AgentActionResult, AgentEditorSnapshot, AgentTab, AgentTabInput } from '@/lib/agent-bridge';
 import type { ElectronActionId, HackDeskCommandPaletteCommand, HackDeskElectronAPI, HackDeskOpenTarget } from '@/lib/electron-api';
 
 import type { WorkspaceScope } from './types';
@@ -45,6 +45,8 @@ export type ElectronHomeShellEffectsOptions = {
   openQuickCaptureDraft: (content: string) => Promise<QuickCaptureDraftResult>;
   /** What the window shows, for a coding agent that asks through the agent bridge. */
   getAgentEditorSnapshot: () => AgentEditorSnapshot;
+  /** Sees to it that a note an agent edits has a tab. */
+  openAgentTab: (input: AgentTabInput) => AgentTab;
   /** Runs HackDesk's commands for a coding agent, and says which can't run now. */
   agentActions: { listProblems: () => Record<string, string>; run: (input: AgentActionInput) => Promise<AgentActionResult> };
   /** Opens a folder or note asked for from outside (the hackdesk command, Finder). */
@@ -68,6 +70,7 @@ export function useElectronHomeShellEffects({
   openQuickCaptureDraft,
   getAgentEditorSnapshot,
   agentActions,
+  openAgentTab,
   openPath,
   runAction,
   folderStateKey,
@@ -138,6 +141,14 @@ export function useElectronHomeShellEffects({
         return;
       }
 
+      if (command.type === 'agent:open-tab') {
+        if (command.expiresAt <= Date.now()) return;
+        const { requestId, type, draftKey, title, scopeKey, vault, mayOpen } = command;
+        const tab = captureReady ? openAgentTab({ draftKey, title, scopeKey, vault, mayOpen }) : { problem: 'not-ready' as const };
+        void api.app.resolveAgentRequest?.({ requestId, type, tab });
+        return;
+      }
+
       if (command.type === 'agent:editor-snapshot' || command.type === 'agent:list-problems' || command.type === 'agent:run-action') {
         // Past its expiry the agent has already been told the window did not answer.
         if (command.expiresAt <= Date.now()) return;
@@ -157,5 +168,5 @@ export function useElectronHomeShellEffects({
 
       runAction(command.type, { quiet: command.fromShortcut });
     });
-  }, [agentActions, answerQuickCapture, api, captureReady, getAgentEditorSnapshot, openPath, runAction]);
+  }, [agentActions, answerQuickCapture, api, captureReady, getAgentEditorSnapshot, openAgentTab, openPath, runAction]);
 }

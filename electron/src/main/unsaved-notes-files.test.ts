@@ -112,6 +112,16 @@ describe('the files of unsaved notes', () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps what agents changed, and the text without it when it makes no sense', async () => {
+    await mkdir(folder, { recursive: true });
+    const agent = { edits: [{ from: 0, to: 3, before: 'Two' }], opened: true };
+    const write = (name: string, saved: unknown) => writeFile(join(folder, `${name}.json`), JSON.stringify({ version: 1, ...note('One'), agent: saved }));
+    await write('a', agent);
+    await write('b', { edits: 'none' });
+    await write('c', { ...agent, edits: [{ from: 0, to: 30, before: '' }] });
+    expect(start().load()).toEqual([{ id: 'a', ...note('One'), agent }, { id: 'b', ...note('One') }, { id: 'c', ...note('One') }]);
+  });
+
   it.each(['on its own', 'when everything is to be written now'])('writes what was typed during a write %s', async (how) => {
     const files = start();
     notes.set('a', note('One'));

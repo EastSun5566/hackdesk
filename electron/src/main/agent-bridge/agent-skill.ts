@@ -4,7 +4,7 @@ export const AGENT_SKILL_MARKER = '<!-- Installed by HackDesk; Settings â†’ AI â
 /** The SKILL.md HackDesk installs for coding agents. It only leads to `hackdesk help`, which fits the HackDesk that runs. */
 export const AGENT_SKILL = `---
 name: hackdesk
-description: See what the user has open and selected in HackDesk, the HackMD desktop app; find and read their notes (Local Vault folders and the HackMD notes they opened); run HackDesk's commands and those of its plugins; and write plugins that add to HackDesk. Use when the user mentions HackDesk, their notes in it, the note or text they are looking at, or a HackDesk plugin, or wants HackDesk to do something new or different.
+description: See what the user has open and selected in HackDesk, the HackMD desktop app; find, read and edit their notes (Local Vault folders and the HackMD notes they opened); run HackDesk's commands and those of its plugins; and write plugins that add to HackDesk. Use when the user mentions HackDesk, their notes in it, the note or text they are looking at, or a HackDesk plugin, or wants HackDesk to do something new or different.
 ---
 
 ${AGENT_SKILL_MARKER}

@@ -7,14 +7,16 @@ import { expect } from '@playwright/test';
 const BIN = resolve(import.meta.dirname, '../../../build/bin');
 
 /** Runs the hackdesk command HackDesk ships, as a coding agent does. */
-export function hackdeskCommand(home: string, ...args: string[]) {
+export const hackdeskCommand = (home: string, ...args: string[]) => hackdeskCommandWithInput(home, '', ...args);
+
+export function hackdeskCommandWithInput(home: string, input: string, ...args: string[]) {
   const [command, ...first] = process.platform === 'win32'
     ? ['powershell.exe', '-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(BIN, 'hackdesk.ps1')]
     : ['sh', join(BIN, 'hackdesk')];
   return new Promise<{ code: number; out: string; error: string }>((done) => {
     execFile(command, [...first, ...args], { env: { ...process.env, HOME: home, USERPROFILE: home }, encoding: 'utf8' }, (error, stdout, stderr) => {
       done({ code: error ? Number(error.code) : 0, out: stdout.trim(), error: stderr.trim() });
-    }).stdin!.end();
+    }).stdin!.end(input);
   });
 }
 

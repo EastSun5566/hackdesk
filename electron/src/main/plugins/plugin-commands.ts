@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { parsePluginManifest } from '../../../../src/core/plugin-manifest';
 import { mustAsk, type UserPlugin, type UserPlugins } from '../../../../src/lib/user-plugins';
-import type { AgentWindowResult } from '../agent-bridge/commands';
+import type { AgentWindowResult } from '../agent-bridge/window';
 import { checkPlugin } from './check-plugin';
 import type { PluginQuestions } from './plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugin-tools';

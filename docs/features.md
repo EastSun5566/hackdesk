@@ -154,7 +154,7 @@ Save custom prompts in **Settings → AI**. Except with Apple Intelligence, requ
 
 ### Work with coding agents
 
-Local agents can see what you have open, read notes, and run HackDesk's commands. Follow [Work with coding agents](./agents.md) to set up access.
+Local agents can see what you have open, read and edit notes, and run HackDesk's commands. Follow [Work with coding agents](./agents.md) to set up access.
 
 ## Dictate
 

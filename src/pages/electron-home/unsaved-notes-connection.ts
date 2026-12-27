@@ -10,10 +10,12 @@ type ConnectionState = {
   isReady: boolean;
   /** The notes, by key, that could not be written to disk. */
   notKept: readonly string[];
+  /** The notes, by key, with edits by an agent that the user hasn't saved, undone or kept. */
+  agentEdited: readonly string[];
 };
 
 function connect(channel: Channel) {
-  let state: ConnectionState = { isReady: false, notKept: [] };
+  let state: ConnectionState = { isReady: false, notKept: [], agentEdited: [] };
   const listeners = new Set<() => void>();
   const setState = (next: Partial<ConnectionState>) => {
     state = { ...state, ...next };
@@ -44,6 +46,7 @@ function connect(channel: Channel) {
   });
   channel.onMessage((message) => {
     if (message.type === 'not-kept') setState({ notKept: message.keys });
+    else if (message.type === 'agent-edited') setState({ agentEdited: message.keys });
     else copy.receive(message);
     if (message.type === 'all' && !state.isReady) setState({ isReady: true });
   });
@@ -75,6 +78,9 @@ function connect(channel: Channel) {
       if (isAlone && result.status === 'saved' && result.saved) workspace?.saved(result.saved);
       return result;
     },
+    compareAgentEdits: channel.compareAgentEdits,
+    undoAgentEdits: channel.undoAgentEdits,
+    dismissAgentEdits: channel.dismissAgentEdits,
     /** Writes them all to disk now. Gives false when one could not be written. */
     flush: () => channel.flush().catch(() => false),
     /**
