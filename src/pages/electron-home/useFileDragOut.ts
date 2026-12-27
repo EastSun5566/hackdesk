@@ -38,6 +38,8 @@ export function useFileDragOut({ api, localVaultId, moveItems, addFiles }: {
         if (signal.aborted || paths.length === 0) return;
         stop();
         draggedOutRef.current = { vaultId: localVaultId, items, paths };
+        // The next press is another drag. macOS doesn't say when this one ends.
+        document.addEventListener('pointerdown', () => { draggedOutRef.current = null; }, { capture: true, once: true });
         // dnd-kit lets go of the drag, as when the system takes the pointer away.
         document.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }));
         await api.app.startFileDrag();
@@ -56,8 +58,9 @@ export function useFileDragOut({ api, localVaultId, moveItems, addFiles }: {
     },
     /** Moves files dropped on the tree that were dragged out of it, and adds others. */
     dropFiles(files: FilesToAdd, folderId: string | null, from: 'drop' | 'paste') {
-      // This can be long after, from Finder: the paths tell, and another Local Vault may be open by then.
+      // This can also be a later drag from Finder: the paths tell, and another Local Vault may be open by then.
       const out = from === 'drop' && draggedOutRef.current?.vaultId === localVaultId ? draggedOutRef.current : null;
+      if (from === 'drop') draggedOutRef.current = null;
       const dropped = out && api ? [...files.folders, ...files.notes].map((file) => api.app.getPathForFile(file)) : [];
       if (out && dropped.length === out.paths.length && dropped.every((path) => out.paths.includes(path))) moveItems(out.items, folderId);
       else addFiles(files, folderId, from);

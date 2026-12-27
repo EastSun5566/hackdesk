@@ -84,6 +84,27 @@ describe('dragging rows out of the window', () => {
     expect(addFiles).toHaveBeenCalledOnce();
   });
 
+  it('adds the same files when they are dragged from another app later', async () => {
+    const drag = setup();
+    const dropAgain = () => drag.dropFiles(files('/vault/One.md', '/vault/Trip'), 'archive', 'drop');
+    const dragOut = async () => {
+      drag.followDrag(items);
+      move(-5);
+      await wait(100);
+    };
+    await dragOut();
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    dropAgain();
+    expect(moveItems).not.toHaveBeenCalled();
+    expect(addFiles).toHaveBeenCalledOnce();
+
+    await dragOut();
+    dropAgain();
+    dropAgain();
+    expect(moveItems).toHaveBeenCalledOnce();
+    expect(addFiles).toHaveBeenCalledTimes(2);
+  });
+
   it('moves what comes back, and adds other files', async () => {
     const drag = setup();
     drag.dropFiles(files('/vault/Trip', '/vault/One.md'), 'archive', 'drop');
