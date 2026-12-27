@@ -67,7 +67,7 @@ The palette, Quick Open, and Note Details remain available. Showing the sidebar,
 Press **F6** or **Shift+F6** to cycle through the sidebar, tabs, editors, and open Note Details. Hidden regions are skipped.
 
 - **Tabs:** Left/Right or Home/End moves focus; Enter selects.
-- **Folder tree:** Arrow keys move focus or expand and collapse folders; Enter selects a folder or opens a note.
+- **Folder tree:** Arrow keys move focus or expand and collapse folders; Enter selects a folder or opens a note. Home and End go to the top and the bottom.
 - **Search notes and Search settings:** Up/Down or Ctrl+N / Ctrl+P highlights results; Enter opens one. With an empty note search, Down enters the tree.
 - **Panes:** Use the leader menu's **P** group and H / J / K / L to focus left / down / up / right.
 

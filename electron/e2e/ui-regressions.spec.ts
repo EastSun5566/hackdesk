@@ -1242,6 +1242,7 @@ test('a folder longer than the sidebar works from end to end', async () => {
     expect(await treeParentOf(page, 'note', 'Alpha')).toBeNull();
     await page.keyboard.press('Home');
     await expect(item('Files')).toBeFocused();
+    await expect(item('Archive')).toBeInViewport({ ratio: 1 });
     await page.keyboard.press('ArrowDown');
     await expect(item('Archive')).toBeFocused();
     await expect(item('Archive')).toBeInViewport({ ratio: 1 });

@@ -141,9 +141,11 @@ export function useFolderTreeKeyboardNavigation({
         ?? row.querySelector<HTMLElement>('button:not([disabled])');
 
       target?.focus();
-      target?.scrollIntoView?.({ block: 'nearest' });
+      // The workspace row is pinned, so it is in view wherever the tree is scrolled: show the tree's top instead.
+      if (targetId === WORKSPACE_ROOT_FOCUS_ID) treeRef.current?.scrollIntoView?.({ block: 'start' });
+      else target?.scrollIntoView?.({ block: 'nearest' });
     });
-  }, [withTreeRow]);
+  }, [treeRef, withTreeRow]);
 
   useLayoutEffect(() => {
     const previousItems = previousItemsRef.current;
