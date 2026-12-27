@@ -1269,6 +1269,9 @@ test('a folder longer than the sidebar works from end to end', async () => {
     // A note dropped beside the folder's last notes goes into it, with the folder's own row far above.
     await scroller.evaluate((element) => { element.scrollTop = element.scrollHeight; });
     await expect(item('Beta')).toBeInViewport({ ratio: 1 });
+    // At the bottom, so the folder's last note is not under the pinned workspace row, however low the window is.
+    await item('Beta').evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    await expect(item('Entry 199')).toBeInViewport({ ratio: 1 });
     const source = (await item('Beta').boundingBox())!;
     await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
     await page.mouse.down();
