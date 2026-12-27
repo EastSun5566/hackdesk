@@ -5,6 +5,7 @@ import {
   getChanges,
   useHomeTestLifecycle,
   folder,
+  note,
   renderHome,
   findRenderedNoteTitle,
   openCreateMenu,
@@ -35,6 +36,26 @@ describe('Home folder picker payload', () => {
     fireEvent.click(await screen.findByRole('option', { name: /Archive/ }));
 
     await waitFor(() => expect(getChanges(api)).toEqual([['hackmd', 'moveFolder', null, 'folder-1', { from: null, to: 'folder-2' }]]));
+  });
+
+  it('opens a moved note where it is now', async () => {
+    const other = { ...note, id: 'note-2', shortId: 'note-2', title: 'Other note' };
+    const api = createApi({
+      providers: {
+        listNotes: vi.fn(async () => ({ source: 'remote' as const, data: [note, other] })),
+        listFolders: vi.fn(async () => ({ source: 'remote' as const, data: [folder] })),
+      },
+    });
+    renderHome(api);
+    fireEvent.click(await screen.findByRole('treeitem', { name: other.title }));
+    await waitFor(() => expect(screen.getByRole('treeitem', { name: other.title })).toHaveAttribute('aria-selected', 'true'));
+
+    fireEvent.contextMenu(screen.getByRole('treeitem', { name: note.title }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Move to…/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /Projects/ }));
+
+    await waitFor(() => expect(screen.getByRole('treeitem', { name: note.title })).toHaveAttribute('aria-selected', 'true'));
+    expect(screen.getByRole('treeitem', { name: note.title })).toHaveAttribute('aria-level', '3');
   });
 
   async function openNewNoteWithTitle(title: string) {

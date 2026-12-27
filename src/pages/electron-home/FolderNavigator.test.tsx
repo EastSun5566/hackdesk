@@ -880,6 +880,18 @@ describe('FolderNavigator', () => {
     expect(screen.getByRole('treeitem', { name: 'Loose note' })).toHaveAttribute('aria-selected', 'false');
   });
 
+  it.each([
+    ['the open note', { selectedFolderId: 'projects', selectedNoteId: 'nested-note' }, 'Nested note'],
+    ['the open note while no folder is selected', { selectedFolderId: null, selectedNoteId: 'nested-note' }, 'Nested note'],
+    ['a folder without the open note', { selectedFolderId: 'projects', selectedNoteId: 'loose-note' }, 'Projects'],
+    ['a folder while no note is open', { selectedFolderId: 'projects', selectedNoteId: null }, 'Projects'],
+    ['nothing while the top level is selected and the open note is in a folder', { selectedFolderId: UNFILED_FOLDER_ID, selectedNoteId: 'nested-note' }, undefined],
+  ])('highlights %s, and no other row', (_, selection, highlighted) => {
+    const { container } = renderFolderNavigator({ selection });
+    const rows = Array.from(container.querySelectorAll('[data-folder-tree-row-id] .bg-background-selected-solid'));
+    expect(rows.map((row) => row.querySelector('[role="treeitem"]')?.getAttribute('aria-label'))).toEqual(highlighted ? [highlighted] : []);
+  });
+
   it('uses tree semantics for folders while finder results remain a list', () => {
     renderFolderNavigator();
 
