@@ -184,6 +184,19 @@ describe('the plugin host', () => {
     runBuiltIn.mockReset().mockResolvedValue(null);
   });
 
+  it('runs no command for a main.ts that a built-in plugin keeps to itself', async () => {
+    const host = create();
+    host.run([plugin('acme.timer')]);
+    await settle();
+    const [child] = processes;
+    child.say(1, { type: 'started' });
+    child.take();
+    child.say(1, { type: 'run-command', request: 1, commandId: 'hackdesk.dictation.record', args: {} });
+    await settle();
+    expect(child.take()).toEqual([{ key: 1, message: { type: 'answer', request: 1, error: 'Only hackdesk.dictation itself can run hackdesk.dictation.record.' } }]);
+    expect(runBuiltIn).not.toHaveBeenCalled();
+  });
+
   it('runs what a main.ts asks for: another plugin\'s command, one of a window, or an error', async () => {
     const host = create();
     host.run([plugin('acme.timer'), plugin('acme.other')]);

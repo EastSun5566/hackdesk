@@ -206,9 +206,16 @@ describe('plugin manifests', () => {
     expect(() => parsePluginManifest(forEditor('acme.pad'), { builtIn: false })).toThrow('contributes.commands.0.when: Only built-in plugins can have a command for the editor for now.');
   });
 
+  it('takes a private command only from a built-in plugin, for the same reason', () => {
+    const own = (id: string) => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { commands: [{ id: `${id}.read`, title: 'Read', private: true }] } });
+    expect(parsePluginManifest(own('hackdesk.pad'), { builtIn: true }).contributes.commands[0]).toMatchObject({ private: true });
+    expect(() => parsePluginManifest(own('acme.pad'), { builtIn: false })).toThrow('contributes.commands.0.private: Only built-in plugins can have a private command for now.');
+  });
+
   it('takes its own part of a Settings page only from a built-in plugin, for the same reason', () => {
     const settings = (id: string, page = 'ai') => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { slots: [{ slot: 'settings', id: `${id}.settings`, title: 'Pad', page }] } });
     expect(() => parsePluginManifest(settings('hackdesk.pad'), { builtIn: true })).not.toThrow();
+    expect(() => parsePluginManifest(settings('hackdesk.pad', 'dictation'), { builtIn: true })).not.toThrow();
     expect(() => parsePluginManifest(settings('hackdesk.pad', 'general'), { builtIn: true })).toThrow(/contributes\.slots\.0\.page/);
     expect(() => parsePluginManifest(settings('acme.pad'), { builtIn: false })).toThrow('contributes.slots.0.slot: Only built-in plugins can draw their own settings for now.');
   });

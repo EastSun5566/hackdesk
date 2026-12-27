@@ -3,9 +3,9 @@ import type { WindowWorkspaceScope } from '../../../src/lib/window-workspace';
 import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { getActiveLocalVault, type QuickCaptureSettings } from '../../../src/lib/settings';
 import type { RunningPlugins } from '../../../src/lib/user-plugins';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, clipboard, ClipboardItem, dialog, session, shell, utilityProcess, type BrowserWindow } from 'electron';
+import { app, clipboard, ClipboardItem, dialog, net, session, shell, utilityProcess, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -23,6 +23,7 @@ import { preferSecretService, allowSystemKeyringInE2E } from './linux-password-s
 import { initCrashReporter, initLogging, writeLog } from './logging';
 import { showNotification } from './notifications';
 import { createPathOpener } from './open-paths';
+import { recordMicrophone } from './microphone';
 import { findNativeHelper } from './native-helper';
 import { getHackDeskRootPath } from './paths';
 import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
@@ -103,6 +104,7 @@ const pluginHost = createPluginHost({
   onDidChangeProviders: providers => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersPluginsChanged, providers),
   log: (message, error) => writeLog('plugins', message, error, 'warn'),
 });
+const toOldData = (storage: unknown) => (storage === undefined ? null : { storage });
 const plugins = createUserPlugins({
   root: getHackDeskRootPath(),
   home: app.getPath('home'),
@@ -118,12 +120,10 @@ const plugins = createUserPlugins({
     builtInPlugins.receiveData(change);
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change);
   },
-  // Until it became a plugin, AI had its settings in `settings.json`. They stay there for an older HackDesk.
+  // Until they became plugins, these had their settings in `settings.json`. They stay there for an older HackDesk.
   oldData: {
-    'hackdesk.ai': async () => {
-      const { ai } = await readStoredSettings();
-      return ai === undefined ? null : { storage: ai };
-    },
+    'hackdesk.ai': async () => toOldData((await readStoredSettings()).ai),
+    'hackdesk.dictation': async () => toOldData((await readStoredSettings()).dictation),
   },
   background: pluginHost,
   log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
@@ -143,7 +143,22 @@ const builtInPlugins = startBuiltInPlugins({
     version: app.getVersion(),
     isPackaged: app.isPackaged,
     dataFolder: getHackDeskRootPath(),
+    userDataFolder: app.getPath('userData'),
     findHelper: name => findNativeHelper(app, name),
+    getPreferredLanguages: () => app.getPreferredSystemLanguages(),
+  },
+  fetch: (url, init) => net.fetch(url, init),
+  microphone: {
+    record: (options) => {
+      const window = windowManager.getMainWindow();
+      if (!window) throw new Error('Open a HackDesk window first.');
+      return recordMicrophone(window.webContents, options);
+    },
+  },
+  processes: {
+    start: (script, { name, env }) => (
+      utilityProcess.fork(resolve(__dirname, script), [], { serviceName: name, env: { ...process.env, ...env } as Record<string, string> })
+    ),
   },
   data: plugins.data,
   hackmd: hackmd.api,

@@ -37,7 +37,10 @@ beforeEach(async () => {
   await writeFile(join(folder, 'One.md'), 'First');
   vi.clearAllMocks();
   plugins = startBuiltInPlugins({
-    app: { version: '1.0.0', isPackaged: true, dataFolder: folder, findHelper: () => null },
+    app: { version: '1.0.0', isPackaged: true, dataFolder: folder, userDataFolder: folder, findHelper: () => null, getPreferredLanguages: () => [] },
+    fetch: vi.fn(),
+    microphone: { record: vi.fn() },
+    processes: { start: vi.fn() },
     data,
     hackmd: { request, cache } as unknown as Parameters<typeof startBuiltInPlugins>[0]['hackmd'],
     listFolders: async () => [{ id: 'stored', path: folder }],

@@ -83,7 +83,6 @@ function createOptions(overrides: Partial<WorkbenchActionHandlersOptions> = {}):
     revealLocalNote: vi.fn(),
     revealLocalVault: vi.fn(async () => undefined),
     bumpAttachImageRequest: vi.fn(),
-    bumpDictateRequest: vi.fn(),
     bumpEditorSearchRequest: vi.fn(),
     createFolder: vi.fn(),
     createNote: vi.fn(),

@@ -572,6 +572,9 @@ describe('Electron settings', () => {
 
     await writeFile(path, JSON.stringify({ shortcuts: { 'open-quick-open': 'mod+alt+o' } }));
     expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.search.quick-open': 'mod+alt+o' });
+
+    await writeFile(path, JSON.stringify({ shortcuts: { dictate: 'mod+alt+9' } }));
+    expect((await getSafeSettings()).shortcuts).toEqual({ 'hackdesk.dictation.toggle': 'mod+alt+9' });
   });
 
   it('persists and returns the pinned workspace order', async () => {

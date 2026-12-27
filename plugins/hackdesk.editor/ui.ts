@@ -1,3 +1,4 @@
+import { EditorView } from '@codemirror/view';
 import { definePlugin } from '@hackdesk/plugin/proposed';
 
 import type { EditorApi } from './api';
@@ -11,6 +12,12 @@ export default definePlugin((hd) => {
       const takeOut = addExtension(extension);
       user.onStop(takeOut);
       return takeOut;
+    },
+    focusedView() {
+      const content = document.activeElement?.closest<HTMLElement>('.cm-content');
+      const view = content && EditorView.findFromDOM(content);
+      if (!view) throw new Error('Put the cursor in a note first.');
+      return view;
     },
   });
 });

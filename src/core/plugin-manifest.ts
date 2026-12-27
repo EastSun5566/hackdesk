@@ -22,7 +22,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
 
 /** The icons HackDesk has for plugins. A new one is added when a plugin needs it. */
-const PLUGIN_ICONS = ['download', 'outline', 'search', 'slides', 'sparkles'] as const;
+const PLUGIN_ICONS = ['download', 'mic', 'outline', 'search', 'slides', 'sparkles'] as const;
 export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
 /** What a plugin can say it uses, as HackDesk shows it before the plugin first runs. One with a `main.ts` must say `background`. */
@@ -84,6 +84,8 @@ const commandSchema = z.strictObject({
     properties: z.record(z.string(), argSchema),
     required: z.array(z.string()).default([]),
   }).optional(),
+  /** Only the plugin itself runs it. No list has it, and agents and other plugins can't run it. */
+  private: z.literal(true).optional(),
 });
 export type PluginCommand = z.infer<typeof commandSchema>;
 
@@ -107,7 +109,7 @@ const slotEntrySchema = z.discriminatedUnion('slot', [
    * Settings that need more than a form, drawn by the plugin (`hd.proposed.settings`). `page` is where Settings shows
    * them. More of its pages are added when a plugin needs them.
    */
-  z.strictObject({ slot: z.literal('settings'), ...slotEntry, page: z.literal('ai') }),
+  z.strictObject({ slot: z.literal('settings'), ...slotEntry, page: z.enum(['ai', 'dictation']) }),
 ]);
 
 /** A way to show a note in its tab. HackDesk gives each view a command, "Show <title>". */
@@ -239,6 +241,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   const forEditor = manifest.contributes.commands.findIndex(({ when }) => when === 'editor');
   if (forEditor >= 0 && !builtIn) {
     throw issue(['contributes', 'commands', forEditor, 'when'], 'Only built-in plugins can have a command for the editor for now.');
+  }
+
+  const privateCommand = manifest.contributes.commands.findIndex((command) => command.private);
+  if (privateCommand >= 0 && !builtIn) {
+    throw issue(['contributes', 'commands', privateCommand, 'private'], 'Only built-in plugins can have a private command for now.');
   }
 
   const ids = new Set<string>();

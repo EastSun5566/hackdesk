@@ -86,8 +86,6 @@ const pinnedTeamIdsSchema = z.array(nonEmptyStringSchema).nullable().refine(
   'Pinned team IDs must be unique.',
 );
 
-/** A BCP 47 tag such as zh-TW; the helper checks it against the languages macOS supports. */
-const dictationLocaleSchema = z.string().regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8}){0,4}$/).max(35);
 export const settingsUpdateSchema = z.strictObject({
   title: optionalStringSchema,
   hackmdApiToken: optionalStringSchema,
@@ -107,10 +105,6 @@ export const settingsUpdateSchema = z.strictObject({
   }).optional(),
   onboarding: z.strictObject({
     hackmdTokenSetupDeferred: z.boolean(),
-  }).optional(),
-  dictation: z.strictObject({
-    enabled: z.boolean(),
-    locale: dictationLocaleSchema.nullable(),
   }).optional(),
   offline: z.strictObject({
     keepHackmdNotes: z.boolean(),
@@ -169,11 +163,6 @@ export const noteSearchInputSchema = z.strictObject({
   limit: z.number().int().min(1).max(200).optional(),
 });
 
-export const dictationStartInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  locale: dictationLocaleSchema.nullable(),
-});
-
 export const microphoneSamplesSchema = z.strictObject({
   id: z.uuid(),
   samples: z.instanceof(Float32Array).refine(samples => samples.length > 0 && samples.length <= MAX_MICROPHONE_SAMPLES),
@@ -183,11 +172,6 @@ export const microphoneResultSchema = z.union([
   z.strictObject({ id: z.uuid(), end: z.enum(['stopped', 'disconnected']) }),
   z.strictObject({ id: z.uuid(), error: z.string().min(1).max(500) }),
 ]);
-
-export const dictationInstallInputSchema = z.strictObject({
-  requestId: z.uuid(),
-  locale: dictationLocaleSchema,
-});
 
 const absolutePathSchema = z.string().trim().min(1).max(4096);
 

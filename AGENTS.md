@@ -61,7 +61,7 @@ queries such as `*ByRole` with `within()` when searching a large tree such as th
   test passed only on retry.
 - For app-wide flows such as startup, workspaces, tabs, and settings, verify the full E2E suite in CI
   or locally. To run it locally, omit the spec path from the command above.
-- Dictation on Windows and Linux runs `electron/src/dictation-engine/` in a process of its own, with native
+- Dictation on Windows and Linux runs `plugins/hackdesk.dictation/engine/` in a process of its own, with native
   libraries that `scripts/dictation-engine-files.ts` copies to `build/native/dictation-engine`. E2E specs replace
   it with a stand-in (`HACKDESK_DICTATION_ENGINE`) and record Chromium's fake microphone. To try the real
   recognizer in a development build without downloading its 850 MB model again, set `HACKDESK_DICTATION_MODEL`
@@ -129,8 +129,9 @@ Everything is in the plugin `plugins/hackdesk.editor/`, which imports only `@hac
 The workbench knows nothing of CodeMirror: it asks the editor for its text, selection and keys through
 `src/core/editors.ts`, and `src/pages/electron-home/NoteEditor.tsx` gives it what it needs of the app
 (`src/core/editor-host.ts`). The editor knows nothing of AI, dictation and note links either: each attaches to it as
-a CodeMirror extension. `plugins/hackdesk.ai` does so with the editor plugin's `addExtension`; the others live in
-`src/features/` and use `<NoteEditor extensions>`, with what they need of the editor from `attach.ts`.
+a CodeMirror extension. `plugins/hackdesk.ai` and `plugins/hackdesk.dictation` do so with the editor plugin's
+`addExtension`; note links live in `src/features/` and use `<NoteEditor extensions>`, with what they need of the
+editor from `attach.ts`.
 `src/test/route-boundaries.test.ts` checks both.
 
 Widgets build DOM with `createElement`/`textContent`. Never assign note content to `innerHTML`

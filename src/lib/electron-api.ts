@@ -16,7 +16,6 @@ import type {
   LocalVaultVaultIdInput,
   LocalWorkspaceMutation,
 } from './local-vault';
-import type { DictationEvent, DictationInstallInput, DictationStartInput, DictationStatus } from './dictation';
 import type { MicrophoneRequest, MicrophoneResult } from './microphone';
 import type {
   NoteBacklinksInput,
@@ -48,7 +47,6 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
   onboarding: AppSettings['onboarding'];
   shortcuts?: AppSettings['shortcuts'];
   keyboardNavigation?: AppSettings['keyboardNavigation'];
-  dictation?: AppSettings['dictation'];
   offline?: AppSettings['offline'];
   agentBridge?: AppSettings['agentBridge'];
   quickCapture?: AppSettings['quickCapture'];
@@ -57,7 +55,7 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
   shouldShowHackmdOnboarding: boolean;
 };
 
-export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'dictation' | 'offline' | 'agentBridge' | 'startup' | 'appIcon'>> & {
+export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'offline' | 'agentBridge' | 'startup' | 'appIcon'>> & {
   /** Each Quick Hack setting saves on its own; the ones left out keep their saved values. */
   quickCapture?: Partial<AppSettings['quickCapture']>;
   hackmdApiToken?: string;
@@ -434,7 +432,6 @@ export type ElectronActionId =
   | 'save-note'
   | 'find-in-note'
   | 'attach-image'
-  | 'dictate'
   | 'import-markdown-note'
   | 'open-note-web-editor'
   | 'show-note-versions'
@@ -595,19 +592,6 @@ export type HackDeskElectronAPI = {
     validateToken: (token: string, options?: RequestOptions) => Promise<UserSummary>;
     getCurrentUser: (options?: RequestOptions) => Promise<RepositoryValue<UserSummary>>;
     listTeams: (options?: RequestOptions) => Promise<RepositoryValue<TeamSummary[]>>;
-  };
-  /** Optional for renderer hot reloads against an older preload. */
-  /** Optional for renderer hot reloads against an older preload. */
-  dictation?: {
-    status: () => Promise<DictationStatus>;
-    /** Resolves true once installed, or false when cancelled; `onEvent` receives progress. */
-    install: (input: DictationInstallInput, onEvent: (event: DictationEvent) => void) => Promise<boolean>;
-    /** Records until `stop`, then resolves with the transcript; null when cancelled. */
-    start: (input: DictationStartInput, onEvent: (event: DictationEvent) => void) => Promise<string | null>;
-    stop: (requestId: string) => Promise<void>;
-    cancel: (requestId: string) => Promise<void>;
-    /** Deletes the model that `install` downloaded, on Windows and Linux. */
-    removeModel: () => Promise<void>;
   };
   /** Records when the main process asks. Optional for renderer hot reloads against an older preload. */
   microphone?: {

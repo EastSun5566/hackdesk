@@ -14,7 +14,7 @@ import {
   type ShortcutOverrides,
 } from '@/lib/keyboard-shortcuts';
 
-import { canRunContextShortcut, EDITING_SELECTOR, hasWorkbenchPopup } from './workbench-keyboard-context';
+import { canRunContextShortcut, EDITING_SELECTOR, hasWorkbenchPopup, isInEditor } from './workbench-keyboard-context';
 import { leaderSpacePreference } from './keyboard-feature-preferences';
 
 // Space activates these itself, so it opens the leader menu only elsewhere. Tree items and tabs open
@@ -155,6 +155,24 @@ export function useWorkbenchShortcuts({
     characterShortcutsEnabled,
     switchWorkspaceAtIndex,
   ]);
+
+  // The editor would take some of these keys as its own: in Vim mode, or on Linux with Caps Lock, it reads
+  // Ctrl+Shift+D as Ctrl+D.
+  useEffect(() => {
+    const handleEditorCommandKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || !isInEditor(event.target)) return;
+      const command = getElectronActions().find(({ id, beforeEditor }) => (
+        beforeEditor && matchShortcutConfig(resolveWorkbenchShortcut(id, shortcuts, characterShortcutsEnabled), event, platform)
+      ));
+      if (!command) return;
+      event.preventDefault();
+      event.stopPropagation();
+      // Held down, it runs once.
+      if (!event.repeat) runAction(command.id);
+    };
+    window.addEventListener('keydown', handleEditorCommandKeyDown, true);
+    return () => window.removeEventListener('keydown', handleEditorCommandKeyDown, true);
+  }, [characterShortcutsEnabled, platform, runAction, shortcuts]);
 
   useEffect(() => {
     // The notifications viewport also listens on window and takes F6 to focus itself. Region keys

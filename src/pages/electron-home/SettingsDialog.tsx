@@ -31,7 +31,6 @@ import { defaultSettings, type EditorMode } from '@/lib/settings';
 
 import { AdvancedSettingsPanel } from './AdvancedSettingsPanel';
 import { AgentAccessSection } from './AgentAccessSection';
-import { DictationSettingsPanel } from './DictationSettingsPanel';
 import { OfflineSettingsSection } from './OfflineSettingsSection';
 import { QuickCaptureSettingsSection } from './QuickCaptureSettingsSection';
 import { StartupSettingsSection } from './StartupSettingsSection';
@@ -40,7 +39,7 @@ import { EditorSettingsPanel } from './EditorSettingsPanel';
 import { GeneralSettingsPanel } from './GeneralSettingsPanel';
 import { HackmdSettingsPanel, type TokenTestState } from './HackmdSettingsPanel';
 import {
-  SETTINGS_TABS,
+  listSettingsTabs,
   type SettingsTab,
 } from './SettingsDialogConfig';
 import { usePluginContributions } from './plugins';
@@ -166,12 +165,16 @@ function SettingsDialogContent({
   const tokenValidationRequestRef = useRef(0);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [focusRequest, setFocusRequest] = useState<{ target: HTMLElement } | null>(null);
-  const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab);
+  const [chosenTab, setActiveTab] = useState<SettingsTab>(initialTab);
   // Start in background needs the tray that the Quick Hack section turns on.
   const [trayReady, setTrayReady] = useState(false);
-  const aiSettings = usePluginContributions().settings.filter(({ page }) => page === 'ai');
-  const activeTabConfig = SETTINGS_TABS.find(tab => tab.id === activeTab);
-  const activeTabHeading = activeTabConfig?.heading ?? activeTabConfig?.label;
+  const pluginSettings = usePluginContributions().settings;
+  const settingsOn = (tab: SettingsTab) => pluginSettings.filter(({ page }) => page === tab);
+  const tabs = listSettingsTabs(pluginSettings);
+  // Its plugin can be turned off in another window while it shows.
+  const activeTabConfig = tabs.find(tab => tab.id === chosenTab) ?? tabs[0]!;
+  const activeTab = activeTabConfig.id;
+  const activeTabHeading = activeTabConfig.heading ?? activeTabConfig.label;
   const [formState, setFormState] = useState(() => ({
     title: settings?.title ?? 'HackDesk',
     editorMode: settings?.editor?.mode ?? defaultSettings.editor.mode,
@@ -352,11 +355,10 @@ function SettingsDialogContent({
       }));
       onDisconnectHackmd();
     } else if (tab === 'ai' || tab === 'dictation') {
-      setResetRequest({ tab, nonce: Date.now() });
-      if (tab === 'ai') {
-        for (const { reset } of aiSettings) {
-          reset().catch((error: unknown) => { toast.error(error instanceof Error ? error.message : 'The settings could not be reset.'); });
-        }
+      // Agent access is a section of the AI page.
+      if (tab === 'ai') setResetRequest({ tab, nonce: Date.now() });
+      for (const { reset } of settingsOn(tab)) {
+        reset().catch((error: unknown) => { toast.error(error instanceof Error ? error.message : 'The settings could not be reset.'); });
       }
     } else if (tab === 'advanced') {
       // Reset All lives in the Advanced page itself; the header only covers its switch.
@@ -535,7 +537,7 @@ function SettingsDialogContent({
             }}
           >
             <div className="flex min-h-0 flex-1">
-              <SettingsTabs dialogRef={dialogRef} onNavigate={navigateToSetting} />
+              <SettingsTabs tabs={tabs} dialogRef={dialogRef} onNavigate={navigateToSetting} />
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 <header className="scroll-edge-top relative flex shrink-0 items-center justify-between gap-3 py-3 pl-8 pr-4">
                   <h2 className="truncate text-lg font-semibold leading-7 text-text-emphasize">{activeTabHeading}</h2>
@@ -685,7 +687,7 @@ function SettingsDialogContent({
 
                 <TabsContent data-settings-tab="ai" value="ai" keepMounted variant="page" className="scroll-edges-source">
                   <SettingsPage>
-                    {aiSettings.map((entry) => <PluginSettings key={entry.key} entry={entry} active={open && activeTab === 'ai'} />)}
+                    {settingsOn('ai').map((entry) => <PluginSettings key={entry.key} entry={entry} active={open && activeTab === 'ai'} />)}
                     <AgentAccessSection
                       active={open && activeTab === 'ai'}
                       resetSignal={resetRequest?.tab === 'ai' ? resetRequest.nonce : 0}
@@ -693,12 +695,13 @@ function SettingsDialogContent({
                   </SettingsPage>
                 </TabsContent>
 
-                <TabsContent data-settings-tab="dictation" value="dictation" keepMounted variant="page" className="scroll-edges-source">
-                  <DictationSettingsPanel
-                    active={open && activeTab === 'dictation'}
-                    resetSignal={resetRequest?.tab === 'dictation' ? resetRequest.nonce : 0}
-                  />
-                </TabsContent>
+                {tabs.some(({ id }) => id === 'dictation') ? (
+                  <TabsContent data-settings-tab="dictation" value="dictation" keepMounted variant="page" className="scroll-edges-source">
+                    <SettingsPage>
+                      {settingsOn('dictation').map((entry) => <PluginSettings key={entry.key} entry={entry} active={open && activeTab === 'dictation'} />)}
+                    </SettingsPage>
+                  </TabsContent>
+                ) : null}
 
                 <TabsContent data-settings-tab="plugins" value="plugins" keepMounted variant="page" className="scroll-edges-source">
                   <PluginsSettingsPanel active={open && activeTab === 'plugins'} />
@@ -712,7 +715,7 @@ function SettingsDialogContent({
                     <AlertDialogHeader>
                       <AlertDialogTitle>{resetConfirmTab ? TAB_RESET_COPY[resetConfirmTab].title : ''}</AlertDialogTitle>
                       <AlertDialogDescription>
-                        {resetConfirmTab === 'ai' && aiSettings.length === 0
+                        {resetConfirmTab === 'ai' && settingsOn('ai').length === 0
                           ? 'Turns agent access off.'
                           : resetConfirmTab ? TAB_RESET_COPY[resetConfirmTab].description : ''}
                         {' '}Your notes and vault files stay unchanged.

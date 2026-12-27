@@ -168,10 +168,16 @@ describe('electron action registry', () => {
       expect(isPluginView('acme.board.board')).toBe(false);
     });
 
+    it('leaves out what a plugin keeps to itself', () => {
+      const commands = BUILT_IN_MANIFESTS.flatMap(({ contributes }) => contributes.commands).filter((command) => command.private);
+      expect(commands.map(({ id }) => id)).toContain('hackdesk.dictation.record');
+      expect(commands.filter(({ id }) => isElectronAction(id))).toEqual([]);
+    });
+
     it('keeps the commands of a built-in one that is missing, unless the user can turn it off', () => {
       const all = getElectronActions().map(({ id }) => id);
       setPluginsWithActions([]);
-      expect(all.filter((id) => !isElectronAction(id))).toEqual(['hackdesk.ai.menu']);
+      expect(all.filter((id) => !isElectronAction(id))).toEqual(['hackdesk.ai.menu', 'hackdesk.dictation.toggle']);
       expect(() => getElectronAction('hackdesk.ai.menu')).toThrow();
     });
 
@@ -223,8 +229,8 @@ describe('electron action registry', () => {
     ]);
     expect(withEffect('confirm')).toEqual([
       'clear-offline-copies', 'close-other-tabs', 'close-tab', 'close-tabs-to-right',
-      'copy-markdown-link', 'copy-note-content', 'copy-note-link', 'delete-folder', 'delete-note', 'dictate',
-      'export-debug-logs', 'hackdesk.export.markdown', 'open-note-web-editor', 'reveal-note-in-finder', 'reveal-vault-in-finder', 'share-note',
+      'copy-markdown-link', 'copy-note-content', 'copy-note-link', 'delete-folder', 'delete-note',
+      'export-debug-logs', 'hackdesk.dictation.toggle', 'hackdesk.export.markdown', 'open-note-web-editor', 'reveal-note-in-finder', 'reveal-vault-in-finder', 'share-note',
     ]);
   });
 

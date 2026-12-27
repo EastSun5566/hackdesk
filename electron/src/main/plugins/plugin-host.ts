@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
+import { requireNotPrivate } from '../../../../src/core/built-in-manifests';
 import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { CommandRun, PluginDocument } from '../../../../src/core/plugin-api';
 import { getMethodFeatures, type PluginProvider } from '../../../../src/core/providers/features';
@@ -279,7 +280,7 @@ export function createPluginHost(options: PluginHostOptions) {
         }
         const controller = new AbortController();
         run.running.set(request, controller);
-        answer(run, request, runAnywhere(commandId, args, {
+        answer(run, request, runForPlugin(commandId, args, {
           signal: controller.signal,
           progress: (value) => { if (run.running.has(request)) post(run, { type: 'progress', request, value }); },
         }).finally(() => run.running.delete(request)));
@@ -383,6 +384,12 @@ export function createPluginHost(options: PluginHostOptions) {
   async function runAnywhere(commandId: string, args: unknown, follow?: CommandRun) {
     const done = await runInBackground(commandId, args, follow);
     return done ? done.value : options.runInWindow(commandId, args);
+  }
+
+  /** The same for a user's plugin, which can't run what a built-in one keeps to itself. */
+  async function runForPlugin(commandId: string, args: unknown, follow: CommandRun) {
+    requireNotPrivate(commandId);
+    return runAnywhere(commandId, args, follow);
   }
 
   return {

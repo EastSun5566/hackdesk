@@ -28,7 +28,7 @@ imports the types of another one from its folder, such as `../hackdesk.editor/ap
 place. This is proposed API, like all of `hd.proposed`: it may still change, so only built-in plugins can use it, from
 `@hackdesk/plugin/proposed`.
 
-`hackdesk.vault`, `hackdesk.hackmd` and `hackdesk.ai` have a `main.ts`, which
+`hackdesk.vault`, `hackdesk.hackmd`, `hackdesk.ai` and `hackdesk.dictation` have a `main.ts`, which
 `electron/src/main/plugins/built-in-plugins.ts` runs, and which uses `@hackdesk/plugin/main/proposed` (`src/core/plugin-main-api-proposed.ts`):
 
 - `hackdesk.vault` is the Local Vault: it reads, writes and watches the files. HackDesk asks it for notes through the
@@ -41,6 +41,8 @@ place. This is proposed API, like all of `hd.proposed`: it may still change, so 
   adds the ⌘K menu and the preview of an answer to every editor, through `addExtension` of `hackdesk.editor`. Its command
   `hackdesk.ai.ask` asks one that is on there. HackDesk doesn't log a command that fails, as what a tool prints can name
   the user's account: a plugin logs what it wants with `hd.proposed.log`.
+- `hackdesk.dictation` records with `hd.proposed.microphone`, and recognizes the speech in a program of its own. Its
+  `ui.tsx` shows in the editor what is heard.
 
 `@hackdesk/plugin`, `@hackdesk/plugin/proposed`, `@hackdesk/plugin/main/proposed` and `@hackdesk/plugin/ui/proposed`
 (HackDesk's own components, such as buttons and dialogs) are the only parts of HackDesk a built-in plugin may import; a
@@ -52,7 +54,7 @@ the editor.
 What `@hackdesk/plugin` and `@hackdesk/plugin/main` have is a promise to the plugins people write. The ones in
 [`scripts/fixtures/plugin-api-v1`](../scripts/fixtures/plugin-api-v1/README.md) use all of it, and tests run them.
 
-The user can turn off `hackdesk.ai`, and no other. To let them turn off another one, add it to `CAN_BE_OFF` in
+The user can turn off `hackdesk.ai` and `hackdesk.dictation`, and no other. To let them turn off another one, add it to `CAN_BE_OFF` in
 `src/core/built-in-manifests.ts`: its commands then leave the menus with it.
 
 Built-in plugins use the `hackdesk.` prefix, which other plugins can't use. A plugin that fails to load is turned off
