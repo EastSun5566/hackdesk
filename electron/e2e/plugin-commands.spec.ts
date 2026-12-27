@@ -151,4 +151,8 @@ test('a coding agent sees which AI providers are ready, and leaves asking them t
   expect(await check('codex')).toMatchObject({ code: 0, out: expect.not.stringContaining('ready') });
   // Asking one uses the user's account.
   expect(await hackdeskCommand(home, 'run', 'hackdesk.ai.ask', '--provider', 'claude', '--prompt', 'Helo')).toMatchObject({ code: 1, out: '', error: expect.stringContaining('left to the user') });
+
+  // It can't use the microphone.
+  expect((await hackdeskCommand(home, 'commands')).out).not.toContain('hackdesk.dictation');
+  expect(await hackdeskCommand(home, 'run', 'hackdesk.dictation.status')).toMatchObject({ code: 2, out: '', error: expect.stringContaining('no command hackdesk.dictation.status') });
 });

@@ -1,0 +1,16 @@
+{
+  "id": "hackdesk.dictation",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Dictation",
+  "description": "Turns speech into text on this computer.",
+  "contributes": {
+    "commands": [
+      { "id": "hackdesk.dictation.status", "title": "Check Dictation", "effect": "read", "private": true },
+      { "id": "hackdesk.dictation.install", "title": "Download Language", "effect": "confirm", "private": true },
+      { "id": "hackdesk.dictation.remove-model", "title": "Delete Speech Model", "effect": "confirm", "private": true },
+      { "id": "hackdesk.dictation.record", "title": "Record", "effect": "confirm", "private": true },
+      { "id": "hackdesk.dictation.stop", "title": "Stop Recording", "effect": "confirm", "private": true }
+    ]
+  }
+}

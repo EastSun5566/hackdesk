@@ -35,24 +35,12 @@ import type {
 } from '../../../src/lib/local-vault';
 import type { PluginDataChange, PluginDataUpdate, PluginLogEntry, PluginQuestion, PluginSecretUpdate, RunningPlugins } from '../../../src/lib/user-plugins';
 import type { WindowTranslucency } from '../../../src/lib/window-translucency';
-import type { DictationEvent, DictationEventMessage, DictationInstallInput, DictationStartInput } from '../../../src/lib/dictation';
 import type { MicrophoneRequest, MicrophoneResult } from '../../../src/lib/microphone';
 import type { NoteBacklinksInput, NoteSearchInput, ResolveNoteLinkInput } from '../../../src/lib/note-index';
 import type { PluginProvider } from '../../../src/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import { runInBackground } from './run-in-background';
-
-/** Passes a request's streamed dictation events to `onEvent` until the request settles. */
-function withDictationEvents<T>(requestId: string, onEvent: (event: DictationEvent) => void, invoke: () => Promise<T>) {
-  const listener = (_event: Electron.IpcRendererEvent, message: DictationEventMessage) => {
-    if (message.requestId === requestId) onEvent(message.event);
-  };
-  ipcRenderer.on(ELECTRON_CHANNELS.dictationEvent, listener);
-  return invoke().finally(() => {
-    ipcRenderer.removeListener(ELECTRON_CHANNELS.dictationEvent, listener);
-  });
-}
 
 function resolveRendererPlatform() {
   // Only unpackaged main-process runs pass this flag via BrowserWindow webPreferences.additionalArguments.
@@ -89,18 +77,6 @@ const api: HackDeskElectronAPI = {
     validateToken: (token: string, options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdValidateToken, token, options),
     getCurrentUser: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdGetCurrentUser, options),
     listTeams: (options?: RequestOptions) => ipcRenderer.invoke(ELECTRON_CHANNELS.hackmdListTeams, options),
-  },
-  dictation: {
-    status: () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStatus),
-    install: (input: DictationInstallInput, onEvent: (event: DictationEvent) => void) => (
-      withDictationEvents(input.requestId, onEvent, () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationInstall, input))
-    ),
-    start: (input: DictationStartInput, onEvent: (event: DictationEvent) => void) => (
-      withDictationEvents(input.requestId, onEvent, () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStart, input))
-    ),
-    stop: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationStop, requestId),
-    cancel: (requestId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationCancel, requestId),
-    removeModel: () => ipcRenderer.invoke(ELECTRON_CHANNELS.dictationRemoveModel),
   },
   microphone: {
     onRequest: (callback) => {

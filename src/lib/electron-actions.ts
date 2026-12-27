@@ -1213,7 +1213,7 @@ const needsArgument = ({ args }: CommandContribution) => Boolean(args?.required.
 export function getPluginActions(manifest: PluginManifest): ElectronActionDefinition[] {
   const { contributes } = manifest;
   // One that needs an argument is for agents: nothing here could give it.
-  const commands = contributes.commands.filter((command) => !needsArgument(command)).map((command) => toAction(command, manifest));
+  const commands = contributes.commands.filter((command) => !command.private && !needsArgument(command)).map((command) => toAction(command, manifest));
   const views = contributes.views.map(({ id, title, description, keywords, icon }) => ({
     id: id as PluginCommandId,
     label: `Show ${title}`,
@@ -1256,7 +1256,7 @@ export function getAgentActions(plugins: PluginManifest[]): AgentAction[] {
     ...plugins.flatMap((plugin) => {
       const { commands, views } = plugin.contributes;
       return [
-        ...commands.map((command) => ({ ...toAction(command, plugin), fromPlugin: true as const })),
+        ...commands.filter((command) => !command.private).map((command) => ({ ...toAction(command, plugin), fromPlugin: true as const })),
         ...getPluginActions(plugin).filter(({ id }) => views.some((view) => view.id === id)),
       ];
     }),

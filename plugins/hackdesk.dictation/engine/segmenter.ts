@@ -1,4 +1,4 @@
-import { MICROPHONE_SAMPLE_RATE } from '../../../src/lib/microphone';
+import { MICROPHONE_SAMPLE_RATE } from '@hackdesk/plugin/main/proposed';
 
 const FRAME = MICROPHONE_SAMPLE_RATE / 50; // 20 ms
 const frames = (ms: number) => ms / 20;

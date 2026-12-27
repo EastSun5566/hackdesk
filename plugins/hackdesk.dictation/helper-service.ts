@@ -1,18 +1,19 @@
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { tmpdir } from 'node:os';
 
-import type { DictationEvent, DictationStatus } from '../../../../src/lib/dictation';
 import {
   createLineSplitter,
   createStderrTail,
+  isMacOS26OrLater,
   onCliGone,
   parseJsonObject,
   runCli,
   spawnCli,
   terminate,
-} from '../../../../src/lib/cli-process';
-import { isMacOS26OrLater } from '../../../../src/lib/macos';
-import { findNativeHelper, type HelperApp } from '../native-helper';
+  type ProposedMainApi,
+} from '@hackdesk/plugin/main/proposed';
+
+import type { DictationEvent, DictationService, DictationStatus } from './dictation';
 
 /** A whole five-minute transcript fits easily; anything longer is not the helper talking. */
 const MAX_LINE_CHARACTERS = 1024 * 1024;
@@ -28,13 +29,14 @@ export type DictationHelper = {
 };
 
 /** Finds the helper. Development and tests may point HACKDESK_SPEECH_HELPER at a stand-in. */
-export function locateSpeechHelper(app: HelperApp): DictationHelper {
+export function locateSpeechHelper(app: Pick<ProposedMainApi['app'], 'isPackaged' | 'findHelper'>): DictationHelper {
   const override = app.isPackaged ? undefined : process.env.HACKDESK_SPEECH_HELPER;
   if (override) return { path: override, unsupportedReason: null };
   if (!isMacOS26OrLater()) return { path: null, unsupportedReason: 'Dictation needs macOS 26 or later.' };
-  return { path: findNativeHelper(app, 'hackdesk-speech'), unsupportedReason: null };
+  return { path: app.findHelper('hackdesk-speech'), unsupportedReason: null };
 }
 
+type HelperEvent = DictationEvent | { type: 'progress'; fraction: number };
 type HelperLine = Record<string, unknown> & { type?: unknown };
 
 function unavailable(message: string): DictationStatus {
@@ -45,7 +47,7 @@ function strings(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 }
 
-function toEvent(line: HelperLine): DictationEvent | null {
+function toEvent(line: HelperLine): HelperEvent | null {
   switch (line.type) {
     case 'ready':
       return { type: 'ready' };
@@ -67,7 +69,7 @@ function toEvent(line: HelperLine): DictationEvent | null {
  */
 function runHelper<T>(path: string, args: string[], options: {
   signal: AbortSignal;
-  onEvent: (event: DictationEvent) => void;
+  onEvent: (event: HelperEvent) => void;
   settle: (line: HelperLine) => { value: T } | null;
   onCancel: () => T;
   onSpawn?: (child: ChildProcessWithoutNullStreams) => void;
@@ -131,15 +133,12 @@ function runHelper<T>(path: string, args: string[], options: {
   });
 }
 
-/**
- * Speech recognition through the native helper. One recording runs at a time across all windows;
- * starting another cancels the first.
- */
-export function createDictationService(locate: () => DictationHelper) {
+/** Speech recognition through the native helper, which records the microphone itself. */
+export function createHelperService(locate: () => DictationHelper): DictationService {
   let located: DictationHelper | null = null;
   // Found on first use, so starting HackDesk never waits on it.
   const helperInfo = () => (located ??= locate());
-  let active: { requestId: string; child: ChildProcessWithoutNullStreams | null; cancel: () => void } | null = null;
+  let active: { id: string; child: ChildProcessWithoutNullStreams | null; cancel: () => void } | null = null;
 
   function requireHelper() {
     const helper = helperInfo();
@@ -149,7 +148,7 @@ export function createDictationService(locate: () => DictationHelper) {
   }
 
   return {
-    async status(): Promise<DictationStatus> {
+    async status() {
       const helper = helperInfo();
       if (helper.unsupportedReason) return unavailable(helper.unsupportedReason);
       if (!helper.path) return unavailable('This build of HackDesk does not include dictation.');
@@ -167,7 +166,7 @@ export function createDictationService(locate: () => DictationHelper) {
     },
 
     /** Downloads a language's speech model through macOS; it is shared with other apps. */
-    install(locale: string, signal: AbortSignal, onProgress: (fraction: number) => void): Promise<boolean> {
+    install(locale, signal, onProgress) {
       return runHelper(requireHelper(), ['install', '--locale', locale], {
         signal,
         onEvent: (event) => { if (event.type === 'progress') onProgress(event.fraction); },
@@ -176,22 +175,18 @@ export function createDictationService(locate: () => DictationHelper) {
       });
     },
 
-    /**
-     * Records until `stop` and resolves with the transcript, or with null when cancelled
-     * (by `signal`, or by another recording starting).
-     */
-    start(requestId: string, locale: string | null, signal: AbortSignal, onEvent: (event: DictationEvent) => void): Promise<string | null> {
+    start(id, locale, signal, onEvent) {
       const path = requireHelper();
       active?.cancel();
       const controller = new AbortController();
       const forward = () => controller.abort();
       signal.addEventListener('abort', forward, { once: true });
       if (signal.aborted) controller.abort();
-      const session: NonNullable<typeof active> = { requestId, child: null, cancel: () => controller.abort() };
+      const session: NonNullable<typeof active> = { id, child: null, cancel: () => controller.abort() };
       active = session;
       return runHelper(path, ['transcribe', ...(locale ? ['--locale', locale] : [])], {
         signal: controller.signal,
-        onEvent,
+        onEvent: (event) => { if (event.type !== 'progress') onEvent(event); },
         settle: line => line.type === 'done' ? { value: typeof line.text === 'string' ? line.text : '' }
           : line.type === 'cancelled' ? { value: null } : null,
         onCancel: () => null,
@@ -202,9 +197,8 @@ export function createDictationService(locate: () => DictationHelper) {
       });
     },
 
-    /** Ends the recording; the helper finishes recognizing what it heard and `start` resolves. */
-    stop(requestId: string) {
-      if (active?.requestId !== requestId) return;
+    stop(id) {
+      if (active?.id !== id) return;
       active.child?.stdin.write('{"type":"stop"}\n');
     },
 

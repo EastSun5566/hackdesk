@@ -60,7 +60,7 @@ beforeEach(async () => {
     },
     commands: { handle: (id, handler) => { handlers.set(id, handler); return () => undefined; } },
     proposed: {
-      app: { version: '1.0.0', isPackaged: true, dataFolder, findHelper: () => null },
+      app: { version: '1.0.0', isPackaged: true, dataFolder, userDataFolder: dataFolder, findHelper: () => null, getPreferredLanguages: () => [] },
     } as Partial<BuiltInMainApi['proposed']> as BuiltInMainApi['proposed'],
   });
 });

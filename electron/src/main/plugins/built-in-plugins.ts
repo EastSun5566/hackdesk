@@ -6,31 +6,29 @@ import type { CommandHandler, CommandRun } from '../../../../src/core/plugin-api
 import type { BuiltInMainApi, ProposedMainApi, WorkspaceProvider } from '../../../../src/core/plugin-main-api-proposed';
 import type { PluginData, PluginDataChange, PluginDataUpdate, PluginDataUpdateResult } from '../../../../src/lib/user-plugins';
 import startAi from '../../../../plugins/hackdesk.ai/main';
+import startDictation from '../../../../plugins/hackdesk.dictation/main';
 import startHackmd from '../../../../plugins/hackdesk.hackmd/main';
 import startVault from '../../../../plugins/hackdesk.vault/main';
 
 /** The built-in plugins with a `main.ts`. */
 const PLUGINS = [
   { id: 'hackdesk.ai', activate: startAi },
+  { id: 'hackdesk.dictation', activate: startDictation },
   { id: 'hackdesk.hackmd', activate: startHackmd },
   { id: 'hackdesk.vault', activate: startVault },
 ];
 
-type BuiltInPluginsOptions = {
-  app: ProposedMainApi['app'];
+type BuiltInPluginsOptions = Pick<ProposedMainApi, 'app' | 'fetch' | 'files' | 'hackmd' | 'log' | 'microphone' | 'processes'> & {
   /** What plugins store, which windows and the user's plugins use too. */
   data: {
     readAll: () => Promise<Record<string, PluginData>>;
     set: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
   };
-  hackmd: ProposedMainApi['hackmd'];
   listFolders: ProposedMainApi['folders']['list'];
-  files: ProposedMainApi['files'];
-  log: (message: string, error?: unknown) => void;
 };
 
 /** Runs the `main.ts` of built-in plugins here, in HackDesk's own process. */
-export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log }: BuiltInPluginsOptions) {
+export function startBuiltInPlugins({ app, data, fetch, files, hackmd, listFolders, log, microphone, processes }: BuiltInPluginsOptions) {
   const providers = new Map<string, WorkspaceProvider>();
   const notes = new Map<string, NoteProvider>();
   const listeners = new Set<(scheme: string, lists: WorkspaceLists) => void>();
@@ -103,7 +101,10 @@ export function startBuiltInPlugins({ app, data, hackmd, listFolders, files, log
           if (id !== 'hackdesk.hackmd') throw new Error(`${id} can't use hd.proposed.hackmd.`);
           return hackmd;
         },
+        fetch,
         files,
+        microphone,
+        processes,
         folders: { list: listFolders },
         log: (message, error) => log(`${id}: ${message}`, error),
         providers: {
