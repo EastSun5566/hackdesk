@@ -60,6 +60,18 @@ export function buildMarkdownImportInput(file: OpenTextFileResult, parentFolderI
   };
 }
 
+const MAX_MARKDOWN_BYTES = 10 * 1024 * 1024;
+
+/** A note from a file that was dropped or pasted. A copy among other files keeps its name; elsewhere it gets its title as an import does. */
+export async function readNoteFile(file: File, keepsFileName: boolean) {
+  if (file.size > MAX_MARKDOWN_BYTES) throw new Error(`“${file.name}” is larger than 10 MiB.`);
+  const content = await file.text();
+  return {
+    title: keepsFileName ? file.name.replace(/\.[^.]+$/, '') : extractMarkdownTitle(content, file.name),
+    content,
+  };
+}
+
 export function buildMarkdownExportInput(title: string, content: string) {
   return {
     defaultFileName: sanitizeMarkdownFileName(title || 'Untitled'),

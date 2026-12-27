@@ -53,6 +53,7 @@ import {
   createFolder,
   createNote,
   findNoteId,
+  importFolder,
   locateNote,
   measureVault,
   moveFolder,
@@ -61,8 +62,9 @@ import {
   readNote,
   readNotesForIndex,
   renameFolder,
-  revealFolder,
-  revealNote,
+  getFilePaths,
+  withFolderPath,
+  withNotePath,
   revealVault,
   scanVault,
   scanVaultById,
@@ -628,14 +630,28 @@ describe('the files of a Local Vault', () => {
     const showItemInFolder = vi.fn();
 
     await revealVault(folders, vaultId, openPath);
-    await revealNote(folders, note.id, showItemInFolder);
-    await revealFolder(folders, { vaultId, relativePath: 'Projects' }, showItemInFolder);
+    await withNotePath(folders, note.id, showItemInFolder);
+    await withFolderPath(folders, { vaultId, relativePath: 'Projects' }, showItemInFolder);
     const canonicalVaultPath = await realpath(vaultPath);
 
     expect(openPath).toHaveBeenCalledWith(canonicalVaultPath);
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, note.relativePath));
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, 'Projects'));
-    await expect(revealFolder(folders, { vaultId, relativePath: '../outside' }, showItemInFolder)).rejects.toThrow('outside the local vault');
+    await expect(withFolderPath(folders, { vaultId, relativePath: '../outside' }, showItemInFolder)).rejects.toThrow('outside the local vault');
+  });
+
+  it('gives where folders and notes are, also after a rename in another app, and nothing outside the vault', async () => {
+    await mkdir(join(vaultPath, 'Projects'), { recursive: true });
+    const { document: one } = await newNote({ title: 'One', parentPath: null, content: 'first' });
+    const { document: two } = await newNote({ title: 'Two', parentPath: 'Projects', content: 'second' });
+    const root = await realpath(vaultPath);
+    const items = { notes: [two.id, one.id], folders: ['Projects'] };
+    expect(await getFilePaths(folders, vaultId, items)).toEqual([join(root, 'Projects'), join(root, 'Projects/Two.md'), join(root, 'One.md')]);
+
+    await rename(join(root, 'One.md'), join(root, 'Renamed.md'));
+    expect(await getFilePaths(folders, vaultId, { notes: [one.id], folders: [] })).toEqual([join(root, 'Renamed.md')]);
+    await expect(getFilePaths(folders, vaultId, { notes: ['unknown'], folders: [] })).rejects.toThrow('not found');
+    await expect(getFilePaths(folders, vaultId, { notes: [], folders: ['../outside'] })).rejects.toThrow('outside the local vault');
   });
 
   it('imports attachments beside the note and returns an encoded relative link', async () => {
@@ -683,6 +699,56 @@ describe('the files of a Local Vault', () => {
       parentPath: 'Projects',
     });
     expect(snapshot.folders.filter((candidate) => candidate.name === 'Design-Specs')).toHaveLength(2);
+  });
+
+  describe('a folder copied from elsewhere', () => {
+    let trip = '';
+    const copyTrip = (parentPath: string | null = null) => importFolder(folders, { vaultId, path: trip, parentPath });
+
+    beforeEach(async () => {
+      trip = join(homePath, 'Trip');
+      await mkdir(join(trip, 'Day 1'), { recursive: true });
+      await mkdir(join(trip, '.git'));
+      await writeFile(join(trip, 'Plan.md'), '![map](map.png)');
+      await writeFile(join(trip, 'map.png'), 'png');
+      await writeFile(join(trip, 'Day 1', 'Walk.md'), 'Walk');
+      await writeFile(join(homePath, 'secret.md'), 'secret');
+      await symlink(join(homePath, 'secret.md'), join(trip, 'Linked.md'));
+    });
+
+    it('comes with its other files, but without links and ignored folders', async () => {
+      const { folder, snapshot } = await copyTrip();
+      expect(folder.relativePath).toBe('Trip');
+      expect((await readdir(join(vaultPath, 'Trip'))).sort()).toEqual(['Day 1', 'Plan.md', 'map.png']);
+      expect(snapshot.notes.map((note) => note.relativePath).sort()).toEqual(['Trip/Day 1/Walk.md', 'Trip/Plan.md']);
+      expect(await readdir(trip)).toHaveLength(5);
+    });
+
+    it('goes beside a folder that has its name', async () => {
+      await newFolder({ name: 'Projects' });
+      await copyTrip('Projects');
+      await writeFile(join(vaultPath, 'Projects', 'Trip', 'Plan.md'), 'Mine');
+      expect((await copyTrip('Projects')).folder.relativePath).toBe('Projects/Trip 2');
+      expect(await readFile(join(vaultPath, 'Projects', 'Trip', 'Plan.md'), 'utf8')).toBe('Mine');
+    });
+
+    it('is refused when it is a file, or holds the place it would go to', async () => {
+      await newFolder({ name: 'Projects' });
+      const copy = (path: string, parentPath: string | null) => importFolder(folders, { vaultId, path, parentPath });
+      await expect(copy(join(homePath, 'secret.md'), null)).rejects.toThrow('Only folders');
+      await newFolder({ name: 'Inside', parentPath: 'Projects' });
+      await expect(copy(join(vaultPath, 'Projects'), 'Projects/Inside')).rejects.toThrow('into itself');
+      await expect(copy(vaultPath, null)).rejects.toThrow('into itself');
+      expect(await readdir(join(vaultPath, 'Projects', 'Inside'))).toEqual([]);
+    });
+
+    it('goes beside itself when it is put into itself', async () => {
+      await newFolder({ name: 'Projects' });
+      await copyTrip('Projects');
+      const { folder } = await importFolder(folders, { vaultId, path: join(vaultPath, 'Projects', 'Trip'), parentPath: 'Projects/Trip' });
+      expect(folder.relativePath).toBe('Projects/Trip 2');
+      expect((await readdir(join(vaultPath, 'Projects', 'Trip 2'))).sort()).toEqual(['Day 1', 'Plan.md', 'map.png']);
+    });
   });
 
   it('rejects ignored folder names before changing the filesystem', async () => {
@@ -776,6 +842,14 @@ describe('the files of a Local Vault', () => {
     await trashFolder(folders, { vaultId, relativePath: 'Nested' }, trash);
     expect(trash).toHaveBeenCalledWith(join(await realpath(vaultPath), 'Nested'));
     expect(await readNote(folders, document.id)).toMatchObject({ relativePath: 'Stable.md', content: 'Body' });
+  });
+
+  it('says where a moved folder is, and calls a note moved back what it was called', async () => {
+    await newNote({ title: 'Plan', parentPath: 'Archive', content: 'Old' });
+    const { document: plan } = await newNote({ title: 'Plan', parentPath: 'Trip', content: 'New' });
+    expect((await moveNote(folders, { noteId: plan.id, parentPath: 'Archive' })).document.relativePath).toBe('Archive/Plan 2.md');
+    expect((await moveNote(folders, { noteId: plan.id, parentPath: 'Trip', title: 'Plan' })).document).toMatchObject({ relativePath: 'Trip/Plan.md', content: 'New' });
+    expect((await moveTo('Trip', 'Archive')).folder.id).toBe('local-folder:Archive/Trip');
   });
 
   it('preserves descendant note ids when a folder is renamed', async () => {

@@ -7,7 +7,7 @@ import { stripIpcErrorPrefix } from '@/lib/note-errors';
 import type { WorkspaceScope } from './types';
 
 /** The most note ids one restore request carries. A larger selection is sent in batches. */
-const RESTORE_BATCH_SIZE = 100;
+export const RESTORE_BATCH_SIZE = 100;
 
 export const RESTORE_FAILURE_MESSAGES: Record<RestoreTrashFailureReason, string> = {
   NOT_FOUND: 'Already removed or restored.',

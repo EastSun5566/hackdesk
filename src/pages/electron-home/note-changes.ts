@@ -9,8 +9,11 @@ import type { WorkspaceScope } from './types';
 import { cacheSavedNote } from './useElectronNoteMutations';
 import { trashListQueryKey } from './useTrash';
 
-/** A folder move is two changes, to read the lists once for. While a note is deleted, it is still open here. */
-const HOLDS_CHANGES = new Set<unknown>(['move-folder', 'delete-note']);
+/**
+ * A folder move is two changes, and several notes can be moved at once, to read the lists once for. While a note is
+ * deleted, it is still open here.
+ */
+const HOLDS_CHANGES = new Set<unknown>(['move-folder', 'move-note', 'delete-note']);
 const holdsChanges = ({ options: { mutationKey } }: Mutation) => mutationKey?.[1] === 'workspace-mutation' && HOLDS_CHANGES.has(mutationKey[2]);
 
 /** Shows the changed note, and returns what to read again. */

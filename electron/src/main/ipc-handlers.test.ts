@@ -78,15 +78,18 @@ const folderPickerMock = vi.hoisted(() => ({
   resolveLocalDirectory: vi.fn(async (path: string) => path),
 }));
 
+const getFileIconMock = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({
   shell: { trashItem: vi.fn() },
   app: {
     getName: vi.fn(() => 'HackDesk'),
     getVersion: vi.fn(() => '1.0.0'),
     getAppPath: vi.fn(() => '/app'),
+    getFileIcon: getFileIconMock,
     getPath: vi.fn((name: string) => (name === 'userData' ? join(tmpdir(), 'hackdesk-ipc-handlers-test') : '/home/test')),
   },
   clipboard: clipboardMock,
+  nativeImage: { createEmpty: () => ({ isEmpty: () => true }), createFromBitmap: () => 'a plain square' },
   dialog: {
     showMessageBox: vi.fn(async () => ({ response: 1 })),
   },
@@ -242,11 +245,14 @@ const vault = {
   delete: vi.fn<WorkspaceProvider['delete']>(async () => ({ lists: vaultLists })),
   addImage: vi.fn<WorkspaceProvider['addImage']>(async () => ({ link: 'attachments/a.png', lists: vaultLists })),
   createFolder: vi.fn<WorkspaceProvider['createFolder']>(async () => ({ id: 'made', lists: vaultLists })),
+  importFolder: vi.fn<WorkspaceProvider['importFolder']>(async () => ({ id: 'copied', lists: vaultLists })),
   updateFolder: vi.fn<WorkspaceProvider['updateFolder']>(async () => ({ id: 'renamed', lists: vaultLists })),
-  moveFolder: vi.fn<WorkspaceProvider['moveFolder']>(async () => ({ lists: vaultLists })),
+  moveFolder: vi.fn<WorkspaceProvider['moveFolder']>(async () => ({ id: 'local-folder:Projects/Old ', lists: vaultLists })),
   deleteFolder: vi.fn<WorkspaceProvider['deleteFolder']>(async () => ({ lists: vaultLists })),
   revealNote: vi.fn<WorkspaceProvider['revealNote']>(async () => undefined),
   revealFolder: vi.fn<WorkspaceProvider['revealFolder']>(async () => undefined),
+  getFiles: vi.fn<NonNullable<WorkspaceProvider['getFiles']>>(async () => ['/vault/Projects', '/vault/One.md']),
+  copyFiles: vi.fn<WorkspaceProvider['copyFiles']>(async () => undefined),
 };
 const onDidChange = vi.fn<BuiltInPlugins['onDidChange']>();
 const onDidChangeNotes = vi.fn<BuiltInPlugins['onDidChangeNotes']>();
@@ -711,14 +717,42 @@ describe('registerIpcHandlers', () => {
     expect(windowManager.sendToAllMainWindows).toHaveBeenCalledExactlyOnceWith(ELECTRON_CHANNELS.providersDidChange, 'vault', vaultLists);
   });
 
-  it('shows a folder or a note in Finder, and tells no one', async () => {
+  it('shows a folder or a note as a file, or copies several, and tells no one', async () => {
     register();
     await callProvider('vault', 'revealNote', { provider: 'vault', workspace: null, id: 'local-1' });
     await callProvider('vault', 'revealFolder', 'vault-1', 'local-folder:Projects');
     await callProvider('vault', 'revealFolder', 'vault-1', null);
     expect(vault.revealNote).toHaveBeenCalledExactlyOnceWith('local-1');
     expect(vault.revealFolder.mock.calls).toEqual([['vault-1', 'local-folder:Projects'], ['vault-1', null]]);
+    const items = { notes: ['local-1'], folders: ['local-folder:Projects'] };
+    await callProvider('vault', 'copyFiles', 'vault-1', items);
+    expect(vault.copyFiles).toHaveBeenCalledExactlyOnceWith('vault-1', items);
     expect(windowManager.sendToAllMainWindows).not.toHaveBeenCalled();
+  });
+
+  it('gets the files of a drag ready with an icon, and starts only a drag that is ready', async () => {
+    register();
+    const sender = { startDrag: vi.fn() };
+    const items = { notes: ['local-1'], folders: ['local-folder:Projects'] };
+    const prepare = (what: unknown) => ipcHandlers.get(ELECTRON_CHANNELS.appPrepareFileDrag)!({ sender }, 'vault-1', what);
+    const start = () => ipcHandlers.get(ELECTRON_CHANNELS.appStartFileDrag)!({ sender });
+    start();
+    expect(sender.startDrag).not.toHaveBeenCalled();
+
+    const icon = { isEmpty: () => false };
+    getFileIconMock.mockResolvedValueOnce(icon).mockRejectedValueOnce(new Error('A folder has none.'));
+    const files = ['/vault/Projects', '/vault/One.md'];
+    expect(await prepare(items)).toEqual(files);
+    start();
+    expect(sender.startDrag).toHaveBeenLastCalledWith({ file: files[0], files, icon });
+    await prepare(items);
+    start();
+    expect(sender.startDrag).toHaveBeenLastCalledWith({ file: files[0], files, icon: 'a plain square' });
+
+    // Files that cannot be found leave none of the drag before.
+    await expect(prepare({ notes: 'local-1' })).rejects.toThrow('Invalid');
+    start();
+    expect(sender.startDrag).toHaveBeenCalledTimes(2);
   });
 
   it('chooses a vault from an in-app picker path after resolving it, with no native dialog', async () => {
@@ -779,15 +813,17 @@ describe('registerIpcHandlers', () => {
 
   const VAULT_NOTE = { provider: 'vault', workspace: null, id: 'local-1' };
   it.each<[string, unknown[], keyof typeof vault, unknown[], unknown]>([
+    ['importFolder', ['vault-1', { path: '/home/me/Trip ', parent: null }],
+      'importFolder', ['vault-1', { path: '/home/me/Trip ', parent: null }], { id: 'copied' }],
     ['createFolder', ['vault-1', { name: 'Design', parent: 'local-folder:Projects' }],
       'createFolder', ['vault-1', { name: 'Design', parent: 'local-folder:Projects' }], { id: 'made' }],
     ['updateFolder', ['vault-1', 'local-folder:Projects/Old', { name: 'Design' }],
       'updateFolder', ['vault-1', 'local-folder:Projects/Old', { name: 'Design' }], { id: 'renamed' }],
     ['moveFolder', ['vault-1', 'local-folder:Old ', { from: null, to: 'local-folder:Projects' }],
-      'moveFolder', ['vault-1', 'local-folder:Old ', 'local-folder:Projects'], undefined],
+      'moveFolder', ['vault-1', 'local-folder:Old ', 'local-folder:Projects'], { id: 'local-folder:Projects/Old ' }],
     ['deleteFolder', ['vault-1', 'local-folder:Old'], 'deleteFolder', ['vault-1', 'local-folder:Old'], undefined],
-    ['moveNote', [VAULT_NOTE, null],
-      'moveNote', ['local-1', null], { kind: 'vault', document: toDocumentSummary(vaultNote.note, 'Body', vaultLists) }],
+    ['moveNote', [VAULT_NOTE, null, 'Plan'],
+      'moveNote', ['local-1', null, 'Plan'], { kind: 'vault', document: toDocumentSummary(vaultNote.note, 'Body', vaultLists) }],
     ['deleteNote', [VAULT_NOTE], 'delete', ['local-1'], undefined],
     ['addImage', [VAULT_NOTE, IMAGE], 'addImage', ['local-1', IMAGE], { link: 'attachments/a.png' }],
   ])('makes %s in the Local Vault, and tells every window', async (method, args, name, sent, expected) => {
@@ -948,7 +984,7 @@ describe('registerIpcHandlers', () => {
   it.each<[string, unknown[], string, unknown[], object, unknown, unknown?]>([
     ['createFolder', [{ name: 'Work', icon: '1F4C1', parent: 'top' }], 'createFolder', [{ name: 'Work', icon: '1F4C1', parentFolderId: 'top' }], { lists: ['folders'] }, made, made],
     ['updateFolder', ['folder-1', { name: 'Work', color: null }], 'updateFolder', ['folder-1', { name: 'Work', color: null }], { lists: ['folders'] }, made, made],
-    ['moveFolder', ['folder-1', { from: null, to: 'top' }], 'updateFolder', ['folder-1', { parentFolderId: 'top' }], { lists: ['folders'] }, made],
+    ['moveFolder', ['folder-1', { from: null, to: 'top' }], 'updateFolder', ['folder-1', { parentFolderId: 'top' }], { lists: ['folders'] }, made, { id: 'folder-1' }],
     // The notes in the folder move out of it.
     ['deleteFolder', ['folder-1'], 'removeFolder', ['folder-1'], { lists: ['notes', 'folders'] }, undefined],
     ['restoreNotes', [['note-1', 'note-2']], 'restore', [['note-1', 'note-2']], { lists: ['notes', 'trash'], noteIds: ['note-2'] }, RESTORED, RESTORED],

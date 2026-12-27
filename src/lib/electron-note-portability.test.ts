@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildMarkdownExportInput,
   buildMarkdownImportInput,
+  readNoteFile,
   extractMarkdownTitle,
   sanitizeMarkdownFileName,
 } from './electron-note-portability';
@@ -49,5 +50,13 @@ describe('electron note portability helpers', () => {
         { name: 'Text', extensions: ['txt'] },
       ],
     });
+  });
+
+  it('names a dropped note after its file where notes are files, and after its heading elsewhere', async () => {
+    const content = '# Release plan\n';
+    // jsdom's File has no text().
+    const file = Object.assign(new File([content], 'plan v1.2.md'), { text: async () => content });
+    await expect(readNoteFile(file, true)).resolves.toEqual({ title: 'plan v1.2', content });
+    await expect(readNoteFile(file, false)).resolves.toEqual({ title: 'Release plan', content });
   });
 });

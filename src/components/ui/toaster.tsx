@@ -20,6 +20,8 @@ const TOAST_TIMEOUT_MS: Record<ToastVariant, number> = {
 };
 
 export type ToastOptions = {
+  /** A toast with the same id takes the place of the one that shows. */
+  id?: string;
   description?: React.ReactNode;
   duration?: number;
   priority?: 'low' | 'high';
@@ -33,6 +35,7 @@ const toastManager = ToastPrimitive.createToastManager<HackDeskToastData>();
 
 function addToast(variant: ToastVariant, title: React.ReactNode, options: ToastOptions = {}) {
   return toastManager.add({
+    id: options.id,
     title,
     description: options.description,
     timeout: options.duration ?? TOAST_TIMEOUT_MS[variant],

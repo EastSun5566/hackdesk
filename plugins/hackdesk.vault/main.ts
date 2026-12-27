@@ -6,6 +6,7 @@ import {
   createFolder,
   createNote,
   findNoteId,
+  importFolder,
   locateNote,
   measureVault,
   moveFolder,
@@ -15,8 +16,9 @@ import {
   readNotesForIndex,
   readVaultIdentity,
   renameFolder,
-  revealFolder,
-  revealNote,
+  getFilePaths,
+  withFolderPath,
+  withNotePath,
   revealVault,
   scanVault,
   scanVaultById,
@@ -71,6 +73,10 @@ export default definePlugin((hd) => {
     return { id, lists };
   }
 
+  const getFiles = (vaultId: string, items: { notes: string[]; folders: string[] }) => (
+    getFilePaths(folders, vaultId, { notes: items.notes, folders: items.folders.map(toFolderPath) })
+  );
+
   const vault = providers.register('vault', {
     list: async (workspace) => follow(await scanVaultById(folders, workspace)),
     async getWorkspace(id) {
@@ -113,27 +119,32 @@ export default definePlugin((hd) => {
     create: (vaultId, { title, text, folder }) => (
       changeNote(createNote(folders, { vaultId, title, content: text, parentPath: toParentPath(folder) }))
     ),
-    moveNote: (noteId, folder) => changeNote(moveNote(folders, { noteId, parentPath: toParentPath(folder) })),
+    moveNote: (noteId, folder, title) => changeNote(moveNote(folders, { noteId, parentPath: toParentPath(folder), title })),
     delete: (noteId) => change(trashNote(folders, { noteId }, files.trash)),
 
     createFolder: (vaultId, { name, parent }) => (
       changeFolder(createFolder(folders, { vaultId, name, parentPath: toParentPath(parent) }))
     ),
+    importFolder: (vaultId, { path, parent }) => (
+      changeFolder(importFolder(folders, { vaultId, path, parentPath: toParentPath(parent) }))
+    ),
     updateFolder: async (vaultId, id, { name }) => (
       changeFolder(renameFolder(folders, { vaultId, relativePath: toFolderPath(id), name }))
     ),
     moveFolder: async (vaultId, id, parent) => (
-      change(moveFolder(folders, { vaultId, relativePath: toFolderPath(id), parentPath: toParentPath(parent) }))
+      changeFolder(moveFolder(folders, { vaultId, relativePath: toFolderPath(id), parentPath: toParentPath(parent) }))
     ),
     deleteFolder: async (vaultId, id) => change(trashFolder(folders, { vaultId, relativePath: toFolderPath(id) }, files.trash)),
 
     addImage: (noteId, { fileName, bytes }) => change(addImage(folders, { noteId, fileName, bytes })),
     readImage: ({ workspace, id, path, link }) => readImage(folders, { vaultId: workspace, noteId: id, relativePath: path, link }),
 
-    revealNote: (id) => revealNote(folders, id, files.show),
+    revealNote: (id) => withNotePath(folders, id, files.show),
     revealFolder: async (vaultId, id) => (
-      id === null ? revealVault(folders, vaultId, files.open) : revealFolder(folders, { vaultId, relativePath: toFolderPath(id) }, files.show)
+      id === null ? revealVault(folders, vaultId, files.open) : withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, files.show)
     ),
+    getFiles,
+    copyFiles: async (vaultId, items) => files.copy(await getFiles(vaultId, items)),
   });
 
   hd.onStop(() => {

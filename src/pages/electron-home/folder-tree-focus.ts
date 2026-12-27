@@ -5,17 +5,23 @@ import { createTagGroupFocusId, isTagGroupFocusId, type TagGroup } from '@/lib/e
 
 export const WORKSPACE_ROOT_FOCUS_ID = 'workspace:root';
 
+/** A row of the tree. The list of them, in order, is what the sidebar draws and the keyboard moves through. */
 export type TreeFocusItem = {
   depth: number;
   folderId?: string;
-  /** The tag behind a tag-group row ('' is the untagged group). */
-  groupTag?: string;
+  /** The folder of a folder row. */
+  node?: FolderTreeNode;
+  /** The tag group of a tag-group row. */
+  group?: TagGroup;
   hasChildren?: boolean;
   id: string;
   kind: 'folder' | 'note' | 'root' | 'tag-group';
   label: string;
   note?: FolderTreeNote;
   parentFolderId: string | null;
+  /** The row's place among its siblings, from 1, and how many there are: closed or out of view, they still count. */
+  position: number;
+  siblingCount: number;
 };
 
 /** Grouping active in the focus model: the tag groups of the tree's root notes, and which are shut. */
@@ -40,7 +46,20 @@ export function getFolderTreeFocusItems(
 ): TreeFocusItem[] {
   const items: TreeFocusItem[] = [];
 
-  const appendFolder = (node: FolderTreeNode, parentFolderId: string | null, depth: number) => {
+  const appendNote = (note: FolderTreeNote, parentFolderId: string | null, depth: number, position: number, siblingCount: number) => {
+    items.push({
+      depth,
+      id: createNoteFocusId(note.note.id),
+      kind: 'note',
+      label: note.note.title || 'Untitled',
+      note,
+      parentFolderId,
+      position,
+      siblingCount,
+    });
+  };
+
+  const appendFolder = (node: FolderTreeNode, parentFolderId: string | null, depth: number, position: number, siblingCount: number) => {
     const collapsed = collapsedFolderIds.has(node.id);
     items.push({
       depth,
@@ -49,73 +68,49 @@ export function getFolderTreeFocusItems(
       id: createFolderFocusId(node.id),
       kind: 'folder',
       label: node.name,
+      node,
       parentFolderId,
+      position,
+      siblingCount,
     });
 
     if (collapsed) {
       return;
     }
 
-    for (const child of node.children) {
-      appendFolder(child, node.id, depth + 1);
-    }
-
-    for (const note of node.notes) {
-      items.push({
-        depth: depth + 1,
-        id: createNoteFocusId(note.note.id),
-        kind: 'note',
-        label: note.note.title || 'Untitled',
-        note,
-        parentFolderId: node.id,
-      });
-    }
+    const childCount = node.children.length + node.notes.length;
+    node.children.forEach((child, index) => appendFolder(child, node.id, depth + 1, index + 1, childCount));
+    node.notes.forEach((note, index) => appendNote(note, node.id, depth + 1, node.children.length + index + 1, childCount));
   };
 
-  for (const node of tree.roots) {
-    appendFolder(node, null, depthOffset);
-  }
+  const folderCount = tree.roots.length;
+  const topLevelCount = folderCount + (grouping ? grouping.groups.length : tree.unfiled.notes.length);
+  tree.roots.forEach((node, index) => appendFolder(node, null, depthOffset, index + 1, topLevelCount));
 
   if (grouping) {
     // When root notes group by first tag, the tag group takes the place of the flat root notes.
-    for (const group of grouping.groups) {
+    grouping.groups.forEach((group, groupIndex) => {
       const groupId = createTagGroupFocusId(group.tag);
       const expanded = !grouping.collapsed.has(group.tag);
       items.push({
         depth: depthOffset,
         folderId: groupId,
-        groupTag: group.tag,
+        group,
         hasChildren: group.entries.length > 0,
         id: groupId,
         kind: 'tag-group',
         label: group.label,
         parentFolderId: null,
+        position: folderCount + groupIndex + 1,
+        siblingCount: topLevelCount,
       });
-      if (!expanded) continue;
-      for (const note of group.entries) {
-        items.push({
-          depth: depthOffset + 1,
-          id: createNoteFocusId(note.note.id),
-          kind: 'note',
-          label: note.note.title || 'Untitled',
-          note,
-          parentFolderId: groupId,
-        });
-      }
-    }
+      if (!expanded) return;
+      group.entries.forEach((note, index) => appendNote(note, groupId, depthOffset + 1, index + 1, group.entries.length));
+    });
     return items;
   }
 
-  for (const note of tree.unfiled.notes) {
-    items.push({
-      depth: depthOffset,
-      id: createNoteFocusId(note.note.id),
-      kind: 'note',
-      label: note.note.title || 'Untitled',
-      note,
-      parentFolderId: null,
-    });
-  }
+  tree.unfiled.notes.forEach((note, index) => appendNote(note, null, depthOffset, folderCount + index + 1, topLevelCount));
 
   return items;
 }
@@ -123,13 +118,11 @@ export function getFolderTreeFocusItems(
 export function buildFolderNavigatorFocusItems({
   tree,
   collapsedFolderIds,
-  rootSectionExpanded,
   rootLabel,
   grouping = null,
 }: {
   tree: FolderTree;
   collapsedFolderIds: Set<string>;
-  rootSectionExpanded: boolean;
   rootLabel: string;
   grouping?: FolderTreeGrouping;
 }): TreeFocusItem[] {
@@ -141,8 +134,10 @@ export function buildFolderNavigatorFocusItems({
       kind: 'root',
       label: rootLabel,
       parentFolderId: null,
+      position: 1,
+      siblingCount: 1,
     },
-    ...(rootSectionExpanded ? getFolderTreeFocusItems(tree, collapsedFolderIds, 1, grouping) : []),
+    ...getFolderTreeFocusItems(tree, collapsedFolderIds, 1, grouping),
   ];
 }
 

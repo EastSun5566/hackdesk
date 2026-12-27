@@ -19,6 +19,14 @@ class ResizeObserverMock {
 }
 global.ResizeObserver = ResizeObserverMock;
 
+// jsdom has no layout, so a virtual list would see no room for any row. A scroll area is as tall as the window.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.classList.contains('overflow-y-auto') ? window.innerHeight : 0;
+  },
+});
+
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
   writable: true,
   value: vi.fn(),

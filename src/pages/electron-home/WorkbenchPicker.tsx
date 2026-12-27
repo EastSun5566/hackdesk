@@ -14,6 +14,7 @@ type FolderItem = PickItem & { folder: FolderSearchResult };
 const FOLDER_PICKERS = {
   'move-note': { title: 'Move Note to Folder', group: 'Move to' },
   'move-folder': { title: 'Move Folder', group: 'Move to' },
+  'move-items': { title: 'Move to Folder', group: 'Move to' },
   'choose-note-folder': { title: 'Choose Note Location', group: 'Choose folder' },
 };
 

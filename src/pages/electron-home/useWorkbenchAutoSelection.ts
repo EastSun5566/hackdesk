@@ -9,6 +9,8 @@ import { noteIdentityMatches, type NoteIdentity } from './note-workspace';
 export type WorkbenchAutoSelectionOptions = {
   autoSelectSuppressionRef: MutableRefObject<string | null>;
   hasActiveDocument: boolean;
+  /** Of several notes that are deleted, the first one listed can be the next to go. */
+  isDeleting: boolean;
   manualEmptyWorkspaceRef: MutableRefObject<boolean>;
   requestSelectNote: (note: NoteSummary, options?: { focusEditor?: boolean; trackRecent?: boolean }) => Promise<boolean>;
   scopeStorageKey: string | null;
@@ -24,6 +26,7 @@ export type WorkbenchAutoSelectionState = {
 export function useWorkbenchAutoSelection({
   autoSelectSuppressionRef,
   hasActiveDocument,
+  isDeleting,
   manualEmptyWorkspaceRef,
   requestSelectNote,
   scopeStorageKey,
@@ -51,7 +54,7 @@ export function useWorkbenchAutoSelection({
       return;
     }
 
-    if (selectedNote || hasActiveDocument) {
+    if (selectedNote || hasActiveDocument || isDeleting) {
       return;
     }
 
@@ -73,6 +76,7 @@ export function useWorkbenchAutoSelection({
     autoSelectSuppressionRef,
     getAutoSelectSuppressionKey,
     hasActiveDocument,
+    isDeleting,
     manualEmptyWorkspaceRef,
     requestSelectNote,
     selectedNote,

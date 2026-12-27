@@ -48,19 +48,27 @@ export type NoteProvider = {
   write: (note: NoteIdentity, input: { title: string; content: string; base: BaseNote }) => Promise<WrittenNote | { changed: DocumentSummary }>;
   create: (place: NewNotePlace, input: NewNote) => Promise<WrittenNote>;
   /** Takes a note to another folder of its workspace, or out of every folder. */
-  moveNote: (note: NoteIdentity, folder: string | null) => Promise<SavedNote>;
+  /** With a title, for a provider with files, it is called that there: moving it back undoes the name a file of the same name gave it. */
+  moveNote: (note: NoteIdentity, folder: string | null, title?: string) => Promise<SavedNote>;
   deleteNote: (note: NoteIdentity) => Promise<void>;
   /** Keeps an image for a note, and gives the link to it as the note's text has it. */
   addImage?: (note: NoteIdentity, image: UploadNoteImageInput, signal?: AbortSignal) => Promise<UploadNoteImageResult>;
   createFolder: (workspace: string | null, input: NewFolder) => Promise<{ id: string }>;
+  /** Copies a folder on this computer, with all it holds, into a workspace of files. */
+  importFolder?: (workspace: string, folder: { path: string; parent: string | null }) => Promise<{ id: string }>;
   /** Gives the folder's id, which a provider can make from its name. */
   updateFolder: (workspace: string | null, folder: string, details: FolderDetails) => Promise<{ id: string }>;
-  moveFolder: (workspace: string | null, folder: string, move: FolderMove) => Promise<void>;
+  /** Gives the folder's id, which a provider can make from where it is. */
+  moveFolder: (workspace: string | null, folder: string, move: FolderMove) => Promise<{ id: string }>;
   deleteFolder: (workspace: string | null, folder: string) => Promise<void>;
   /** Shows a note's file in the system's file manager. */
   revealNote?: (note: NoteIdentity) => Promise<void>;
   /** Shows a folder there, or the workspace itself for null. */
   revealFolder?: (workspace: string, folder: string | null) => Promise<void>;
+  /** Where the files of notes and folders are on this computer. */
+  getFiles?: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<string[]>;
+  /** Puts the files of notes and folders on the clipboard, to paste in the system's file manager or another app. */
+  copyFiles?: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<void>;
 
   // For a provider with `noteSettings` or `sharing`.
   /** A note with its details. When it can't be read, the last one that was comes with why. */

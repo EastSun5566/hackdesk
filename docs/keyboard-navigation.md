@@ -67,7 +67,7 @@ The palette, Quick Open, and Note Details remain available. Showing the sidebar,
 Press **F6** or **Shift+F6** to cycle through the sidebar, tabs, editors, and open Note Details. Hidden regions are skipped.
 
 - **Tabs:** Left/Right or Home/End moves focus; Enter selects.
-- **Folder tree:** Arrow keys move focus or expand and collapse folders; Enter selects a folder or opens a note.
+- **Folder tree:** Arrow keys move focus or expand and collapse folders; Enter selects a folder or opens a note. Home and End go to the top and the bottom. Hold Shift with Up, Down, Home or End to select the rows on the way, or press Cmd+A / Ctrl+A to select all; Escape ends the selection. Cmd+Backspace / Ctrl+Backspace deletes what is selected. Cmd+C / Ctrl+C copies Local Vault notes and folders as files, and Cmd+V / Ctrl+V pastes files there.
 - **Search notes and Search settings:** Up/Down or Ctrl+N / Ctrl+P highlights results; Enter opens one. With an empty note search, Down enters the tree.
 - **Panes:** Use the leader menu's **P** group and H / J / K / L to focus left / down / up / right.
 

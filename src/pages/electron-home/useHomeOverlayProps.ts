@@ -65,11 +65,8 @@ export function useHomeOverlayProps({
           onSuccess: onHackmdDisconnected,
         });
       },
-      onDeleteFolder: (folder) => mutations.deleteFolderMutation.mutate({
-        folderId: folder.id,
-        parentFolderId: folder.parentId,
-      }),
-      onDeleteNote: (note) => mutations.deleteNoteMutation.mutate(note),
+      onDeleteFolder: (folder) => void mutations.deleteItems({ notes: [], folders: [folder] }),
+      onDeleteNote: (note) => void mutations.deleteItems({ notes: [note], folders: [] }),
       onImportHackmdCliToken: () => mutations.importHackmdCliTokenMutation.mutateAsync(),
       onForgetLocalVault: localVaultActions.forgetLocalVault,
       onSwitchLocalVault: localVaultActions.switchLocalVault,
