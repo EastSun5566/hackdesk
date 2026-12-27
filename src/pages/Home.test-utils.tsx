@@ -425,6 +425,7 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
       writeClipboardText: vi.fn(async () => undefined),
       saveTextFile: vi.fn(async () => '/tmp/test-note.md'),
       openTextFile: vi.fn(async () => null),
+      getPathForFile: vi.fn((file: File) => `/dropped/${file.name}`),
       checkForUpdates: vi.fn(async () => ({ status: 'upToDate' as const })),
       getQuickCaptureShortcutStatus: vi.fn(async () => ({
         shortcut: 'control+alt+h',

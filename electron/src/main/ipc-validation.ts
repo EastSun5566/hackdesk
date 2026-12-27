@@ -470,6 +470,7 @@ const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceM
     color: folderColorSchema.optional(),
     parent: idSchema.nullable(),
   })]),
+  importFolder: z.tuple([nonEmptyStringSchema, z.strictObject({ path: z.string().min(1), parent: idSchema.nullable() })]),
   updateFolder: z.tuple([nameOrNoneSchema, idSchema, z.strictObject({
     name: nonEmptyStringSchema,
     description: nullableStringSchema.optional(),

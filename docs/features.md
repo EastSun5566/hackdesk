@@ -33,6 +33,8 @@ Opened HackMD notes remain readable offline, including after a restart. **Cached
 
 Create a folder with **New Folder**. Drag notes and folders to move them, or use **Move Note to Folder…** in the Command Palette. Use a folder's menu to rename or delete it. Local deletion uses the system trash; HackMD deletion affects remote notes.
 
+Drag Markdown files from Finder, File Explorer, or another app onto the sidebar to add copies; the originals stay where they are. A Local Vault also takes whole folders with their images and other files. Drop a folder on **Files** to choose between copying it and opening it where it is. Hold files over a closed folder to open it.
+
 Press **Cmd+P** / **Ctrl+P** to find notes and folders in **Quick Open**. Press **Cmd+Shift+P** / **Ctrl+Shift+P** to find actions in the **Command Palette**.
 
 ## Arrange tabs and panes

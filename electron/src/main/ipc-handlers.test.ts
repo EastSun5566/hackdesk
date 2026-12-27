@@ -248,6 +248,7 @@ const vault = {
   delete: vi.fn<WorkspaceProvider['delete']>(async () => ({ lists: vaultLists })),
   addImage: vi.fn<WorkspaceProvider['addImage']>(async () => ({ link: 'attachments/a.png', lists: vaultLists })),
   createFolder: vi.fn<WorkspaceProvider['createFolder']>(async () => ({ id: 'made', lists: vaultLists })),
+  importFolder: vi.fn<WorkspaceProvider['importFolder']>(async () => ({ id: 'copied', lists: vaultLists })),
   updateFolder: vi.fn<WorkspaceProvider['updateFolder']>(async () => ({ id: 'renamed', lists: vaultLists })),
   moveFolder: vi.fn<WorkspaceProvider['moveFolder']>(async () => ({ lists: vaultLists })),
   deleteFolder: vi.fn<WorkspaceProvider['deleteFolder']>(async () => ({ lists: vaultLists })),
@@ -795,6 +796,8 @@ describe('registerIpcHandlers', () => {
 
   const VAULT_NOTE = { provider: 'vault', workspace: null, id: 'local-1' };
   it.each<[string, unknown[], keyof typeof vault, unknown[], unknown]>([
+    ['importFolder', ['vault-1', { path: '/home/me/Trip ', parent: null }],
+      'importFolder', ['vault-1', { path: '/home/me/Trip ', parent: null }], { id: 'copied' }],
     ['createFolder', ['vault-1', { name: 'Design', parent: 'local-folder:Projects' }],
       'createFolder', ['vault-1', { name: 'Design', parent: 'local-folder:Projects' }], { id: 'made' }],
     ['updateFolder', ['vault-1', 'local-folder:Projects/Old', { name: 'Design' }],

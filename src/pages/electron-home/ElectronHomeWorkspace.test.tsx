@@ -279,6 +279,7 @@ function createProps(overrides: Partial<ElectronHomeWorkspaceProps> = {}): Elect
         onFolderSelect: noop,
         onFolderToggle: noop,
         onImportMarkdown: noop,
+        onFilesDrop: noop,
         onNoteMove: noop,
         onNoteSelect: noop,
         onOpenNote: noop,

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 import type { SaveRequest } from '../../../src/core/documents/save-notes';
 import type { UnsavedNotesMessage, UnsavedNotesRequest } from '../../../src/core/documents/unsaved-notes';
@@ -257,6 +257,7 @@ const api: HackDeskElectronAPI = {
     notify: (input) => ipcRenderer.invoke(ELECTRON_CHANNELS.appNotify, input),
     saveTextFile: (input: SaveTextFileInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSaveTextFile, input),
     openTextFile: (input: OpenTextFileInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.appOpenTextFile, input),
+    getPathForFile: (file: File) => webUtils.getPathForFile(file),
     checkForUpdates: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appCheckForUpdates),
     newWindow: (input?: NewWindowInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.appNewWindow, input),
     setThemeSurface: (input: ThemeSurfaceInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSetThemeSurface, input),

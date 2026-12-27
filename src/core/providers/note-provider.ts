@@ -53,6 +53,8 @@ export type NoteProvider = {
   /** Keeps an image for a note, and gives the link to it as the note's text has it. */
   addImage?: (note: NoteIdentity, image: UploadNoteImageInput, signal?: AbortSignal) => Promise<UploadNoteImageResult>;
   createFolder: (workspace: string | null, input: NewFolder) => Promise<{ id: string }>;
+  /** Copies a folder on this computer, with all it holds, into a workspace of files. */
+  importFolder?: (workspace: string, folder: { path: string; parent: string | null }) => Promise<{ id: string }>;
   /** Gives the folder's id, which a provider can make from its name. */
   updateFolder: (workspace: string | null, folder: string, details: FolderDetails) => Promise<{ id: string }>;
   moveFolder: (workspace: string | null, folder: string, move: FolderMove) => Promise<void>;

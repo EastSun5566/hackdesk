@@ -53,6 +53,7 @@ import {
   createFolder,
   createNote,
   findNoteId,
+  importFolder,
   locateNote,
   measureVault,
   moveFolder,
@@ -683,6 +684,47 @@ describe('the files of a Local Vault', () => {
       parentPath: 'Projects',
     });
     expect(snapshot.folders.filter((candidate) => candidate.name === 'Design-Specs')).toHaveLength(2);
+  });
+
+  describe('a folder copied from elsewhere', () => {
+    let trip = '';
+    const copyTrip = (parentPath: string | null = null) => importFolder(folders, { vaultId, path: trip, parentPath });
+
+    beforeEach(async () => {
+      trip = join(homePath, 'Trip');
+      await mkdir(join(trip, 'Day 1'), { recursive: true });
+      await mkdir(join(trip, '.git'));
+      await writeFile(join(trip, 'Plan.md'), '![map](map.png)');
+      await writeFile(join(trip, 'map.png'), 'png');
+      await writeFile(join(trip, 'Day 1', 'Walk.md'), 'Walk');
+      await writeFile(join(homePath, 'secret.md'), 'secret');
+      await symlink(join(homePath, 'secret.md'), join(trip, 'Linked.md'));
+    });
+
+    it('comes with its other files, but without links and ignored folders', async () => {
+      const { folder, snapshot } = await copyTrip();
+      expect(folder.relativePath).toBe('Trip');
+      expect((await readdir(join(vaultPath, 'Trip'))).sort()).toEqual(['Day 1', 'Plan.md', 'map.png']);
+      expect(snapshot.notes.map((note) => note.relativePath).sort()).toEqual(['Trip/Day 1/Walk.md', 'Trip/Plan.md']);
+      expect(await readdir(trip)).toHaveLength(5);
+    });
+
+    it('goes beside a folder that has its name', async () => {
+      await newFolder({ name: 'Projects' });
+      await copyTrip('Projects');
+      await writeFile(join(vaultPath, 'Projects', 'Trip', 'Plan.md'), 'Mine');
+      expect((await copyTrip('Projects')).folder.relativePath).toBe('Projects/Trip 2');
+      expect(await readFile(join(vaultPath, 'Projects', 'Trip', 'Plan.md'), 'utf8')).toBe('Mine');
+    });
+
+    it('is refused when it is a file, or holds the place it would go to', async () => {
+      await newFolder({ name: 'Projects' });
+      const copy = (path: string, parentPath: string | null) => importFolder(folders, { vaultId, path, parentPath });
+      await expect(copy(join(homePath, 'secret.md'), null)).rejects.toThrow('Only folders');
+      await expect(copy(join(vaultPath, 'Projects'), 'Projects')).rejects.toThrow('into itself');
+      await expect(copy(vaultPath, null)).rejects.toThrow('into itself');
+      expect(await readdir(join(vaultPath, 'Projects'))).toEqual([]);
+    });
   });
 
   it('rejects ignored folder names before changing the filesystem', async () => {

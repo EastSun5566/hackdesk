@@ -75,6 +75,10 @@ export function createVaultProvider(vault: WorkspaceProvider, onLists: OnVaultLi
       const { id } = await change(vault.createFolder(requireFolder(workspace), { name, parent }));
       return { id };
     },
+    async importFolder(workspace, folder) {
+      const { id } = await change(vault.importFolder(workspace, folder));
+      return { id };
+    },
     async updateFolder(workspace, folder, { name }) {
       const { id } = await change(vault.updateFolder(requireFolder(workspace), folder, { name }));
       return { id };

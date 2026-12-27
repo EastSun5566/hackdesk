@@ -6,6 +6,7 @@ import {
   createFolder,
   createNote,
   findNoteId,
+  importFolder,
   locateNote,
   measureVault,
   moveFolder,
@@ -118,6 +119,9 @@ export default definePlugin((hd) => {
 
     createFolder: (vaultId, { name, parent }) => (
       changeFolder(createFolder(folders, { vaultId, name, parentPath: toParentPath(parent) }))
+    ),
+    importFolder: (vaultId, { path, parent }) => (
+      changeFolder(importFolder(folders, { vaultId, path, parentPath: toParentPath(parent) }))
     ),
     updateFolder: async (vaultId, id, { name }) => (
       changeFolder(renameFolder(folders, { vaultId, relativePath: toFolderPath(id), name }))

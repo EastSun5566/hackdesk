@@ -4,6 +4,7 @@ import { useContext, type CSSProperties, type ReactNode } from 'react';
 import type { FolderTreeNode, FolderTreeNote } from '@/lib/hackmd-folders';
 import { UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
 import { parseNoteDragId } from '@/lib/hackmd-note-dnd';
+import { cn } from '@/lib/utils';
 
 import type { FolderNavigatorActions, FolderNavigatorSelection, FolderNavigatorStatus, FolderTagGrouping } from './FolderNavigator';
 import { FolderButton, NoteRow, RowOperationsContext, TagGroupRow } from './FolderNavigatorRows';
@@ -13,6 +14,8 @@ import { TREE_ROW_GAP_PX, TREE_ROW_PITCH_PX } from './VirtualTreeRows';
 /** Each level sits this far in, and its guide runs under the icon of the row it belongs to. */
 const TREE_INDENT_PX = 20;
 const TREE_GUIDE_OFFSET_PX = 14;
+
+const DROP_HIGHLIGHT_CLASS = 'pointer-events-none absolute rounded-md bg-background-primary-subtler/60';
 
 /** One row of the open workspace's tree: a folder, a note or a tag group, with a guide for each level above it. */
 export function FolderTreeRow({
@@ -134,17 +137,22 @@ function NoteDropRow({ id, disabled, children }: { id: string; disabled: boolean
   return <div ref={setNodeRef}>{children}</div>;
 }
 
-/**
- * The folder a dragged note would drop into, its row and everything in it, lights up as the drop
- * target, so a drop beside its rows reads as a drop into it.
- */
+/** Lights up the folder a dragged note would drop into. */
 export function NoteDropFolderHighlight({ rows }: { rows: TreeFocusItem[] }) {
   const { active, over } = useDndContext();
   const { features } = useContext(RowOperationsContext);
   if (!active || !over || !features.includes('moveNotes') || parseNoteDragId(String(active.id)) === null) return null;
   const overId = String(over.id);
   const overRow = rows.find((row) => row.id === overId);
-  const folderId = overRow ? overRow.parentFolderId : overId;
+  return <FolderDropHighlight rows={rows} folderId={overRow ? overRow.parentFolderId : overId} testId="note-drop-folder-highlight" />;
+}
+
+/**
+ * A folder's row and everything in it, lit up as the drop target, so a drop beside its rows reads as a drop into it.
+ * Without a folder, all rows are.
+ */
+export function FolderDropHighlight({ rows, folderId, testId }: { rows: TreeFocusItem[]; folderId: string | null; testId: string }) {
+  if (folderId === null) return <span aria-hidden="true" data-testid={testId} className={cn('inset-0', DROP_HIGHLIGHT_CLASS)} />;
   const first = rows.findIndex((row) => row.node && row.folderId === folderId);
   if (first < 0) return null;
   let last = first;
@@ -152,8 +160,8 @@ export function NoteDropFolderHighlight({ rows }: { rows: TreeFocusItem[] }) {
   return (
     <span
       aria-hidden="true"
-      data-testid="note-drop-folder-highlight"
-      className="pointer-events-none absolute top-(--drop-top) right-0 left-(--drop-left) h-(--drop-height) rounded-md bg-background-primary-subtler/60"
+      data-testid={testId}
+      className={cn('top-(--drop-top) right-0 left-(--drop-left) h-(--drop-height)', DROP_HIGHLIGHT_CLASS)}
       style={{
         '--drop-top': `${first * TREE_ROW_PITCH_PX}px`,
         '--drop-left': `${rows[first].depth * TREE_INDENT_PX}px`,

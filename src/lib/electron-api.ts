@@ -738,6 +738,8 @@ export type HackDeskElectronAPI = {
     notify?: (input: { title: string; body?: string }) => Promise<boolean>;
     saveTextFile: (input: SaveTextFileInput) => Promise<string | null>;
     openTextFile: (input: OpenTextFileInput) => Promise<OpenTextFileResult | null>;
+    /** Where a file or folder dropped on the page is on this computer. */
+    getPathForFile: (file: File) => string;
     onCommand: (callback: (command: HackDeskCommandPaletteCommand) => void) => () => void;
     onCloseRequest: (callback: (request: HackDeskCloseRequest) => void) => () => void;
     confirmClose: () => Promise<void>;

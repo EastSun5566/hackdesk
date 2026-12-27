@@ -103,6 +103,8 @@ export type WorkspaceProvider = {
   delete: (id: string) => Promise<Changed>;
 
   createFolder: (workspace: string, folder: { name: string; parent: string | null }) => Promise<Changed & { id: string }>;
+  /** Copies a folder on this computer, with all it holds, into a workspace. */
+  importFolder: (workspace: string, folder: { path: string; parent: string | null }) => Promise<Changed & { id: string }>;
   updateFolder: (workspace: string, id: string, folder: { name: string }) => Promise<Changed & { id: string }>;
   moveFolder: (workspace: string, id: string, parent: string | null) => Promise<Changed>;
   deleteFolder: (workspace: string, id: string) => Promise<Changed>;

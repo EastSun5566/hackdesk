@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import {
+  cp,
   lstat,
   mkdir,
   open,
@@ -1007,6 +1008,53 @@ export async function createFolder(folders: Folders, input: { vaultId: string; n
     const snapshot = await scanVaultUnlocked(vaultRoot);
     return { folder: getMutatedFolder(snapshot, relativePath), snapshot };
   });
+}
+
+/**
+ * Copies a folder from elsewhere on this computer, with its images and other files but without links and the folders
+ * a vault ignores. The original stays where it is, and a folder here that has its name is left alone.
+ */
+export async function importFolder(folders: Folders, input: { vaultId: string; path: string; parentPath: string | null }): Promise<FolderChange> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
+  const source = await realpath(input.path);
+  if (!(await stat(source)).isDirectory()) throw new Error('Only folders can be copied here.');
+  if ((await measureVault(source)).exceedsLimit) {
+    throw new Error(`“${basename(source)}” holds more than ${VAULT_SIZE_LIMIT.toLocaleString()} files and folders.`);
+  }
+  return enqueueVaultOperation(vaultRoot, async () => {
+    const parentPath = normalizeRelativePath(input.parentPath);
+    const name = sanitizeFolderName(basename(source));
+    const directory = resolveInsideVault(vaultRoot, parentPath);
+    if (directory === source || directory.startsWith(`${source}${sep}`)) throw new Error(`“${name}” can’t be copied into itself.`);
+    const target = await createUniqueFolder(vaultRoot, parentPath, name);
+    try {
+      await cp(source, target, {
+        recursive: true,
+        preserveTimestamps: true,
+        filter: async (path) => path === source || (!IGNORED_DIRS.has(basename(path)) && !(await lstat(path)).isSymbolicLink()),
+      });
+    } catch (error) {
+      await rm(target, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+    const snapshot = await scanVaultUnlocked(vaultRoot);
+    return { folder: getMutatedFolder(snapshot, toVaultRelativePath(vaultRoot, target)), snapshot };
+  });
+}
+
+/** Makes a folder named `name`, or `name 2` and so on when that is taken. */
+async function createUniqueFolder(vaultRoot: string, parentPath: string | null, name: string) {
+  for (let index = 1; index < 1000; index += 1) {
+    const folderName = index === 1 ? name : `${name} ${index}`;
+    const path = await resolveVaultChild(vaultRoot, parentPath ? `${parentPath}/${folderName}` : folderName);
+    try {
+      await mkdir(path);
+      return path;
+    } catch (error) {
+      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) throw error;
+    }
+  }
+  throw new Error('Could not create a unique folder name.');
 }
 
 export async function renameFolder(folders: Folders, input: { vaultId: string; relativePath: string; name: string }): Promise<FolderChange> {

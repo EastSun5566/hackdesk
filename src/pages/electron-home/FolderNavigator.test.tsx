@@ -130,6 +130,7 @@ function renderFolderNavigator(overrides: FolderNavigatorPropsOverrides = {}) {
       onFolderToggle: vi.fn(),
       onFolderRevealInFinder: vi.fn(),
       onImportMarkdown: vi.fn(),
+      onFilesDrop: vi.fn(),
       onNoteMove: vi.fn(),
       onNoteSelect: vi.fn(),
       onNoteRevealInFinder: vi.fn(),

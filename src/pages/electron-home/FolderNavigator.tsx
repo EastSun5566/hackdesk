@@ -96,7 +96,8 @@ import {
   WorkspaceRootScopeIcon,
   WorkspaceRootTreeRow,
 } from './FolderNavigatorRows';
-import { FolderTreeRow, NoteDropFolderHighlight } from './FolderTreeRow';
+import { FolderDropHighlight, FolderTreeRow, NoteDropFolderHighlight } from './FolderTreeRow';
+import { useFileDrop, type DroppedFiles } from './useFileDrop';
 import { TREE_ROW_GAP_PX, VirtualTreeRows } from './VirtualTreeRows';
 import { RepositoryNotice } from './RepositoryNotice';
 import { SkippedFilesNotice } from './SkippedFilesNotice';
@@ -272,6 +273,8 @@ export type FolderNavigatorActions = {
   onCollapseAllFolders?: () => void;
   onFolderRevealInFinder: (folderId: string) => void;
   onImportMarkdown: () => void;
+  /** Files were dropped from another app, for a folder or the top level. */
+  onFilesDrop: (files: DroppedFiles, folderId: string | null) => void;
   onNoteMove: (operation: NoteDropOperation) => void;
   onNoteSelect: (note: NoteSummary) => void;
   /** Opens a note in a tab that stays: what double-clicking it in the sidebar does. */
@@ -742,6 +745,14 @@ const MemoNavigatorContent = memo(function NavigatorContent({
   const pinnedRootShown = !trashActive && !isFinderMode && !status.isLoading && hasTreeContent;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const overflow = useScrollOverflow(scroller, 'y');
+  const { dropFolder, dropHandlers } = useFileDrop({
+    enabled: !trashActive && !isFinderMode && !status.isLoading && status.canCreate && status.features.includes('newNotes'),
+    tree,
+    openSectionId: scope.type === 'local' && localWorkspaceName ? workspaceFolders?.find((folder) => folder.active)?.id ?? null : null,
+    collapsedFolderIds: layout.collapsedFolderIds,
+    onOpenFolder: actions.onFolderToggle,
+    onDrop: actions.onFilesDrop,
+  });
 
   return (
     // One context menu and one hover card for every row in the list (see row-overlays.tsx).
@@ -751,6 +762,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
           below it instead of under it: 2.25rem is its row. */}
       <div
         ref={setScroller}
+        {...dropHandlers}
         // One listener for every note row (tree, search results and the other folders of a set): a
         // click previews the note, a double-click keeps its tab.
         onDoubleClick={actions.onNoteKeep ? (event) => {
@@ -764,7 +776,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
         } : undefined}
         data-overflow-start={overflow.start || undefined}
         data-overflow-end={overflow.end || undefined}
-        className={cn('scroll-edges-source min-h-0 min-w-0 mt-2 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2', pinnedRootShown && 'scroll-pt-9')}
+        className={cn('scroll-edges-source min-h-0 min-w-0 mt-2 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2', pinnedRootShown && 'scroll-pt-9', !hasTreeContent && dropFolder === null && 'bg-background-primary-subtler/60')}
       >
         {/* Edge fades (see .edge-fade-top in styles.css): zero-height, so they never move the rows.
             Each shows only while rows lie past its edge, so a list that fits shows neither. */}
@@ -835,6 +847,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
                 treeFocusRequestId={treeFocusRequestId}
                 tagGrouping={tagGrouping}
                 scroller={scroller}
+                fileDropFolder={dropFolder}
               />
             </TreeViewOptionsContext.Provider>
           </div>
@@ -1053,6 +1066,7 @@ function NavigatorTree({
   treeFocusRequestId,
   tagGrouping = null,
   scroller,
+  fileDropFolder,
 }: {
   actions: FolderNavigatorActions;
   layout: FolderNavigatorLayout;
@@ -1070,6 +1084,8 @@ function NavigatorTree({
   tagGrouping?: FolderTagGrouping | null;
   /** The sidebar's scroll area, which the tree draws only the visible rows of. */
   scroller: HTMLElement | null;
+  /** Where files from another app would go; null is the top level. */
+  fileDropFolder?: string | null;
 }) {
   const treeRef = useRef<HTMLDivElement | null>(null);
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
@@ -1468,6 +1484,7 @@ function NavigatorTree({
       )}
     >
       <NoteDropFolderHighlight rows={rows} />
+      {fileDropFolder !== undefined ? <FolderDropHighlight rows={rows} folderId={fileDropFolder} testId="file-drop-highlight" /> : null}
     </VirtualTreeRows>
   );
 

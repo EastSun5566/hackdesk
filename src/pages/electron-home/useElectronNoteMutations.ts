@@ -3,6 +3,7 @@ import { useMutation, useMutationState, useQueryClient, type MutationState, type
 import { toast } from '@/components/ui/toast';
 import { isSameNote, toDraftKey, toNoteIdentity, type NoteIdentity } from '@/core/documents/document-key';
 import type { SaveResult, SaveTarget } from '@/core/documents/save-notes';
+import { workspaceHas } from '@/core/providers/features';
 import { getLocalRevision, type LocalDocumentSummary } from '@/core/providers/vault-lists';
 
 import type {
@@ -15,9 +16,9 @@ import type {
   UpdateNoteInput,
   UploadNoteImageInput,
 } from '@/lib/electron-api';
+import { readDroppedNote } from '@/lib/electron-note-portability';
 import type { FolderDropOperation } from '@/lib/hackmd-folder-dnd';
 import { REMOTE_NOTE_CHANGED_MESSAGE } from '@/lib/note-errors';
-
 import { TEMPLATES_FOLDER_NAME } from '@/lib/note-templates';
 import { cacheSavedVaultNote } from './local-vault-query';
 import {
@@ -37,6 +38,8 @@ import { keepMove, type NoteMove } from './pending-moves';
 import { toSavedInWorkspace } from './useUnsavedNotes';
 
 const NOTE_RESTORE_TOAST_MS = 10_000;
+
+export type AddFilesVariables = { notes: File[]; folderPaths: string[]; parentFolderId: string | null };
 
 // Mutation observers receive new options when the workspace changes. Carry the
 // initiating callbacks and API closure with each request, including its awaits.
@@ -461,6 +464,34 @@ export function useElectronNoteMutations({
     onError: (error) => toast.error(error instanceof Error ? error.message : 'Failed to import markdown note.'),
   });
 
+  /** Adds what was dropped from another app one by one, so one that can't be added doesn't stop the others. */
+  const addFilesMutation = useWorkspaceMutation(scope, 'add-files', {
+    mutationFn: async ({ notes, folderPaths, parentFolderId }: AddFilesVariables) => {
+      const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
+      const added = { notes: [] as DocumentSummary[], folders: [] as { id: string }[], errors: [] as unknown[] };
+      for (const path of folderPaths) {
+        await requireApi().providers.call(provider, 'importFolder', workspace!, { path, parent: parentFolderId })
+          .then((folder) => added.folders.push(folder), (error: unknown) => added.errors.push(error));
+      }
+      for (const file of notes) {
+        await readDroppedNote(file, workspaceHas(scope, 'files'))
+          .then((note) => workspaceOperations().importNote({ ...note, parentFolderId }))
+          .then((note) => added.notes.push(note), (error: unknown) => added.errors.push(error));
+      }
+      return added;
+    },
+    onSuccess: ({ notes, folders, errors }) => {
+      if (!isToldLists) notes.forEach(seedWorkspaceNote);
+      const count = notes.length + folders.length;
+      if (count > 1) toast.success(`Added ${count} items.`);
+      else if (notes.length) onNoteCreated(notes[0]);
+      else if (folders.length) onFolderCreated(folders[0]);
+      const [error] = errors;
+      const reason = error instanceof Error ? error.message : 'Failed to add the files.';
+      if (error) toast.error(errors.length > 1 ? `${errors.length} items could not be added. ${reason}` : reason);
+    },
+  });
+
   const createFolderMutation = useWorkspaceMutation(scope, 'create-folder', {
     mutationFn: async (input: Omit<CreateFolderInput, 'parentFolderId'>) => {
       const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
@@ -600,6 +631,7 @@ export function useElectronNoteMutations({
     duplicateNoteMutation,
     saveAsTemplateMutation,
     importMarkdownNoteMutation,
+    addFilesMutation,
     createFolderMutation,
     renameFolderMutation,
     deleteFolderMutation,
