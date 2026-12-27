@@ -659,6 +659,26 @@ export async function withFolderPath(folders: Folders, { vaultId, relativePath }
   await onPath(resolveInsideVault(await requireVaultRoot(folders, vaultId), relativePath));
 }
 
+/** Where these folders and notes are, folders first. Reads the manifest once, however many there are. */
+export async function getFilePaths(folders: Folders, vaultId: string, { notes, folders: folderPaths }: { notes: string[]; folders: string[] }) {
+  const vaultRoot = await requireVaultRoot(folders, vaultId);
+  return enqueueVaultOperation(vaultRoot, () => findAfterRename(vaultRoot, async () => {
+    const manifest = await readManifest(vaultRoot);
+    const pathsById = new Map(Object.entries(manifest.notes).map(([path, { id }]) => [id, path]));
+    const notePaths = notes.map((id) => {
+      const path = pathsById.get(id);
+      if (path === undefined) throw new Error(LOCAL_NOTE_NOT_FOUND_MESSAGE);
+      return path;
+    });
+    return Promise.all([...folderPaths, ...notePaths].map(async (relativePath) => {
+      const path = resolveInsideVault(vaultRoot, relativePath);
+      await assertCanonicalInsideVault(vaultRoot, path);
+      await stat(path);
+      return path;
+    }));
+  }));
+}
+
 /**
  * Where a configured folder lives and the id its notes are indexed under, read without scanning it.
  * Null for a folder that is gone or has no manifest yet: nothing of it is watched or indexed.
@@ -695,14 +715,19 @@ async function findNoteByIdOnce(vaultRoot: string, noteId: string) {
   return createNoteSummary(manifest, { absolutePath, relativePath }, hashContent(content), await stat(absolutePath, { bigint: true }));
 }
 
-async function findNoteById(vaultRoot: string, noteId: string) {
+/** Looks for files once more after a scan when one is gone, as after a rename in another app. */
+async function findAfterRename<T>(vaultRoot: string, find: () => Promise<T>) {
   try {
-    return await findNoteByIdOnce(vaultRoot, noteId);
+    return await find();
   } catch (error) {
     if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error;
     await scanVaultUnlocked(vaultRoot);
-    return findNoteByIdOnce(vaultRoot, noteId);
+    return find();
   }
+}
+
+function findNoteById(vaultRoot: string, noteId: string) {
+  return findAfterRename(vaultRoot, () => findNoteByIdOnce(vaultRoot, noteId));
 }
 
 async function remapManifestFolder(vaultRoot: string, fromPath: string, toPath: string) {

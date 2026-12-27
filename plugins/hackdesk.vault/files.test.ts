@@ -62,6 +62,7 @@ import {
   readNote,
   readNotesForIndex,
   renameFolder,
+  getFilePaths,
   withFolderPath,
   withNotePath,
   revealVault,
@@ -637,6 +638,20 @@ describe('the files of a Local Vault', () => {
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, note.relativePath));
     expect(showItemInFolder).toHaveBeenCalledWith(join(canonicalVaultPath, 'Projects'));
     await expect(withFolderPath(folders, { vaultId, relativePath: '../outside' }, showItemInFolder)).rejects.toThrow('outside the local vault');
+  });
+
+  it('gives where folders and notes are, also after a rename in another app, and nothing outside the vault', async () => {
+    await mkdir(join(vaultPath, 'Projects'), { recursive: true });
+    const { document: one } = await newNote({ title: 'One', parentPath: null, content: 'first' });
+    const { document: two } = await newNote({ title: 'Two', parentPath: 'Projects', content: 'second' });
+    const root = await realpath(vaultPath);
+    const items = { notes: [two.id, one.id], folders: ['Projects'] };
+    expect(await getFilePaths(folders, vaultId, items)).toEqual([join(root, 'Projects'), join(root, 'Projects/Two.md'), join(root, 'One.md')]);
+
+    await rename(join(root, 'One.md'), join(root, 'Renamed.md'));
+    expect(await getFilePaths(folders, vaultId, { notes: [one.id], folders: [] })).toEqual([join(root, 'Renamed.md')]);
+    await expect(getFilePaths(folders, vaultId, { notes: ['unknown'], folders: [] })).rejects.toThrow('not found');
+    await expect(getFilePaths(folders, vaultId, { notes: [], folders: ['../outside'] })).rejects.toThrow('outside the local vault');
   });
 
   it('imports attachments beside the note and returns an encoded relative link', async () => {

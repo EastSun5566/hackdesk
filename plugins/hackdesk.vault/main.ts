@@ -16,6 +16,7 @@ import {
   readNotesForIndex,
   readVaultIdentity,
   renameFolder,
+  getFilePaths,
   withFolderPath,
   withNotePath,
   revealVault,
@@ -71,6 +72,10 @@ export default definePlugin((hd) => {
     const { folder: { id }, lists } = await change(operation);
     return { id, lists };
   }
+
+  const getFiles = (vaultId: string, items: { notes: string[]; folders: string[] }) => (
+    getFilePaths(folders, vaultId, { notes: items.notes, folders: items.folders.map(toFolderPath) })
+  );
 
   const vault = providers.register('vault', {
     list: async (workspace) => follow(await scanVaultById(folders, workspace)),
@@ -138,13 +143,7 @@ export default definePlugin((hd) => {
     revealFolder: async (vaultId, id) => (
       id === null ? revealVault(folders, vaultId, files.open) : withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, files.show)
     ),
-    copyFiles: async (vaultId, { notes, folders: folderIds }) => {
-      const paths: string[] = [];
-      const addPath = (path: string) => { paths.push(path); };
-      for (const id of folderIds) await withFolderPath(folders, { vaultId, relativePath: toFolderPath(id) }, addPath);
-      for (const id of notes) await withNotePath(folders, id, addPath);
-      await files.copy(paths);
-    },
+    copyFiles: async (vaultId, items) => files.copy(await getFiles(vaultId, items)),
   });
 
   hd.onStop(() => {
