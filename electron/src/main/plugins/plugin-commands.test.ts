@@ -52,7 +52,7 @@ function start({ askedForSafeMode = false } = {}) {
   });
   const ask: AskUser = (question) => new Promise((resolve) => {
     asked.push(question as PluginQuestion);
-    answers.push(resolve);
+    answers.push((allowed) => resolve(allowed ? question : null));
   });
   const { apply, turnOn, ...rest } = createPluginCommands({ plugins, tools, typesFolder: join(root, 'plugin-types'), startInBackground, startInWindow });
   return {

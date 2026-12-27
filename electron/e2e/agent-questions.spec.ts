@@ -66,9 +66,8 @@ test('an agent’s command waits for the user, in every window', async ({ hackde
   // The window that asked goes on, whichever is answered in.
   const folder = agent('run', 'delete-folder', '--folder', 'Old');
   await page.getByRole('alertdialog', { name: 'Move Folder to Trash' }).getByRole('button', { name: 'Move to Trash' }).click();
-  const { code } = await folder;
-  // A computer without a trash can't take it.
-  if (code === 0) expect(await isThere(vault, 'Old')).toBe(false);
+  expect(await folder).toEqual({ code: 0, out: 'Deleted the folder Old.\n' });
+  expect(await isThere(vault, 'Old')).toBe(false);
 });
 
 test('closing a tab asks only when text would be lost, and a review shows the change first', async ({ hackdesk }) => {

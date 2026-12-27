@@ -46,13 +46,14 @@ const notes = {
 };
 const editor = { preview: vi.fn<AgentEditor['preview']>(), change: vi.fn<AgentEditor['change']>(), create: vi.fn<AgentEditor['create']>() };
 const appWindow = {
+  getId: vi.fn<AgentWindow['getId']>(),
   snapshot: vi.fn<AgentWindow['snapshot']>(),
   listProblems: vi.fn<AgentWindow['listProblems']>(),
   runAction: vi.fn<AgentWindow['runAction']>(),
 };
 const plugins = Object.fromEntries((['list', 'create', 'check', 'apply', 'turnOn', 'turnOff', 'remove', 'logs', 'rollback', 'readGuide'] as const)
   .map((name) => [name, vi.fn()])) as unknown as { [Name in keyof PluginCommands]: ReturnType<typeof vi.fn<PluginCommands[Name]>> };
-const runPluginCommand = vi.fn<(id: string, args: unknown) => Promise<unknown>>();
+const runPluginCommand = vi.fn<(id: string, args: unknown, windowId?: number) => Promise<unknown>>();
 
 const questions = createAgentQuestions({ onDidChange: () => undefined, hasWindow: () => true });
 const canSave = vi.fn<() => Promise<boolean>>();
@@ -135,10 +136,10 @@ describe('editing', () => {
   });
 
   it('shows the user the change first with --review, and makes it when they accept', async () => {
-    const look = vi.fn(async () => ({ title: 'Plan', before: 'a', after: 'b' }));
+    const look = vi.fn(async () => ({ title: 'Plan', before: TEXT, after: 'b' }));
     editor.preview.mockResolvedValue(look);
     const rejected = run('edit', PLAN, '--old', 'Ship it all.', '--new', 'x', '--review');
-    expect(await answerNext(false)).toEqual({ kind: 'review', title: 'Plan', before: 'a', after: 'b' });
+    expect(await answerNext(false)).toEqual({ kind: 'review', title: 'Plan', before: TEXT, after: 'b' });
     expect(await rejected).toEqual(failed(1, 'The user rejected the change.'));
     expect(editor.change).not.toHaveBeenCalled();
 
@@ -147,13 +148,21 @@ describe('editing', () => {
     expect(await accepted).toMatchObject({ exit: 0 });
     expect(changed).toBe('New');
 
+    // The note changes, and HackDesk hears of it only after the user accepted.
+    look.mockResolvedValueOnce({ title: 'Plan', before: `Ship it all.\n`, after: 'b' });
+    const outdated = run('edit', PLAN, '--old', 'Ship it all.', '--new', 'x', '--review');
+    await answerNext(true);
+    expect(await outdated).toEqual(failed(1, 'no longer as the user saw it'));
+    expect(changed).toBe('New');
+    editor.change.mockClear();
+
     // The note changes while the question is open.
     const expired = run('edit', PLAN, '--old', 'Ship it all.', '--new', 'x', '--review');
     await vi.waitFor(() => expect(questions.current()).not.toBeNull());
     look.mockResolvedValue({ title: 'Plan', before: 'b', after: 'b' });
     await questions.check();
     expect(await expired).toEqual(failed(1, 'expired: The note already has that text.'));
-    expect(editor.change).toHaveBeenCalledOnce();
+    expect(editor.change).not.toHaveBeenCalled();
   });
 
   it('needs the text to be there once', async () => {
@@ -302,7 +311,7 @@ describe('run', () => {
   it.each([['Added.', 'Added.\n'], [{ count: 2 }, '{"count":2}\n'], [3, '3\n'], [undefined, 'Done: Add to Journal.\n'], [null, 'null\n']])('prints what a plugin’s command gives: %j', async (value, output) => {
     runPluginCommand.mockResolvedValue(value);
     expect(await run('run', 'me.journal.add', '--text', 'Hi', '--times', '2')).toEqual({ exit: 0, output });
-    expect(runPluginCommand).toHaveBeenCalledWith('me.journal.add', { text: 'Hi', times: 2 });
+    expect(runPluginCommand).toHaveBeenCalledWith('me.journal.add', { text: 'Hi', times: 2 }, undefined);
   });
 
   it('shows the note first for a plugin’s command, which works on the active one', async () => {
@@ -373,9 +382,13 @@ describe('run', () => {
     await answerNext(false);
     expect(await refused).toEqual(failed(1, 'The user said no.'));
     expect(runPluginCommand).not.toHaveBeenCalled();
+    appWindow.getId.mockReturnValue(WINDOW);
     const running = run('run', 'me.journal.send');
     expect(await answerNext(true)).toMatchObject({ kind: 'confirm', title: expect.stringMatching(/^Run “.*”\?$/) as string, confirmLabel: 'Run' });
+    // The window the user answered in is the last used one by then.
+    appWindow.getId.mockReturnValue(WINDOW + 1);
     expect(await running).toEqual({ exit: 0, output: 'Sent.\n' });
+    expect(runPluginCommand).toHaveBeenLastCalledWith('me.journal.send', undefined, WINDOW);
   });
 
   it('says what the window says went wrong', async () => {

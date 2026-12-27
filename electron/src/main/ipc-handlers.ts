@@ -23,6 +23,7 @@ import { getActiveLocalVault, type AppSettings, type LocalVaultEntry } from '../
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentCommands } from './agent-bridge/commands';
 import { createAgentQuestions } from './agent-bridge/questions';
+import { createAgentOpener } from './agent-bridge/opener';
 import { createAgentEditor } from './agent-bridge/editor';
 import { createAgentNotes } from './agent-bridge/notes';
 import { createAgentBridge } from './agent-bridge/server';
@@ -170,6 +171,7 @@ export function registerIpcHandlers(
     onDidChange: question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.agentBridgeAsked, question),
     hasWindow: () => windowManager.getMainWindows().length > 0,
   });
+  const agentOpener = createAgentOpener(() => unsavedNotes.opener, noteIndex.withoutKeeping);
   const agentBridge = createAgentBridge({
     credentialsPath: join(getHackDeskRootPath(), AGENT_BRIDGE_CREDENTIALS_NAME),
     run: createAgentCommands({
@@ -178,9 +180,10 @@ export function registerIpcHandlers(
         readSettings: readStoredSettings,
         vault,
         hackmd: { listTeams: () => hackmd.account.listTeams(), listNotes: workspace => requireProvider(providers, 'hackmd').listNotes(workspace) },
-        getOpener: () => unsavedNotes.opener,
+        getOpener: () => agentOpener,
       }),
       window: {
+        getId: () => windowManager.getMainWindow()?.id,
         snapshot: async () => {
           const outcome = await windowManager.requestForAgent('agent:editor-snapshot', {});
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.snapshot } : outcome;
@@ -196,7 +199,7 @@ export function registerIpcHandlers(
         },
       },
       editor: createAgentEditor({
-        getOpener: () => unsavedNotes.opener,
+        getOpener: () => agentOpener,
         getNotes: () => unsavedNotes.forAgents,
         openTab: async (input) => {
           const outcome = await windowManager.requestForAgent('agent:open-tab', input);
@@ -210,9 +213,9 @@ export function registerIpcHandlers(
         const { plugins: running, off } = await plugins?.listRunning() ?? { plugins: [], off: [] };
         return [...listBuiltInManifests(off), ...running.map(({ manifest }) => manifest)];
       },
-      runPluginCommand: async (commandId, args) => {
+      runPluginCommand: async (commandId, args, windowId) => {
         if (!pluginHost) throw new Error('This HackDesk has no plugins.');
-        return pluginHost.runAnywhere(commandId, args);
+        return pluginHost.runAnywhere(commandId, args, undefined, windowId);
       },
       plugins: plugins && pluginTools && createPluginCommands({
         plugins,

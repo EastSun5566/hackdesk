@@ -12,15 +12,15 @@ const STILL_OPEN = 3;
 const MAX_KEPT = 100;
 
 /**
- * Asks the user, and says whether they agree. Fails when HackDesk can't ask now, or when the question ends without an
+ * Asks the user, and gives the question they agreed to, or null when they said no. Fails when HackDesk can't ask now, or when the question ends without an
  * answer. `refresh` gives the question as it is after a note changed, or fails when it no longer fits.
  */
-export type AskUser = (content: AgentQuestionContent, refresh?: () => Promise<AgentQuestionContent>) => Promise<boolean>;
+export type AskUser = (content: AgentQuestionContent, refresh?: () => Promise<AgentQuestionContent>) => Promise<AgentQuestionContent | null>;
 
 type Open = {
   question: AgentQuestion;
   refresh?: () => Promise<AgentQuestionContent>;
-  answer: (agrees: boolean) => void;
+  answer: (agreed: AgentQuestionContent | null) => void;
   fail: (error: Error) => void;
   expiry: NodeJS.Timeout;
 };
@@ -58,7 +58,7 @@ export function createAgentQuestions({ onDidChange, hasWindow }: {
     const id = randomUUID().slice(0, 8);
     return {
       id,
-      answer: new Promise<boolean>((answer, fail) => {
+      answer: new Promise<AgentQuestionContent | null>((answer, fail) => {
         open = {
           question: { id, ...content }, refresh, answer, fail,
           expiry: setTimeout(() => expire('The user did not answer within an hour.'), EXPIRES_MS),
@@ -79,7 +79,7 @@ export function createAgentQuestions({ onDidChange, hasWindow }: {
     clearTimeout(timer);
     return answer ?? {
       exit: STILL_OPEN,
-      output: `${open?.question.id === id ? 'The user has not answered yet, and the question is still open in HackDesk.' : 'The user agreed, and HackDesk is still at it.'} `
+      output: `${open && commands.get(open.question.id) === command ? 'The user has not answered yet, and the question is still open in HackDesk.' : 'The user agreed, and HackDesk is still at it.'} `
         + `Don’t run the command again. Run: hackdesk answer ${id}\n`,
     };
   }
@@ -94,21 +94,23 @@ export function createAgentQuestions({ onDidChange, hasWindow }: {
     async run(command: (ask: AskUser) => Promise<CliAnswer>): Promise<CliAnswer> {
       let setAsked: (id: string) => void;
       const asked = new Promise<string>((resolve) => { setAsked = resolve; });
-      const answer = command(async (content, refresh) => {
+      // It starts a little later, when there is an answer to keep. It can ask more than once, and each question leads to it.
+      const answer: Promise<CliAnswer> = Promise.resolve().then(() => command(async (content, refresh) => {
         const question = ask(content, refresh);
+        commands.set(question.id, answer);
+        for (const id of [...commands.keys()].slice(0, -MAX_KEPT)) commands.delete(id);
         setAsked(question.id);
         return question.answer;
-      });
+      }));
       const first = await Promise.race([answer, asked]);
-      if (typeof first !== 'string') return first;
-      commands.set(first, answer);
-      for (const id of [...commands.keys()].slice(0, -MAX_KEPT)) commands.delete(id);
-      return wait(first);
+      return typeof first === 'string' ? wait(first) : first;
     },
 
     /** The user's answer. One to a question that is gone, or that another window has answered, does nothing. */
     answer(id: string, agrees: boolean) {
-      if (open?.question.id === id) close()?.answer(agrees);
+      if (open?.question.id !== id) return;
+      const { question } = open;
+      close()?.answer(agrees ? question : null);
     },
 
     /** A note changed, which the question may be about. */

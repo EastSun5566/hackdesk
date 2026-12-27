@@ -12,6 +12,7 @@ export type HackmdDurableFallback = {
 export const PERSONAL_WORKSPACE = 'personal';
 
 const NOTE_KEY = /^(?:team:(.+):)?note:([^:]+)$/;
+export const isNoteKey = (key: string) => NOTE_KEY.test(key);
 const LIST_KEY = /^(?:team:(.+):)?notes$/;
 const HISTORY_KEY = /^history:/;
 

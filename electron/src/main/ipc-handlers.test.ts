@@ -104,6 +104,7 @@ const noteIndexMock = vi.hoisted(() => ({
   hackmdFallback: null,
   setKeepHackmdNotes: vi.fn(),
   indexVault: vi.fn(async () => undefined),
+  withoutKeeping: <T>(read: () => Promise<T>) => read(),
   forgetVaults: vi.fn(async () => undefined),
   forgetVault: vi.fn(async () => undefined),
   search: vi.fn(() => ({ matches: [], indexedCount: 0 })),

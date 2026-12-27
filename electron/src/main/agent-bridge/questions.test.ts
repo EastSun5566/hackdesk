@@ -82,6 +82,25 @@ it('says that it is still at it when the work takes long', async () => {
   expect(await questions.wait(id)).toEqual({ exit: 0, output: 'done' });
 });
 
+it('knows a command by each of its questions', async () => {
+  const running = questions.run(async (ask) => {
+    await ask(content());
+    await ask(content('Delete Plans?'));
+    return { exit: 0, output: 'done' };
+  });
+  await settle();
+  const first = questions.current()!.id;
+  questions.answer(first, true);
+  await settle();
+  const second = questions.current()!.id;
+  expect(second).not.toBe(first);
+  await vi.advanceTimersByTimeAsync(50_000);
+  expect(await running).toEqual({ exit: 3, output: expect.stringContaining('still open') as string });
+  const waiting = [questions.wait(first), questions.wait(second)];
+  questions.answer(second, true);
+  expect(await Promise.all(waiting)).toEqual([{ exit: 0, output: 'done' }, { exit: 0, output: 'done' }]);
+});
+
 it('asks one thing at a time, and only in a window', async () => {
   void questions.run(command());
   await settle();

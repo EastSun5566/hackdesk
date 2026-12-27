@@ -17,6 +17,8 @@ import { getAnswer, type AgentWindowResult } from './window';
 
 /** The window used last. */
 export type AgentWindow = {
+  /** Its id, if there is one. */
+  getId: () => number | undefined;
   snapshot: () => Promise<AgentWindowResult<AgentEditorSnapshot>>;
   /** Why commands can't run now, by id. One that isn't there can. */
   listProblems: () => Promise<AgentWindowResult<Record<string, string>>>;
@@ -37,7 +39,7 @@ type Dependencies = {
   /** The plugins that are on, built-in ones included. */
   listPlugins: () => Promise<PluginManifest[]>;
   /** Runs a plugin's command wherever the plugin handles it. */
-  runPluginCommand: (commandId: string, args: unknown) => Promise<unknown>;
+  runPluginCommand: (commandId: string, args: unknown, windowId?: number) => Promise<unknown>;
 };
 
 /** The most text of a selection that `state` gives; the rest is in the note. */
@@ -165,6 +167,8 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
   /** `ask` when the user is to see the change before it is made. */
   async function change(uri: string, getEdits: (text: string) => AgentTextChange[], describe: () => string, ask?: AskUser) {
     await notes.checkReadable(uri, listOpenUris);
+    /** The text in which the user agreed to the change. */
+    let seen: string | undefined;
     if (ask) {
       const look = await editor.preview(uri, getEdits);
       const review = async () => {
@@ -172,9 +176,14 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
         if (preview.before === preview.after) throw new CliError('The note already has that text.');
         return { kind: 'review' as const, ...preview };
       };
-      if (!await ask(await review(), review)) throw new CliError('The user rejected the change. Ask them what they want instead of trying again.');
+      const agreed = await ask(await review(), review);
+      if (agreed?.kind !== 'review') throw new CliError('The user rejected the change. Ask them what they want instead of trying again.');
+      seen = agreed.before;
     }
-    const { edits, onScreen } = await editor.change(uri, await findVault(uri), getEdits);
+    const { edits, onScreen } = await editor.change(uri, await findVault(uri), (text) => {
+      if (seen !== undefined && text !== seen) throw new CliError('The note is no longer as the user saw it, so nothing was changed. Read it again, and make your change in the new text.');
+      return getEdits(text);
+    });
     if (edits.length === 0) return 'The note already has that text.\n';
     return `${describe()} ${NOT_SAVED}${onScreen ? '' : ' It is open in another workspace than the one on screen.'}\n`;
   }
@@ -217,9 +226,8 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
   }
 
   /** Runs one of HackDesk's own commands, and asks the user first when the window says so. */
-  async function runAction(id: string, note: string | null, args: Record<string, unknown>, ask?: AskUser) {
+  async function runAction(id: string, note: string | null, args: Record<string, unknown>, ask?: AskUser, windowId?: number) {
     let input: AgentActionInput = { commandId: id, note, args, confirmed: null };
-    let windowId: number | undefined;
     for (;;) {
       const done = getAnswer(await window.runAction(input, windowId));
       if ('error' in done) throw new CliError(done.error);
@@ -243,7 +251,10 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
   /** Runs a plugin's command, on a note if it takes one. */
   async function runPluginAction(action: Exclude<AgentAction, { effect: 'never' }>, given: string | null, args: Record<string, unknown>, ask: AskUser) {
     let note = given;
+    let windowId: number | undefined;
     if (action.effect === 'confirm') {
+      // The user may answer in another one, which is the last used one then.
+      windowId = window.getId();
       if (takesNote(action) && note === null) {
         const result = await window.snapshot();
         note = result.status === 'answered' ? result.value.activeTab?.uri ?? null : null;
@@ -255,8 +266,8 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
       const question = { kind: 'confirm', title: `Run “${action.label}”?`, detail: action.description, about, confirmLabel: 'Run' } as const;
       if (!await ask(question)) throw new CliError(REFUSED);
     }
-    if (note !== null) await runAction('open-note', note, {});
-    const value = await runInPlugin(action.id, action.args ? args : undefined);
+    if (note !== null) await runAction('open-note', note, {}, undefined, windowId);
+    const value = await runInPlugin(action.id, action.args ? args : undefined, windowId);
     const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
     return text ? `${text}\n` : `Done: ${action.label}.\n`;
   }

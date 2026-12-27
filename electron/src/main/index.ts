@@ -70,8 +70,9 @@ app.setAppUserModelId(APP_ID);
 initLogging();
 initCrashReporter();
 
-async function runInWindow(commandId: string, args: unknown) {
-  const outcome = await windowManager.requestForAgent('agent:run-command', { commandId, args });
+async function runInWindow(commandId: string, args: unknown, windowId?: number) {
+  const window = windowId === undefined ? windowManager.getMainWindow() : windowManager.getMainWindows().find(({ id }) => id === windowId) ?? null;
+  const outcome = await windowManager.requestForAgent('agent:run-command', { commandId, args }, window);
   if (outcome.status === 'no-window') throw new Error('No HackDesk window is open.');
   if (outcome.status === 'timed-out') throw new Error(`${commandId} did not end in time.`);
   if (outcome.ack.error !== null) throw new Error(outcome.ack.error);
