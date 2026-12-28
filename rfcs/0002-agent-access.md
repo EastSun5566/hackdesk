@@ -56,7 +56,7 @@ hackdesk new                          a new note from standard input
 hackdesk commands [<text>]            the other commands: arguments, effect, and why one can't run now
 hackdesk run <id> [--<argument> …]    run one
 hackdesk answer <id>                  what the user said to a question that was still waiting
-hackdesk watch                        a line of JSON for each change
+hackdesk watch                        a line of JSON for each change, until it is stopped
 hackdesk help [<command>]             the guide
 ```
 
@@ -156,6 +156,9 @@ scripts. The scripts keep three jobs: opening HackDesk, opening paths, and handl
 POST /run    arg=edit  arg=vault://k3/Weekly.md  arg=--old  arg=…   stdin=…
 200          Hackdesk-Exit: 0, then the output
 ```
+
+`watch` is one more job, as its answer comes in parts: the first line has what `state` says of the window, and each later one
+only what changed. The scripts say that they can print it, so a copy from before `watch` answers with **Update Command**.
 
 The bridge keeps its loopback address, token, and refusal of browsers. HackDesk never opens a file an argument names: text
 comes in through standard input.

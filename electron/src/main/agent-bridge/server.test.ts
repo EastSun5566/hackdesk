@@ -90,6 +90,35 @@ describe('agent bridge server', () => {
     expect(await send(port, token, form)).toEqual({ status: 200, exit: '0', length: '6', body: '週會' });
   });
 
+  it('sends an answer while it still comes, until either side ends it', async () => {
+    await bridge.setEnabled(true);
+    const { port, token } = await readCredentials(credentialsPath);
+    const ended = vi.fn();
+    run.mockImplementation(async ({ canFollow }) => ({ exit: 0, output: '', follow: async (write, signal) => {
+      await write(`${canFollow}\n`);
+      await new Promise((done) => { signal.addEventListener('abort', done); });
+      ended();
+    } }));
+    const follow = async () => {
+      const form = new FormData();
+      form.append('arg', 'watch');
+      const stop = new AbortController();
+      const response = await fetch(`http://127.0.0.1:${port}/run`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'hackdesk-follow': '1' }, body: form, signal: stop.signal });
+      const reader = response.body!.getReader();
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe('true\n');
+      return { stop, reader };
+    };
+    const { stop } = await follow();
+    stop.abort();
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+
+    const { reader } = await follow();
+    await bridge.setEnabled(false);
+    await expect(reader.read()).rejects.toThrow();
+    await vi.waitFor(() => expect(ended).toHaveBeenCalledTimes(2));
+    run.mockImplementation(async () => ({ exit: 0, output: 'Done.\n' }));
+  });
+
   it('stops listening and removes its credentials when turned off', async () => {
     await bridge.setEnabled(true);
     const { port, token } = await readCredentials(credentialsPath);

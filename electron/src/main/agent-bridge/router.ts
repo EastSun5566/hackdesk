@@ -14,6 +14,8 @@ export type AgentBridgeResponse = {
   status: number;
   headers: Record<string, string>;
   body: string;
+  /** Sends what comes, instead of `body`, until `signal` ends. */
+  follow?: CliAnswer['follow'];
 };
 
 /** The running bridge's address and token, which every request is checked against. */
@@ -75,13 +77,14 @@ function reject({ headers, url }: AgentBridgeRequest, context: AgentBridgeContex
 async function readInput({ headers, body }: AgentBridgeRequest): Promise<CliInput | null> {
   const contentType = headers['content-type'] ?? '';
   // One without fields, as for `hackdesk` alone, has no parts to read.
-  if (!contentType) return { args: [] };
+  const canFollow = headers['hackdesk-follow'] === undefined ? {} : { canFollow: true };
+  if (!contentType) return { args: [], ...canFollow };
   try {
     const form = await new Response(body, { headers: { 'content-type': contentType } }).formData();
     const args = form.getAll('arg');
     const stdin = form.get('stdin');
     if (args.some((arg) => typeof arg !== 'string') || (stdin !== null && typeof stdin !== 'string')) return null;
-    return { args: args as string[], ...(stdin === null ? {} : { stdin: stdin as string }) };
+    return { args: args as string[], ...canFollow, ...(stdin === null ? {} : { stdin: stdin as string }) };
   } catch {
     return null;
   }
@@ -106,10 +109,11 @@ export async function handleAgentBridgeRequest(
   if (method !== 'POST') return errorResponse(url, 405, 'method_not_allowed', 'Use POST.');
   const input = await readInput(request);
   if (!input) return errorResponse(url, 400, 'invalid_request', 'HackDesk could not read the arguments.');
-  const { exit, output, needsStdin } = await run(input);
+  const { exit, output, needsStdin, follow } = await run(input);
   return {
     status: 200,
-    headers: { 'content-type': 'text/plain; charset=utf-8', 'hackdesk-exit': String(exit), ...(needsStdin ? { 'hackdesk-stdin': '1' } : {}) },
+    headers: { 'content-type': 'text/plain; charset=utf-8', 'hackdesk-exit': String(exit), ...(needsStdin ? { 'hackdesk-stdin': '1' } : {}), ...(follow ? { 'hackdesk-follow': '1' } : {}) },
     body: output,
+    follow,
   };
 }

@@ -53,6 +53,19 @@ function Initialize-Bridge {
   $script:Token = [string]$found.token
 }
 
+# Prints what comes as it comes, until HackDesk closes.
+function Write-Following([System.IO.Stream]$Stream) {
+  $output = [Console]::OpenStandardOutput()
+  $buffer = New-Object byte[] 65536
+  try {
+    while (($count = $Stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+      $output.Write($buffer, 0, $count)
+      $output.Flush()
+    }
+  } catch { }
+  Fail 'HackDesk has closed, or agent access is off now.'
+}
+
 # Sends the arguments, and standard input when $Stdin has it, as fields of a form, which keeps each character as it is.
 function Send-Command([object[]]$Arguments, [byte[]]$Stdin = $null) {
   $boundary = "hackdesk-$([guid]::NewGuid().ToString('N'))"
@@ -74,6 +87,7 @@ function Send-Command([object[]]$Arguments, [byte[]]$Stdin = $null) {
   $request.Timeout = [System.Threading.Timeout]::Infinite
   $request.ReadWriteTimeout = [System.Threading.Timeout]::Infinite
   $request.Headers['Authorization'] = "Bearer $script:Token"
+  $request.Headers['Hackdesk-Follow'] = '1'
   $request.ContentType = "multipart/form-data; boundary=$boundary"
   $request.ContentLength = $form.Length
   $body = New-Object System.IO.MemoryStream
@@ -87,6 +101,7 @@ function Send-Command([object[]]$Arguments, [byte[]]$Stdin = $null) {
       $response = $_.Exception.Response
       if ($null -eq $response) { throw }
     }
+    if ($response.Headers['Hackdesk-Follow']) { Write-Following $response.GetResponseStream() }
     $response.GetResponseStream().CopyTo($body)
     # Windows PowerShell takes an answer that broke off for a whole one.
     if ($response.ContentLength -gt $body.Length) { throw 'The answer broke off.' }

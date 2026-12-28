@@ -1,4 +1,4 @@
-import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -176,6 +176,39 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
       setTimeout(() => response.destroy(), 50);
     });
     expect(await run(['read'])).toMatchObject({ code: 1, stderr: expect.stringContaining('HackDesk is not answering') as string });
+  });
+
+  it('prints each change as it comes, and says when HackDesk has closed', async () => {
+    await startBridge();
+    server!.removeAllListeners('request');
+    let end: (() => void) | undefined;
+    server!.on('request', (request, response) => {
+      expect(request.headers['hackdesk-follow']).toBe('1');
+      response.writeHead(200, { 'hackdesk-exit': '0', 'hackdesk-follow': '1' });
+      response.write('{"note":"週報 \\\\n"}\n');
+      end = () => response.destroy();
+    });
+    const child = spawn(runner.command, [...runner.args, 'watch'], { cwd: home, env: { ...process.env, HOME: home, USERPROFILE: home } });
+    let [out, error] = ['', ''];
+    const first = new Promise<void>((done) => {
+      child.stdout.setEncoding('utf8').on('data', (text: string) => { out += text; if (out.endsWith('\n')) done(); });
+    });
+    child.stderr.setEncoding('utf8').on('data', (text: string) => { error += text; });
+    const exit = new Promise((done) => { child.on('close', done); });
+    // It comes while the answer goes on.
+    await first;
+    expect(out).toBe('{"note":"週報 \\\\n"}\n');
+    end!();
+    expect(await exit).toBe(1);
+    expect(error).toContain('HackDesk has closed');
+  });
+
+  it('says why it can’t follow changes', async () => {
+    await startBridge();
+    replies = [{ exit: 2, body: 'watch takes nothing more.\n' }, { status: 401, body: 'Try again.\n' }];
+    expect(await run(['watch', 'a b'])).toEqual({ code: 2, stdout: '', stderr: 'hackdesk: watch takes nothing more.\n' });
+    expect(await run(['watch'])).toEqual({ code: 1, stdout: '', stderr: 'hackdesk: Try again.\n' });
+    expect(requests.map(({ args }) => args)).toEqual([['watch', 'a b'], ['watch']]);
   });
 
   it('leaves commands it doesn’t know, new and old, to HackDesk', async () => {
