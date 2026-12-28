@@ -1,6 +1,86 @@
 {
-  "savedAt": "2026-12-21T18:54:15.803Z",
+  "savedAt": "2026-12-28T19:32:42.911Z",
   "releases": [
+    {
+      "tag_name": "v2.0.0-beta.17",
+      "html_url": "https://github.com/EastSun5566/hackdesk/releases/tag/v2.0.0-beta.17",
+      "draft": false,
+      "prerelease": true,
+      "assets": [
+        {
+          "name": "beta-linux-arm64.yml",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/beta-linux-arm64.yml"
+        },
+        {
+          "name": "beta-linux.yml",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/beta-linux.yml"
+        },
+        {
+          "name": "beta-mac.yml",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/beta-mac.yml"
+        },
+        {
+          "name": "beta.yml",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/beta.yml"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-amd64.deb",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-amd64.deb"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-arm64.AppImage",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-arm64.AppImage"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-arm64.deb",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-arm64.deb"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-arm64.dmg",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-arm64.dmg"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-arm64.dmg.blockmap",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-arm64.dmg.blockmap"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-arm64.zip",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-arm64.zip"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-arm64.zip.blockmap",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-arm64.zip.blockmap"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-x64.dmg",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-x64.dmg"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-x64.dmg.blockmap",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-x64.dmg.blockmap"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-x64.exe",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-x64.exe"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-x64.exe.blockmap",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-x64.exe.blockmap"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-x64.zip",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-x64.zip"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-x64.zip.blockmap",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-x64.zip.blockmap"
+        },
+        {
+          "name": "HackDesk-2.0.0-beta.17-x86_64.AppImage",
+          "browser_download_url": "https://github.com/EastSun5566/hackdesk/releases/download/v2.0.0-beta.17/HackDesk-2.0.0-beta.17-x86_64.AppImage"
+        }
+      ]
+    },
     {
       "tag_name": "v2.0.0-beta.16",
       "html_url": "https://github.com/EastSun5566/hackdesk/releases/tag/v2.0.0-beta.16",
