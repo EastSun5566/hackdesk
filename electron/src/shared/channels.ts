@@ -20,6 +20,8 @@ export const ELECTRON_CHANNELS = {
   agentBridgeGetInfo: 'agent-bridge:get-info',
   agentBridgeInstallSkill: 'agent-bridge:install-skill',
   agentBridgeRemoveSkill: 'agent-bridge:remove-skill',
+  agentBridgeInstallHooks: 'agent-bridge:install-hooks',
+  agentBridgeRemoveHooks: 'agent-bridge:remove-hooks',
   agentBridgeResetAccess: 'agent-bridge:reset-access',
   agentBridgeInstallCommand: 'agent-bridge:install-command',
   agentBridgeRemoveCommand: 'agent-bridge:remove-command',

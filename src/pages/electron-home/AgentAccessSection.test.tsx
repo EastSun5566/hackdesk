@@ -31,6 +31,8 @@ function installApi({ enabled = false, info = { running: false, skills: [skill('
     getInfo: vi.fn(async () => current),
     installSkill: vi.fn(async () => (current = { ...current, skills: installed.skills })),
     removeSkill: vi.fn(async () => (current = { ...current, skills: info.skills })),
+    installHooks: vi.fn(async () => (current = { ...current, hooks: current.hooks?.map((hook) => ({ ...hook, installed: true })) })),
+    removeHooks: vi.fn(async () => (current = { ...current, hooks: current.hooks?.map((hook) => ({ ...hook, installed: false })) })),
     resetAccess: vi.fn(async () => current),
     installCommand: vi.fn(async () => (current = { ...current, command: { ...current.command!, installed: true, outdated: false } })),
     removeCommand: vi.fn(async () => (current = { ...current, command: { ...current.command!, installed: false, outdated: false } })),
@@ -123,6 +125,50 @@ describe('AgentAccessSection', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(settings.update).toHaveBeenCalledTimes(2);
     expect(agentBridge.installSkill).toHaveBeenCalledOnce();
+  });
+
+  describe('telling agents what the user looks at', () => {
+    const HOOKS = 'Tell Claude Code and Codex what you’re looking at';
+    const hooks = [{ id: 'claude', label: 'Claude Code', installed: false }, { id: 'codex', label: 'Codex', installed: false }];
+    const setUp = (info: Partial<AgentBridgeInfo> = {}, enabled = true) => {
+      const api = installApi({ enabled, info: { running: enabled, skills: [skill('agents')], command: command({ installed: true }), hooks, ...info } });
+      return { ...api, view: render(<AgentAccessSection active />) };
+    };
+
+    it('is off at first, says what is sent, and that Codex wants it allowed', async () => {
+      const { agentBridge } = setUp();
+      const toggle = await screen.findByRole('switch', { name: HOOKS });
+      expect(toggle).not.toBeChecked();
+      expect(screen.getByText(/2,000 characters of your selection.*provider gets them every time/)).toBeInTheDocument();
+      fireEvent.click(toggle);
+      expect(await screen.findByText('Added for Claude Code and Codex. Codex uses it once you allow it there with /hooks.')).toBeInTheDocument();
+      expect(toggle).toBeChecked();
+      await waitFor(() => expect(toggle).toBeEnabled());
+      fireEvent.click(toggle);
+      await waitFor(() => expect(agentBridge.removeHooks).toHaveBeenCalledOnce());
+      await waitFor(() => expect(toggle).not.toBeChecked());
+    });
+
+    it.each([
+      ['an agent', { hooks: [] }, 'Needs Claude Code or Codex on this computer.'],
+      ['the hackdesk command', { command: command() }, 'Needs the hackdesk command. Install it below.'],
+    ])('needs %s', async (_name, info, reason) => {
+      setUp(info);
+      expect(await screen.findByText(reason)).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: HOOKS })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('shows without access only to turn it off, which a reset does too', async () => {
+      const { view } = setUp({}, false);
+      await screen.findByText('Agent skill');
+      expect(screen.queryByRole('switch', { name: HOOKS })).not.toBeInTheDocument();
+      view.unmount();
+      const { agentBridge } = setUp({ hooks: [{ ...hooks[0], installed: true }] }, false);
+      expect(await screen.findByRole('switch', { name: HOOKS })).toBeChecked();
+      expect(screen.getByText('Added for Claude Code.')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Turn agent access off' }));
+      await waitFor(() => expect(agentBridge.removeHooks).toHaveBeenCalledOnce());
+    });
   });
 
   it('explains installed and unavailable items in setup', async () => {

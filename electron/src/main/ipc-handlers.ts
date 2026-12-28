@@ -27,6 +27,7 @@ import { createAgentOpener } from './agent-bridge/opener';
 import { createAgentEditor } from './agent-bridge/editor';
 import { createAgentNotes } from './agent-bridge/notes';
 import { createAgentBridge } from './agent-bridge/server';
+import { getAgentHookTargets, installAgentHooks, removeAgentHooks, updateAgentHooks } from './agent-bridge/hook-install';
 import { getAgentSkillTargets, installAgentSkills, removeAgentSkills, updateAgentSkills } from './agent-bridge/skill-install';
 import { getCommandInfo, installCommand, removeCommand, type CommandInstallOptions } from './command-line/command-install';
 import { createNoteIndexService } from './note-index/note-index-service';
@@ -239,8 +240,9 @@ export function registerIpcHandlers(
   });
   const agentBridgeInfo = async () => {
     await agentBridge.settled();
-    const [skills, command] = await Promise.all([getAgentSkillTargets(app.getPath('home')), getCommandInfo(commandOptions())]);
-    return { running: agentBridge.getPort() !== null, skills, command };
+    const home = app.getPath('home');
+    const [skills, hooks, command] = await Promise.all([getAgentSkillTargets(home), getAgentHookTargets(home), getCommandInfo(commandOptions())]);
+    return { running: agentBridge.getPort() !== null, skills, hooks, command };
   };
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeGetInfo, agentBridgeInfo);
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeInstallSkill, async () => {
@@ -249,6 +251,14 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeRemoveSkill, async () => {
     await removeAgentSkills(app.getPath('home'));
+    return agentBridgeInfo();
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeInstallHooks, async () => {
+    await installAgentHooks(app.getPath('home'), await getCommandInfo(commandOptions()));
+    return agentBridgeInfo();
+  });
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeRemoveHooks, async () => {
+    await removeAgentHooks(app.getPath('home'));
     return agentBridgeInfo();
   });
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeGetQuestion, () => agentQuestions.current());
@@ -657,6 +667,7 @@ export function registerIpcHandlers(
   async function updateInstalledFiles() {
     await updateAgentSkills(app.getPath('home'));
     if (pluginTools && existsSync(pluginTypesFolder)) await copyPluginTypes(pluginTools.types, pluginTypesFolder);
+    await updateAgentHooks(app.getPath('home'), await getCommandInfo(commandOptions()));
   }
 
   return {
@@ -668,7 +679,7 @@ export function registerIpcHandlers(
       noteIndex.setKeepHackmdNotes(settings.offline.keepHackmdNotes);
       // Off still runs through the bridge, which clears credentials left by an earlier crash.
       void agentBridge.setEnabled(settings.agentBridge.enabled);
-      updateInstalledFiles().catch(error => writeLog('main', 'could not update the installed skills and plugin types', error, 'warn'));
+      updateInstalledFiles().catch(error => writeLog('main', 'could not update the installed skills, plugin types and hooks', error, 'warn'));
     },
     finishSaves: unsavedNotes.finishSaves,
     noteOpener: unsavedNotes.opener,

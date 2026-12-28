@@ -134,6 +134,9 @@ export type AgentRequestAck =
  */
 export type AgentSkillTarget = { id: string; label: string; detected: boolean; installed: boolean; conflict: boolean };
 
+/** An agent on this computer whose hook can tell it with each message what the user looks at, and whether it does. */
+export type AgentHookTarget = { id: string; label: string; installed: boolean };
+
 /** The hackdesk command for terminals and coding agents. */
 export type HackDeskCommandInfo = {
   /**
@@ -160,6 +163,8 @@ export type AgentBridgeInfo = {
   /** Listening now; it starts with the setting and stops with it. */
   running: boolean;
   skills: AgentSkillTarget[];
+  /** Optional for renderer hot reloads against an older main process. */
+  hooks?: AgentHookTarget[];
   /** Null when this build has no hackdesk command to offer. */
   command: HackDeskCommandInfo | null;
 };

@@ -35,6 +35,8 @@ fail() {
 CREDENTIALS="$HOME/.hackdesk/agent-bridge.json"
 PORT=
 TOKEN=
+# In seconds, for what must not wait.
+MAX_TIME=
 
 load_bridge() {
   if [ ! -f "$CREDENTIALS" ]; then
@@ -94,7 +96,7 @@ END {
 # request and send [curl options...]: the token goes to curl on a file descriptor, never on its command line, where other users of
 # the computer could see it.
 request() {
-  curl -s -D - -H 'Expect:' -H @/dev/fd/3 "$@" "http://127.0.0.1:$PORT/run" 3<<EOF
+  curl -s -D - ${MAX_TIME:+-m "$MAX_TIME"} -H 'Expect:' -H @/dev/fd/3 "$@" "http://127.0.0.1:$PORT/run" 3<<EOF
 Authorization: Bearer $TOKEN
 EOF
 }
@@ -143,6 +145,14 @@ watch_changes() {
     exit "$status"
   }
   exit $?
+}
+
+# What an agent's hook runs with each message. An agent shows what goes wrong in one every time, so this doesn't.
+run_hook() {
+  [ -f "$CREDENTIALS" ] || exit 0
+  MAX_TIME=5
+  (run_command "$@") 2>/dev/null
+  exit 0
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -253,6 +263,7 @@ case ${1:-} in
   state | list | search | read | commands | run | plugin | edit | write | new | answer | status | workspaces | editor | draft | propose | proposal)
     run_command "$@" ;;
   watch) watch_changes "$@" ;;
+  --hook) run_hook "$@" ;;
   -*) fail "unknown option $1. Run hackdesk --help." ;;
   '') open_path "$@" ;;
   *)
