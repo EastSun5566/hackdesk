@@ -27,7 +27,7 @@ Read the [official release listing](https://api.github.com/repos/EastSun5566/hac
 </llm-only>
 
 <template v-if="data.beta">
-<p>HackDesk v{{ data.beta.version }}</p>
+<p>HackDesk v{{ data.beta.version }} · <a :href="data.beta.htmlUrl" target="_blank" rel="noreferrer">Release notes</a></p>
 <ul>
   <li v-for="link in data.beta.links" :key="link.url"><a :href="link.url" target="_blank" rel="noreferrer">{{ link.label }}</a></li>
 </ul>
