@@ -169,10 +169,8 @@ comes in through standard input.
 **The skill is short.** It says what HackDesk is, when to use it, and to run `hackdesk help`. The guide comes from the running
 app, so it always fits it.
 
-**Knowing what the user looks at.** An agent has to ask with `hackdesk state`. As an option, HackDesk installs a hook for
-Claude Code and Codex that adds the active note's URI and the selection, up to 2,000 characters, to each message. It is off
-at first, as it sends the selection to the agent's provider every time. Codex runs a new or changed hook only
-after the user allows it with `/hooks`, so Settings says that when it installs one.
+**Knowing what the user looks at.** An agent asks with `hackdesk state`, and the skill tells it to when the user says "this
+note" or "this part". HackDesk adds nothing to an agent's messages by itself; see the hook under Alternatives considered.
 
 **MCP** can be another way in to the same list, for agents without a shell. We add it when someone needs it.
 
@@ -182,7 +180,7 @@ after the user allows it with `/hooks`, so Settings says that when it installs o
 2. **See and show.** The new CLI and `/run`, with `state`, `list`, `search`, `read` and every `view` command. The old API goes.
 3. **Edit.** `edit`, `write`, `new`, undo and the mark on the tab.
 4. **Save and confirm.** Both switches, and the question in HackDesk.
-5. **Follow along.** `watch` and the hook.
+5. **Follow along.** `watch`.
 
 Steps 2 and 3 ship in one release, so agents never lose the ability to write.
 
@@ -193,5 +191,9 @@ Steps 2 and 3 ship in one release, so agents never lose the ability to write.
   use it in a terminal. It would also not answer the harder questions here: targets, undo and effects.
 - **Claude Code's editor protocol.** It sends the selection as it changes, but we found no public specification, and other
   agents don't use it.
+- **A hook that adds the active note and the selection to each message.** It saves the agent a command. But it runs in every
+  folder the agent works in, so a selection from a private note would go along with unrelated work, and the user wouldn't see
+  it before sending. It also means changing the settings files of Claude Code and Codex. We look at it again if agents often
+  forget to ask for `state`, and then as a plugin for those agents, which the user installs and can turn on for one project.
 - **Approving each program**, as the Ardia browser does. Many agents run as `node` or `python`, which can't be told apart
   safely, so the user would be asked again and again. The switches are for all agents alike.
