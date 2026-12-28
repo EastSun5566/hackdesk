@@ -134,17 +134,6 @@ const skillInstallMock = vi.hoisted(() => {
   };
 });
 vi.mock('./agent-bridge/skill-install', () => skillInstallMock);
-const hookInstallMock = vi.hoisted(() => {
-  const targets = [{ id: 'codex', label: 'Codex', installed: false }];
-  return {
-    targets,
-    getAgentHookTargets: vi.fn(async () => targets),
-    installAgentHooks: vi.fn(async (_home: string, _command: unknown) => undefined),
-    updateAgentHooks: vi.fn(async (_home: string, _command: unknown) => undefined),
-    removeAgentHooks: vi.fn(async (_home: string) => undefined),
-  };
-});
-vi.mock('./agent-bridge/hook-install', () => hookInstallMock);
 const commandInstallMock = vi.hoisted(() => {
   const command = { method: 'link', location: '/home/test/.local/bin/hackdesk', installed: false, outdated: false, conflict: false, blocked: null };
   return {
@@ -1089,16 +1078,12 @@ describe('registerIpcHandlers', () => {
     register();
     agentBridgeMock.getPort.mockReturnValue(4100);
 
-    await expect(ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeGetInfo)?.({})).resolves.toEqual({ running: true, skills: skillInstallMock.targets, hooks: hookInstallMock.targets, command: commandInstallMock.command });
+    await expect(ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeGetInfo)?.({})).resolves.toEqual({ running: true, skills: skillInstallMock.targets, command: commandInstallMock.command });
     expect(agentBridgeMock.settled).toHaveBeenCalled();
     await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeInstallSkill)?.({});
     expect(skillInstallMock.installAgentSkills).toHaveBeenCalledWith('/home/test');
     await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeRemoveSkill)?.({});
     expect(skillInstallMock.removeAgentSkills).toHaveBeenCalledWith('/home/test');
-    await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeInstallHooks)?.({});
-    expect(hookInstallMock.installAgentHooks).toHaveBeenCalledWith('/home/test', commandInstallMock.command);
-    await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeRemoveHooks)?.({});
-    expect(hookInstallMock.removeAgentHooks).toHaveBeenCalledWith('/home/test');
     await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeResetAccess)?.({});
     expect(agentBridgeMock.restart).toHaveBeenCalledOnce();
     await ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeInstallCommand)?.({});

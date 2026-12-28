@@ -13,7 +13,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SettingsActionRow, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
-import type { AgentBridgeInfo, AgentHookTarget, AgentSkillTarget, HackDeskCommandInfo } from '@/lib/agent-bridge';
+import type { AgentBridgeInfo, AgentSkillTarget, HackDeskCommandInfo } from '@/lib/agent-bridge';
 import { getAiErrorMessage } from '@/lib/ai';
 import { writeClipboardText } from '@/lib/clipboard';
 import { getHackDeskAPI } from '@/lib/electron-api';
@@ -21,7 +21,7 @@ import { defaultAgentBridgeSettings, type AgentBridgeSettings } from '@/lib/sett
 
 const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
 
-function joinLabels(targets: { label: string }[]) {
+function joinLabels(targets: AgentSkillTarget[]) {
   return listFormat.format(targets.map(target => target.label));
 }
 
@@ -46,21 +46,6 @@ function describeCommand(command: HackDeskCommandInfo) {
   if (command.outdated) return `${command.location} belongs to another copy of HackDesk. Update it to use this one.`;
   if (command.conflict) return `Another program’s file is at ${command.location}; HackDesk left it alone.`;
   return 'Open folders and notes from your terminal.';
-}
-
-/** What the hook does, or why it can't be added yet. */
-function describeHooks(hooks: AgentHookTarget[], command: HackDeskCommandInfo | null) {
-  const installed = hooks.filter(target => target.installed);
-  if (installed.length) {
-    return `Added for ${joinLabels(installed)}.${installed.some(({ id }) => id === 'codex') ? ' Codex uses it once you allow it there with /hooks.' : ''}`;
-  }
-  if (!hooks.length) return 'Needs Claude Code or Codex on this computer.';
-  if (!canAddHooks(hooks, command)) return 'Needs the hackdesk command. Install it below.';
-  return 'Adds the active note’s name and up to 2,000 characters of your selection to each message, so the agent’s provider gets them every time.';
-}
-
-function canAddHooks(hooks: AgentHookTarget[], command: HackDeskCommandInfo | null) {
-  return hooks.length > 0 && command !== null && (command.method === 'path' || command.installed);
 }
 
 /** Whether Install would put the skill somewhere it is not yet: an agent found here without it. */
@@ -112,21 +97,12 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
     if (api) void run(() => save(next));
   }, [api, run, save]);
 
-  const hasHooks = info?.hooks?.some(target => target.installed) ?? false;
-  const reset = useCallback(() => {
-    if (!api) return;
-    void run(async () => {
-      await save(defaultAgentBridgeSettings);
-      if (hasHooks) await api.agentBridge?.removeHooks?.();
-    });
-  }, [api, hasHooks, run, save]);
-
   // The header Reset button reaches this self-saving section through the page.
   useEffect(() => {
     if (!resetSignal || resetSignal === lastResetSignal.current) return;
     lastResetSignal.current = resetSignal;
-    reset();
-  }, [reset, resetSignal]);
+    change(defaultAgentBridgeSettings);
+  }, [change, resetSignal]);
 
   if (!api?.agentBridge) return null;
   const bridge = api.agentBridge;
@@ -135,7 +111,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   const anyInstalled = info?.skills.some(target => target.installed) ?? false;
   const missing = info ? hasMissingSkill(info.skills) : true;
   const command = info?.command ?? null;
-  const { installCommand, removeCommand, installHooks, removeHooks } = bridge;
+  const { installCommand, removeCommand } = bridge;
   const skillAvailable = !!info && missing;
   const commandAvailable = !!installCommand && canInstallCommand(command);
   const accessStatus = info?.running
@@ -183,7 +159,7 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
   return (
     <SettingsSection
       title="Agent access"
-      onRevert={reset}
+      onRevert={() => change(defaultAgentBridgeSettings)}
       revertLabel="Turn agent access off"
     >
       {error && !setup ? <p role="alert" className="text-sm text-destructive-default">{error}</p> : null}
@@ -243,16 +219,6 @@ export function AgentAccessSection({ active, resetSignal = 0 }: { active: boolea
             )}
           />
         </>
-      ) : null}
-      {info?.hooks && installHooks && removeHooks && (on || hasHooks) ? (
-        <SettingsSwitchRow
-          id="settings-agent-hooks"
-          label="Tell Claude Code and Codex what you’re looking at"
-          description={describeHooks(info.hooks, command)}
-          checked={hasHooks}
-          disabled={busy || (!hasHooks && !canAddHooks(info.hooks, command))}
-          onCheckedChange={next => void run(() => (next ? installHooks() : removeHooks()))}
-        />
       ) : null}
       <SettingsActionRow
         label="Agent skill"

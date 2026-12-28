@@ -211,21 +211,6 @@ describe.each(availableRunners())('the hackdesk command under $name', { timeout:
     expect(requests.map(({ args }) => args)).toEqual([['watch', 'a b'], ['watch']]);
   });
 
-  it('says nothing to a hook but what HackDesk has for it', async () => {
-    const nothing = { code: 0, stdout: '', stderr: '' };
-    const input = '{"prompt":"Make this shorter"}';
-    expect(await run(['--hook'], { input })).toEqual(nothing);
-    await startBridge();
-    replies = [{ exit: 0, body: 'The note 週報.\n' }, { exit: 1, body: 'No.\n' }];
-    expect(await run(['--hook'], { input })).toEqual({ code: 0, stdout: 'The note 週報.\n', stderr: '' });
-    expect(await run(['--hook'], { input })).toEqual(nothing);
-    expect(requests[0]).toMatchObject({ args: ['--hook'], stdin: null });
-    // One that never answers.
-    server!.removeAllListeners('request');
-    expect(await run(['--hook'], { input })).toEqual(nothing);
-    server!.closeAllConnections();
-  });
-
   it('leaves commands it doesn’t know, new and old, to HackDesk', async () => {
     await startBridge();
     for (const args of [['help'], ['help', 'read'], ['propose', 'a.md'], ['sing', 'a song']]) await run(args);

@@ -22,8 +22,6 @@ Two more switches appear while access is on. Both are off at first:
 - **Let agents save**: agents can also save, rename, move and duplicate notes, and make and rename folders.
 - **Let agents use HackMD notes you haven’t opened**: agents can find and read all notes of your HackMD workspaces. HackDesk searches these by title only.
 
-With **Tell Claude Code and Codex what you’re looking at**, those agents get the name and URI of the active note and up to 2,000 characters of your selection with each message, so you can write “make this shorter” without saying what. It is off at first, as this goes to the agent’s provider every time, whichever folder the agent works in. HackDesk adds a hook to `~/.claude/settings.json` and `~/.codex/hooks.json`, where it finds those agents, and leaves your own hooks alone. In Codex, allow the hook with `/hooks`. On macOS and Linux, install the `hackdesk` command first.
-
 Turn off **Let coding agents use HackDesk** to stop access. HackDesk remembers your choice after restart.
 
 ## Use HackDesk from a terminal
@@ -115,4 +113,4 @@ At most 10 notes that you did not open can wait with an agent's edits. After tha
 - **Reset Access** replaces the token, so agents that hold the old one are cut off.
 - Note text an agent reads goes to that agent and its provider, under the terms you have with them.
 
-**Remove Skill** removes the instructions HackDesk installed. Turning off **Tell Claude Code and Codex what you’re looking at** removes its hooks.
+**Remove Skill** removes the instructions HackDesk installed.

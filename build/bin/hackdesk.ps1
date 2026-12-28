@@ -22,11 +22,7 @@ function Write-Bytes([System.IO.Stream]$Stream, [byte[]]$Bytes) {
   $Stream.Flush()
 }
 
-# What an agent's hook runs with each message. An agent shows what goes wrong in one every time, so this doesn't.
-$IsHook = $args.Count -gt 0 -and [string]$args[0] -ceq '--hook'
-
 function Fail([string]$Message) {
-  if ($IsHook) { exit 0 }
   Write-Bytes ([Console]::OpenStandardError()) $Utf8.GetBytes("hackdesk: $Message`n")
   exit 1
 }
@@ -88,9 +84,8 @@ function Send-Command([object[]]$Arguments, [byte[]]$Stdin = $null) {
   $request.Method = 'POST'
   $request.Proxy = $null
   # An answer can wait for the user, as in hackdesk plugin apply.
-  $wait = if ($IsHook) { 5000 } else { [System.Threading.Timeout]::Infinite }
-  $request.Timeout = $wait
-  $request.ReadWriteTimeout = $wait
+  $request.Timeout = [System.Threading.Timeout]::Infinite
+  $request.ReadWriteTimeout = [System.Threading.Timeout]::Infinite
   $request.Headers['Authorization'] = "Bearer $script:Token"
   $request.Headers['Hackdesk-Follow'] = '1'
   $request.ContentType = "multipart/form-data; boundary=$boundary"
@@ -131,7 +126,6 @@ function Invoke-HackDesk([object[]]$Arguments) {
     [Console]::OpenStandardInput().CopyTo($buffer)
     $answer = Send-Command $Arguments $buffer.ToArray()
   }
-  if ($IsHook -and $answer.Exit -ne 0) { exit 0 }
   if ($answer.Exit -eq 0) { Write-Bytes ([Console]::OpenStandardOutput()) $answer.Body }
   else {
     $errors = [Console]::OpenStandardError()
@@ -191,7 +185,6 @@ elseif ($command -ceq 'open') {
   Open-Path $rest
 }
 elseif ($command -ceq 'help' -or $command -cin $Commands) { Invoke-HackDesk $args }
-elseif ($IsHook) { Invoke-HackDesk $args }
 elseif ($command.StartsWith('-')) { Fail "unknown option $command. Run hackdesk --help." }
 # Else a new command, or a mistake in the name of one or of a folder.
 elseif (-not $hasAccess -or (Test-LooksLikePath $command)) { Open-Path $args }

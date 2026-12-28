@@ -171,8 +171,7 @@ app, so it always fits it.
 
 **Knowing what the user looks at.** An agent has to ask with `hackdesk state`. As an option, HackDesk installs a hook for
 Claude Code and Codex that adds the active note's URI and the selection, up to 2,000 characters, to each message. It is off
-at first, as it sends the selection to the agent's provider every time. The hook runs `hackdesk --hook`, which says nothing when
-HackDesk isn't open, as an agent would show the error with each message. Codex runs a new or changed hook only
+at first, as it sends the selection to the agent's provider every time. Codex runs a new or changed hook only
 after the user allows it with `/hooks`, so Settings says that when it installs one.
 
 **MCP** can be another way in to the same list, for agents without a shell. We add it when someone needs it.

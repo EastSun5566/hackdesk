@@ -607,9 +607,6 @@ export type HackDeskElectronAPI = {
     /** Writes HackDesk's skill for Claude Code and for Codex and other agents. */
     installSkill: () => Promise<AgentBridgeInfo>;
     removeSkill: () => Promise<AgentBridgeInfo>;
-    /** Tells Claude Code and Codex with each message what the user looks at. */
-    installHooks?: () => Promise<AgentBridgeInfo>;
-    removeHooks?: () => Promise<AgentBridgeInfo>;
     /** Restarts the bridge with a new token, so agents holding the old one are cut off. */
     resetAccess: () => Promise<AgentBridgeInfo>;
     /** Links ~/.local/bin/hackdesk to HackDesk's command (macOS, Linux). */
