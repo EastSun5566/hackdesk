@@ -101,11 +101,12 @@ export function createHackmdProvider(hackmd: HackmdNotes, tell: (change: Workspa
 
   async function moveFolder(workspace: string | null, folder: string, move: FolderMove) {
     if (move.from !== move.to) await updateFolder(workspace, folder, { parentFolderId: move.to });
-    if (!move.siblings) return;
+    if (!move.siblings) return { id: folder };
     // HackMD takes the order of every folder at once, so it is read just before.
     const order = await hackmd.readFolderOrder(workspace);
     if (order.source !== 'remote') throw new Error(order.source === 'error' ? order.error : 'HackMD did not give the order of the folders.');
     await telling(hackmd.writeFolderOrder(workspace, placeFolder(order.data, folder, move)), { workspace, lists: ['folders'] });
+    return { id: folder };
   }
   /** Each workspace's last move. The next one waits for it, or it would write over its order. */
   const lastMoves = new Map<string | null, Promise<unknown>>();

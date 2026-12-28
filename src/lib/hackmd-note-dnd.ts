@@ -1,4 +1,4 @@
-import { isRootFolderDropTarget, parseFolderContentDropId } from './hackmd-folder-dnd';
+import { isRootFolderDropTarget } from './hackmd-folder-dnd';
 import { UNFILED_FOLDER_ID, type FolderTree, type FolderTreeNote } from './hackmd-folders';
 
 const NOTE_DRAG_ID_PREFIX = 'note:';
@@ -23,6 +23,16 @@ export function getNoteCurrentFolderId(note: FolderTreeNote) {
   return note.folderPath.at(-1)?.id ?? null;
 }
 
+/** The folder that a drop goes to: on a folder, on a note (into that note's folder) or on the workspace row, which is null. */
+export function getDropFolderId(tree: FolderTree, overId: string) {
+  if (overId === UNFILED_FOLDER_ID) return undefined;
+  if (isRootFolderDropTarget(overId)) return null;
+  const overNoteId = parseNoteDragId(overId);
+  const overNote = overNoteId ? tree.allNotes.find((entry) => entry.note.id === overNoteId) : undefined;
+  return tree.nodesById.get((overNote && getNoteCurrentFolderId(overNote)) ?? overId)?.id;
+}
+
+/** Where a dropped note goes. */
 export function buildNoteDropOperation({
   tree,
   activeId,
@@ -33,32 +43,11 @@ export function buildNoteDropOperation({
   overId: string | null;
 }): NoteDropOperation | null {
   const noteId = parseNoteDragId(activeId);
-  if (!noteId || !overId || overId === UNFILED_FOLDER_ID) {
+  const note = noteId ? tree.allNotes.find((entry) => entry.note.id === noteId) : undefined;
+  const targetFolderId = overId ? getDropFolderId(tree, overId) : undefined;
+  if (!note || targetFolderId === undefined) {
     return null;
   }
 
-  const note = tree.allNotes.find((entry) => entry.note.id === noteId);
-  if (!note) {
-    return null;
-  }
-
-  const currentFolderId = getNoteCurrentFolderId(note);
-  if (isRootFolderDropTarget(overId)) {
-    return {
-      note,
-      targetFolderId: null,
-      changed: currentFolderId !== null,
-    };
-  }
-
-  const targetFolder = tree.nodesById.get(parseFolderContentDropId(overId) ?? overId);
-  if (!targetFolder) {
-    return null;
-  }
-
-  return {
-    note,
-    targetFolderId: targetFolder.id,
-    changed: currentFolderId !== targetFolder.id,
-  };
+  return { note, targetFolderId, changed: getNoteCurrentFolderId(note) !== targetFolderId };
 }

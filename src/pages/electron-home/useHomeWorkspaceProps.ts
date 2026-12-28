@@ -23,6 +23,7 @@ import type { ElectronHomeWorkspaceProps } from './ElectronHomeWorkspace';
 import type { WorkbenchDocumentActions } from './DocumentActionsContext';
 import type { HomeLocalVaultActions } from './useHomeLocalVaultActions';
 import type { EditorRequest } from './useWorkbenchEditorRequests';
+import type { TreeItems } from './tree-items';
 import type { WorkspaceScope } from './types';
 import { getTabDraft, isDraftNoteTab, type DraftOpenNoteTab } from './note-workspace';
 import type { useElectronHomeStatus } from './useElectronHomeStatus';
@@ -53,6 +54,9 @@ type LocalDocumentRecovery = ReturnType<typeof useLocalDocumentRecovery>;
 type RemoteDocumentRecovery = ReturnType<typeof useRemoteDocumentRecovery>;
 
 type WorkspaceActions = {
+  deleteItemsRequest: (items: TreeItems) => Promise<void>;
+  moveItems: (items: TreeItems, folderId: string | null) => void;
+  moveItemsRequest: (items: TreeItems) => void;
   saveDraftNote: (tab: DraftOpenNoteTab, input: { title?: string; content?: string }, newTitle?: string) => void;
   /** Zooms or restores the target pane (defaulting to active pane), saying how to restore it. */
   togglePaneZoom: (paneId?: string) => void;
@@ -69,6 +73,9 @@ type WorkspaceActions = {
   showTabView: (tabId: string, viewId: string | null) => void;
   handleExportNoteMarkdown: ElectronHomeWorkspaceProps['navigator']['actions']['onExportNoteMarkdown'];
   handleImportMarkdownNote: ElectronHomeWorkspaceProps['navigator']['actions']['onImportMarkdown'];
+  stepMoves: ElectronHomeWorkspaceProps['navigator']['actions']['onStepMoves'];
+  handleRowsDrag: ElectronHomeWorkspaceProps['navigator']['actions']['onRowsDrag'];
+  handleFilesAdd: ElectronHomeWorkspaceProps['navigator']['actions']['onFilesAdd'];
   handleCreateNoteFromTemplate: () => void;
   handleHackmdDisconnected: () => void;
   handleNoteSelect: ElectronHomeWorkspaceProps['navigator']['actions']['onNoteSelect'];
@@ -453,6 +460,10 @@ export function useHomeWorkspaceProps({
           actions.handleNoteSelect(note);
         },
         onNoteRevealInFinder: localVaultActions.revealLocalNote,
+        onCopyItems: localVaultActions.copyLocalItems,
+        onDeleteItems: (items) => void actions.deleteItemsRequest(items),
+        onMoveItems: actions.moveItems,
+        onMoveItemsRequest: actions.moveItemsRequest,
         onFinderStateChange: actions.setFinderState,
         onRefresh: refreshWorkspace,
         onCreate: () => actions.chooseNewNoteLocation(selectedFolderId),
@@ -488,6 +499,9 @@ export function useHomeWorkspaceProps({
         onExportNoteMarkdown: actions.handleExportNoteMarkdown,
         onDeleteNote: actions.handleDeleteRequest,
         onImportMarkdown: actions.handleImportMarkdownNote,
+        onFilesAdd: actions.handleFilesAdd,
+        onRowsDrag: actions.handleRowsDrag,
+        onStepMoves: actions.stepMoves,
         onCreateFromTemplate: actions.handleCreateNoteFromTemplate,
         onOpenPalette: actions.openPalette,
         onOpenSettings: () => (displayScope.type === 'plugin' ? overlayControls.openSettings('plugins') : actions.openHackmdTokenSetup()),

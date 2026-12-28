@@ -19,7 +19,7 @@ let settings: SettingsFolder[];
 let vault: WorkspaceProvider;
 let stop: () => void;
 const changed = vi.fn();
-const files = { trash: vi.fn(async (path: string) => rm(path, { recursive: true })), show: vi.fn(), open: vi.fn(async () => undefined) };
+const files = { trash: vi.fn(async (path: string) => rm(path, { recursive: true })), show: vi.fn(), copy: vi.fn(async () => undefined), open: vi.fn(async () => undefined) };
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -124,7 +124,7 @@ describe('the Local Vault', () => {
     expect(files.trash).not.toHaveBeenCalled();
   });
 
-  it('shows notes and folders where they are', async () => {
+  it('shows notes and folders where they are, and copies them', async () => {
     await mkdir(join(root, 'a', 'Plans'));
     const { workspace, notes: [{ id }] } = await vault.list('stored-a');
     await vault.revealNote(id);
@@ -132,6 +132,11 @@ describe('the Local Vault', () => {
     await vault.revealFolder(workspace, null);
     expect(files.show.mock.calls).toEqual([[join(root, 'a', 'One.md')], [join(root, 'a', 'Plans')]]);
     expect(files.open).toHaveBeenCalledExactlyOnceWith(join(root, 'a'));
+    const items = { notes: [id], folders: ['local-folder:Plans'] };
+    const paths = [join(root, 'a', 'Plans'), join(root, 'a', 'One.md')];
+    expect(await vault.getFiles(workspace, items)).toEqual(paths);
+    await vault.copyFiles(workspace, items);
+    expect(files.copy).toHaveBeenCalledExactlyOnceWith(paths);
   });
 
   it('reads many notes of a folder it has read', async () => {

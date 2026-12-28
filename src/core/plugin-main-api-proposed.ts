@@ -101,12 +101,15 @@ export type WorkspaceProvider = {
   write: (id: string, note: { title?: string; text: string; revision: string }) => Promise<ChangedNote>;
   create: (workspace: string, note: { title: string; text: string; folder: string | null }) => Promise<ChangedNote>;
   /** Null takes the note out of every folder. */
-  moveNote: (id: string, folder: string | null) => Promise<ChangedNote>;
+  /** Called `title` there, or as it is called now. */
+  moveNote: (id: string, folder: string | null, title?: string) => Promise<ChangedNote>;
   delete: (id: string) => Promise<Changed>;
 
   createFolder: (workspace: string, folder: { name: string; parent: string | null }) => Promise<Changed & { id: string }>;
+  /** Copies a folder on this computer, with all it holds, into a workspace. */
+  importFolder: (workspace: string, folder: { path: string; parent: string | null }) => Promise<Changed & { id: string }>;
   updateFolder: (workspace: string, id: string, folder: { name: string }) => Promise<Changed & { id: string }>;
-  moveFolder: (workspace: string, id: string, parent: string | null) => Promise<Changed>;
+  moveFolder: (workspace: string, id: string, parent: string | null) => Promise<Changed & { id: string }>;
   deleteFolder: (workspace: string, id: string) => Promise<Changed>;
 
   /** Keeps an image for a note, and gives the link to it as the note's text has it. */
@@ -118,6 +121,10 @@ export type WorkspaceProvider = {
   revealNote: (id: string) => Promise<void>;
   /** Shows a folder there, or the workspace itself for null. */
   revealFolder: (workspace: string, folder: string | null) => Promise<void>;
+  /** Where the files of notes and folders are on this computer. */
+  getFiles: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<string[]>;
+  /** Puts the files of notes and folders on the clipboard. */
+  copyFiles: (workspace: string, items: { notes: string[]; folders: string[] }) => Promise<void>;
 };
 
 export type HackmdRequestInit = {
@@ -191,6 +198,8 @@ export type ProposedMainApi = {
     trash: (path: string) => Promise<void>;
     /** Shows a file or folder where it is, in the system's file manager. */
     show: (path: string) => void;
+    /** Puts files and folders on the clipboard, to paste there or in another app. */
+    copy: (paths: string[]) => Promise<void>;
     /** Opens a folder there. */
     open: (path: string) => Promise<void>;
   };

@@ -4,7 +4,7 @@ import {
   Loader2,
   Search,
 } from 'lucide-react';
-import { createContext, memo, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   closestCenter,
@@ -40,13 +40,13 @@ import {
   getFolderDropPlacement,
   getPlacedFolderDrop,
   getProjectedFolderDrop,
-  parseFolderContentDropId,
   ROOT_FOLDER_DROP_ID,
   type FolderDropOperation,
   type FolderDropPlacement,
 } from '@/lib/hackmd-folder-dnd';
 import {
   buildNoteDropOperation,
+  getDropFolderId,
   getNoteCurrentFolderId,
   parseNoteDragId,
   type NoteDropOperation,
@@ -60,10 +60,11 @@ import {
   type NoteFinderState,
 } from '@/lib/electron-note-finder';
 import { buildNoteTagIndex } from '@/lib/electron-note-tags';
-import { createTagGroupFocusId, groupNotesByFirstTag, type TagGroup } from '@/lib/electron-tag-groups';
+import { groupNotesByFirstTag, type TagGroup } from '@/lib/electron-tag-groups';
 import { useCollapsedTagGroups, toggleCollapsedTagGroup, useTagGroupingEnabled, useTagGroupOrder } from './tag-group-preference';
 import type { FolderTree, FolderTreeNode, FolderTreeNote } from '@/lib/hackmd-folders';
 import { buildHackmdFolderTree, UNFILED_FOLDER_ID } from '@/lib/hackmd-folders';
+import { isMacPlatform } from '@/lib/keyboard-shortcuts';
 import { arePanelPropsEqual, useStableCallbacks } from '@/lib/stable-props';
 import { createPortal } from 'react-dom';
 import { useScrollOverflow } from './useScrollOverflow';
@@ -79,21 +80,19 @@ import { EmptyState, PanelHeader, PanelShell } from './interaction-primitives';
 import type { WorkspaceScope } from './types';
 import { NOTE_FINDER_RESULTS_ID, NoteFilterChips, NoteSearchField, NoteViewOptionsMenu, type NoteFinderResults } from './FolderNavigatorFinder';
 import {
+  DragCount,
   FolderDragOverlay,
   RowOperationsContext,
-  FolderTreeView,
+  SelectedItemsMenu,
   NoteDragOverlay,
   NoteListSkeleton,
   NoteRow,
-  TagGroupRow,
   TREE_CHILDREN_INDENT_CLASS,
   isNoteDropOnTreeRoot,
   TreeRootDropHighlight,
   TreeBlankArea,
   SidebarTrashRow,
   SidebarHistoryRow,
-  TREE_GUIDE_CLASS,
-  treeItemClassName,
   buildWorkspaceFolderDragId,
   parseWorkspaceFolderDragId,
   WorkspaceFolderPreview,
@@ -101,10 +100,16 @@ import {
   WorkspaceRootScopeIcon,
   WorkspaceRootTreeRow,
 } from './FolderNavigatorRows';
-import { LazyTreeChildren, PendingTreeChildrenContext } from './LazyTreeChildren';
+import { DropFolderHighlight, FolderDropHighlight, FolderTreeRow } from './FolderTreeRow';
+import { canDoWithTreeItems, canMoveTreeItems, countTreeItems, getTreeItems, type TreeItems } from './tree-items';
+import { ActionShortcutContext } from './ActionShortcutContext';
+import { useFileClipboard } from './useFileClipboard';
+import { useUndoKeys } from './useUndoKeys';
+import { getTreeTarget, useFileDrop, type FilesToAdd } from './useFileDrop';
+import { TREE_ROW_GAP_PX, VirtualTreeRows } from './VirtualTreeRows';
 import { RepositoryNotice } from './RepositoryNotice';
 import { SkippedFilesNotice } from './SkippedFilesNotice';
-import { WORKSPACE_ROOT_FOCUS_ID } from './folder-tree-focus';
+import { createFolderFocusId, createNoteFocusId, WORKSPACE_ROOT_FOCUS_ID } from './folder-tree-focus';
 import { getScopeStorageKey, historyQueryKey } from './repository';
 import { readRootSectionExpanded, writeRootSectionExpanded } from './workspace-root-section-preference';
 import { trashNavigatorRowLabel, workspaceRootLabel } from './workspace-root-labels';
@@ -139,22 +144,16 @@ const treeCollisionDetection: CollisionDetection = (input) => {
   if (!pointer) {
     return closestCenter(args).filter((collision) => collision.id !== ROOT_FOLDER_DROP_ID);
   }
-  // The workspace row first, then rows, then folders' notes areas: those contain rows (nested
-  // folders included), so a row under the pointer wins over the area around it. A notes area takes
-  // the tree's whole width, so a note dropped beside a folder's rows still lands in that folder.
-  const droppablePriority = (id: string) => (
-    id === ROOT_FOLDER_DROP_ID ? 2 : parseFolderContentDropId(id) ? 0 : 1
-  );
   const containers = [...args.droppableContainers].sort((left, right) => (
-    droppablePriority(String(right.id)) - droppablePriority(String(left.id))
+    Number(right.id === ROOT_FOLDER_DROP_ID) - Number(left.id === ROOT_FOLDER_DROP_ID)
   ));
   for (const container of containers) {
     if (container.disabled) continue;
     const bounds = container.node.current?.getBoundingClientRect();
-    const anyX = parseFolderContentDropId(String(container.id)) !== null;
-    if (bounds && bounds.height > 0
-      && (anyX || (pointer.x >= bounds.left && pointer.x <= bounds.right))
-      && pointer.y >= bounds.top && pointer.y <= bounds.bottom) {
+    // A row takes its indent and the gap below it too, so a drop beside or between a folder's rows
+    // still lands in that folder.
+    if (bounds && bounds.height > 0 && pointer.x <= bounds.right
+      && pointer.y >= bounds.top && pointer.y < bounds.bottom + TREE_ROW_GAP_PX) {
       return [{ id: container.id }];
     }
   }
@@ -282,6 +281,19 @@ export type FolderNavigatorActions = {
   onCollapseAllFolders?: () => void;
   onFolderRevealInFinder: (folderId: string) => void;
   onImportMarkdown: () => void;
+  /** The pointer began to drag these in a workspace of files. Returns what to call when the tree's own drag ends. */
+  onRowsDrag: (items: TreeItems) => (() => void) | null;
+  /** Files were dropped or pasted, for a folder or the top level. */
+  onFilesAdd: (files: FilesToAdd, folderId: string | null, from: 'drop' | 'paste') => void;
+  /** Puts notes and folders on the clipboard as files. */
+  onCopyItems: (items: TreeItems) => void;
+  /** Takes the last move back, or makes it again. */
+  onStepMoves: (kind: 'undo' | 'redo') => void;
+  onDeleteItems: (items: TreeItems) => void;
+  /** Moves them into a folder, or to the top level for null. */
+  onMoveItems: (items: TreeItems, folderId: string | null) => void;
+  /** Asks for the folder first. */
+  onMoveItemsRequest?: (items: TreeItems) => void;
   onNoteMove: (operation: NoteDropOperation) => void;
   onNoteSelect: (note: NoteSummary) => void;
   /** Opens a note in a tab that stays: what double-clicking it in the sidebar does. */
@@ -415,6 +427,19 @@ function FolderNavigatorPanel({
   tagGrouping,
 }: FolderNavigatorProps) {
   const { trash, history } = useSidebarPanels(trashSource);
+  const { features } = status;
+  const { onRenameNoteInline, onRenameFolderInline, onMoveNoteRequest, onMoveFolderRequest, onCopyNoteContent, onCopyItems } = actions;
+  // Every row reads this, so a new object would render them all again. `actions` is a new object
+  // on each render, but its callbacks stay the same.
+  const rowOperations = useMemo(() => ({
+    features,
+    renameNote: onRenameNoteInline,
+    renameFolder: onRenameFolderInline,
+    moveNote: onMoveNoteRequest,
+    moveFolder: onMoveFolderRequest,
+    copyNoteContent: onCopyNoteContent,
+    copyItems: onCopyItems,
+  }), [features, onCopyItems, onCopyNoteContent, onMoveFolderRequest, onMoveNoteRequest, onRenameFolderInline, onRenameNoteInline]);
   return (
     <PanelShell
       id={id}
@@ -433,7 +458,7 @@ function FolderNavigatorPanel({
           to the left with that edge rather than sitting still under the note card. The width queries
           (note-navigator) read this full width, so rows never change mid-animation. */}
       <div className="note-navigator scroll-edges flex min-h-0 w-(--sidebar-content-width) flex-1 shrink-0 flex-col self-end">
-        <RowOperationsContext.Provider value={{ features: status.features, renameNote: actions.onRenameNoteInline, renameFolder: actions.onRenameFolderInline, moveNote: actions.onMoveNoteRequest, moveFolder: actions.onMoveFolderRequest, copyNoteContent: actions.onCopyNoteContent }}><ExpandedNavigator
+        <RowOperationsContext.Provider value={rowOperations}><ExpandedNavigator
           actions={actions}
           emptyState={emptyState}
           entries={entries}
@@ -740,18 +765,55 @@ const MemoNavigatorContent = memo(function NavigatorContent({
   const pinnedRootShown = !trashActive && !isFinderMode && !status.isLoading && hasTreeContent;
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const overflow = useScrollOverflow(scroller, 'y');
+  const takesFiles = !trashActive && !isFinderMode && !status.isLoading && status.canCreate && status.features.includes('newNotes');
+  const openSectionId = !isFinderMode && scope.type === 'local' && localWorkspaceName ? workspaceFolders?.find((folder) => folder.active)?.id ?? null : null;
+  const { dropFolder, dropHandlers } = useFileDrop({
+    enabled: takesFiles,
+    tree,
+    openSectionId,
+    collapsedFolderIds: layout.collapsedFolderIds,
+    onOpenFolder: actions.onFolderToggle,
+    onDrop: (files, folderId) => actions.onFilesAdd(files, folderId, 'drop'),
+  });
+  const treeSelectionRef = useRef<TreeSelection>(null);
+  const getSelectedItems = useCallback((focused: Element) => treeSelectionRef.current?.getItems(focused) ?? null, []);
+  const getSelectedMenu = (row: HTMLElement) => {
+    const items = treeSelectionRef.current?.getItemsWith(row);
+    return items ? () => (
+      <SelectedItemsMenu
+        rowId={row.dataset.folderTreeRowId ?? ''}
+        items={items}
+        onMove={actions.onMoveItemsRequest}
+        onDelete={actions.onDeleteItems}
+      />
+    ) : null;
+  };
+  useFileClipboard({
+    container: scroller,
+    tree,
+    openSectionId,
+    copiesFiles: status.features.includes('files'),
+    takesFiles,
+    getSelectedItems,
+    onCopy: actions.onCopyItems,
+    onPaste: actions.onFilesAdd,
+  });
+  useUndoKeys(trashActive ? null : scroller, actions.onStepMoves);
 
   return (
     // One context menu and one hover card for every row in the list (see row-overlays.tsx).
     // Around the scroller, not inside it, so the scroller's children stay the rows' real boxes.
-    <RowOverlayHost>
+    <RowOverlayHost getMenu={getSelectedMenu}>
       {/* While the workspace row is pinned, rows scrolled into view (keyboard, reveal, hints) stop
           below it instead of under it: 2.25rem is its row. */}
       <div
         ref={setScroller}
+        {...dropHandlers}
         // One listener for every note row (tree, search results and the other folders of a set): a
         // click previews the note, a double-click keeps its tab.
         onDoubleClick={actions.onNoteKeep ? (event) => {
+          // With a modifier key, both clicks were for the selection.
+          if (event.shiftKey || event.metaKey || event.ctrlKey) return;
           const target = event.target instanceof Element ? event.target : null;
           const row = target?.closest<HTMLElement>('[data-folder-tree-note-id], [data-workspace-note-id]');
           if (!row) return;
@@ -762,7 +824,7 @@ const MemoNavigatorContent = memo(function NavigatorContent({
         } : undefined}
         data-overflow-start={overflow.start || undefined}
         data-overflow-end={overflow.end || undefined}
-        className={cn('scroll-edges-source min-h-0 min-w-0 mt-2 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2', pinnedRootShown && 'scroll-pt-9')}
+        className={cn('scroll-edges-source min-h-0 min-w-0 mt-2 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-2', pinnedRootShown && 'scroll-pt-9', !hasTreeContent && dropFolder === null && 'bg-background-primary-subtler/60')}
       >
         {/* Edge fades (see .edge-fade-top in styles.css): zero-height, so they never move the rows.
             Each shows only while rows lie past its edge, so a list that fits shows neither. */}
@@ -832,6 +894,10 @@ const MemoNavigatorContent = memo(function NavigatorContent({
                 tree={tree}
                 treeFocusRequestId={treeFocusRequestId}
                 tagGrouping={tagGrouping}
+                scroller={scroller}
+                fileDropFolder={dropFolder}
+                openSectionId={openSectionId}
+                selectionRef={treeSelectionRef}
               />
             </TreeViewOptionsContext.Provider>
           </div>
@@ -1032,6 +1098,16 @@ function FinderResultList({
   );
 }
 
+/** What is selected in the tree, for what is around it. Null where nothing is, or the element is not in the open tree. */
+type TreeSelection = {
+  getItems: (element: Element) => TreeItems | null;
+  /** Only when the element's row is one of several selected. */
+  getItemsWith: (element: Element) => TreeItems | null;
+};
+
+/** What a row holds that does something of its own when clicked. */
+const ROW_CONTROLS = 'input, [data-folder-tree-kind]:not([data-folder-tree-kind="note"]) button:not([data-folder-tree-primary])';
+
 const MemoNavigatorTree = memo(NavigatorTree, arePanelPropsEqual);
 
 function NavigatorTree({
@@ -1048,7 +1124,11 @@ function NavigatorTree({
   status,
   tree,
   treeFocusRequestId,
-  tagGrouping,
+  tagGrouping = null,
+  scroller,
+  fileDropFolder,
+  openSectionId,
+  selectionRef,
 }: {
   actions: FolderNavigatorActions;
   layout: FolderNavigatorLayout;
@@ -1064,10 +1144,19 @@ function NavigatorTree({
   tree: FolderTree;
   treeFocusRequestId: number;
   tagGrouping?: FolderTagGrouping | null;
+  /** The sidebar's scroll area, which the tree draws only the visible rows of. */
+  scroller: HTMLElement | null;
+  /** Where files from another app would go; null is the top level. */
+  fileDropFolder?: string | null;
+  /** The open folder of a workspace that shows several. */
+  openSectionId: string | null;
+  selectionRef: Ref<TreeSelection>;
 }) {
   const treeRef = useRef<HTMLDivElement | null>(null);
   const [activeFolderId, setActiveFolderId] = useState<string | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+  /** What is dragged when the row that is held is one of several selected. */
+  const [draggedItems, setDraggedItems] = useState<TreeItems | null>(null);
   const [keyboardFolderDrag, setKeyboardFolderDrag] = useState(false);
   // Pointer folder drags: where the pointer is, and the row marked as the drop target. Both live
   // outside React state; the mark is a data attribute, so moving the pointer re-renders nothing.
@@ -1077,6 +1166,7 @@ function NavigatorTree({
   const noteDrop = useWorkspaceNoteDrop();
   const notePointerRef = useRef<{ x: number; y: number } | null>(null);
   const stopNotePointerRef = useRef<(() => void) | null>(null);
+  const stopFileDragRef = useRef<(() => void) | null>(null);
   // dnd-kit scrolls a list by the pointer's height alone, so a note held low over the panes would
   // keep scrolling the tree. Only scroll a list while the pointer is beside it.
   const autoScroll = useMemo(() => ({
@@ -1189,9 +1279,18 @@ function NavigatorTree({
       : selection.selectedFolderId && selection.selectedFolderId !== UNFILED_FOLDER_ID
         ? `folder:${selection.selectedFolderId}`
         : WORKSPACE_ROOT_FOCUS_ID;
-  const { focusContext, pendingChildren, withTreeRow } = useFolderTreeKeyboardNavigation({
+  // The open note's folder is the selected folder too; only the note shows it, so one selection never
+  // lights up two rows. Clicking another folder moves the highlight there.
+  const selectedFolder = selection.selectedFolderId ? tree.nodesById.get(selection.selectedFolderId) : undefined;
+  const openEntry = selection.selectedNoteId ? tree.allNotes.find(({ note }) => note.id === selection.selectedNoteId) : undefined;
+  const openNoteFolderId = openEntry ? getNoteCurrentFolderId(openEntry) ?? UNFILED_FOLDER_ID : null;
+  let highlightedRowId: string | null = null;
+  if (openEntry && (!selection.selectedFolderId || selection.selectedFolderId === openNoteFolderId)) highlightedRowId = createNoteFocusId(openEntry.note.id);
+  else if (selectedFolder) highlightedRowId = createFolderFocusId(selectedFolder.id);
+  const { focusContext, treeItems, tabStopId, focusTreeItem, withTreeRow, selectedRows } = useFolderTreeKeyboardNavigation({
     treeId,
     selectedRowId,
+    highlightedRowId,
     features: status.features,
     actions,
     collapsedFolderIds: layout.collapsedFolderIds,
@@ -1200,8 +1299,37 @@ function NavigatorTree({
     rootSectionExpanded,
     rootLabel,
     onRootSectionToggle: toggleRootSection,
-    tagGrouping: tagGrouping ?? null,
+    tagGrouping,
   });
+
+  const getRowId = (element: Element) => (
+    treeRef.current?.contains(element) ? getTreeTarget(element, tree, openSectionId)?.rowId ?? null : null
+  );
+  useImperativeHandle(selectionRef, () => ({
+    getItems: (element) => (treeRef.current?.contains(element) ? selectedRows.getItems() : null),
+    getItemsWith: (element) => selectedRows.getItemsWith(getRowId(element)),
+  }));
+
+  // Every click on a row comes here first: with Shift, Cmd or Ctrl it selects more rows, and the row itself never hears of it.
+  const { platform } = useContext(ActionShortcutContext);
+  const handleClickCapture = (event: ReactMouseEvent<HTMLElement>) => {
+    if (!(event.target instanceof Element) || event.target.closest(ROW_CONTROLS)) return;
+    const rowId = getRowId(event.target);
+    const togglesRow = isMacPlatform(platform) ? event.metaKey : event.ctrlKey;
+    if (!rowId || !(event.shiftKey || togglesRow)) {
+      selectedRows.clear();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.shiftKey) selectedRows.selectTo(rowId, highlightedRowId);
+    else selectedRows.toggle(rowId);
+    focusTreeItem(rowId);
+  };
+  // A menu is for the rows selected with its row; a row that isn't selected has its own, and ends the selection.
+  const handleContextMenuCapture = (event: ReactMouseEvent<HTMLElement>) => {
+    if (event.target instanceof Element && !selectedRows.getItemsWith(getRowId(event.target))) selectedRows.clear();
+  };
 
   // Keep the open note in view, so opening it from a tab, link or the palette shows where it lives.
   useEffect(() => {
@@ -1217,16 +1345,14 @@ function NavigatorTree({
       return;
     }
 
-    const focusRow = (row: HTMLElement | null) => {
-      const target = row?.querySelector<HTMLElement>('[data-folder-tree-primary="true"]')
-        ?? row?.querySelector<HTMLElement>('button:not([disabled])')
-        ?? treeRef.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')
-        ?? treeRef.current?.querySelector<HTMLElement>('[data-folder-tree-primary="true"]')
-        ?? treeRef.current?.querySelector<HTMLElement>('button:not([disabled])');
-      target?.focus();
-    };
-    if (!selectedRowId || !withTreeRow(selectedRowId, focusRow)) focusRow(null);
-  }, [selectedRowId, treeFocusRequestId, withTreeRow]);
+    focusTreeItem(selectedRowId);
+  }, [focusTreeItem, selectedRowId, treeFocusRequestId]);
+
+  // A dragged note goes into a folder, and so do several items; a folder on its own also goes beside another.
+  const dragsInto = Boolean(activeNoteId || draggedItems);
+  const takesDrop = (folderId: string | null) => dragsInto && (draggedItems
+    ? canDoWithTreeItems(status.features, draggedItems, 'move') && canMoveTreeItems(tree, draggedItems, folderId)
+    : status.features.includes('moveNotes'));
 
   const showFolderDrop = (next: FolderDropIndicator | null) => {
     const current = folderDropRef.current;
@@ -1252,7 +1378,7 @@ function NavigatorTree({
       setWorkspaceFolderDrop(getWorkspaceFolderDrop(activeId, overId, pointerY, event.over?.rect ?? null));
       return;
     }
-    if (pointerY === null || parseNoteDragId(activeId) || !overId || overId === ROOT_FOLDER_DROP_ID) {
+    if (pointerY === null || dragsInto || !overId || overId === ROOT_FOLDER_DROP_ID) {
       showFolderDrop(null);
       return;
     }
@@ -1313,6 +1439,13 @@ function NavigatorTree({
       return;
     }
     const noteId = parseNoteDragId(activeId);
+    const rowId = noteId ? createNoteFocusId(noteId) : createFolderFocusId(activeId);
+    const items = selectedRows.getItemsWith(rowId);
+    if (!items) selectedRows.clear();
+    setDraggedItems(items);
+    if (status.features.includes('files') && event.activatorEvent instanceof PointerEvent) {
+      stopFileDragRef.current = actions.onRowsDrag(items ?? getTreeItems(tree, new Set([rowId])));
+    }
     if (noteId) {
       setActiveNoteId(noteId);
       setActiveFolderId(null);
@@ -1331,7 +1464,12 @@ function NavigatorTree({
 
     setActiveFolderId(activeId);
     setActiveNoteId(null);
-    setKeyboardFolderDrag(!trackPointer(event));
+    setKeyboardFolderDrag(!trackPointer(event) && !items);
+  };
+
+  const endFileDrag = () => {
+    stopFileDragRef.current?.();
+    stopFileDragRef.current = null;
   };
 
   const endNotePointerDrag = () => {
@@ -1344,19 +1482,21 @@ function NavigatorTree({
 
   const handleDragEnd = (event: DragEndEvent) => {
     const activeId = String(event.active.id);
+    endFileDrag();
     const notePoint = endNotePointerDrag();
     const droppedNoteId = parseNoteDragId(activeId);
     if (droppedNoteId && notePoint && noteDrop) {
       const entry = tree.allNotes.find((candidate) => candidate.note.id === droppedNoteId);
       if (entry && noteDrop.drop(notePoint, entry.note)) {
         setActiveNoteId(null);
+        setDraggedItems(null);
         return;
       }
     }
     let overId = event.over ? String(event.over.id) : null;
-    // A note dropped in the tree but on no row or folder (the blank space below it, or beside
+    // What goes into a folder and is dropped in the tree but on no row or folder (the blank space below it, or beside
     // top-level rows) moves to the top level, as TreeRootDropHighlight shows while dragging.
-    if (droppedNoteId && !overId && isNoteDropOnTreeRoot(event, treeRef.current)) overId = ROOT_FOLDER_DROP_ID;
+    if (dragsInto && !overId && isNoteDropOnTreeRoot(event, treeRef.current)) overId = ROOT_FOLDER_DROP_ID;
     const pointerFolderDrop = pointerYRef.current === null ? undefined : folderDropRef.current;
     const sectionDrop = parseWorkspaceFolderDragId(activeId) !== null
       ? getWorkspaceFolderDrop(activeId, overId, pointerYRef.current, event.over?.rect ?? null)
@@ -1364,6 +1504,7 @@ function NavigatorTree({
     endPointerFolderDrag();
     setActiveFolderId(null);
     setActiveNoteId(null);
+    setDraggedItems(null);
     setActiveWorkspaceFolderId(null);
     setWorkspaceFolderDrop(null);
 
@@ -1377,6 +1518,12 @@ function NavigatorTree({
       // The index the section ends up at once it has left its old place.
       const insertAt = overIndex + (sectionDrop.placement === 'after' ? 1 : 0);
       moveWorkspaceFolder(movedWorkspaceFolderId, insertAt > fromIndex ? insertAt - 1 : insertAt);
+      return;
+    }
+
+    if (draggedItems) {
+      const folderId = overId ? getDropFolderId(tree, overId) : undefined;
+      if (folderId !== undefined && takesDrop(folderId)) actions.onMoveItems(draggedItems, folderId);
       return;
     }
 
@@ -1426,130 +1573,59 @@ function NavigatorTree({
   };
 
   const handleDragCancel = () => {
+    endFileDrag();
     if (endNotePointerDrag()) noteDrop?.preview(null);
     endPointerFolderDrag();
     setActiveFolderId(null);
     setActiveNoteId(null);
+    setDraggedItems(null);
     setActiveWorkspaceFolderId(null);
     setWorkspaceFolderDrop(null);
   };
 
-  // The rows don't depend on whether the root is open: memoized, toggling it only flips the
-  // group's hidden attribute instead of re-rendering every row.
-  const treeRows = useMemo(() => (
-    <>
-  <FolderTreeView
-    nodes={tree.roots}
-    selectedFolderId={selection.selectedFolderId}
-    selectedNoteId={selection.selectedNoteId}
-    collapsedFolderIds={layout.collapsedFolderIds}
-    activeFolderId={activeFolderId}
-    activeNoteId={activeNoteId}
-    depth={0}
-    onFolderSelect={actions.onFolderSelect}
-    onFolderToggle={actions.onFolderToggle}
-    onCreateFolderInside={actions.onCreateFolderInside}
-    onCreateNoteInside={actions.onCreateNoteInside}
-    onRenameFolder={actions.onRenameFolder}
-    onDeleteFolder={actions.onDeleteFolder}
-    onFolderRevealInFinder={actions.onFolderRevealInFinder}
-    onNoteSelect={actions.onNoteSelect}
-    onNoteOpen={actions.onOpenNote}
-    onNoteCopyLink={actions.onCopyNoteLink}
-    onNoteCopyMarkdownLink={actions.onCopyNoteMarkdownLink}
-    onNoteDuplicate={actions.onDuplicateNote}
-    onNoteExportMarkdown={actions.onExportNoteMarkdown}
-    onNoteDelete={actions.onDeleteNote}
-    onNoteRevealFolder={actions.onRevealNoteFolder}
-    onNoteRevealInFinder={actions.onNoteRevealInFinder}
-    onNoteMoveToSelectedFolder={(entry) => moveNoteToSelectedFolder(entry, selectedFolderForNoteMove, actions.onNoteMove)}
-    selectedFolderForNoteMove={selectedFolderForNoteMove}
-    isMovingNote={status.isMovingNote}
-    isMovingFolder={status.isMovingFolder || !status.features.includes('moveFolders')}
-    topLevelGuides
-  />
-  {tagGrouping ? tagGrouping.groups.map((group, groupIndex) => {
-    const groupId = createTagGroupFocusId(group.tag);
-    // Same shape useFolderTreeGroupId builds, so aria-owns reaches the group's children.
-    const childrenGroupId = `${treeId}-children-${encodeURIComponent(groupId)}`;
-    const expanded = !tagGrouping.collapsed.has(group.tag);
-    const isLastGroup = groupIndex === tagGrouping.groups.length - 1;
-    return (
-      // A group row opens and closes like a folder — but owns no selection, drops or actions.
-      <li role="presentation" key={groupId} className={treeItemClassName(true, true)}>
-        <span aria-hidden="true" data-tree-guide={isLastGroup ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} />
-        <div className="relative min-w-0">
-          <TagGroupRow
-            tag={group.tag}
-            label={group.label}
-            expanded={expanded}
-            count={group.entries.length}
-            onToggle={() => tagGrouping.onToggle(group.tag)}
-          />
-        </div>
-        <LazyTreeChildren id={groupId} open={expanded} rowCount={() => group.entries.length}>
-          {/* mt-0.5: the same gap a folder leaves between its row and its children. */}
-          <ul id={childrenGroupId} role="group" data-tree-children="true" className={cn('relative m-0 mt-0.5 grid min-w-0 list-none gap-0.5 p-0', TREE_CHILDREN_INDENT_CLASS)}>
-          {group.entries.map((entry, noteIndex) => (
-            <li role="presentation" key={entry.note.id} className={treeItemClassName(true, true)}>
-              <span aria-hidden="true" data-tree-guide={noteIndex === group.entries.length - 1 ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} />
-              <NoteRow
-                entry={entry}
-                selected={entry.note.id === selection.selectedNoteId && (!selection.selectedFolderId || selection.selectedFolderId === UNFILED_FOLDER_ID)}
-                focusTarget={entry.note.id === selection.selectedNoteId}
-                onSelect={actions.onNoteSelect}
-                onOpen={actions.onOpenNote}
-                onCopyLink={actions.onCopyNoteLink}
-                onCopyMarkdownLink={actions.onCopyNoteMarkdownLink}
-                onDuplicate={actions.onDuplicateNote}
-                onExportMarkdown={actions.onExportNoteMarkdown}
-                onDelete={actions.onDeleteNote}
-                onRevealFolder={actions.onRevealNoteFolder}
-                onRevealInFinder={actions.onNoteRevealInFinder}
-                onMoveToSelectedFolder={(noteEntry) => moveNoteToSelectedFolder(noteEntry, selectedFolderForNoteMove, actions.onNoteMove)}
-                selectedFolder={selectedFolderForNoteMove}
-                draggable={status.features.includes('moveNotes')}
-                disabledDrag={status.isMovingNote}
-                active={activeNoteId === entry.note.id}
-                compact
-              />
-            </li>
-          ))}
-          </ul>
-        </LazyTreeChildren>
-      </li>
-    );
-  }) : tree.unfiled.notes.map((entry, index) => (
-    <li role="presentation" key={`root:${entry.note.id}`} className={treeItemClassName(true, true)}>
-      <span aria-hidden="true" data-tree-guide={index === tree.unfiled.notes.length - 1 ? 'end' : 'continuation'} className={TREE_GUIDE_CLASS} />
-      <NoteRow
-        entry={entry}
-        selected={entry.note.id === selection.selectedNoteId && (!selection.selectedFolderId || selection.selectedFolderId === UNFILED_FOLDER_ID)}
-        focusTarget={entry.note.id === selection.selectedNoteId}
-        onSelect={actions.onNoteSelect}
-        onOpen={actions.onOpenNote}
-        onCopyLink={actions.onCopyNoteLink}
-        onCopyMarkdownLink={actions.onCopyNoteMarkdownLink}
-        onDuplicate={actions.onDuplicateNote}
-        onExportMarkdown={actions.onExportNoteMarkdown}
-        onDelete={actions.onDeleteNote}
-        onRevealFolder={actions.onRevealNoteFolder}
-        onRevealInFinder={actions.onNoteRevealInFinder}
-        onMoveToSelectedFolder={(noteEntry) => moveNoteToSelectedFolder(noteEntry, selectedFolderForNoteMove, actions.onNoteMove)}
-        selectedFolder={selectedFolderForNoteMove}
-        draggable={status.features.includes('moveNotes')}
-        disabledDrag={status.isMovingNote}
-        active={activeNoteId === entry.note.id}
-        compact
-      />
-    </li>
-  ))}
-    </>
-  ), [
-    actions, activeFolderId, activeNoteId, layout.collapsedFolderIds, selectedFolderForNoteMove,
-    selection.selectedFolderId, selection.selectedNoteId, status.features, status.isMovingFolder,
-    status.isMovingNote, tagGrouping, tree, treeId,
-  ]);
+  // The contents of a folder that is dragged on its own fold away while it moves.
+  const rows = useMemo(() => {
+    const items = treeItems.filter((item) => item.id !== WORKSPACE_ROOT_FOCUS_ID);
+    const dragged = activeFolderId && !draggedItems ? items.findIndex((item) => item.folderId === activeFolderId) : -1;
+    if (dragged < 0) return items;
+    const next = items.findIndex((item, index) => index > dragged && item.depth <= items[dragged].depth);
+    return [...items.slice(0, dragged + 1), ...(next < 0 ? [] : items.slice(next))];
+  }, [activeFolderId, draggedItems, treeItems]);
+  let draggedRowId: string | null = null;
+  if (activeNoteId) draggedRowId = createNoteFocusId(activeNoteId);
+  else if (activeFolderId) draggedRowId = createFolderFocusId(activeFolderId);
+  const treeRows = (
+    <VirtualTreeRows
+      rows={rows}
+      scroller={scroller}
+      // The tab stop, so Tab always reaches the tree; the open note, so it can be scrolled to; and
+      // what is being dragged, so the drag survives scrolling it out of view.
+      keptIds={[
+        tabStopId,
+        selectedRowId,
+        draggedRowId,
+      ]}
+      renderRow={(item) => (
+        <FolderTreeRow
+          item={item}
+          actions={actions}
+          selection={selection}
+          status={status}
+          collapsedFolderIds={layout.collapsedFolderIds}
+          tagGrouping={tagGrouping}
+          selected={selectedRows.rowIds.size > 0 ? selectedRows.rowIds.has(item.id) : item.id === highlightedRowId}
+          dragged={draggedItems ? selectedRows.rowIds.has(item.id) : item.id === draggedRowId}
+          dragsInto={dragsInto}
+          takesDrop={item.folderId !== undefined && takesDrop(item.folderId)}
+          selectedFolderForNoteMove={selectedFolderForNoteMove}
+          onNoteMoveToSelectedFolder={(entry) => moveNoteToSelectedFolder(entry, selectedFolderForNoteMove, actions.onNoteMove)}
+        />
+      )}
+    >
+      <DropFolderHighlight rows={rows} tree={tree} takesDrop={takesDrop} />
+      {fileDropFolder !== undefined ? <FolderDropHighlight rows={rows} folderId={fileDropFolder} testId="file-drop-highlight" /> : null}
+    </VirtualTreeRows>
+  );
 
   return (
     <DndContext
@@ -1573,16 +1649,18 @@ function NavigatorTree({
           data-testid="folder-navigator-tree"
           role="tree"
           aria-label="Folders and notes"
+          aria-multiselectable="true"
+          onClickCapture={handleClickCapture}
+          onContextMenuCapture={handleContextMenuCapture}
         >
-          <TreeRootDropHighlight treeRef={treeRef} />
+          <TreeRootDropHighlight treeRef={treeRef} enabled={takesDrop(null)} />
           <FolderTreeFocusContext.Provider value={focusContext}>
-          <PendingTreeChildrenContext.Provider value={pendingChildren}>
             <WorkspaceRootTreeRow
               scope={scope}
               label={rootLabel}
-              selected={rootSelected}
+              selected={rootSelected && selectedRows.rowIds.size === 0}
               sectionExpanded={rootSectionExpanded}
-              dragActive={Boolean(activeFolderId || (activeNoteId && status.features.includes('moveNotes')))}
+              dragActive={dragsInto ? takesDrop(null) : Boolean(activeFolderId)}
               onSelectTopLevel={() => actions.onFolderSelect(UNFILED_FOLDER_ID)}
               onSectionToggle={toggleRootSection}
               onToggleAll={actions.onExpandAllFolders && actions.onCollapseAllFolders ? toggleAll : undefined}
@@ -1598,15 +1676,12 @@ function NavigatorTree({
                 <TreeViewOptions tabIndex={tabIndex} />
               )}
             />
-            {/* Under the workspace root, folders and notes sit one level in, like any folder's children.
-                Collapsing the root hides them rather than unmounting them: remounting every row on
-                expand took ~300ms in a large workspace, while hiding is a single style change. */}
             <ul
                 id={workspaceChildrenGroupId}
                 role="group"
                 hidden={!rootSectionExpanded}
                 // sidebar-pinned-rows: masked out under the pinned root row with translucency on (styles.css).
-                className={cn('sidebar-pinned-rows relative m-0 mt-0.5 grid min-w-0 list-none gap-0.5 p-0', TREE_CHILDREN_INDENT_CLASS)}
+                className={cn('sidebar-pinned-rows relative m-0 mt-0.5 grid min-w-0 list-none gap-0.5 p-0', showWorkspaceFolders && TREE_CHILDREN_INDENT_CLASS)}
               >
                 {showWorkspaceFolders ? (
                   workspaceFolderSections.map((section, index) => (
@@ -1647,6 +1722,7 @@ function NavigatorTree({
                           onFolderAction={(folderIds, action, name) => actions.onWorkspaceFolderAction?.(section.id, folderIds, action, name)}
                           onOpenNote={(note) => actions.onOpenWorkspaceNote?.(section.id, note)}
                           tree={section.tree}
+                          scroller={scroller}
                         />
                       )}
                     </WorkspaceFolderSection>
@@ -1658,7 +1734,6 @@ function NavigatorTree({
               onCreateFolder={() => actions.onCreateFolderInside(null)}
               onCreateNote={() => actions.onCreateNoteInside(null)}
             />
-          </PendingTreeChildrenContext.Provider>
           </FolderTreeFocusContext.Provider>
         </div>
       </SortableContext>
@@ -1673,6 +1748,7 @@ function NavigatorTree({
           ) : (
             <FolderDragOverlay node={activeFolderId ? tree.nodesById.get(activeFolderId) ?? null : null} />
           )}
+          {draggedItems ? <DragCount count={countTreeItems(draggedItems)} /> : null}
         </DragOverlay>,
         document.body,
       )}

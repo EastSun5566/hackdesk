@@ -229,7 +229,7 @@ describe('useElectronNoteMutations delete undo', () => {
     } as unknown as HackDeskElectronAPI;
     const { Wrapper } = createWrapper();
     const { result } = renderHook(useElectronNoteMutations, { initialProps: createOptions({ api, scope }), wrapper: Wrapper });
-    act(() => result.current.deleteNoteMutation.mutate(note));
+    act(() => { void result.current.deleteItems({ notes: [note], folders: [] }); });
     return { api };
   }
 
@@ -244,6 +244,62 @@ describe('useElectronNoteMutations delete undo', () => {
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Restored “Plan”.'));
     expect(api.providers.call).toHaveBeenLastCalledWith('hackmd', 'restoreNotes', null, ['note-1']);
+  });
+
+  it('deletes several items one at a time, says so once, and restores the notes together', async () => {
+    let running = 0;
+    const call = vi.fn(async (_scheme: string, method: string, _workspace: unknown, ids: string[]) => {
+      if (method === 'restoreNotes') return Object.fromEntries(ids.map((id) => [id, { status: 'success' }]));
+      running += 1;
+      expect(running).toBe(1);
+      await Promise.resolve();
+      running -= 1;
+    });
+    const scope: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
+    const { result } = renderHook(useElectronNoteMutations, {
+      initialProps: createOptions({ api: { providers: { call } } as unknown as HackDeskElectronAPI, scope }), wrapper: createWrapper().Wrapper,
+    });
+    const notes = ['a', 'b', 'c'].map((id) => createDocument({ id }));
+    await act(() => result.current.deleteItems({ notes, folders: [] }));
+    expect(call.mock.calls.map(([, method]) => method)).toEqual(['deleteNote', 'deleteNote', 'deleteNote']);
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('3 notes deleted.', expect.objectContaining({ action: expect.anything() }));
+
+    act(() => vi.mocked(toast.success).mock.calls[0][1]!.action!.onClick());
+    await waitFor(() => expect(toast.success).toHaveBeenLastCalledWith('Restored 3 notes.'));
+    expect(call).toHaveBeenLastCalledWith('hackmd', 'restoreNotes', null, ['a', 'b', 'c']);
+  });
+
+  it('counts only what was deleted, and offers no undo for folders', async () => {
+    let running = 0;
+    const call = vi.fn(async (_scheme: string, method: string, target: { id?: string } | null) => {
+      running += 1;
+      expect(running).toBe(1);
+      await Promise.resolve();
+      running -= 1;
+      if (method === 'deleteNote' && target?.id === 'b') throw new Error('Not allowed.');
+    });
+    const scope: WorkspaceScope = { type: 'personal', label: 'My Workspace' };
+    const { result } = renderHook(useElectronNoteMutations, {
+      initialProps: createOptions({ api: { providers: { call } } as unknown as HackDeskElectronAPI, scope }), wrapper: createWrapper().Wrapper,
+    });
+    vi.mocked(toast.error).mockClear();
+    const folder = { id: 'work', name: 'Work', parentId: null, icon: null, color: null, folderPath: [], children: [], notes: [] };
+    await act(() => result.current.deleteItems({ notes: ['a', 'b'].map((id) => createDocument({ id })), folders: [folder] }));
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('1 note and 1 folder deleted.', undefined);
+    expect(toast.error).toHaveBeenCalledExactlyOnceWith('Not allowed.', { id: 'delete-note' });
+  });
+
+  it('offers to undo the delete of one item, and fails when that did', async () => {
+    const call = vi.fn(async () => undefined);
+    const { result } = renderHook(useElectronNoteMutations, {
+      initialProps: createOptions({ api: { providers: { call } } as unknown as HackDeskElectronAPI, scope: { type: 'personal', label: 'My Workspace' } }),
+      wrapper: createWrapper().Wrapper,
+    });
+    await act(() => result.current.deleteItem({ note: createDocument() }));
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Note deleted.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));
+    call.mockRejectedValueOnce(new Error('Not allowed.'));
+    await act(() => expect(result.current.deleteItem({ folder: { id: 'work', parentId: null } })).rejects.toThrow('Not allowed.'));
+    expect(toast.success).toHaveBeenCalledOnce();
   });
 
   it('says why a note could not come back', async () => {
@@ -293,7 +349,7 @@ describe('useElectronNoteMutations folders', () => {
     const { result } = renderHook(() => useElectronNoteMutations(options), { wrapper: createWrapper().Wrapper });
     const note = createDocument({ provider: 'vault', workspace: null, id: document.id });
     await act(async () => { await result.current.moveNoteMutation.mutateAsync({ note, targetFolderId: null }); });
-    expect(options.onNoteMoved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: document.id, content: null }), null);
+    expect(options.onNoteMoved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: document.id, content: null }));
   });
 });
 

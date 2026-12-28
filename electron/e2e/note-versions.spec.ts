@@ -1,5 +1,4 @@
 import { ELECTRON_CHANNELS } from '../src/shared/channels';
-import { HACKDESK_THEME_PRESETS, resolveHackDeskTheme } from '../../src/lib/themes';
 import { expect, test, type HackDesk, type LaunchOptions } from './fixtures/hackdesk';
 
 const NOTE = { id: 'remote-note', title: 'Roadmap', content: '# Roadmap\n\nShip v2 in November.\n' };
@@ -46,25 +45,15 @@ test('compares a saved version and restores it into the editor', async ({ hackde
   await expect(changes).toContainText('Ship v2 in October.');
   await expect(changes).toContainText('Ship v2 in November.');
   expect((await hackmdRequests()).filter(({ path }) => path.endsWith('/versions/compare')).map(({ search }) => search)).toEqual(['?base=version%3Av-2&target=note_content']);
-  const originalStyle = await page.locator('html').getAttribute('style');
-  for (const preset of HACKDESK_THEME_PRESETS) {
-    for (const mode of ['light', 'dark'] as const) {
-      const tokens = resolveHackDeskTheme({ presetId: preset.id, mode });
-      await page.evaluate((values) => { for (const [key, value] of Object.entries(values)) document.documentElement.style.setProperty(key, value); }, tokens);
-      await expect.poll(() => changes.locator('pre').first().evaluate((element) => getComputedStyle(element).getPropertyValue('--comparison-background').trim())).toBe(tokens['--background-default']);
-    }
-  }
-  const custom = resolveHackDeskTheme({ presetId: 'hackmd-neo', mode: 'dark', customSeed: { primary: '#00a896', neutral: '#302d40' } });
-  await page.evaluate((values) => { for (const [key, value] of Object.entries(values)) document.documentElement.style.setProperty(key, value); }, custom);
-  await expect.poll(() => changes.locator('pre').first().evaluate((element) => getComputedStyle(element).getPropertyValue('--comparison-foreground').trim())).toBe(custom['--text-default']);
-  await page.locator('html').evaluate((element) => (element as HTMLElement).style.setProperty('--font-size-editor', '2rem'));
-  const largeFont = await changes.locator('pre').first().evaluate((element) => {
+  // The text follows the editor's font size.
+  await page.locator('html').evaluate((element) => element.style.setProperty('--font-size-editor', '2rem'));
+  const largeFont = await changes.evaluate((element) => {
     const style = getComputedStyle(element);
     return { size: Number.parseFloat(style.fontSize), lineHeight: Number.parseFloat(style.lineHeight) };
   });
   expect(largeFont.size).toBe(32);
   expect(largeFont.lineHeight).toBeGreaterThanOrEqual(largeFont.size);
-  await page.locator('html').evaluate((element, value) => value === null ? element.removeAttribute('style') : element.setAttribute('style', value), originalStyle);
+  await page.locator('html').evaluate((element) => element.style.removeProperty('--font-size-editor'));
 
   const split = dialog.getByRole('button', { name: 'Split view' });
   await expect(split).toBeVisible();

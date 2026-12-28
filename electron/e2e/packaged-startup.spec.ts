@@ -230,7 +230,6 @@ test('packaged binary launches and serves the packaged renderer (#140)', async (
     await page.getByRole('treeitem', { name: /Image fixture/ }).first().click();
     const image = page.locator('.cm-hackmd-image-preview img');
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(1);
-    // The lazy diff and JS highlighter must work under the packaged CSP too.
     await page.locator('.cm-content').fill('My packaged draft');
     await writeFile(join(vault, 'Image fixture.md'), '# Changed on disk\n');
     await page.getByRole('button', { name: 'Compare with disk' }).click();

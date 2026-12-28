@@ -1,6 +1,8 @@
 import type { PickItem, PickOptions } from '@/core/plugin-api';
 import type { AppIconId } from '@/lib/app-icons';
 import type { NoteSummary } from '@/lib/electron-api';
+
+import type { TreeItems } from './tree-items';
 import type {
   AppearanceSettings,
   EditorSettings,
@@ -22,7 +24,7 @@ export type WorkspaceScope =
 /** What the folder picker acts on: the note or folder being moved, or New Note's title while its location is chosen. */
 export type FolderPickerTarget =
   | { type: 'note'; note: NoteSummary }
-  | { type: 'folder'; id: string }
+  | { type: 'items'; items: TreeItems }
   | { type: 'create'; title: string };
 
 /** What a plugin asked with `hd.ui.pick`. */
@@ -43,7 +45,7 @@ export type PickRequest = {
 /** The list the window shows to pick from. */
 export type PickerState = { search: string } & (
   /** Lists folders: to move the selected note or `target` to, or for a new note. */
-  | { mode: 'move-note' | 'move-folder' | 'choose-note-folder'; target?: FolderPickerTarget }
+  | { mode: 'move-note' | 'move-folder' | 'move-items' | 'choose-note-folder'; target?: FolderPickerTarget }
   | { mode: 'plugin'; request: PickRequest; target?: undefined }
 );
 

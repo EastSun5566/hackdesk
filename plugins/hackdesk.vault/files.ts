@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import {
+  cp,
   lstat,
   mkdir,
   open,
@@ -32,7 +33,7 @@ import type { DocumentChange, FolderChange, VaultDocument, VaultFolder, VaultNot
 type Folders = () => Promise<SettingsFolder[]>;
 type TrashItem = (path: string) => Promise<void>;
 type OpenPath = (path: string) => Promise<void>;
-type ShowItemInFolder = (path: string) => void;
+type OnPath = (path: string) => void | Promise<void>;
 
 type FileIdentity = { dev: string; ino: string; birthtimeNs: string };
 type ManifestNote = { id: string; contentHash?: string; fileIdentity?: FileIdentity };
@@ -645,16 +646,37 @@ export async function revealVault(folders: Folders, vaultId: string, openPath: O
   await openPath(await requireVaultRoot(folders, vaultId));
 }
 
-export async function revealNote(folders: Folders, noteId: string, showItemInFolder: ShowItemInFolder) {
+/** Hands over where a note's file is, to show or copy it. */
+export async function withNotePath(folders: Folders, noteId: string, onPath: OnPath) {
   const vaultRoot = await requireNoteVaultRoot(folders, noteId);
   await enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, noteId);
-    showItemInFolder(resolveInsideVault(vaultRoot, note.relativePath));
+    await onPath(resolveInsideVault(vaultRoot, note.relativePath));
   });
 }
 
-export async function revealFolder(folders: Folders, { vaultId, relativePath }: { vaultId: string; relativePath: string }, showItemInFolder: ShowItemInFolder) {
-  showItemInFolder(resolveInsideVault(await requireVaultRoot(folders, vaultId), relativePath));
+export async function withFolderPath(folders: Folders, { vaultId, relativePath }: { vaultId: string; relativePath: string }, onPath: OnPath) {
+  await onPath(resolveInsideVault(await requireVaultRoot(folders, vaultId), relativePath));
+}
+
+/** Where these folders and notes are, folders first. Reads the manifest once, however many there are. */
+export async function getFilePaths(folders: Folders, vaultId: string, { notes, folders: folderPaths }: { notes: string[]; folders: string[] }) {
+  const vaultRoot = await requireVaultRoot(folders, vaultId);
+  return enqueueVaultOperation(vaultRoot, () => findAfterRename(vaultRoot, async () => {
+    const manifest = await readManifest(vaultRoot);
+    const pathsById = new Map(Object.entries(manifest.notes).map(([path, { id }]) => [id, path]));
+    const notePaths = notes.map((id) => {
+      const path = pathsById.get(id);
+      if (path === undefined) throw new Error(LOCAL_NOTE_NOT_FOUND_MESSAGE);
+      return path;
+    });
+    return Promise.all([...folderPaths, ...notePaths].map(async (relativePath) => {
+      const path = resolveInsideVault(vaultRoot, relativePath);
+      await assertCanonicalInsideVault(vaultRoot, path);
+      await stat(path);
+      return path;
+    }));
+  }));
 }
 
 /**
@@ -693,14 +715,19 @@ async function findNoteByIdOnce(vaultRoot: string, noteId: string) {
   return createNoteSummary(manifest, { absolutePath, relativePath }, hashContent(content), await stat(absolutePath, { bigint: true }));
 }
 
-async function findNoteById(vaultRoot: string, noteId: string) {
+/** Looks for files once more after a scan when one is gone, as after a rename in another app. */
+async function findAfterRename<T>(vaultRoot: string, find: () => Promise<T>) {
   try {
-    return await findNoteByIdOnce(vaultRoot, noteId);
+    return await find();
   } catch (error) {
     if (!(error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT')) throw error;
     await scanVaultUnlocked(vaultRoot);
-    return findNoteByIdOnce(vaultRoot, noteId);
+    return find();
   }
+}
+
+function findNoteById(vaultRoot: string, noteId: string) {
+  return findAfterRename(vaultRoot, () => findNoteByIdOnce(vaultRoot, noteId));
 }
 
 async function remapManifestFolder(vaultRoot: string, fromPath: string, toPath: string) {
@@ -964,12 +991,12 @@ export async function writeNote(folders: Folders, input: { noteId: string; title
   });
 }
 
-export async function moveNote(folders: Folders, input: { noteId: string; parentPath: string | null }): Promise<DocumentChange> {
+export async function moveNote(folders: Folders, input: { noteId: string; parentPath: string | null; title?: string }): Promise<DocumentChange> {
   const vaultRoot = await requireNoteVaultRoot(folders, input.noteId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const note = await findNoteById(vaultRoot, input.noteId);
     const source = resolveInsideVault(vaultRoot, note.relativePath);
-    const target = await createUniqueMarkdownPath(vaultRoot, normalizeRelativePath(input.parentPath), note.title);
+    const target = await createUniqueMarkdownPath(vaultRoot, normalizeRelativePath(input.parentPath), input.title ?? note.title);
     await rename(source, target);
     await moveManifestNotePath(vaultRoot, note.relativePath, toVaultRelativePath(vaultRoot, target));
     const document = await readNoteUnlocked(vaultRoot, input.noteId);
@@ -1009,6 +1036,55 @@ export async function createFolder(folders: Folders, input: { vaultId: string; n
   });
 }
 
+/**
+ * Copies a folder from elsewhere on this computer, with its images and other files but without links and the folders
+ * a vault ignores. The original stays where it is, and a folder here that has its name is left alone. A folder put
+ * into itself goes beside itself, since pasting a folder just copied means that.
+ */
+export async function importFolder(folders: Folders, input: { vaultId: string; path: string; parentPath: string | null }): Promise<FolderChange> {
+  const vaultRoot = await requireVaultRoot(folders, input.vaultId);
+  const source = await realpath(input.path);
+  if (!(await stat(source)).isDirectory()) throw new Error('Only folders can be copied here.');
+  if ((await measureVault(source)).exceedsLimit) {
+    throw new Error(`“${basename(source)}” holds more than ${VAULT_SIZE_LIMIT.toLocaleString()} files and folders.`);
+  }
+  return enqueueVaultOperation(vaultRoot, async () => {
+    let parentPath = normalizeRelativePath(input.parentPath);
+    const name = sanitizeFolderName(basename(source));
+    if (parentPath && resolveInsideVault(vaultRoot, parentPath) === source) parentPath = parentPath.split('/').slice(0, -1).join('/') || null;
+    const directory = resolveInsideVault(vaultRoot, parentPath);
+    if (directory === source || directory.startsWith(`${source}${sep}`)) throw new Error(`“${name}” can’t be copied into itself.`);
+    const target = await createUniqueFolder(vaultRoot, parentPath, name);
+    try {
+      await cp(source, target, {
+        recursive: true,
+        preserveTimestamps: true,
+        filter: async (path) => path === source || (!IGNORED_DIRS.has(basename(path)) && !(await lstat(path)).isSymbolicLink()),
+      });
+    } catch (error) {
+      await rm(target, { recursive: true, force: true }).catch(() => undefined);
+      throw error;
+    }
+    const snapshot = await scanVaultUnlocked(vaultRoot);
+    return { folder: getMutatedFolder(snapshot, toVaultRelativePath(vaultRoot, target)), snapshot };
+  });
+}
+
+/** Makes a folder named `name`, or `name 2` and so on when that is taken. */
+async function createUniqueFolder(vaultRoot: string, parentPath: string | null, name: string) {
+  for (let index = 1; index < 1000; index += 1) {
+    const folderName = index === 1 ? name : `${name} ${index}`;
+    const path = await resolveVaultChild(vaultRoot, parentPath ? `${parentPath}/${folderName}` : folderName);
+    try {
+      await mkdir(path);
+      return path;
+    } catch (error) {
+      if (!(error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST')) throw error;
+    }
+  }
+  throw new Error('Could not create a unique folder name.');
+}
+
 export async function renameFolder(folders: Folders, input: { vaultId: string; relativePath: string; name: string }): Promise<FolderChange> {
   const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
@@ -1023,7 +1099,7 @@ export async function renameFolder(folders: Folders, input: { vaultId: string; r
   });
 }
 
-export async function moveFolder(folders: Folders, input: { vaultId: string; relativePath: string; parentPath: string | null }): Promise<{ snapshot: VaultSnapshot }> {
+export async function moveFolder(folders: Folders, input: { vaultId: string; relativePath: string; parentPath: string | null }): Promise<FolderChange> {
   const vaultRoot = await requireVaultRoot(folders, input.vaultId);
   return enqueueVaultOperation(vaultRoot, async () => {
     const source = await resolveVaultChild(vaultRoot, input.relativePath);
@@ -1033,8 +1109,10 @@ export async function moveFolder(folders: Folders, input: { vaultId: string; rel
     const target = join(targetDirectory, basename(source));
     await assertCanonicalInsideVault(vaultRoot, target);
     await rename(source, target);
-    await remapManifestFolder(vaultRoot, normalizeRelativePath(input.relativePath)!, toVaultRelativePath(vaultRoot, target));
-    return { snapshot: await scanVaultUnlocked(vaultRoot) };
+    const relativePath = toVaultRelativePath(vaultRoot, target);
+    await remapManifestFolder(vaultRoot, normalizeRelativePath(input.relativePath)!, relativePath);
+    const snapshot = await scanVaultUnlocked(vaultRoot);
+    return { folder: getMutatedFolder(snapshot, relativePath), snapshot };
   });
 }
 

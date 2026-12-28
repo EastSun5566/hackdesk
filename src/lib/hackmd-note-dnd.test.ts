@@ -85,6 +85,16 @@ describe('note dnd helpers', () => {
     expect(getNoteCurrentFolderId(tree.allNotes[0])).toBe(folder.id);
   });
 
+  it('moves a note dropped on another note into that note\'s folder', () => {
+    const rootNote = { ...note, id: 'root-note', folderPaths: [] };
+    const tree = buildHackmdFolderTree([note, rootNote], [folder]);
+
+    expect(buildNoteDropOperation({ tree, activeId: buildNoteDragId(rootNote.id), overId: buildNoteDragId(note.id) }))
+      .toMatchObject({ targetFolderId: folder.id, changed: true });
+    // A note at the top level is in no folder, so it takes no drops.
+    expect(buildNoteDropOperation({ tree, activeId: buildNoteDragId(note.id), overId: buildNoteDragId(rootNote.id) })).toBeNull();
+  });
+
   it('builds a root move operation with null target folder id', () => {
     const tree = buildHackmdFolderTree([note], [folder]);
     const operation = buildNoteDropOperation({

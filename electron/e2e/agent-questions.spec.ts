@@ -34,6 +34,12 @@ test('an agent saves, renames and moves notes once the user lets it', async ({ h
   // The window hears of the new folder a little later.
   await expect.poll(async () => (await agent('run', 'move-note-to-folder', '--note', uri('Plan.md'), '--folder', 'Old/2026')).out).toContain('Moved it to Old/2026.');
   await expect.poll(() => isThere(vault, 'Old/2026/Plan.md')).toBe(true);
+  // As a move of the user's own, it can be taken back in the tree.
+  await page.getByRole('treeitem', { name: /^Recipe/ }).first().focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => isThere(vault, 'Plan.md')).toBe(true);
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(() => isThere(vault, 'Old/2026/Plan.md')).toBe(true);
   await expect.poll(async () => (await agent('list')).out).toContain('Old/2026/Plan.md');
   expect(await agent('run', 'rename-note', '--note', uri('Old/2026/Plan.md'), '--title', 'The plan')).toEqual({
     code: 0, out: `Renamed it to The plan, and saved it. The active note is now ${uri('Old/2026/The%20plan.md')}.\n`,

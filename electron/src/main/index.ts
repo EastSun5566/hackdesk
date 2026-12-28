@@ -4,7 +4,8 @@ import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-ca
 import { getActiveLocalVault, type QuickCaptureSettings } from '../../../src/lib/settings';
 import type { RunningPlugins } from '../../../src/lib/user-plugins';
 import { join, resolve } from 'node:path';
-import { app, dialog, net, session, shell, utilityProcess, type BrowserWindow } from 'electron';
+import { pathToFileURL } from 'node:url';
+import { app, clipboard, ClipboardItem, dialog, net, session, shell, utilityProcess, type BrowserWindow } from 'electron';
 
 import { attachWindowMenu, createApplicationMenu, type ApplicationMenuOptions } from './app-menu';
 import { createApplicationTray, setApplicationTrayMenu } from './app-tray';
@@ -170,6 +171,8 @@ const builtInPlugins = startBuiltInPlugins({
   files: {
     trash: path => shell.trashItem(path),
     show: path => shell.showItemInFolder(path),
+    // Electron turns this into the system's own format for copied files.
+    copy: paths => clipboard.write([new ClipboardItem({ 'text/uri-list': paths.map(path => pathToFileURL(path).href).join('\r\n') })]),
     open: async (path) => {
       const problem = await shell.openPath(path);
       if (problem) throw new Error(problem);

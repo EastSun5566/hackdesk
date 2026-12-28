@@ -1,21 +1,15 @@
-import { Suspense, useCallback, useEffect, useRef, type KeyboardEvent, type RefObject } from 'react';
+import { Suspense, useCallback, useEffect, useRef, type RefObject } from 'react';
 
 import type { PluginDocument } from '@/core/plugin-api';
 
 import type { DocumentViewEntry } from './plugins';
 import { PluginBoundary } from './PluginBoundary';
+import { getUndoKind } from './useUndoKeys';
 import { useViewDocument, type NoteLine } from './useViewDocument';
 
 const TAKES_FOCUS = 'button, input, textarea, select, a[href], [contenteditable="true"], [tabindex="0"]';
 
 const EDITS_TEXT = 'input, textarea, select, [contenteditable="true"]';
-
-/** What an undo or redo key asks for, on every platform the ones the editor has. */
-function undoKind({ key, ctrlKey, metaKey, altKey, shiftKey }: KeyboardEvent) {
-  if (altKey || !(ctrlKey || metaKey)) return null;
-  if (key.toLowerCase() === 'z') return shiftKey ? 'redo' : 'undo';
-  return key.toLowerCase() === 'y' && ctrlKey && !shiftKey ? 'redo' : null;
-}
 
 function Loaded({ onLoaded }: { onLoaded: () => void }) {
   useEffect(onLoaded, [onLoaded]);
@@ -58,7 +52,7 @@ export function DocumentView({ frameRef, view: { id, pluginId, title, Component 
       data-document-view={id}
       onFocus={passFocusOn}
       onKeyDown={(event) => {
-        const kind = undoKind(event);
+        const kind = getUndoKind(event);
         if (!kind || event.defaultPrevented || (event.target as Element).closest(EDITS_TEXT)) return;
         event.preventDefault();
         undo(kind);

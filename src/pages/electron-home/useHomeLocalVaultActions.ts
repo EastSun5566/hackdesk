@@ -9,6 +9,7 @@ import type { WorkspaceLists } from '@/core/providers/note-provider';
 import type { LocalWorkspaceMutation } from '@/lib/local-vault';
 import { getActiveLocalVaultPath, getActiveLocalWorkspace } from '@/lib/settings';
 
+import { getTreeItemIds, type TreeItems } from './tree-items';
 import type { WorkspaceScope } from './types';
 import { localVaultFolderName } from './workspace-root-labels';
 import type { LocalVaultFolders, OpenedLocalVault } from './useLocalVaultSession';
@@ -51,6 +52,8 @@ export type HomeLocalVaultActions = {
   refreshLocalVault: () => Promise<void>;
   revealLocalFolder: (folderId: string) => void;
   revealLocalNote: (note: NoteIdentity) => void;
+  /** Puts notes and folders on the clipboard as files. */
+  copyLocalItems: (items: TreeItems) => void;
 };
 
 export function useHomeLocalVaultActions({
@@ -144,6 +147,13 @@ export function useHomeLocalVaultActions({
       toast.error(error instanceof Error ? error.message : 'Failed to reveal local folder.');
     });
   }, [revealFolder]);
+
+  const copyLocalItems = useCallback((items: TreeItems) => {
+    if (!localVaultId) return;
+    api?.providers.call('vault', 'copyFiles', localVaultId, getTreeItemIds(items)).catch((error) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to copy the files.');
+    });
+  }, [api, localVaultId]);
 
   const forgetLocalVault = useCallback(async (vaultId?: string) => {
     if (!folders) {
@@ -262,5 +272,6 @@ export function useHomeLocalVaultActions({
     refreshLocalVault,
     revealLocalFolder,
     revealLocalNote,
+    copyLocalItems,
   };
 }

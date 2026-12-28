@@ -12,7 +12,10 @@ import {
 } from '@/components/ui/alert-dialog';
 import type { ConfirmDialogOptions, ConfirmDialogResult } from '@/lib/electron-api';
 
-type PendingConfirm = { options: ConfirmDialogOptions; resolve: (result: ConfirmDialogResult) => void };
+/** `alternativeLabel` adds a second way to go on, which `isAlternative` tells was chosen. */
+type Options = ConfirmDialogOptions & { alternativeLabel?: string };
+type Result = ConfirmDialogResult & { isAlternative?: boolean };
+type PendingConfirm = { options: Options; resolve: (result: Result) => void };
 
 let queue: PendingConfirm[] = [];
 const listeners = new Set<() => void>();
@@ -27,7 +30,7 @@ const getCurrent = () => queue[0] ?? null;
  * Asks a yes/no question in the app's own dialog (not the system one), so it matches the app and
  * stays inside the window. Requests queue: one dialog at a time, in order.
  */
-export function confirmDialog(options: ConfirmDialogOptions): Promise<ConfirmDialogResult> {
+export function confirmDialog(options: Options): Promise<Result> {
   return new Promise((resolve) => {
     queue = [...queue, { options, resolve }];
     emit();
@@ -42,12 +45,12 @@ export function resetConfirmDialogs() {
   for (const request of pending) request.resolve({ confirmed: false });
 }
 
-function settle(confirmed: boolean) {
+function settle(confirmed: boolean, isAlternative = false) {
   const [current, ...rest] = queue;
   if (!current) return;
   queue = rest;
   emit();
-  current.resolve({ confirmed });
+  current.resolve({ confirmed, ...(isAlternative ? { isAlternative } : {}) });
 }
 
 /** Renders the confirm requests made through confirmDialog. Mount once, inside the app shell. */
@@ -70,6 +73,9 @@ export function ConfirmDialogHost() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{options.cancelLabel ?? 'Cancel'}</AlertDialogCancel>
+            {options.alternativeLabel ? (
+              <AlertDialogAction variant="secondary" onClick={() => settle(true, true)}>{options.alternativeLabel}</AlertDialogAction>
+            ) : null}
             <AlertDialogAction
               variant={options.destructive ? 'destructive-solid' : 'primary'}
               onClick={() => settle(true)}

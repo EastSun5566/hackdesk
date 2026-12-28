@@ -98,7 +98,7 @@ describe('workbench overlays', () => {
   });
 
   it('opens nothing else when a move picker closes', () => {
-    const moving = run([{ type: 'set', key: 'picker', value: { mode: 'move-folder', search: '', target: { type: 'folder', id: 'folder-1' } } }]);
+    const moving = run([{ type: 'set', key: 'picker', value: { mode: 'move-folder', search: '', target: { type: 'items', items: { notes: [], folders: [] } } } }]);
     const closed = overlaysReducer(moving, { type: 'close', key: 'picker' });
     expect(closed.picker).toBeNull();
     expect(closed.createNote).toEqual(INITIAL_OVERLAYS.createNote);

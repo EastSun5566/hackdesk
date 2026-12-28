@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [2.0.0-beta.17](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.16...v2.0.0-beta.17)
+
+### Files and editing
+
+* Select several notes or folders in the sidebar and move them together. Drag Markdown files in from your file manager, and copy, paste, or drag files out of a Local Vault. Undo and redo sidebar moves with **Cmd+Z** / **Ctrl+Z** and **Cmd+Shift+Z** / **Ctrl+Shift+Z**.
+* See the same unsaved edits in every tab or window showing a note in the same workspace. Save once for all of them, and recover unsaved text after restarting HackDesk.
+* Use **Show Outline** to navigate headings or drag a section to move it. Use **Show Slides** to preview slides in the note's tab as you write.
+* Open links with **Cmd-click** / **Ctrl-click** and see their destinations in the status line. Images in private HackMD notes now appear when your connected account can view them.
+
+### Plugins and coding agents
+
+* Add, reload, or turn off your own plugins in **Settings → Plugins**. Plugins can add commands, views, code fence renderers, and note providers. Use **Go Back** to restore a previous working version. See [Extend HackDesk with plugins](https://hackdesk.eastsun.me/plugins).
+* With Agent access enabled, local agents can see open tabs, show notes, run supported commands, and make unsaved edits. Use the robot icon on a note's tab to view, keep, or undo those edits. Saving stays in your hands. See [Work with coding agents](https://hackdesk.eastsun.me/agents).
+
+### AI and dictation
+
+* Use OpenCode, Gemini CLI, or GitHub Copilot CLI for AI writing alongside Codex and Claude. On Apple silicon with macOS 26 or later, Apple Intelligence can rewrite selected text on-device. **Ask Your Notes** has been removed.
+* Dictate on Windows x64 and Linux with a local model. The first setup downloads an 850 MB model. AI and Dictation can each be turned off in **Settings → Plugins**.
+
+### Beta notes
+
+* Beta installers are unsigned and use manual updates. Save open notes and quit HackDesk before replacing it. On Linux, you can install the next beta's `.deb` over the previous one.
+
 ## [2.0.0-beta.16](https://github.com/EastSun5566/hackdesk/compare/v2.0.0-beta.15...v2.0.0-beta.16) (2026-12-21)
 
 ### Startup and quick capture

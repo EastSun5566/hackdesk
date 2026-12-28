@@ -441,12 +441,16 @@ const noteLinkSchema = z.string().trim().min(1).max(2_000);
 const idSchema = z.string().min(1);
 const providerNoteSchema = z.strictObject({ provider: nonEmptyStringSchema, workspace: nameOrNoneSchema, id: idSchema });
 const inWorkspace = z.tuple([nameOrNoneSchema]);
+const treeItemIdsSchema = z.strictObject({ notes: z.array(idSchema), folders: z.array(idSchema) });
+
 const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceMethodArgs<Method>> } = {
   listNotes: inWorkspace,
   listFolders: inWorkspace,
   list: z.tuple([nonEmptyStringSchema]),
   revealNote: z.tuple([providerNoteSchema]),
   revealFolder: z.tuple([nonEmptyStringSchema, idSchema.nullable()]),
+  getFiles: z.tuple([nonEmptyStringSchema, treeItemIdsSchema]),
+  copyFiles: z.tuple([nonEmptyStringSchema, treeItemIdsSchema]),
   read: z.tuple([providerNoteSchema]),
   write: z.tuple([providerNoteSchema, z.strictObject({
     title: z.string(),
@@ -458,7 +462,7 @@ const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceM
     content: z.string(),
     ...noteDetailsSchema.pick({ description: true, tags: true, readPermission: true, writePermission: true }).shape,
   })]),
-  moveNote: z.tuple([providerNoteSchema, idSchema.nullable()]),
+  moveNote: z.tuple([providerNoteSchema, idSchema.nullable(), nonEmptyStringSchema.optional()]),
   deleteNote: z.tuple([providerNoteSchema]),
   addImage: z.tuple([providerNoteSchema, uploadNoteImageInputSchema]),
   createFolder: z.tuple([nameOrNoneSchema, z.strictObject({
@@ -468,6 +472,7 @@ const providerMethodSchemas: { [Method in WorkspaceMethod]: z.ZodType<WorkspaceM
     color: folderColorSchema.optional(),
     parent: idSchema.nullable(),
   })]),
+  importFolder: z.tuple([nonEmptyStringSchema, z.strictObject({ path: z.string().min(1), parent: idSchema.nullable() })]),
   updateFolder: z.tuple([nameOrNoneSchema, idSchema, z.strictObject({
     name: nonEmptyStringSchema,
     description: nullableStringSchema.optional(),

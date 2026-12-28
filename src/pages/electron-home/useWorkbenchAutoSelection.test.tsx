@@ -51,6 +51,7 @@ describe('useWorkbenchAutoSelection', () => {
     renderHook(() => useWorkbenchAutoSelection({
       autoSelectSuppressionRef: { current: null },
       hasActiveDocument: false,
+      isDeleting: false,
       manualEmptyWorkspaceRef: { current: false },
       requestSelectNote,
       scopeStorageKey: 'personal',
@@ -64,12 +65,26 @@ describe('useWorkbenchAutoSelection', () => {
     });
   });
 
+  it('opens the next note only once every deletion is done', async () => {
+    const requestSelectNote = vi.fn(async () => true);
+    const [second, third] = [note({ id: 'note-2', title: 'Second' }), note({ id: 'note-3', title: 'Third' })];
+    const options = {
+      autoSelectSuppressionRef: { current: null }, hasActiveDocument: false, manualEmptyWorkspaceRef: { current: false }, requestSelectNote,
+      scopeStorageKey: 'personal', selectedFolderId: null, selectedNote: null,
+    };
+    const { rerender } = renderHook(useWorkbenchAutoSelection, { initialProps: { ...options, isDeleting: true, visibleEntries: [entry(second), entry(third)] } });
+    expect(requestSelectNote).not.toHaveBeenCalled();
+    rerender({ ...options, isDeleting: false, visibleEntries: [entry(third)] });
+    await waitFor(() => expect(requestSelectNote).toHaveBeenCalledExactlyOnceWith(third, { trackRecent: false }));
+  });
+
   it('does not auto-select when manual empty state is active', () => {
     const requestSelectNote = vi.fn(async () => true);
 
     renderHook(() => useWorkbenchAutoSelection({
       autoSelectSuppressionRef: { current: null },
       hasActiveDocument: false,
+      isDeleting: false,
       manualEmptyWorkspaceRef: { current: true },
       requestSelectNote,
       scopeStorageKey: 'personal',
@@ -87,6 +102,7 @@ describe('useWorkbenchAutoSelection', () => {
     renderHook(() => useWorkbenchAutoSelection({
       autoSelectSuppressionRef: { current: null },
       hasActiveDocument: true,
+      isDeleting: false,
       manualEmptyWorkspaceRef: { current: false },
       requestSelectNote,
       scopeStorageKey: 'personal',
@@ -105,6 +121,7 @@ describe('useWorkbenchAutoSelection', () => {
     const { rerender } = renderHook(() => useWorkbenchAutoSelection({
       autoSelectSuppressionRef,
       hasActiveDocument: false,
+      isDeleting: false,
       manualEmptyWorkspaceRef: { current: false },
       requestSelectNote,
       scopeStorageKey: 'personal',

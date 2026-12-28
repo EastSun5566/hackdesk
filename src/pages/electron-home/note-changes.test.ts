@@ -120,7 +120,7 @@ describe('watchNoteChanges', () => {
     unobserve();
   });
 
-  it.each(['move-folder', 'delete-note'])('waits for the last %s of this window, then reads each list once', async (name) => {
+  it.each(['move-folder', 'move-note', 'delete-note'])('waits for the last %s of this window, then reads each list once', async (name) => {
     readAll();
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
     const [first, second] = [begin(name), begin(name)];

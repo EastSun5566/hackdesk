@@ -63,7 +63,7 @@ export function createVaultProvider(vault: WorkspaceProvider, onLists: OnVaultLi
     create: async ({ workspace, folder }, { title, content }) => (
       toWritten(await change(vault.create(requireFolder(workspace), { title, text: content, folder })))
     ),
-    moveNote: async ({ id }, folder) => toSaved(await change(vault.moveNote(id, folder))),
+    moveNote: async ({ id }, folder, title) => toSaved(await change(vault.moveNote(id, folder, title))),
     async deleteNote({ id }) {
       await change(vault.delete(id));
     },
@@ -75,17 +75,25 @@ export function createVaultProvider(vault: WorkspaceProvider, onLists: OnVaultLi
       const { id } = await change(vault.createFolder(requireFolder(workspace), { name, parent }));
       return { id };
     },
+    async importFolder(workspace, folder) {
+      const { id } = await change(vault.importFolder(workspace, folder));
+      return { id };
+    },
     async updateFolder(workspace, folder, { name }) {
       const { id } = await change(vault.updateFolder(requireFolder(workspace), folder, { name }));
       return { id };
     },
     async moveFolder(workspace, folder, { from, to }) {
-      if (from !== to) await change(vault.moveFolder(requireFolder(workspace), folder, to));
+      if (from === to) return { id: folder };
+      const { id } = await change(vault.moveFolder(requireFolder(workspace), folder, to));
+      return { id };
     },
     async deleteFolder(workspace, folder) {
       await change(vault.deleteFolder(requireFolder(workspace), folder));
     },
     revealNote: ({ id }) => vault.revealNote(id),
     revealFolder: (workspace, folder) => vault.revealFolder(workspace, folder),
+    getFiles: (workspace, items) => vault.getFiles(workspace, items),
+    copyFiles: (workspace, items) => vault.copyFiles(workspace, items),
   };
 }
