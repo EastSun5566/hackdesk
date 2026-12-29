@@ -37,7 +37,7 @@ type PluginHostOptions = {
   notify: (message: string, description?: string) => void;
   getNoteOpener: () => Pick<NoteOpener, 'open' | 'edit'>;
   /** Runs a command in a window. Fails when none is open. */
-  runInWindow: (commandId: string, args: unknown) => Promise<unknown>;
+  runInWindow: (commandId: string, args: unknown, windowId?: number) => Promise<unknown>;
   /** Runs a command in the `main.ts` of a built-in plugin, which is not in this host. Null when none handles it. */
   runBuiltIn: (commandId: string, args: unknown, follow?: CommandRun) => Promise<Answer | null>;
   addToLog: (entry: PluginLogEntry) => void;
@@ -380,10 +380,10 @@ export function createPluginHost(options: PluginHostOptions) {
     if (before.size !== providers.size || [...providers].some(([scheme, provided]) => before.get(scheme) !== provided)) options.onDidChangeProviders(listProviders());
   }
 
-  /** Runs any command: one a `main.ts` handles, or else in a window. */
-  async function runAnywhere(commandId: string, args: unknown, follow?: CommandRun) {
+  /** Runs any command: one a `main.ts` handles, or else in a window, the one used last unless `windowId` says which. */
+  async function runAnywhere(commandId: string, args: unknown, follow?: CommandRun, windowId?: number) {
     const done = await runInBackground(commandId, args, follow);
-    return done ? done.value : options.runInWindow(commandId, args);
+    return done ? done.value : options.runInWindow(commandId, args, windowId);
   }
 
   /** The same for a user's plugin, which can't run what a built-in one keeps to itself. */

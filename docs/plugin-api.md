@@ -21,7 +21,7 @@ This makes a small plugin that works, in `~/.hackdesk/plugins/me.daily`. Edit it
 hackdesk plugin apply me.daily
 ```
 
-`apply` checks the plugin's types, builds it, and starts it in the open window. It prints what is wrong, with the file and line, or that the plugin works. The first time, it waits until the user allows the plugin in HackDesk, and again when `permissions` lists more than they allowed. If your shell stops waiting, the question stays: run the same command again.
+`apply` checks the plugin's types, builds it, and starts it in the open window. It prints what is wrong, with the file and line, or that the plugin works. The first time, it waits until the user allows the plugin in HackDesk, and again when `permissions` lists more than they allowed. If they haven't answered after 50 seconds, it prints the `hackdesk answer` command that waits for them.
 
 | Command | What it does |
 | --- | --- |
@@ -127,7 +127,7 @@ export default definePlugin((hd) => {
 
 Try it as an agent does: `hackdesk run me.daily.add --text "Met Ann"`. `hackdesk commands` lists all commands, HackDesk's own included.
 
-`effect` says what the command does at most. An agent runs `read`, `view` and `edit` commands on its own, and leaves the others to the user:
+`effect` says what the command does at most. An agent runs `read`, `view` and `edit` commands on its own, and `save` ones if the user lets agents save. HackDesk asks the user before each `confirm` one:
 
 | `effect` | The command |
 | --- | --- |

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { rmSync } from 'node:fs';
 
 import type { WorkspaceLists } from '../../../../src/core/providers/note-provider';
@@ -14,6 +15,7 @@ import type {
 import { hackmdNoteKeys, localLinkKey, parseEmbedRef, parseHackmdUrl, resolveLocalLink } from '../../../../src/lib/note-links';
 import {
   createHackmdOfflineCache,
+  isNoteKey,
   PERSONAL_WORKSPACE,
   type HackmdDurableFallback,
   type HackmdOfflineCache,
@@ -68,16 +70,27 @@ export function createNoteIndexService({ path, readNotes, keepHackmdNotes = true
     return next;
   };
 
+  /** Whether what is read now adds no copy of a HackMD note. */
+  const keepsNoMore = new AsyncLocalStorage<true>();
+
   /** The disk layer for the fallback cache of `hackmd/cache.ts`. */
   const hackmdFallback: HackmdDurableFallback = {
     read: key => (keepHackmd ? open().hackmd?.read(key) : undefined),
-    write: (key, value) => { if (keepHackmd) open().hackmd?.write(key, value); },
+    write(key, value) {
+      const hackmd = keepHackmd ? open().hackmd : null;
+      // A copy that is there is brought up to date.
+      if (keepsNoMore.getStore() && isNoteKey(key) && hackmd?.read(key) === undefined) return;
+      hackmd?.write(key, value);
+    },
     invalidate: (matches) => { if (keepHackmd) open().hackmd?.invalidate(matches); },
     clear: () => open().hackmd?.clear(),
   };
 
   return {
     hackmdFallback,
+
+    /** Reads HackMD notes without keeping those that aren't kept yet, as a kept note is one the user opened. */
+    withoutKeeping: <T>(read: () => Promise<T>) => keepsNoMore.run(true, read),
 
     setKeepHackmdNotes(enabled: boolean) {
       keepHackmd = enabled;

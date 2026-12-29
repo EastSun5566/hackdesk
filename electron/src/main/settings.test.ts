@@ -89,12 +89,15 @@ describe('Electron settings', () => {
   });
 
   it('keeps agent access off until it is turned on, and keeps it across other updates', async () => {
-    expect((await getSafeSettings()).agentBridge).toEqual({ enabled: false });
+    expect((await getSafeSettings()).agentBridge).toEqual({ enabled: false, save: false, unopenedNotes: false });
     const saved = await updateStoredSettings({ agentBridge: { enabled: true } });
-    expect(saved.agentBridge).toEqual({ enabled: true });
+    expect(saved.agentBridge).toEqual({ enabled: true, save: false, unopenedNotes: false });
     await updateStoredSettings({ title: 'Renamed' });
-    expect((await getSafeSettings()).agentBridge).toEqual({ enabled: true });
-    expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).agentBridge).toEqual({ enabled: true });
+    // Each switch saves on its own.
+    await updateStoredSettings({ agentBridge: { save: true } });
+    const all = { enabled: true, save: true, unopenedNotes: false };
+    expect((await getSafeSettings()).agentBridge).toEqual(all);
+    expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).agentBridge).toEqual(all);
   });
 
   it('persists Quick Hack keep-open and shortcuts through the settings update', async () => {

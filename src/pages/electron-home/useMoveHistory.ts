@@ -77,15 +77,20 @@ export function useMoveHistory({ scopeKey, tree, keepsFolderOrder, moveNote, mov
     });
   };
 
+  const start = (moves: PendingMove[]) => {
+    const history = getHistory();
+    const requests = moves.map((move) => makeMove(move));
+    const done = getDone(requests);
+    history.undo.push(done);
+    history.redo = [];
+    return { requests, done };
+  };
+
   return {
     /** Moves these as one action. Gives those that were moved. */
-    run: (moves: PendingMove[]) => {
-      const history = getHistory();
-      const done = getDone(moves.map((move) => makeMove(move)));
-      history.undo.push(done);
-      history.redo = [];
-      return done;
-    },
+    run: (moves: PendingMove[]) => start(moves).done,
+    /** Moves one, and fails when that does. */
+    runOne: (move: PendingMove) => start([move]).requests[0],
     undo: () => step('undo', 'redo'),
     redo: () => step('redo', 'undo'),
   };

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ListedNote } from '../../../../src/core/providers/note-provider';
+import { noteRef, startHackmd } from '../hackmd/hackmd.test-utils';
 import { createNoteIndexService } from './note-index-service';
 
 const directories: string[] = [];
@@ -44,6 +45,32 @@ describe('note index service', () => {
     index.hackmdFallback.write('note:n2', { id: 'n2', title: 'Skipped', content: 'skipped text', etag: null });
     expect(index.status().hackmdNotes).toBe(0);
     expect(index.search({ query: 'text', scope: { type: 'hackmd', teamPath: null } }).indexedCount).toBe(0);
+    await index.close();
+  });
+
+  it('keeps nothing that is read for an agent, but updates what the user opened', async () => {
+    const { index } = await service();
+    const scope = { type: 'hackmd', teamPath: null } as const;
+    const answers: Record<string, string> = { n1: 'first', n2: 'secret' };
+    const hackmd = startHackmd({
+      baseUrl: 'https://api.test/v1',
+      fetcher: (async (url: string | URL | Request) => {
+        const id = String(url).split('/').at(-1)!;
+        return new Response(JSON.stringify({ id, title: id, content: answers[id] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }) as typeof fetch,
+      readToken: async () => 'token',
+    });
+    hackmd.setDurableFallback(index.hackmdFallback);
+    await hackmd.notes.read(noteRef('n1'));
+    answers.n1 = 'second';
+    await index.withoutKeeping(() => Promise.all([hackmd.notes.read(noteRef('n1')), hackmd.notes.read(noteRef('n2'))]));
+    expect(index.getNote(scope, 'n1')).toMatchObject({ content: 'second' });
+    expect(index.getNote(scope, 'n2')).toBeNull();
+    expect(index.listNotes(scope).map(({ noteId }) => noteId)).toEqual(['n1']);
+    expect(index.search({ query: 'secret', scope }).matches).toEqual([]);
+    // Then the user opens it.
+    await hackmd.notes.read(noteRef('n2'));
+    expect(index.getNote(scope, 'n2')).toMatchObject({ content: 'secret' });
     await index.close();
   });
 

@@ -1,4 +1,5 @@
 import type { NoteSearchScope } from './note-index';
+import type { PluginQuestion } from './user-plugins';
 
 /**
  * How an agent names a workspace: `local:<vault id>` for a Local Vault folder, `hackmd:personal`
@@ -52,10 +53,41 @@ export type AgentEditorSnapshot = {
 };
 
 /** Runs one of HackDesk's own commands, on a note or else on what is active. */
-export type AgentActionInput = { commandId: string; note: string | null; args: Record<string, unknown> };
+export type AgentActionInput = {
+  commandId: string;
+  note: string | null;
+  args: Record<string, unknown>;
+  /** What the user has agreed to. When the command would ask anything else by now, it asks again. */
+  confirmed: AgentConfirm | null;
+};
 
-/** What the command did, or why it could not. */
-export type AgentActionResult = { said: string } | { error: string };
+/**
+ * What the command did, or why it could not, or what the user has to agree to first. Then it runs with `again`, which
+ * names what it acts on, as the user may choose another note before they answer.
+ */
+export type AgentActionResult = { said: string } | { error: string } | { ask: AgentConfirm; again: Pick<AgentActionInput, 'note' | 'args'> };
+
+/** What HackDesk asks the user before it does something for an agent. */
+export type AgentConfirm = {
+  title: string;
+  /** What happens. */
+  detail: string;
+  /** What it is about, such as the note, as names and values. */
+  about?: [name: string, value: string][];
+  confirmLabel: string;
+  /** It can't be undone in HackDesk. */
+  destructive?: boolean;
+};
+
+export type AgentQuestionContent =
+  | { kind: 'confirm' } & AgentConfirm
+  /** An edit of a note, before it is made. */
+  | { kind: 'review'; title: string; before: string; after: string }
+  /** Whether a plugin may run, or may use more than before. */
+  | { kind: 'plugin' } & PluginQuestion;
+
+/** A question of an agent that the user has not answered. */
+export type AgentQuestion = { id: string } & AgentQuestionContent;
 
 /** The note an agent edits, for the window to have a tab of, in the background when it is a new tab. */
 export type AgentTabInput = {

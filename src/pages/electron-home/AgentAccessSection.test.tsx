@@ -17,11 +17,13 @@ const skill = (id: string, state: Partial<AgentSkillTarget> = {}): AgentSkillTar
 
 function installApi({ enabled = false, info = { running: false, skills: [skill('claude'), skill('agents')], command: null } }: { enabled?: boolean; info?: AgentBridgeInfo } = {}) {
   let current = info;
+  let saved = { enabled, save: false, unopenedNotes: false };
   const settings = {
-    get: vi.fn(async () => ({ agentBridge: { enabled } })),
-    update: vi.fn(async (update: { agentBridge: { enabled: boolean } }) => {
-      current = { ...current, running: update.agentBridge.enabled };
-      return { agentBridge: update.agentBridge };
+    get: vi.fn(async () => ({ agentBridge: saved })),
+    update: vi.fn(async ({ agentBridge: change }: { agentBridge: Partial<typeof saved> }) => {
+      saved = { ...saved, ...change };
+      current = { ...current, running: saved.enabled };
+      return { agentBridge: saved };
     }),
   };
   const installed = { running: true, skills: [skill('claude', { installed: true }), skill('agents', { installed: true })], command: null };
@@ -110,7 +112,7 @@ describe('AgentAccessSection', () => {
 
   it('waits for the bridge to start before installing tools', async () => {
     const { settings, agentBridge } = installApi();
-    settings.update.mockResolvedValueOnce({ agentBridge: { enabled: true } });
+    settings.update.mockResolvedValueOnce({ agentBridge: { enabled: true, save: false, unopenedNotes: false } });
     render(<AgentAccessSection active />);
     const setup = await openSetup();
     fireEvent.click(setup.getByRole('button', { name: 'Enable Agent Access' }));
@@ -160,6 +162,22 @@ describe('AgentAccessSection', () => {
     await waitFor(() => expect(settings.update).toHaveBeenCalledWith({ agentBridge: { enabled: true } }));
     await waitFor(() => expect(toggle).toBeChecked());
     expect(await screen.findByText(/Active while HackDesk is open/)).toBeTruthy();
+  });
+
+  it.each([['Let agents save', 'save'], ['Let agents use HackMD notes you haven’t opened', 'unopenedNotes']])('has “%s”, off at first, while access is on', async (name, field) => {
+    const { settings } = installApi();
+    render(<AgentAccessSection active />);
+    const access = screen.getByRole('switch', { name: 'Let coding agents use HackDesk' });
+    await waitFor(() => expect(access).not.toBeDisabled());
+    expect(screen.queryByRole('switch', { name })).toBeNull();
+    fireEvent.click(access);
+    const toggle = await screen.findByRole('switch', { name });
+    await waitFor(() => expect(toggle).not.toBeDisabled());
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(settings.update).toHaveBeenLastCalledWith({ agentBridge: { [field]: true } });
+    expect(access).toBeChecked();
   });
 
   it('resets access with a new token while it runs', async () => {
@@ -229,7 +247,7 @@ describe('AgentAccessSection', () => {
 
     rerender(<AgentAccessSection active resetSignal={1} />);
 
-    await waitFor(() => expect(settings.update).toHaveBeenCalledWith({ agentBridge: { enabled: false } }));
+    await waitFor(() => expect(settings.update).toHaveBeenCalledWith({ agentBridge: { enabled: false, save: false, unopenedNotes: false } }));
     await waitFor(() => expect(screen.getByRole('switch', { name: 'Let coding agents use HackDesk' })).not.toBeChecked());
   });
 

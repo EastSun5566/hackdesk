@@ -2,9 +2,10 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerEditor, type Editor } from '@/core/editors';
-import type { AgentEditorSnapshot } from '@/lib/agent-bridge';
+import type { AgentConfirm, AgentEditorSnapshot } from '@/lib/agent-bridge';
 import type { ElectronActionContext } from '@/lib/electron-actions';
 
+import { createOperationContext } from './agent-operations.test-utils';
 import { useAgentActions } from './useAgentActions';
 import { createWorkbenchActionContext } from './useWorkbenchActions';
 
@@ -32,6 +33,7 @@ function setup() {
   const options = {
     actionContext: contextWith(),
     runAction: vi.fn<(id: string, options: { quiet: boolean }) => unknown>(() => true),
+    operations: createOperationContext(),
     getSnapshot: () => shows(PLAN),
     showNote: vi.fn<(uri: string) => Promise<void>>(async () => undefined),
     showWorkspace: vi.fn(),
@@ -39,8 +41,8 @@ function setup() {
   const { result, rerender } = renderHook((props: typeof options) => useAgentActions(props), { initialProps: options });
   /** What the window has from then on. */
   const change = (changes: Partial<typeof options>) => { Object.assign(options, changes); rerender({ ...options }); };
-  const run = async (commandId: string, { note = null, args = {} }: { note?: string | null; args?: Record<string, unknown> } = {}) => {
-    const running = result.current.run({ commandId, note, args });
+  const run = async (commandId: string, { note = null, args = {}, confirmed = null }: { note?: string | null; args?: Record<string, unknown>; confirmed?: AgentConfirm | null } = {}) => {
+    const running = result.current.run({ commandId, note, args, confirmed });
     await vi.advanceTimersByTimeAsync(20_000);
     return running;
   };
@@ -65,10 +67,11 @@ describe('commands for agents', () => {
     const { change, options, run, result } = setup();
     change({ actionContext: contextWith({ editorMode: 'vim', selectedNoteId: null }) });
     expect(await run('set-editor-mode-vim')).toEqual({ error: 'Vim editor mode is already active.' });
-    expect(await run('new-note-from-template', { args: { template: PLAN } })).toEqual({ error: 'Agents can’t run it yet.' });
     expect(await run('not-there')).toEqual({ error: 'There is no command not-there.' });
     expect(options.runAction).not.toHaveBeenCalled();
-    expect(result.current.listProblems()).toMatchObject({ 'set-editor-mode-vim': 'Vim editor mode is already active.', 'new-note-from-template': 'Agents can’t run it yet.' });
+    expect(result.current.listProblems()).toMatchObject({ 'set-editor-mode-vim': 'Vim editor mode is already active.' });
+    // An agent can say which folder.
+    expect(result.current.listProblems()).not.toHaveProperty('delete-folder', 'Select a folder first.');
     expect(result.current.listProblems()).not.toHaveProperty('toggle-theme');
     expect(result.current.listProblems()).not.toHaveProperty('focus-workspace');
   });
@@ -101,6 +104,55 @@ describe('commands for agents', () => {
     options.showNote.mockRejectedValue(new Error('This note is gone.'));
     expect(await run('open-as-book', { note: OTHER })).toEqual({ error: 'This note is gone.' });
     expect(options.runAction).not.toHaveBeenCalled();
+  });
+});
+
+describe('commands that ask', () => {
+  const DELETE = { title: 'Delete Note', detail: expect.stringContaining('HackMD trash') as string, about: [['Note', 'Plan'], ['In', 'My Workspace']], confirmLabel: 'Delete', destructive: true };
+
+  it('says what to ask and about which note, and runs once the user agreed to that', async () => {
+    const { options, change, run } = setup();
+    change({ actionContext: contextWith({ noteFeatures: ['deleteNotes'] }) });
+    const first = await run('delete-note');
+    expect(first).toEqual({ ask: DELETE, again: { note: PLAN, args: {} } });
+    expect(options.operations.deleteNote).not.toHaveBeenCalled();
+    const { ask } = first as { ask: AgentConfirm };
+    expect(await run('delete-note', { note: PLAN, confirmed: ask })).toEqual({ said: 'Deleted the note.' });
+    expect(options.operations.deleteNote).toHaveBeenCalledOnce();
+
+    // The note has another title by now, so that is asked again.
+    const { selectedDocument } = options.operations;
+    change({ operations: { ...options.operations, selectedDocument: { ...selectedDocument!, title: 'Other' } } });
+    expect(await run('delete-note', { note: PLAN, confirmed: ask })).toMatchObject({ ask: { about: [['Note', 'Other'], ['In', 'My Workspace']] } });
+    expect(options.operations.deleteNote).toHaveBeenCalledOnce();
+  });
+
+  it('waits for the note to load', async () => {
+    const { options, change, run } = setup();
+    const { operations } = options;
+    change({ actionContext: contextWith({ noteFeatures: ['deleteNotes'] }), operations: { ...operations, selectedDocument: undefined } });
+    expect(await run('delete-note')).toEqual({ error: 'The note has not loaded yet. Try again in a moment.' });
+    setTimeout(() => change({ operations }), 2_000);
+    expect(await run('delete-note')).toMatchObject({ ask: DELETE });
+  });
+
+  it('asks about any other that reaches outside HackDesk by its name', async () => {
+    const { options, change, run } = setup();
+    change({ actionContext: contextWith({ noteFeatures: ['webLinks'] }) });
+    const first = await run('copy-note-link');
+    expect(first).toMatchObject({ ask: { title: 'Run “Copy Note Link”?', confirmLabel: 'Run' }, again: { note: PLAN, args: {} } });
+    expect(options.runAction).not.toHaveBeenCalled();
+    expect(await run('copy-note-link', { confirmed: (first as { ask: AgentConfirm }).ask })).toEqual({ said: 'Done: Copy Note Link.' });
+  });
+
+  it('says where the note is after a command that moves it', async () => {
+    const { options, change, run } = setup();
+    change({ actionContext: contextWith({ openTabCount: 1 }) });
+    options.operations.saveNote = vi.fn(async () => { setTimeout(() => change({ getSnapshot: () => shows(OTHER) }), 300); });
+    expect(await run('rename-note', { args: { title: 'Other' } })).toEqual({ said: `Renamed it to Other, and saved it. The active note is now ${OTHER}.` });
+    expect(await run('rename-note', { args: { title: 'Other' } })).toEqual({ said: 'Renamed it to Other, and saved it.' });
+    options.operations.saveNote = vi.fn(async () => { throw new Error('No room.'); });
+    expect(await run('rename-note', { args: { title: 'Other' } })).toEqual({ error: 'No room.' });
   });
 });
 

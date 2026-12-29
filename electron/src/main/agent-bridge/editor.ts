@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
-import type { ChangeSpec } from '@codemirror/state';
+import { ChangeSet, type ChangeSpec } from '@codemirror/state';
 
 import { toDocumentText } from '../../../../src/core/documents/document';
 import { parseDocumentKey } from '../../../../src/core/documents/document-key';
 import type { NoteOpener } from '../../../../src/core/documents/open-notes';
 import type { AgentEditTarget, OpenUnsavedText, UnsavedNoteDetails } from '../../../../src/core/documents/unsaved-notes';
-import { formatResourceUri } from '../../../../src/core/resource-uri';
+import { formatResourceUri, parseResourceUri } from '../../../../src/core/resource-uri';
 import type { AgentTab, AgentTabInput } from '../../../../src/lib/agent-bridge';
 import { CliError } from './cli';
 import { getAnswer, type AgentWindowResult } from './window';
@@ -39,6 +39,21 @@ export function createAgentEditor({ getOpener, getNotes, openTab }: {
   }
 
   return {
+    /** What `change` would make of a note. It gives a function that looks again, for a note that may change meanwhile. */
+    async preview(uri: string, change: (text: string) => AgentTextChange[]) {
+      const { peek, read } = await getOpener().look(uri);
+      let saved: Text | undefined;
+      // A file is quick to read again. HackMD would be asked at every change of any note.
+      const readAgain = parseResourceUri(uri)?.scheme === 'vault';
+      return async () => {
+        const unsaved = peek();
+        if (!unsaved && (!saved || readAgain)) saved = await read();
+        const before = unsaved?.text ?? saved!.text;
+        const text = toDocumentText(before);
+        return { title: unsaved?.title ?? saved!.details.title, before, after: ChangeSet.of(change(before), text.length).apply(text).toString() };
+      };
+    },
+
     /**
      * Changes a note. `change` gets its text, unsaved edits included, and gives the edits, or fails; it can run again
      * with a later text. `vault` is the folder of a Local Vault note.

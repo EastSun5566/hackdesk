@@ -289,6 +289,19 @@ describe('useElectronNoteMutations delete undo', () => {
     expect(toast.error).toHaveBeenCalledExactlyOnceWith('Not allowed.', { id: 'delete-note' });
   });
 
+  it('offers to undo the delete of one item, and fails when that did', async () => {
+    const call = vi.fn(async () => undefined);
+    const { result } = renderHook(useElectronNoteMutations, {
+      initialProps: createOptions({ api: { providers: { call } } as unknown as HackDeskElectronAPI, scope: { type: 'personal', label: 'My Workspace' } }),
+      wrapper: createWrapper().Wrapper,
+    });
+    await act(() => result.current.deleteItem({ note: createDocument() }));
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Note deleted.', expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }));
+    call.mockRejectedValueOnce(new Error('Not allowed.'));
+    await act(() => expect(result.current.deleteItem({ folder: { id: 'work', parentId: null } })).rejects.toThrow('Not allowed.'));
+    expect(toast.success).toHaveBeenCalledOnce();
+  });
+
   it('says why a note could not come back', async () => {
     setup({ type: 'personal', label: 'My Workspace' }, createDocument({ title: 'Plan' }), { status: 'failure', reason: 'NOT_FOUND' });
     await waitFor(() => expect(toast.success).toHaveBeenCalled());

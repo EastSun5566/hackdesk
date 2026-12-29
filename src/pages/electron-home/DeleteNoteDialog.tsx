@@ -1,6 +1,5 @@
 import { Loader2, Trash2 } from 'lucide-react';
 
-import { getProviderName, noteHas } from '@/core/providers/features';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -13,6 +12,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import type { DocumentSummary } from '@/lib/electron-api';
 
+import { describeNoteDeletion } from './deletion-text';
 import { noteWorkspaceLabel } from './workspace-root-labels';
 
 export function DeleteNoteDialog({
@@ -26,21 +26,15 @@ export function DeleteNoteDialog({
   onCancel: () => void;
   onDelete: (note: DocumentSummary) => void;
 }) {
-  const isFile = noteHas(note, 'files');
+  const text = note && describeNoteDeletion(note);
 
   return (
     <AlertDialog open={!!note} onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{isFile ? 'Move Note to Trash' : 'Delete Note'}</AlertDialogTitle>
+          <AlertDialogTitle>{text?.title}</AlertDialogTitle>
           <AlertDialogDescription>
-            {isFile
-              ? 'Moves the Markdown file to the system trash.'
-              : note && note.provider !== 'hackmd'
-                ? `Deletes the note from ${getProviderName(note.provider)}. You cannot undo this in HackDesk.`
-              : note?.workspace
-                ? 'Deletes the HackMD note. You cannot undo this in HackDesk. Local files stay unchanged.'
-                : 'Moves the note to HackMD trash. You can undo this right after deleting. Local files stay unchanged.'}
+            {text?.detail}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {note ? (
@@ -61,7 +55,7 @@ export function DeleteNoteDialog({
                 {isDeleting
                   ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin motion-reduce:animate-none" />
                   : <Trash2 aria-hidden="true" className="h-4 w-4" />}
-                {isFile ? 'Move to Trash' : 'Delete'}
+                {text?.action}
               </AlertDialogAction>
             </AlertDialogFooter>
           </div>

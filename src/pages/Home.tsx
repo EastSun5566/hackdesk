@@ -1,5 +1,5 @@
 import { KeyboardNavigation } from './electron-home/KeyboardNavigation';
-import { getNoteFeatures, getWorkspaceFeatures, workspaceHas } from '@/core/providers/features';
+import { getNoteFeatures, getWorkspaceFeatures, getWorkspaceProvider, workspaceHas } from '@/core/providers/features';
 import { LocalVaultNameContext, NoteSummaryLookupContext, TeamNameLookupContext } from '@/pages/electron-home/NoteSummaryCard';
 import { ConfirmDialogHost } from '@/components/ConfirmDialogHost';
 import { DialogReturnFocusProvider } from '@/components/ui/dialog';
@@ -98,7 +98,7 @@ import { useWorkbenchNavigator } from './electron-home/useWorkbenchNavigator';
 import { getNoteSearchScope, useNoteTextSearch } from './electron-home/useNoteTextSearch';
 import { buildAgentEditorSnapshot, readActiveEditorSelection } from './electron-home/agent-editor-snapshot';
 import { AgentEditsProvider } from './electron-home/AgentEdits';
-import { AgentPluginQuestion } from './electron-home/PluginQuestionDialog';
+import { AgentQuestionHost } from './electron-home/AgentQuestionHost';
 import { useAgentActions } from './electron-home/useAgentActions';
 import { useWorkbenchEditorRequests } from './electron-home/useWorkbenchEditorRequests';
 import { useWorkbenchPanelState } from './electron-home/useWorkbenchPanelState';
@@ -114,6 +114,7 @@ import { useHomeOverlayProps } from './electron-home/useHomeOverlayProps';
 import { createTreeItemCommands } from './electron-home/tree-item-commands';
 import { useHomeWorkspaceProps } from './electron-home/useHomeWorkspaceProps';
 import { useWorkspaceFolderTrees } from './electron-home/useWorkspaceFolderTrees';
+import { findTemplatesFolder } from '@/lib/note-templates';
 import { getSavedTabNoteIdentity, getTabDraft, isBlankNoteTab, isDraftNoteTab, noteIdentityMatches, type DraftOpenNoteTab, type NoteIdentity, type OpenNoteTab } from './electron-home/note-workspace';
 import { closedSyncKeys, draftSyncKey, EMPTY_SYNC_ACTIVITY, isSyncSaving, noteSyncKey, syncActivityReducer } from './electron-home/note-sync-activity';
 import { EMPTY_FOLDERS, EMPTY_NOTES, getNoteQueryKey, getScopeStorageKey, unwrapRepositoryValue } from './electron-home/repository';
@@ -939,6 +940,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
 
   const {
     confirmCloseUnsafeTabs,
+    planClose,
     requestCloseOtherTabs,
     requestCloseTab,
     requestCloseTabsToRight,
@@ -1212,6 +1214,32 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   const agentActions = useAgentActions({
     actionContext,
     runAction,
+    operations: {
+      activeTab,
+      selectedDocument,
+      shown: { title: documentTitle, content: documentContent },
+      folderTree,
+      selectedFolder,
+      selectedParentFolderId,
+      workspaceProvider: getWorkspaceProvider(scope),
+      templates: noteTemplates.templates,
+      saveDraft: usingInitialDrafts ? null : ({ draftId }, draft) => mutations.saveNoteMutation.mutateAsync({ draftId, draft }),
+      saveNote: (note, draft, newTitle) => (
+        mutations.saveNoteMutation.mutateAsync({ note, draft: { ...(activeTab && getTabDraft(noteWorkspace.state, activeTab)), ...draft }, newTitle })
+      ),
+      duplicateNote: mutations.duplicateNoteMutation.mutateAsync,
+      saveAsTemplate: (draft) => mutations.saveAsTemplateMutation.mutateAsync({ ...draft, templatesFolderId: findTemplatesFolder(folderTree)?.id ?? null }),
+      openTemplate: noteTemplates.openTemplate,
+      moveNote: (note, targetFolderId) => moveHistory.runOne({ name: 'move-note', variables: { note, targetFolderId } }),
+      deleteNote: (note) => mutations.deleteItem({ note }),
+      updateNote: (note, input) => mutations.updateNoteMutation.mutateAsync({ note, input }),
+      createFolder: (name, parent) => mutations.createFolderMutation.mutateAsync({ name, parent }),
+      renameFolder: (folderId, name) => mutations.renameFolderMutation.mutateAsync({ folderId, input: { name } }),
+      deleteFolder: (folder) => mutations.deleteItem({ folder }),
+      getNoteUri,
+      planClose: (which, tab) => planClose(which, noteWorkspace.state.activePaneId, tab.tabId),
+      clearOfflineCopies: async () => { await api?.noteIndex?.clear(); },
+    },
     getSnapshot: getAgentEditorSnapshot,
     showNote,
     showWorkspace: (workspace, folder) => {
@@ -1634,7 +1662,7 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
             templates={noteTemplates.templates}
             onChoose={noteTemplates.chooseTemplate}
           />
-          <AgentPluginQuestion />
+          <AgentQuestionHost />
           {folderPicker.dialog}
           <ConfirmDialogHost />
           {shortcutHelp ? <KeyboardShortcutsDialog

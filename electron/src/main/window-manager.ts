@@ -52,8 +52,8 @@ const AGENT_REQUEST_TIMEOUT_MS = 10_000;
 const SLOW_AGENT_REQUESTS_MS: Partial<Record<AgentRequestAck['type'], number>> = {
   // A command can wait for the user to pick something.
   'agent:run-command': 10 * 60_000,
-  // Longer than the window waits for a note or a workspace to show, so it can say what went wrong.
-  'agent:run-action': 20_000,
+  // Longer than the window waits for a note or a workspace to show, so it can say what went wrong. Some then wait for HackMD.
+  'agent:run-action': 45_000,
 };
 
 // Channels only the Quick Hack and presentation windows may call; the main window may call the rest.
@@ -827,12 +827,12 @@ export class WindowManager {
    * Asks the main window in front to answer an agent bridge request, without showing or focusing it.
    * With no main window open, agents get `no-window` rather than a window opened behind the user's back.
    */
-  requestForAgent<T extends AgentRequestType>(type: T, input: MainWindowRequestInput<T>): Promise<AgentRequestOutcome<T>> {
-    if (!this.getMainWindow()) return Promise.resolve({ status: 'no-window' });
+  requestForAgent<T extends AgentRequestType>(type: T, input: MainWindowRequestInput<T>, window = this.getMainWindow()): Promise<AgentRequestOutcome<T>> {
+    if (!window || window.isDestroyed()) return Promise.resolve({ status: 'no-window' });
     return new Promise((resolve) => {
       this.requestFromMainWindow(type, input, SLOW_AGENT_REQUESTS_MS[type] ?? AGENT_REQUEST_TIMEOUT_MS, (outcome) => {
         resolve(outcome.status === 'cancelled' ? { status: 'no-window' } : outcome);
-      });
+      }, window);
     });
   }
 
@@ -859,6 +859,7 @@ export class WindowManager {
     input: MainWindowRequestInput<T>,
     timeoutMs: number,
     settle: (outcome: MainWindowRequestOutcome<MainWindowRequestAcks[T]>) => void,
+    window?: BrowserWindow,
   ) {
     const requestId = randomUUID();
     const timeout = setTimeout(() => {
@@ -869,12 +870,9 @@ export class WindowManager {
       settle: settle as PendingMainWindowRequest['settle'],
       timeout,
     });
-    this.sendCommandToMainWindow({
-      ...input,
-      type,
-      requestId,
-      expiresAt: Date.now() + timeoutMs,
-    } as MainWindowRequestCommand, { focus: false });
+    const command = { ...input, type, requestId, expiresAt: Date.now() + timeoutMs } as MainWindowRequestCommand;
+    if (window) this.dispatchCommandToWindow(window, command);
+    else this.sendCommandToMainWindow(command, { focus: false });
   }
 
   /** Settles the waiting request with the renderer's answer; false when none of that type waits under the id. */

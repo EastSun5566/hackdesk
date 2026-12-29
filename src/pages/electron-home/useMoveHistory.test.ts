@@ -75,6 +75,16 @@ describe('taking moves back', () => {
     expect(await takeCalls()).toEqual(['three to work']);
   });
 
+  it('says why one move failed, and takes back one that did not', async () => {
+    const { result: { current: history } } = render();
+    await history.runOne(noteMove({ note: note('one'), targetFolderId: 'work' }));
+    moveNote.mockRejectedValueOnce(new Error('Offline.'));
+    await expect(history.runOne(noteMove({ note: note('two'), targetFolderId: 'work' }))).rejects.toThrow('Offline.');
+    await takeCalls();
+    history.undo();
+    expect(await takeCalls()).toEqual(['one to null']);
+  });
+
   it('gives a note its name back when a file of the same name took it', async () => {
     const { result: { current: history } } = render();
     moveNote.mockResolvedValueOnce({ note: { ...note('plan'), title: 'plan 2' } });

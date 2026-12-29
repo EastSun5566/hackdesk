@@ -504,9 +504,10 @@ export function useElectronNoteMutations({
   });
 
   const createFolderMutation = useWorkspaceMutation(scope, 'create-folder', {
-    mutationFn: async (input: Omit<CreateFolderInput, 'parentFolderId'>) => {
+    /** Without `parent` it goes in the selected folder. */
+    mutationFn: async ({ parent = selectedParentFolderId || null, ...input }: Omit<CreateFolderInput, 'parentFolderId'> & { parent?: string | null }) => {
       const { provider, workspace } = getWorkspacePlace(scope, localVaultId);
-      return requireApi().providers.call(provider, 'createFolder', workspace, { ...input, parent: selectedParentFolderId || null });
+      return requireApi().providers.call(provider, 'createFolder', workspace, { ...input, parent });
     },
     onSuccess: (createdFolder) => {
       onFolderCreated(createdFolder);
@@ -621,12 +622,8 @@ export function useElectronNoteMutations({
     onError: (error) => showFailure('delete-folder', error, 'Failed to delete folder.'),
   });
 
-  /** Deletes notes and folders, and says once what is gone. */
-  const deleteItems = async (items: TreeItems) => {
-    const [notes, folders] = await Promise.all([
-      getDone(items.notes.map((note) => deleteNoteMutation.mutateAsync(note))),
-      getDone(items.folders.map(({ id, parentId }) => deleteFolderMutation.mutateAsync({ folderId: id, parentFolderId: parentId }))),
-    ]);
+  /** Says what is gone, with a way to take it back where there is one. */
+  const showDeleted = ({ notes, folders }: { notes: NoteSummary[]; folders: unknown[] }) => {
     const count = countTreeItems({ notes, folders });
     if (count === 0) return;
     // HackMD keeps deleted personal notes in its trash. Team notes and folders have no restore endpoint.
@@ -635,6 +632,21 @@ export function useElectronNoteMutations({
       duration: NOTE_RESTORE_TOAST_MS,
       action: { label: 'Undo', onClick: () => restoreNotesMutation.mutate(notes) },
     } : undefined);
+  };
+
+  /** Deletes notes and folders, and says once what is gone. */
+  const deleteItems = async (items: TreeItems) => {
+    const [notes, folders] = await Promise.all([
+      getDone(items.notes.map((note) => deleteNoteMutation.mutateAsync(note))),
+      getDone(items.folders.map(({ id, parentId }) => deleteFolderMutation.mutateAsync({ folderId: id, parentFolderId: parentId }))),
+    ]);
+    showDeleted({ notes, folders });
+  };
+
+  /** Deletes one, and fails when that does. */
+  const deleteItem = async (item: { note: NoteSummary } | { folder: { id: string; parentId: string | null } }) => {
+    if ('note' in item) showDeleted({ notes: [await deleteNoteMutation.mutateAsync(item.note)], folders: [] });
+    else showDeleted({ notes: [], folders: [await deleteFolderMutation.mutateAsync({ folderId: item.folder.id, parentFolderId: item.folder.parentId })] });
   };
 
   const moveFolderMutation = useWorkspaceMutation(scope, 'move-folder', {
@@ -664,6 +676,7 @@ export function useElectronNoteMutations({
     renameFolderMutation,
     deleteFolderMutation,
     deleteItems,
+    deleteItem,
     moveFolderMutation,
     moveNoteMutation,
     updateNoteMutation,

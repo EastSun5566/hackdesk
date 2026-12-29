@@ -30,7 +30,8 @@ function setup(unsaved: { key: string; text: string }[] = []) {
     ['hackmd', createHackmdProvider(places.hackmd as Partial<HackmdNotes> as HackmdNotes)],
     ['vault', createVaultProvider(places.vault as Partial<WorkspaceProvider> as WorkspaceProvider)],
   ]);
-  return { ...createNoteOpener({ notes, providers, save }), notes, places, save, saved };
+  const { save: saveNote, ...opener } = createNoteOpener({ notes, providers, save });
+  return { ...opener, saveNote, notes, places, save, saved };
 }
 
 describe('opening a note', () => {
@@ -129,5 +130,24 @@ describe('editing a note', () => {
     desk.saved.hackmd = 'Text';
     expect(await desk.edit(URI, opened, [{ from: 4, insert: '!' }], 'acme.a')).toEqual({ title: 'Note', text: 'Text!', unsaved: null });
     expect(desk.save).toHaveBeenCalledOnce();
+  });
+});
+
+describe('saving a note', () => {
+  const key = inWorkspace('personal', 'note:["hackmd",null,"1"]');
+
+  it('saves its unsaved text where it is kept, and nothing without any', async () => {
+    const desk = setup([{ key, text: 'Text' }]);
+    desk.save.mockResolvedValue({ status: 'saved', saved: {} as never });
+    expect(await desk.saveNote(FILE)).toBe(false);
+    expect(desk.save).not.toHaveBeenCalled();
+    expect(await desk.saveNote(URI)).toBe(true);
+    expect(desk.save).toHaveBeenCalledExactlyOnceWith({ key, target: { note: { provider: 'hackmd', workspace: null, id: '1' } } });
+  });
+
+  it('says when it was changed where it is kept', async () => {
+    const desk = setup([{ key, text: 'Text' }]);
+    desk.save.mockResolvedValue({ status: 'changed', latest: {} as DocumentSummary });
+    await expect(desk.saveNote(URI)).rejects.toThrow('nothing was saved');
   });
 });

@@ -110,7 +110,9 @@ export const settingsUpdateSchema = z.strictObject({
     keepHackmdNotes: z.boolean(),
   }).optional(),
   agentBridge: z.strictObject({
-    enabled: z.boolean(),
+    enabled: z.boolean().optional(),
+    save: z.boolean().optional(),
+    unopenedNotes: z.boolean().optional(),
   }).optional(),
   // Each Quick Hack setting saves on its own, from different Settings tabs.
   quickCapture: z.strictObject({
@@ -309,6 +311,18 @@ export const agentRequestAckSchema = z.union([
     requestId: nonEmptyStringSchema,
     type: z.literal('agent:run-action'),
     error: nonEmptyStringSchema,
+  }),
+  z.strictObject({
+    requestId: nonEmptyStringSchema,
+    type: z.literal('agent:run-action'),
+    ask: z.strictObject({
+      title: z.string(),
+      detail: z.string(),
+      about: z.array(z.tuple([z.string(), z.string()])).optional(),
+      confirmLabel: z.string(),
+      destructive: z.boolean().optional(),
+    }),
+    again: z.strictObject({ note: nonEmptyStringSchema.nullable(), args: z.record(z.string(), z.unknown()) }),
   }),
   z.strictObject({
     requestId: nonEmptyStringSchema,

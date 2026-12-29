@@ -105,6 +105,10 @@ export type StartupSettings = {
 export type AgentBridgeSettings = {
   /** Lets coding agents on this computer reach HackDesk's local API. Off until the user turns it on. */
   enabled: boolean;
+  /** Lets agents save, rename and move notes, and make folders. */
+  save: boolean;
+  /** Lets agents use HackMD notes the user never opened in HackDesk, too. */
+  unopenedNotes: boolean;
 };
 
 export const defaultAppearanceSettings: AppearanceSettings = {
@@ -174,6 +178,8 @@ export const defaultOfflineSettings: OfflineSettings = {
 
 export const defaultAgentBridgeSettings: AgentBridgeSettings = {
   enabled: false,
+  save: false,
+  unopenedNotes: false,
 };
 
 const hexColorSchema = z.string().regex(/^#[\da-fA-F]{6}$/);
@@ -702,6 +708,8 @@ const startupSettingsSchema = z.object({
 }).default(defaultStartupSettings);
 const agentBridgeSettingsSchema = z.object({
   enabled: z.boolean().default(false),
+  save: z.boolean().default(false),
+  unopenedNotes: z.boolean().default(false),
 }).default(defaultAgentBridgeSettings);
 const quickCapturePinShortcutSchema = z.string().trim().toLowerCase().refine(isValidQuickCapturePinShortcut, {
   message: 'Use a shortcut with Command, Control or Alt that Quick Hack does not already use.',

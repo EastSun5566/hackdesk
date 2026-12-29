@@ -520,7 +520,7 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     target: 'note',
     args: {
       type: 'object',
-      properties: { folder: { type: 'string', description: 'The id of the folder to move it to.' } },
+      properties: { folder: { type: 'string', description: 'The path of the folder to move it to, such as Plans/2026, or / for no folder.' } },
       required: ['folder'],
     },
     scope: 'editor',
@@ -589,6 +589,14 @@ export const APP_ACTIONS: ElectronActionDefinition[] = [
     category: 'note',
     effect: 'confirm',
     target: 'note',
+    args: {
+      type: 'object',
+      properties: {
+        read: { type: 'string', enum: ['owner', 'signed_in', 'guest'], description: 'Who can read it. guest is anyone with the link.' },
+        write: { type: 'string', enum: ['owner', 'signed_in', 'guest'], description: 'Who can edit it.' },
+      },
+      required: [],
+    },
     scope: 'editor',
     getDisabledReason: requireNoteFeatureOnline('sharing'),
   },

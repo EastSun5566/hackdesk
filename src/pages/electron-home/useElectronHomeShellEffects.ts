@@ -161,8 +161,8 @@ export function useElectronHomeShellEffects({
           void api.app.resolveAgentRequest?.({ requestId, type: command.type, problems: agentActions.listProblems() });
           return;
         }
-        const { type, commandId, note, args } = command;
-        void agentActions.run({ commandId, note, args }).then((result) => api.app.resolveAgentRequest?.({ requestId, type, ...result }));
+        const { type, commandId, note, args, confirmed } = command;
+        void agentActions.run({ commandId, note, args, confirmed }).then((result) => api.app.resolveAgentRequest?.({ requestId, type, ...result }));
         return;
       }
 

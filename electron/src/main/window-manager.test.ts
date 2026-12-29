@@ -1413,9 +1413,9 @@ describe('WindowManager close intent', () => {
     window.focus();
     window.focus.mockClear();
     window.show.mockClear();
-    const request = manager.requestForAgent('agent:run-action', { commandId: 'open-note', note: 'draft://d1', args: {} });
+    const request = manager.requestForAgent('agent:run-action', { commandId: 'open-note', note: 'draft://d1', args: {}, confirmed: null });
     const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
-    expect(command).toEqual({ type: 'agent:run-action', commandId: 'open-note', note: 'draft://d1', args: {}, requestId: expect.any(String), expiresAt: expect.any(Number) });
+    expect(command).toEqual({ type: 'agent:run-action', commandId: 'open-note', note: 'draft://d1', args: {}, confirmed: null, requestId: expect.any(String), expiresAt: expect.any(Number) });
 
     // An answer of another kind under the same id is not this request's answer.
     manager.resolveAgentRequest({ requestId: command.requestId, type: 'agent:editor-snapshot', snapshot: { workspace: null, tabs: [], activeTab: null } });
@@ -1433,21 +1433,33 @@ describe('WindowManager close intent', () => {
     expect(window.show).not.toHaveBeenCalled();
   });
 
+  it('asks the window it is told to, while that one is open', async () => {
+    const { manager, window } = createManagerWithWindow();
+    const other = manager.createMainWindow() as unknown as typeof window;
+    other.focus();
+    const input = { commandId: 'delete-note', note: null, args: {}, confirmed: null };
+    void manager.requestForAgent('agent:run-action', input, window as never);
+    expect(window.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, expect.objectContaining({ commandId: 'delete-note' }));
+    expect(other.webContents.send).not.toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, expect.anything());
+    await expect(manager.requestForAgent('agent:run-action', input, null)).resolves.toEqual({ status: 'no-window' });
+  });
+
   it('times out an agent request the main window never answers', async () => {
     const { manager, window } = createManagerWithWindow();
     window.focus();
     const request = manager.requestForAgent('agent:editor-snapshot', {});
 
     // The window waits for a note to show, and then has to say that it didn't.
-    const slow = manager.requestForAgent('agent:run-action', { commandId: 'open-note', note: 'draft://d1', args: {} });
+    const slow = manager.requestForAgent('agent:run-action', { commandId: 'open-note', note: 'draft://d1', args: {}, confirmed: null });
     const settled = vi.fn();
     void slow.then(settled);
 
     await vi.advanceTimersByTimeAsync(10_000);
 
     await expect(request).resolves.toEqual({ status: 'timed-out' });
+    await vi.advanceTimersByTimeAsync(20_000);
     expect(settled).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(15_000);
     await expect(slow).resolves.toEqual({ status: 'timed-out' });
   });
 

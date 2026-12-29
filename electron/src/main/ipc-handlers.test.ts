@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, type Mock } from 'vitest';
+import { defaultSettings } from '../../../src/lib/settings';
 import type { WindowManager } from './window-manager';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
@@ -106,6 +107,7 @@ const noteIndexMock = vi.hoisted(() => ({
   hackmdFallback: null,
   setKeepHackmdNotes: vi.fn(),
   indexVault: vi.fn(async () => undefined),
+  withoutKeeping: <T>(read: () => Promise<T>) => read(),
   forgetVaults: vi.fn(async () => undefined),
   forgetVault: vi.fn(async () => undefined),
   search: vi.fn(() => ({ matches: [], indexedCount: 0 })),
@@ -201,7 +203,7 @@ const windowManager = {
   confirmClose: vi.fn(),
   confirmCloseForSender: vi.fn(),
   getMainWindow: vi.fn<WindowManager['getMainWindow']>(() => null),
-  getMainWindows: vi.fn(() => []),
+  getMainWindows: vi.fn<WindowManager['getMainWindows']>(() => []),
   getMainWindowForWebContents: vi.fn<WindowManager['getMainWindowForWebContents']>(() => null),
   sendToAllMainWindows: vi.fn(),
   newMainWindow: vi.fn(),
@@ -1092,6 +1094,9 @@ describe('registerIpcHandlers', () => {
   });
 
   it('asks the window for what agents run', async () => {
+    settingsMock.readStoredSettings.mockResolvedValue({ agentBridge: defaultSettings.agentBridge });
+    const window = { id: 7 } as Electron.BrowserWindow;
+    windowManager.getMainWindow.mockReturnValueOnce(window);
     register();
     const { run } = createAgentBridgeMock.mock.calls.at(-1)![0] as import('./agent-bridge/router').AgentBridgeDependencies;
     const snapshot = { workspace: null, tabs: [], activeTab: { uri: 'draft://d1', title: 'Plan', unsaved: true, active: true, content: '# Plan', selection: null } };
@@ -1102,16 +1107,37 @@ describe('registerIpcHandlers', () => {
 
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:run-action', error: 'No book is open.' } });
     await expect(run({ args: ['run', 'close-book'] })).resolves.toEqual({ exit: 1, output: 'No book is open.\n' });
-    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:run-action', { commandId: 'close-book', note: null, args: {} });
+    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:run-action', { commandId: 'close-book', note: null, args: {}, confirmed: null }, window);
 
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:list-problems', problems: { 'close-book': 'No book is open.' } } });
     await expect(run({ args: ['commands', 'close-book'] })).resolves.toMatchObject({ exit: 0, output: expect.stringContaining('Not now: No book is open.') });
 
     windowManager.requestForAgent.mockResolvedValueOnce({ status: 'no-window' });
     await expect(run({ args: ['run', 'close-book'] })).resolves.toMatchObject({ exit: 1, output: expect.stringContaining('No HackDesk window is open.') });
+    settingsMock.readStoredSettings.mockReset();
+  });
+
+  it('goes on in the window that asked once the user agrees', async () => {
+    const window = { id: 7 } as Electron.BrowserWindow;
+    windowManager.getMainWindow.mockReturnValueOnce(window);
+    windowManager.getMainWindows.mockReturnValue([{ id: 8 } as Electron.BrowserWindow, window]);
+    register();
+    const { run } = createAgentBridgeMock.mock.calls.at(-1)![0] as import('./agent-bridge/router').AgentBridgeDependencies;
+    const ask = { title: 'Delete Note', detail: '', confirmLabel: 'Delete' };
+    windowManager.requestForAgent
+      .mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:run-action', ask, again: { note: 'draft://d1', args: {} } } })
+      .mockResolvedValueOnce({ status: 'answered', ack: { requestId: 'r', type: 'agent:run-action', said: 'Deleted.' } });
+    const running = run({ args: ['run', 'delete-note'] });
+    const getQuestion = () => ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeGetQuestion)?.({}) as { id: string } | null;
+    await vi.waitFor(() => expect(getQuestion()).toMatchObject({ kind: 'confirm', ...ask }));
+    ipcHandlers.get(ELECTRON_CHANNELS.agentBridgeAnswer)?.({}, getQuestion()!.id, true);
+    await expect(running).resolves.toEqual({ exit: 0, output: 'Deleted.\n' });
+    expect(windowManager.requestForAgent).toHaveBeenLastCalledWith('agent:run-action', { commandId: 'delete-note', note: 'draft://d1', args: {}, confirmed: ask }, window);
+    windowManager.getMainWindows.mockReturnValue([]);
   });
 
   it('gives agents no command of a built-in plugin that is off', async () => {
+    settingsMock.readStoredSettings.mockResolvedValue({ agentBridge: defaultSettings.agentBridge });
     const off: string[] = [];
     const plugins = { listRunning: async () => ({ plugins: [], off, safeMode: null }) } as Partial<UserPluginsService> as UserPluginsService;
     register({ plugins });
@@ -1120,6 +1146,7 @@ describe('registerIpcHandlers', () => {
     await expect(run({ args: ['help', 'hackdesk.ai.check'] })).resolves.toMatchObject({ exit: 0 });
     off.push('hackdesk.ai');
     await expect(run({ args: ['help', 'hackdesk.ai.check'] })).resolves.toMatchObject({ exit: 2, output: expect.stringContaining('no command hackdesk.ai.check') });
+    settingsMock.readStoredSettings.mockReset();
   });
 
   it('passes on what the user decides about plugins, validated', async () => {

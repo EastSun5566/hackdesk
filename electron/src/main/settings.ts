@@ -481,7 +481,7 @@ async function updateStoredSettingsUnlocked(
     ai: current.ai,
     dictation: current.dictation,
     offline: update.offline ?? current.offline,
-    agentBridge: update.agentBridge ?? current.agentBridge,
+    agentBridge: { ...current.agentBridge, ...update.agentBridge },
     quickCapture: { ...current.quickCapture, ...update.quickCapture },
     startup: update.startup ?? current.startup,
     appIcon: update.appIcon ?? current.appIcon,

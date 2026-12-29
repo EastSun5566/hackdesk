@@ -14,7 +14,7 @@ import type {
   RequestOptions,
 } from '../../../src/lib/electron-api';
 import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
-import { callProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
+import { callProvider, requireProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
 import type { Hackmd } from './hackmd/hackmd';
@@ -22,6 +22,8 @@ import { getSafeSettings, readHackmdCliAccessToken, readStoredSettings, updateSt
 import { getActiveLocalVault, type AppSettings, type LocalVaultEntry } from '../../../src/lib/settings';
 import { AGENT_BRIDGE_CREDENTIALS_NAME } from './agent-bridge/credentials';
 import { createAgentCommands } from './agent-bridge/commands';
+import { createAgentQuestions } from './agent-bridge/questions';
+import { createAgentOpener } from './agent-bridge/opener';
 import { createAgentEditor } from './agent-bridge/editor';
 import { createAgentNotes } from './agent-bridge/notes';
 import { createAgentBridge } from './agent-bridge/server';
@@ -40,7 +42,6 @@ import { createPluginCommands } from './plugins/plugin-commands';
 import type { BuiltInPlugins } from './plugins/built-in-plugins';
 import type { PluginHost } from './plugins/plugin-host';
 import { createSaveEvents } from './plugins/save-events';
-import { createPluginQuestions } from './plugins/plugin-questions';
 import { copyPluginTypes, type PluginTools } from './plugins/plugin-tools';
 import type { UserPluginsService } from './plugins/user-plugins';
 import type { WindowManager } from './window-manager';
@@ -166,12 +167,23 @@ export function registerIpcHandlers(
   // A window that closes or reloads no longer waits for the commands it ran.
   const commandRuns = createHackmdRequests('command');
   const pluginTypesFolder = join(getHackDeskRootPath(), 'plugin-types');
-  const pluginQuestions = createPluginQuestions(question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsAsked, question));
+  const agentQuestions = createAgentQuestions({
+    onDidChange: question => windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.agentBridgeAsked, question),
+    hasWindow: () => windowManager.getMainWindows().length > 0,
+  });
+  const agentOpener = createAgentOpener(() => unsavedNotes.opener, noteIndex.withoutKeeping);
   const agentBridge = createAgentBridge({
     credentialsPath: join(getHackDeskRootPath(), AGENT_BRIDGE_CREDENTIALS_NAME),
     run: createAgentCommands({
-      notes: createAgentNotes({ noteIndex, readSettings: readStoredSettings, vault, getOpener: () => unsavedNotes.opener }),
+      notes: createAgentNotes({
+        noteIndex,
+        readSettings: readStoredSettings,
+        vault,
+        hackmd: { listTeams: () => hackmd.account.listTeams(), listNotes: workspace => requireProvider(providers, 'hackmd').listNotes(workspace) },
+        getOpener: () => agentOpener,
+      }),
       window: {
+        getId: () => windowManager.getMainWindow()?.id,
         snapshot: async () => {
           const outcome = await windowManager.requestForAgent('agent:editor-snapshot', {});
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.snapshot } : outcome;
@@ -180,33 +192,35 @@ export function registerIpcHandlers(
           const outcome = await windowManager.requestForAgent('agent:list-problems', {});
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.problems } : outcome;
         },
-        runAction: async (input) => {
-          const outcome = await windowManager.requestForAgent('agent:run-action', input);
-          return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack } : outcome;
+        runAction: async (input, windowId) => {
+          const window = windowId === undefined ? windowManager.getMainWindow() : windowManager.getMainWindows().find(({ id }) => id === windowId) ?? null;
+          const outcome = await windowManager.requestForAgent('agent:run-action', input, window);
+          return outcome.status === 'answered' ? { status: 'answered', value: { ...outcome.ack, windowId: window!.id } } : outcome;
         },
       },
       editor: createAgentEditor({
-        getOpener: () => unsavedNotes.opener,
+        getOpener: () => agentOpener,
         getNotes: () => unsavedNotes.forAgents,
         openTab: async (input) => {
           const outcome = await windowManager.requestForAgent('agent:open-tab', input);
           return outcome.status === 'answered' ? { status: 'answered', value: outcome.ack.tab } : outcome;
         },
       }),
+      questions: agentQuestions,
+      canSave: async () => (await readStoredSettings()).agentBridge.save,
+      save: uri => unsavedNotes.opener.save(uri),
       listPlugins: async () => {
         const { plugins: running, off } = await plugins?.listRunning() ?? { plugins: [], off: [] };
         return [...listBuiltInManifests(off), ...running.map(({ manifest }) => manifest)];
       },
-      runPluginCommand: async (commandId, args) => {
+      runPluginCommand: async (commandId, args, windowId) => {
         if (!pluginHost) throw new Error('This HackDesk has no plugins.');
-        return pluginHost.runAnywhere(commandId, args);
+        return pluginHost.runAnywhere(commandId, args, undefined, windowId);
       },
       plugins: plugins && pluginTools && createPluginCommands({
         plugins,
-        questions: pluginQuestions,
         tools: pluginTools,
         typesFolder: pluginTypesFolder,
-        hasWindow: () => windowManager.getMainWindows().length > 0,
         startInBackground: async pluginId => await pluginHost?.start(pluginId) ?? null,
         startInWindow: async (pluginId) => {
           const outcome = await windowManager.requestForAgent('agent:start-plugin', { pluginId });
@@ -237,7 +251,12 @@ export function registerIpcHandlers(
     await removeAgentSkills(app.getPath('home'));
     return agentBridgeInfo();
   });
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeGetQuestion, () => agentQuestions.current());
+  ipcMain.handle(ELECTRON_CHANNELS.agentBridgeAnswer, (_event, id: unknown, agrees: unknown) => {
+    agentQuestions.answer(validateNonEmptyString(ELECTRON_CHANNELS.agentBridgeAnswer, id), agrees === true);
+  });
   ipcMain.handle(ELECTRON_CHANNELS.agentBridgeResetAccess, async () => {
+    agentQuestions.expire('The user reset agent access.');
     await agentBridge.restart();
     return agentBridgeInfo();
   });
@@ -268,6 +287,7 @@ export function registerIpcHandlers(
   /** Tells every window what a folder of the Local Vault holds now. */
   const tellOfVaultChange = (lists: WorkspaceLists) => {
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.providersDidChange, 'vault', lists);
+    void agentQuestions.check();
   };
   const onVaultLists: OnVaultLists = (lists, reason) => {
     void noteIndex.indexVault(lists);
@@ -284,7 +304,8 @@ export function registerIpcHandlers(
     // Another token may mean another account: nothing cached for the old one may remain.
     if (update.hackmdApiToken !== undefined || update.hackmdActiveAccountId !== undefined || update.hackmdRemoveAccountId !== undefined) hackmd.clearCache();
     if (update.offline) noteIndex.setKeepHackmdNotes(update.offline.keepHackmdNotes);
-    if (update.agentBridge) void agentBridge.setEnabled(update.agentBridge.enabled);
+    if (update.agentBridge?.enabled === false) agentQuestions.expire('The user turned agent access off.');
+    if (update.agentBridge?.enabled !== undefined) void agentBridge.setEnabled(update.agentBridge.enabled);
     options.onSettingsUpdated?.(nextSettings);
     return nextSettings;
   });
@@ -554,6 +575,7 @@ export function registerIpcHandlers(
     folder: join(app.getPath('userData'), 'unsaved-notes'),
     providers,
     events: pluginHost && createSaveEvents({ listenersOf: pluginHost.listenersOf }),
+    onDidChange: () => void agentQuestions.check(),
     log: (message, error) => writeLog('main', message, error, 'error'),
   });
   ipcMain.handle(ELECTRON_CHANNELS.unsavedNotesSend, (event, request: unknown) => {
@@ -629,10 +651,6 @@ export function registerIpcHandlers(
     ipcMain.handle(ELECTRON_CHANNELS.pluginsSetSecret, (_event, update: unknown) => (
       plugins.secrets.set(validateIpcInput(ELECTRON_CHANNELS.pluginsSetSecret, pluginSecretUpdateSchema, update))
     ));
-    ipcMain.handle(ELECTRON_CHANNELS.pluginsGetQuestion, () => pluginQuestions.current());
-    ipcMain.handle(ELECTRON_CHANNELS.pluginsAnswer, (_event, key: unknown, allowed: unknown) => {
-      pluginQuestions.answer(validateNonEmptyString(ELECTRON_CHANNELS.pluginsAnswer, key), allowed === true);
-    });
   }
 
   /** What an older HackDesk put in the home folder is brought up to date, where it is. */
