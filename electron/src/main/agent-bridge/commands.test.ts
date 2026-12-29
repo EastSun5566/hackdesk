@@ -109,6 +109,33 @@ describe('state', () => {
   });
 });
 
+describe('following along', () => {
+  it('gives the state of the window, without the workspaces, for as long as the command listens', async () => {
+    const { exit, follow } = await cli({ args: ['watch'], canFollow: true });
+    expect(exit).toBe(0);
+    const stop = new AbortController();
+    const lines: string[] = [];
+    await follow!(async (line) => { lines.push(line); stop.abort(); }, stop.signal);
+    const state = JSON.parse((await run('state')).output) as Record<string, unknown>;
+    delete state.workspaces;
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ window: true, ...state }]);
+  });
+
+  it('says so when no window is open', async () => {
+    appWindow.snapshot.mockResolvedValue({ status: 'no-window' });
+    const { follow } = await cli({ args: ['watch'], canFollow: true });
+    const stop = new AbortController();
+    let said: unknown;
+    await follow!(async (line) => { said = JSON.parse(line); stop.abort(); }, stop.signal);
+    expect(said).toMatchObject({ window: false, note: null, tabs: [] });
+  });
+
+  it('sends the user to Settings when the command is too old', async () => {
+    expect(await run('watch')).toEqual(failed(1, 'Update Command'));
+    expect(await cli({ args: ['watch', PLAN], canFollow: true })).toEqual(failed(2, 'nothing more'));
+  });
+});
+
 describe('editing', () => {
   const TEXT = '# Plan\n\nShip it.\nShip it all.\n';
   let changed: string;
@@ -427,7 +454,7 @@ describe('help', () => {
     expect(exit).toBe(0);
     expect(await run()).toEqual({ exit, output });
     const named = [...output.matchAll(/^hackdesk (\S+)/gm)].map(([, name]) => name);
-    expect(named).toEqual(['state', 'search', 'list', 'read', 'edit', 'write', 'new', 'commands', 'run', 'answer', 'plugin', 'help']);
+    expect(named).toEqual(['state', 'search', 'list', 'read', 'edit', 'write', 'new', 'commands', 'run', 'answer', 'watch', 'plugin', 'help']);
     for (const name of named) expect(await run('help', name), name).toMatchObject({ exit: 0, output: expect.stringContaining(`hackdesk ${name}`) as string });
   });
 

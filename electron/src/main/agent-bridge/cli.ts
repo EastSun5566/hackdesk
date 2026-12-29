@@ -1,5 +1,10 @@
 /** What the hackdesk command sends: its arguments, and standard input once HackDesk has asked for it. */
-export type CliInput = { args: string[]; stdin?: string };
+export type CliInput = {
+  args: string[];
+  stdin?: string;
+  /** It prints an answer while that still comes. Copies of the command from before `watch` don't. */
+  canFollow?: boolean;
+};
 
 /** What the hackdesk command prints and the status it exits with. */
 export type CliAnswer = {
@@ -7,6 +12,8 @@ export type CliAnswer = {
   output: string;
   /** Run the same thing again with standard input. A command that doesn't need it must not wait for it to end. */
   needsStdin?: true;
+  /** Prints what comes, instead of `output`, until `signal` ends. */
+  follow?: (write: (text: string) => Promise<void>, signal: AbortSignal) => Promise<void>;
 };
 
 /** Something an agent can put right by itself, so the message says how. */

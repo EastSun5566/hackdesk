@@ -49,20 +49,30 @@ export function createAgentBridge({ credentialsPath, log, ...dependencies }: Age
     let port = 0;
     const server = createServer((request, response) => {
       const url = request.url ?? '/';
-      const send = ({ status, headers, body }: AgentBridgeResponse) => {
+      const send = async ({ status, headers, body, follow }: AgentBridgeResponse) => {
+        if (follow) {
+          const closed = new AbortController();
+          const whenClosed = new Promise<void>((done) => { response.on('close', () => { closed.abort(); done(); }); });
+          if (response.destroyed) return;
+          response.writeHead(status, { ...headers, 'cache-control': 'no-store' });
+          response.flushHeaders();
+          // Each is on its way before the next, so one that reads slowly doesn't pile them up here.
+          await follow((text) => Promise.race([whenClosed, new Promise<void>((done) => { response.write(text, () => done()); })]), closed.signal);
+          response.end();
+          return;
+        }
         // By its length, the hackdesk command knows an answer that broke off.
         response.writeHead(status, { ...headers, 'cache-control': 'no-store', 'content-length': Buffer.byteLength(body) });
         response.end(body);
       };
       void readBody(request).then((body) => {
         if (body === null) {
-          send(errorResponse(url, 413, 'too_large', 'That is more than HackDesk takes at once.'));
-          return;
+          return send(errorResponse(url, 413, 'too_large', 'That is more than HackDesk takes at once.'));
         }
         return handleAgentBridgeRequest({ method: request.method ?? 'GET', url, headers: request.headers, body }, { port, token }, dependencies).then(send);
       }).catch((error: unknown) => {
         log('Agent bridge: request failed.', error);
-        if (!response.headersSent) send(errorResponse(url, 500, 'failed', 'HackDesk could not answer.'));
+        if (!response.headersSent) void send(errorResponse(url, 500, 'failed', 'HackDesk could not answer.'));
         else response.end();
       });
     });

@@ -60,6 +60,7 @@ These need HackDesk open with agent access on. You can run them yourself, too. `
 | `hackdesk commands [<text>]` | What HackDesk and [your plugins](./plugins.md) can do, or only what matches the text. |
 | `hackdesk run <id> [--note <uri>]` | Runs one of those. Give an argument as `--<name> <value>`, and a folder by its path, as `--folder Plans/2026`. |
 | `hackdesk answer <id>` | Waits for your answer to a question that a command asked. |
+| `hackdesk watch` | Follows the window until you stop it: what `state` says of it as one line of JSON, then a line with only what changed, at most once a second. |
 | `hackdesk plugin new\|check\|apply <id>` | Makes, checks and runs [a plugin](./plugin-api.md#the-loop). `apply` asks you to allow the plugin the first time. `logs` prints what went wrong while it ran, and `rollback` returns to the version before. `list`, `on`, `off`, `remove` and `docs` manage plugins and print the guide. |
 
 A note is named by its URI, which `state`, `search` and `list` give. This shows a note at its tenth line:

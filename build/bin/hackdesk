@@ -91,14 +91,16 @@ END {
 }
 '
 
-# send [curl options...]: the token goes to curl on a file descriptor, never on its command line, where other users of
+# request and send [curl options...]: the token goes to curl on a file descriptor, never on its command line, where other users of
 # the computer could see it.
-send() {
-  {
-    curl -s -D - -H 'Expect:' -H @/dev/fd/3 "$@" "http://127.0.0.1:$PORT/run" 3<<EOF && printf x || printf y
+request() {
+  curl -s -D - -H 'Expect:' -H @/dev/fd/3 "$@" "http://127.0.0.1:$PORT/run" 3<<EOF
 Authorization: Bearer $TOKEN
 EOF
-  } | awk -v needs_stdin_status=$NEEDS_STDIN -v no_answer_status=$NO_ANSWER "$PRINT_ANSWER"
+}
+
+send() {
+  { request "$@" && printf x || printf y; } | awk -v needs_stdin_status=$NEEDS_STDIN -v no_answer_status=$NO_ANSWER "$PRINT_ANSWER"
 }
 
 run_command() {
@@ -116,6 +118,31 @@ run_command() {
   fi
   [ $status -ne $NO_ANSWER ] || fail "HackDesk is not answering. Open HackDesk and check Settings → AI → Agent access."
   exit $status
+}
+
+# Prints lines as they come, until HackDesk closes. awk may keep them until it has many, so the shell reads these.
+watch_changes() {
+  load_bridge
+  for arg do
+    set -- "$@" --form-string "arg=$arg"
+    shift
+  done
+  request -N -H 'Hackdesk-Follow: 1' "$@" | {
+    cr=$(printf '\r')
+    status=1
+    while IFS= read -r line && [ "$line" != "$cr" ]; do
+      case $line in [Hh]ackdesk-[Ee]xit:*) status=$(printf '%s' "$line" | tr -dc 0-9) ;; esac
+    done
+    if [ "$status" -eq 0 ]; then
+      while IFS= read -r line; do printf '%s\n' "$line" || exit 0; done
+      fail "HackDesk has closed, or agent access is off now."
+    fi
+    message=$(cat)
+    [ -n "$message" ] || fail "HackDesk is not answering. Open HackDesk and check Settings → AI → Agent access."
+    printf 'hackdesk: %s\n' "$message" >&2
+    exit "$status"
+  }
+  exit $?
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -223,8 +250,9 @@ case ${1:-} in
   --safe-mode) [ $# -eq 1 ] || fail "--safe-mode goes alone."; start_app --safe-mode ;;
   open) shift; [ $# -eq 1 ] || fail "open: give one folder or Markdown file."; open_path "$1" ;;
   # HackDesk's commands, some for later and some gone, which it says itself. A path with such a name needs open.
-  state | list | search | read | commands | run | plugin | edit | write | new | answer | watch | status | workspaces | editor | draft | propose | proposal)
+  state | list | search | read | commands | run | plugin | edit | write | new | answer | status | workspaces | editor | draft | propose | proposal)
     run_command "$@" ;;
+  watch) watch_changes "$@" ;;
   -*) fail "unknown option $1. Run hackdesk --help." ;;
   '') open_path "$@" ;;
   *)

@@ -13,6 +13,7 @@ import { GUIDE } from './guide';
 import { getTextVersion, SETTINGS_PLACE, type AgentNotes } from './notes';
 import { PLUGIN_HELP, runPluginCommand } from './plugin-cli';
 import type { AgentQuestions, AskUser } from './questions';
+import { watchChanges } from './watch';
 import { getAnswer, type AgentWindowResult } from './window';
 
 /** The window used last. */
@@ -128,10 +129,7 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
     return action;
   }
 
-  async function state() {
-    const [result, workspaces] = await Promise.all([window.snapshot(), notes.listWorkspaces()]);
-    if (result.status === 'no-window') return { window: false, workspaces };
-    const { workspace, tabs, activeTab } = getAnswer(result);
+  function describeWindow({ workspace, tabs, activeTab }: AgentEditorSnapshot) {
     const note = activeTab?.uri
       ? { uri: activeTab.uri, title: activeTab.title, version: getTextVersion(activeTab.content), unsaved: activeTab.unsaved }
       : null;
@@ -140,8 +138,27 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
       selection: note && activeTab?.selection ? describeSelection(activeTab.content, activeTab.selection) : null,
       tabs: tabs.map(({ uri, title, unsaved, active }) => ({ uri, title, unsaved, active })),
       workspace,
-      workspaces,
     };
+  }
+
+  async function state() {
+    const [result, workspaces] = await Promise.all([window.snapshot(), notes.listWorkspaces()]);
+    if (result.status === 'no-window') return { window: false, workspaces };
+    return { ...describeWindow(getAnswer(result)), workspaces };
+  }
+
+  /** What `state` says of the window, and then each change of it. */
+  function watch(args: string[], canFollow: boolean | undefined): CliAnswer {
+    if (args.length > 0) throw new CliError('watch takes nothing more.', 2);
+    if (!canFollow) throw new CliError(`This copy of the hackdesk command is too old to follow changes. Ask the user to choose Update Command in ${SETTINGS_PLACE}.`);
+    const look = async () => {
+      const result = await window.snapshot();
+      if (result.status === 'timed-out') return null;
+      return result.status === 'no-window'
+        ? { window: false, note: null, selection: null, tabs: [], workspace: null }
+        : { window: true, ...describeWindow(result.value) };
+    };
+    return { exit: 0, output: '', follow: (write, signal) => watchChanges(look, write, signal) };
   }
 
   /** A note as the window shows it when it is the active one, so its text and version fit what `state` says. */
@@ -419,8 +436,15 @@ export function createAgentCommands({ notes, editor, window, questions, canSave,
     exit: error instanceof CliError ? error.exit : 1, output: `${error instanceof Error ? error.message : String(error)}\n`,
   });
 
-  return async ({ args: [name, ...args], stdin }: CliInput): Promise<CliAnswer> => {
+  return async ({ args: [name, ...args], stdin, canFollow }: CliInput): Promise<CliAnswer> => {
     if (name === 'answer') return answerQuestion(args).catch(toFailure);
+    if (name === 'watch') {
+      try {
+        return watch(args, canFollow);
+      } catch (error) {
+        return toFailure(error);
+      }
+    }
     return questions.run(async (ask) => {
       try {
         return { exit: 0, output: await answer(name, args, stdin, ask) };

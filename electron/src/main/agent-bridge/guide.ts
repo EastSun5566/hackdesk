@@ -12,6 +12,7 @@ hackdesk new [--title <text>]         a new note with the text on standard input
 hackdesk commands [<text>]            what HackDesk and its plugins can do
 hackdesk run <id> [--note <uri>] …    run one of those
 hackdesk answer <id>                  wait for the user's answer to a question of a command
+hackdesk watch                        a line of JSON for each change in HackDesk, until you stop it
 hackdesk plugin …                     write plugins that add to HackDesk
 hackdesk help [<command>]             this guide, or more about one command, such as open-note or plugin
 
@@ -23,6 +24,12 @@ Notes
 - list and search give one note on each line: its URI, its title and, for search, the text around the match, between tabs.
 - Agents see the notes of the user's Local Vault folders, and the HackMD notes the user has opened in HackDesk. The user
   can add their other HackMD notes in Settings; those are found by title only.
+
+Following along
+- watch prints what state says of the window as one line of JSON, and then a line with only the parts that changed: note,
+  selection, tabs, workspace, or window, which is false while none is open. It looks once a second.
+- It doesn't end by itself, so run it in the background, and only when the user wants you to follow what they do. For what they
+  look at now, use state.
 
 Editing
 - To change a note, use edit, for a small piece at a time. --old has to be in the note exactly once: copy it from read, with
