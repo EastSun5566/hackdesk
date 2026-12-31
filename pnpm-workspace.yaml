@@ -12,7 +12,7 @@ allowBuilds:
   simple-git-hooks: true
 overrides:
   esbuild: 0.28.1
-  electron-updater>js-yaml: 4.3.2
+  electron-updater>js-yaml: 4.3.3
 patchedDependencies:
   codemirror-kakoune@0.5.0: patches/codemirror-kakoune@0.5.0.patch
   kakoune-core-js@0.5.0: patches/kakoune-core-js@0.5.0.patch
