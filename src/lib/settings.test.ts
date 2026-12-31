@@ -50,6 +50,7 @@ describe('settings helpers', () => {
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
+      tray: defaultSettings.tray,
       startup: defaultSettings.startup,
       appIcon: defaultSettings.appIcon,
     });
@@ -92,7 +93,7 @@ describe('settings helpers', () => {
 
   it('closes Quick Hack after capture by default and drops a damaged Quick Hack setting alone', () => {
     expect(defaultSettings.quickCapture).toEqual({
-      keepOpen: false, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h', keepRunningInTray: false, trayHintShown: false,
+      keepOpen: false, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h',
     });
     expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepOpen: true } })).quickCapture)
       .toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
@@ -117,10 +118,24 @@ describe('settings helpers', () => {
   });
 
   it('quits when the last window closes until the tray is chosen, and keeps a damaged tray setting from the rest', () => {
-    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepRunningInTray: true, trayHintShown: true } })).quickCapture)
-      .toEqual({ ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true });
-    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepOpen: true, keepRunningInTray: 'yes' } })).quickCapture)
-      .toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
+    expect(defaultSettings.tray).toEqual({ keepRunning: false, hintShown: false });
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', tray: { keepRunning: true, hintShown: true } })).tray)
+      .toEqual({ keepRunning: true, hintShown: true });
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', tray: { keepRunning: 'yes', hintShown: true } })))
+      .toMatchObject({ title: 'Workspace', tray: { keepRunning: false, hintShown: true } });
+    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', tray: 'on' })).tray).toEqual(defaultSettings.tray);
+  });
+
+  it('moves the tray settings that were saved with Quick Hack\'s', () => {
+    const parse = (settings: object) => parseStoredSettings(JSON.stringify({ title: 'Workspace', ...settings }));
+    const moved = parse({ quickCapture: { keepOpen: true, keepRunningInTray: true, trayHintShown: true } });
+    expect(moved.tray).toEqual({ keepRunning: true, hintShown: true });
+    expect(moved.quickCapture).toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
+    // One from before the hint, and a damaged one.
+    expect(parse({ quickCapture: { keepRunningInTray: true } }).tray).toEqual({ keepRunning: true, hintShown: false });
+    expect(parse({ quickCapture: { keepRunningInTray: 'yes', trayHintShown: true } }).tray).toEqual({ keepRunning: false, hintShown: true });
+    // Those in their own place are the newer choice.
+    expect(parse({ tray: { keepRunning: false }, quickCapture: { keepRunningInTray: true } }).tray).toEqual(defaultSettings.tray);
   });
 
   it.each([
@@ -154,6 +169,7 @@ describe('settings helpers', () => {
       offline: defaultSettings.offline,
       agentBridge: defaultSettings.agentBridge,
       quickCapture: defaultSettings.quickCapture,
+      tray: defaultSettings.tray,
       startup: defaultSettings.startup,
       appIcon: defaultSettings.appIcon,
     });
@@ -590,9 +606,11 @@ describe('settings helpers', () => {
   "quickCapture": {
     "keepOpen": false,
     "pinShortcut": "mod+shift+p",
-    "toggleShortcut": "control+alt+h",
-    "keepRunningInTray": false,
-    "trayHintShown": false
+    "toggleShortcut": "control+alt+h"
+  },
+  "tray": {
+    "keepRunning": false,
+    "hintShown": false
   },
   "startup": {
     "startInBackground": false

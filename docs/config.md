@@ -43,9 +43,15 @@ Turn on **Settings → General → Quick Hack → Keep open after capture** to [
 
 ## Open HackDesk at login
 
-Turn on **Settings → General → Startup → Open at login** to start HackDesk when you log in. The setting adds HackDesk to the system's own list of login items, so you can also change it there: **System Settings → General → Login Items** on macOS, the **Startup apps** list in Task Manager or Windows Settings, and your desktop's startup or autostart settings on Linux. Settings shows what the system will do. On macOS, it says when HackDesk still needs your approval in System Settings. On Linux, if you added a startup entry for HackDesk yourself, Settings leaves it for you to change.
+Turn on **Settings → General → Open at login** to start HackDesk when you log in. The setting adds HackDesk to the system's own list of login items, so you can also change it there: **System Settings → General → Login Items** on macOS, the **Startup apps** list in Task Manager or Windows Settings, and your desktop's startup or autostart settings on Linux. Settings shows what the system will do. On macOS, it says when HackDesk still needs your approval in System Settings. On Linux, if you added a startup entry for HackDesk yourself, Settings leaves it for you to change.
 
-Turn on **Start in background** to open no window at login. On macOS, HackDesk waits in the menu bar. On Windows and Linux, it waits in the tray, so the switch needs [Keep running in the tray](./quick-hack.md#keep-running-in-the-tray). At login a Linux panel can take a few seconds to show its tray; if none shows up, HackDesk opens its window after all. Click the tray icon, or start HackDesk again, to bring the window back.
+Turn on **Start in background** to open no window at login. On macOS, HackDesk waits in the menu bar. On Windows and Linux, it waits in the tray, so the switch needs [Keep running in the tray](#keep-running-in-the-tray). At login a Linux panel can take a few seconds to show its tray; if none shows up, HackDesk opens its window after all. Click the tray icon, or start HackDesk again, to bring the window back.
+
+## Keep running in the tray
+
+On Windows and Linux, HackDesk quits when you close its last window, and the [Quick Hack](./quick-hack.md) shortcut stops with it. Turn on **Settings → General → Keep running in the tray** to leave HackDesk in the tray instead. The first time, a notification says so. Click the tray icon or start HackDesk again to bring a window back, and choose **Quit** in the tray icon's menu to quit. macOS always keeps HackDesk running in the menu bar, so it has no such setting.
+
+On Linux, KDE Plasma, Xfce, Cinnamon and most other panels show the tray icon. Some panels open the menu on a left click instead of showing HackDesk. GNOME shows no tray icons unless an AppIndicator extension is installed. HackDesk doesn't need the tray: it quits once no HackDesk window is on screen, and starting it again brings a window back. Without a tray, **Keep running in the tray** is turned off, since nothing would bring HackDesk back. HackDesk can only tell that something claims to be a tray: on sway or Hyprland with a KDE app installed, a KDE service may claim it without showing icons. If HackDesk stays running with no icon to click, start it again to bring a window back.
 
 ## Manage HackMD and Local Vault
 

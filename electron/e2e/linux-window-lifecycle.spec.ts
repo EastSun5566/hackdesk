@@ -20,20 +20,20 @@ const children = new WeakMap<ElectronApplication, ChildProcess>();
 
 type Launched = { app: ElectronApplication; home: string; args: string[]; env: Record<string, string> };
 
-async function launch({ keepRunningInTray = false } = {}): Promise<Launched> {
+async function launch({ keepRunning = false } = {}): Promise<Launched> {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-linux-lifecycle-'));
   const vault = join(home, 'vault');
   await mkdir(join(home, '.hackdesk'), { recursive: true });
   await mkdir(vault);
   await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
     ...defaultSettings,
-    quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray },
+    tray: { ...defaultSettings.tray, keepRunning },
     localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
     onboarding: { hackmdTokenSetupDeferred: true },
   }));
   const env: Record<string, string> = { ...definedEnvironment(process.env), HOME: home };
   // A Linux desktop without a tray: no session bus to find a StatusNotifierWatcher on.
-  if (keepRunningInTray && process.platform === 'linux') env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${join(home, 'no-session-bus')}`;
+  if (keepRunning && process.platform === 'linux') env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${join(home, 'no-session-bus')}`;
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.HACKDESK_ELECTRON_DEV_SERVER_URL;
   const args = [repoRoot, `--user-data-dir=${join(home, 'user-data')}`, `--hackdesk-home=${home}`];
@@ -168,7 +168,7 @@ test('launching HackDesk again with --quick-capture opens Quick Hack, as a deskt
 });
 
 test('with Keep running in the tray on, closing the window stays in the tray on Windows and quits on a Linux desktop without one', async () => {
-  const { app, home, args, env } = await launch({ keepRunningInTray: true });
+  const { app, home, args, env } = await launch({ keepRunning: true });
   try {
     const main = await mainPage(app);
     await quickHackPage(app);
@@ -185,8 +185,8 @@ test('with Keep running in the tray on, closing the window stays in the tray on 
     }
     await expect.poll(() => app.windows().some(page => page.url().includes('#/electron'))).toBe(false);
     expect(await stillRunning(app, 1000)).toBe(true);
-    await expect.poll(async () => JSON.parse(await readFile(join(home, '.hackdesk', 'settings.json'), 'utf8')).quickCapture)
-      .toMatchObject({ keepRunningInTray: true, trayHintShown: true });
+    await expect.poll(async () => JSON.parse(await readFile(join(home, '.hackdesk', 'settings.json'), 'utf8')).tray)
+      .toEqual({ keepRunning: true, hintShown: true });
 
     // Opening HackDesk again, from the Start menu, brings the window back.
     const electronBinary = createRequire(import.meta.url)('electron') as unknown as string;

@@ -1,8 +1,8 @@
 import { displayShortcutConfig } from '../../../src/lib/keyboard-shortcuts';
 
 type TrayHintOptions = {
-  /** The stored Quick Hack settings: whether the hint was shown, and the hotkey to name in it. */
-  readSettings: () => Promise<{ trayHintShown: boolean; toggleShortcut: string }>;
+  /** Whether the hint was shown, and the Quick Hack hotkey to name in it. */
+  readSettings: () => Promise<{ hintShown: boolean; toggleShortcut: string }>;
   /** Records that the hint was shown, so it never shows again. */
   markShown: () => Promise<unknown>;
   /** Shows a desktop notification, where the desktop can show one. */
@@ -29,7 +29,7 @@ export function createTrayHint({ readSettings, markShown, notify, platform = pro
 
   async function show() {
     const settings = await readSettings();
-    if (settings.trayHintShown) {
+    if (settings.hintShown) {
       shown = true;
       return;
     }

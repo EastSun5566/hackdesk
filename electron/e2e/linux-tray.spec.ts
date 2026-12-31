@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { defaultSettings } from '../../src/lib/settings';
-import { expect, openPluginsPage, test } from './fixtures/hackdesk';
+import { expect, openPluginsPage, primary, test } from './fixtures/hackdesk';
 import { turnOnPlugin, writePluginFiles } from './fixtures/user-plugins';
 
 // scripts/e2e-linux-tray.sh runs this in its own D-Bus session, with a Python that has dbus and gi.
@@ -127,21 +127,29 @@ test('Quit in the tray menu quits HackDesk', async ({ hackdesk }) => {
   } finally { await panel.stop(); }
 });
 
-test('with Keep running in the tray on, closing the window leaves HackDesk in the tray, and says so once', async ({ hackdesk }) => {
+test('with Keep running in the tray turned on, closing the window leaves HackDesk in the tray, and says so once', async ({ hackdesk }) => {
   const panel = await startPanelTray();
   try {
-    const { app, page, readSettings } = await hackdesk({
-      vault: { 'Note.md': '# Note\n' },
-      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true } },
-    });
+    const { app, page, readSettings } = await hackdesk({ vault: { 'Note.md': '# Note\n' } });
     await expect(page.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
     await panel.item();
+    const dialog = page.getByRole('dialog', { name: 'Settings' });
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await page.keyboard.press(`${primary}+,`);
+      await expect(dialog).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await dialog.getByRole('tab', { name: 'General', exact: true }).click();
+    const keepRunning = dialog.getByRole('switch', { name: 'Keep running in the tray' });
+    await keepRunning.click();
+    await expect(keepRunning).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
     let exited = false;
     app.process().once('exit', () => { exited = true; });
 
     await closeMainWindows(app);
     // The notice is recorded once HackDesk has sent it.
-    await expect.poll(async () => (await readSettings()).quickCapture).toMatchObject({ trayHintShown: true });
+    await expect.poll(async () => (await readSettings()).tray).toEqual({ keepRunning: true, hintShown: true });
     expect(exited).toBe(false);
     await expect.poll(() => panel.notifications().length, { message: 'Electron sends Linux notifications through libnotify4' })
       .toBe(1);
@@ -178,7 +186,7 @@ test('the timer in the plugin guide goes on after the window closed, and says wh
   try {
     const { app, page, home } = await hackdesk({
       vault: { 'Note.md': '# Note\n' },
-      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true } },
+      settings: { tray: { keepRunning: true, hintShown: true } },
     });
     const folder = join(home, '.hackdesk/plugins/me.daily');
     await mkdir(folder, { recursive: true });
@@ -215,7 +223,7 @@ test('plugins put commands in the tray menu, which run without a window or bring
   try {
     const desk = await hackdesk({
       vault: { 'Note.md': '# Note\n' },
-      settings: { quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true, trayHintShown: true } },
+      settings: { tray: { keepRunning: true, hintShown: true } },
     });
     const commands = [['count', 'Count Files'], ['ask', 'Ask'], ['fail', 'Fail']].map(([name, title]) => ({ id: `me.tray.${name}`, title }));
     await writePluginFiles(desk.home, 'me.tray', {
@@ -273,6 +281,8 @@ test('opened at login with Start in background on, HackDesk waits in the tray un
       args: ['--hackdesk-login'],
       settings: {
         startup: { startInBackground: true },
+        // As HackDesk saved it before the tray's settings had a place of their own.
+        tray: undefined,
         quickCapture: { ...defaultSettings.quickCapture, keepRunningInTray: true },
       },
     });

@@ -119,7 +119,9 @@ export const settingsUpdateSchema = z.strictObject({
     keepOpen: z.boolean().optional(),
     pinShortcut: z.string().max(100).refine(isValidQuickCapturePinShortcut).optional(),
     toggleShortcut: z.string().max(100).refine(isValidQuickCaptureToggleShortcut).optional(),
-    keepRunningInTray: z.boolean().optional(),
+  }).optional(),
+  tray: z.strictObject({
+    keepRunning: z.boolean(),
   }).optional(),
   startup: z.strictObject({
     startInBackground: z.boolean(),
