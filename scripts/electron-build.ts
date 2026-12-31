@@ -21,10 +21,10 @@ export async function buildTargets(watch = false): Promise<void> {
     entryPoints: ['electron/src/preload/index.ts'],
     outfile: 'electron/dist/preload.cjs',
   };
-  const quickCapturePreloadOptions: BuildOptions = {
+  const popupPreloadOptions: BuildOptions = {
     ...common,
-    entryPoints: ['electron/src/preload/quick-capture.ts'],
-    outfile: 'electron/dist/quick-capture-preload.cjs',
+    entryPoints: ['electron/src/preload/popup.ts'],
+    outfile: 'electron/dist/popup-preload.cjs',
   };
 
   const presentationPreloadOptions: BuildOptions = {
@@ -56,7 +56,7 @@ export async function buildTargets(watch = false): Promise<void> {
     define: { 'import.meta.url': '__filename' },
   };
 
-  const targets = [mainOptions, preloadOptions, quickCapturePreloadOptions, presentationPreloadOptions, pluginHostOptions, pluginThreadOptions, dictationEngineOptions];
+  const targets = [mainOptions, preloadOptions, popupPreloadOptions, presentationPreloadOptions, pluginHostOptions, pluginThreadOptions, dictationEngineOptions];
   if (watch) {
     const contexts: BuildContext[] = [];
     const initialBuilds: Promise<void>[] = [];

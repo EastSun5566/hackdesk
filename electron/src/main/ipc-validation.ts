@@ -116,7 +116,6 @@ export const settingsUpdateSchema = z.strictObject({
   }).optional(),
   // Each Quick Hack setting saves on its own, from different Settings tabs.
   quickCapture: z.strictObject({
-    keepOpen: z.boolean().optional(),
     pinShortcut: z.string().max(100).refine(isValidQuickCapturePinShortcut).optional(),
     toggleShortcut: z.string().max(100).refine(isValidQuickCaptureToggleShortcut).optional(),
   }).optional(),
@@ -263,7 +262,7 @@ export const popupMenuInputSchema = z.strictObject({
   y: z.number().int().min(0).max(100_000),
 });
 
-export const quickCaptureSubmissionAckSchema = z.discriminatedUnion('accepted', [
+export const draftRequestAckSchema = z.discriminatedUnion('accepted', [
   z.strictObject({
     requestId: nonEmptyStringSchema,
     accepted: z.literal(true),
@@ -502,6 +501,8 @@ export const providerCallSchema = z.discriminatedUnion('method', (Object.keys(pr
 
 export const pluginIdSchema = z.string().refine(isPluginId);
 
+export const pluginIdsSchema = z.array(pluginIdSchema).max(50);
+
 export const pluginDataUpdateSchema = z.strictObject({
   id: pluginIdSchema,
   kind: z.enum(['settings', 'storage']),
@@ -522,10 +523,8 @@ export const pluginLogEntrySchema = z.strictObject({
   failedBuild: nonEmptyStringSchema.optional(),
 });
 
-export const quickCapturePinnedSchema = z.boolean();
-
-export const quickCaptureContentSchema = z.string().refine((value) => value.trim().length > 0, {
-  message: 'Content must not be blank',
+export const draftTextSchema = z.string().refine((value) => value.trim().length > 0, {
+  message: 'It must not be blank',
 });
 
 export const presentationDeckSchema = z.strictObject({

@@ -4,7 +4,6 @@ import type { QuickCaptureShortcutStatus } from '../../../src/lib/electron-api';
 import { toGlobalShortcutAccelerator } from '../../../src/lib/keyboard-shortcuts';
 import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { writeLog } from './logging';
-import type { WindowManager } from './window-manager';
 
 type GlobalShortcutApi = Pick<typeof globalShortcut, 'register' | 'unregister'>;
 
@@ -18,7 +17,7 @@ let registeredAccelerator: string | null = null;
  * let the keys go). `none` turns the hotkey off.
  */
 export function registerQuickCaptureGlobalShortcut(
-  windowManager: Pick<WindowManager, 'toggleQuickCaptureWindow'>,
+  onPressed: () => void,
   shortcut: string = DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT,
   api: GlobalShortcutApi = globalShortcut,
 ) {
@@ -33,9 +32,7 @@ export function registerQuickCaptureGlobalShortcut(
   if (accelerator) {
     try {
       // Pressed again while Quick Hack is in front, the hotkey dismisses it, like Escape.
-      registered = api.register(accelerator, () => {
-        windowManager.toggleQuickCaptureWindow();
-      });
+      registered = api.register(accelerator, onPressed);
     } catch (error) {
       writeLog('main', 'Quick Hack global shortcut rejected', { accelerator, error }, 'warn');
     }

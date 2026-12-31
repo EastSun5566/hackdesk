@@ -5,7 +5,7 @@ import type { HackDeskElectronAPI } from './lib/electron-api';
 declare global {
   interface Window {
     hackdeskAPI?: HackDeskElectronAPI;
-    hackdeskQuickCaptureAPI?: import('./lib/electron-api').HackDeskQuickCaptureAPI;
+    hackdeskPopupAPI?: import('./lib/electron-api').HackDeskPopupAPI;
     hackdeskPresentationAPI?: import('./lib/electron-api').HackDeskPresentationAPI;
   }
 }

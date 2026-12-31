@@ -158,6 +158,15 @@ const settingSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('secret'), ...settingText }),
 ]);
 
+/** A small window of its own, in front of other apps. The plugin draws it with `hd.proposed.popups`. */
+const popupSchema = z.strictObject({
+  id: z.string(),
+  title: z.string().trim().min(1).max(80),
+  width: z.number().int().min(200).max(1200),
+  height: z.number().int().min(120).max(900),
+});
+export type PluginPopup = z.infer<typeof popupSchema>;
+
 /** An editor for notes. HackDesk uses the first one it has. */
 const editorSchema = z.strictObject({
   id: z.string(),
@@ -182,10 +191,11 @@ const manifestSchema = z.strictObject({
     views: z.array(viewSchema).max(50).default([]),
     fences: z.array(fenceSchema).max(50).default([]),
     editors: z.array(editorSchema).max(1).default([]),
+    popups: z.array(popupSchema).max(10).default([]),
     providers: z.array(providerSchema).max(10).default([]),
     /** By the name the plugin reads each with. */
     settings: z.record(z.string(), settingSchema).default({}),
-  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], providers: [], settings: {} }),
+  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], popups: [], providers: [], settings: {} }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
 });
@@ -233,6 +243,10 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     throw issue(['contributes', 'editors'], 'Only built-in plugins can have an editor for now.');
   }
 
+  if (manifest.contributes.popups.length > 0 && !builtIn) {
+    throw issue(['contributes', 'popups'], 'Only built-in plugins can have a popup for now.');
+  }
+
   const settingsSlot = manifest.contributes.slots.findIndex(({ slot }) => slot === 'settings');
   if (settingsSlot >= 0 && !builtIn) {
     throw issue(['contributes', 'slots', settingsSlot, 'slot'], 'Only built-in plugins can draw their own settings for now.');
@@ -249,7 +263,7 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   }
 
   const ids = new Set<string>();
-  for (const kind of ['commands', 'slots', 'views', 'editors'] as const) {
+  for (const kind of ['commands', 'slots', 'views', 'editors', 'popups'] as const) {
     manifest.contributes[kind].forEach((entry, index) => {
       if (!('id' in entry)) return;
       const { id } = entry;

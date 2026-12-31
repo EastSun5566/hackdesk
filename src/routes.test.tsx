@@ -17,8 +17,8 @@ vi.mock('./pages/Home', async () => {
   return { Home: () => <div>Workbench</div> };
 });
 
-vi.mock('./pages/QuickCapture', () => ({
-  QuickCapture: () => <div>Quick Hack</div>,
+vi.mock('./pages/popup/Popup', () => ({
+  Popup: () => <div>Popup</div>,
 }));
 
 function renderRoute(path: string) {
@@ -30,12 +30,12 @@ function renderRoute(path: string) {
 }
 
 describe('AppRoutes', () => {
-  it('renders Quick Hack without loading the workbench', () => {
-    const { unmount } = renderRoute('/quick-capture');
+  it('renders a popup without loading the workbench', () => {
+    const { unmount } = renderRoute('/popup/hackdesk.quick-hack.popup');
 
-    expect(screen.getByText('Quick Hack')).toBeInTheDocument();
+    expect(screen.getByText('Popup')).toBeInTheDocument();
     expect(homeImported).not.toHaveBeenCalled();
-    expect(document.body.className).toBe('quick-capture-screen');
+    expect(document.body.className).toBe('popup_hackdesk.quick-hack.popup-screen');
     unmount();
   });
 

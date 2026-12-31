@@ -204,7 +204,7 @@ vi.mock('./window-state', () => ({
 
 import { app, dialog, type BrowserWindow } from 'electron';
 import { exportDebugLogs } from './logging';
-import { isGrantedRendererPermission, isQuickCaptureOwnedShortcut, WindowManager } from './window-manager';
+import { isGrantedRendererPermission, isPopupOwnedShortcut, WindowManager } from './window-manager';
 
 function getMockWindow(window: unknown) {
   if (!(window instanceof mockState.BrowserWindowMock)) throw new Error('Expected a mocked BrowserWindow');
@@ -222,6 +222,9 @@ function emitClose(window: InstanceType<typeof mockState.BrowserWindowMock>) {
   window.emit('close', event);
   return event;
 }
+
+/** As Quick Hack's `plugin.json` has it. */
+const QUICK_HACK = { id: 'hackdesk.quick-hack.popup', title: 'Quick Hack', width: 480, height: 320 };
 
 describe('renderer permissions', () => {
   it('grants only installed-font access, and only to a trusted renderer', () => {
@@ -271,7 +274,7 @@ describe('WindowManager close intent', () => {
 
   it('reloads the failing main window even when Quick Hack has focus', async () => {
     const { manager, window } = createManagerWithWindow();
-    const capture = getMockWindow(manager.showQuickCaptureWindow());
+    const capture = getMockWindow(manager.showPopup(QUICK_HACK));
     capture.focus();
     vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 0, checkboxChecked: false });
 
@@ -286,9 +289,9 @@ describe('WindowManager close intent', () => {
 
   it('recovers Quick Hack on its own route and ignores canceled or subframe loads', async () => {
     const { manager, window } = createManagerWithWindow();
-    const capture = getMockWindow(manager.showQuickCaptureWindow());
+    const capture = getMockWindow(manager.showPopup(QUICK_HACK));
     window.focus();
-    const url = 'hackdesk://renderer/index.html#/quick-capture';
+    const url = 'hackdesk://renderer/index.html#/popup/hackdesk.quick-hack.popup';
     capture.webContents.emit('did-fail-load', {}, -3, 'Canceled', url, true);
     capture.webContents.emit('did-fail-load', {}, -2, 'Subframe failed', url, false);
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
@@ -345,7 +348,7 @@ describe('WindowManager close intent', () => {
     const error = new Error('Load failed');
     mockState.state.loadError = error;
     const { manager } = createManagerWithWindow();
-    manager.showQuickCaptureWindow();
+    manager.showPopup(QUICK_HACK);
     await vi.advanceTimersByTimeAsync(0);
     expect(mockState.state.writeLog).toHaveBeenCalledWith('renderer', 'HackDesk load failed', error, 'error');
     expect(mockState.state.writeLog).toHaveBeenCalledWith('renderer', 'Quick Hack load failed', error, 'error');
@@ -495,7 +498,7 @@ describe('WindowManager close intent', () => {
       const manager = new WindowManager();
       const main = getMockWindow(manager.createMainWindow());
       const opened = getMockWindow(manager.newMainWindow());
-      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      const capture = getMockWindow(manager.showPopup(QUICK_HACK));
 
       for (const window of [main, opened, capture]) window.webContents.emit('did-finish-load');
 
@@ -517,7 +520,7 @@ describe('WindowManager close intent', () => {
 
     it('quits when the last main window closes after Quick Hack was dismissed', () => {
       const { manager } = createManagerWithWindow();
-      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      const capture = getMockWindow(manager.showPopup(QUICK_HACK));
       capture.emit('ready-to-show');
       emitClose(capture);
       expect(app.quit).not.toHaveBeenCalled();
@@ -530,20 +533,20 @@ describe('WindowManager close intent', () => {
 
     it('keeps running while Quick Hack is on screen and quits once it is dismissed', () => {
       const { manager } = createManagerWithWindow();
-      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      const capture = getMockWindow(manager.showPopup(QUICK_HACK));
       capture.emit('ready-to-show');
 
       closeMainWindow(manager);
       expect(app.quit).not.toHaveBeenCalled();
 
-      manager.hideQuickCaptureWindow();
+      manager.hidePopup();
       expect(app.quit).toHaveBeenCalledOnce();
     });
 
     it('keeps running while another main window is open', () => {
       const { manager, window } = createManagerWithWindow();
       manager.createMainWindow();
-      emitClose(getMockWindow(manager.showQuickCaptureWindow()));
+      emitClose(getMockWindow(manager.showPopup(QUICK_HACK)));
 
       closeMainWindow(manager, window as unknown as BrowserWindow);
 
@@ -552,7 +555,7 @@ describe('WindowManager close intent', () => {
 
     it('keeps running while a presentation is open, and quits when it closes', () => {
       const { manager } = createManagerWithWindow();
-      emitClose(getMockWindow(manager.showQuickCaptureWindow()));
+      emitClose(getMockWindow(manager.showPopup(QUICK_HACK)));
       const presentation = getMockWindow(manager.showPresentationWindow({ title: 'Deck', content: '# One' }));
 
       closeMainWindow(manager);
@@ -564,7 +567,7 @@ describe('WindowManager close intent', () => {
 
     it('keeps running while a summoned Quick Hack is still on its way to the screen', () => {
       const { manager } = createManagerWithWindow();
-      manager.showQuickCaptureWindow();
+      manager.showPopup(QUICK_HACK);
 
       closeMainWindow(manager);
 
@@ -573,15 +576,15 @@ describe('WindowManager close intent', () => {
 
     it('shows the window a refused capture opened, so it is not left running off screen', async () => {
       const { manager } = createManagerWithWindow();
-      const capture = getMockWindow(manager.showQuickCaptureWindow());
+      const capture = getMockWindow(manager.showPopup(QUICK_HACK));
       capture.emit('ready-to-show');
       closeMainWindow(manager);
 
-      const submission = manager.submitQuickCapture('# Refused');
+      const submission = manager.createDraft('# Refused');
       const opened = getMockWindow(manager.getMainWindow());
       opened.emit('ready-to-show');
       const command = opened.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
-      manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: false, error: 'Connect HackMD in Settings before capturing here.' });
+      manager.resolveDraftRequest({ requestId: command.requestId, accepted: false, error: 'Connect HackMD in Settings first.' });
       await expect(submission).resolves.toMatchObject({ accepted: false });
 
       expect(opened.show).toHaveBeenCalled();
@@ -634,11 +637,11 @@ describe('WindowManager close intent', () => {
       it('stays running when a dismissed Quick Hack was the last thing on screen', async () => {
         const { manager } = createManagerWithWindow();
         const background = keepRunningInTray(manager);
-        const capture = getMockWindow(manager.showQuickCaptureWindow());
+        const capture = getMockWindow(manager.showPopup(QUICK_HACK));
         capture.emit('ready-to-show');
         closeMainWindow(manager);
 
-        manager.hideQuickCaptureWindow();
+        manager.hidePopup();
 
         await vi.waitFor(() => expect(background.onStayedInBackground).toHaveBeenCalledOnce());
         expect(app.quit).not.toHaveBeenCalled();
@@ -705,7 +708,7 @@ describe('WindowManager close intent', () => {
     it('stays in the background on macOS', () => {
       vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
       const { manager } = createManagerWithWindow();
-      emitClose(getMockWindow(manager.showQuickCaptureWindow()));
+      emitClose(getMockWindow(manager.showPopup(QUICK_HACK)));
 
       closeMainWindow(manager);
 
@@ -772,11 +775,11 @@ describe('WindowManager close intent', () => {
   it('opens and focuses a reusable quick capture window', () => {
     const { manager } = createManagerWithWindow();
 
-    const firstCapture = getMockWindow(manager.showQuickCaptureWindow());
-    const secondCapture = getMockWindow(manager.showQuickCaptureWindow());
+    const firstCapture = getMockWindow(manager.showPopup(QUICK_HACK));
+    const secondCapture = getMockWindow(manager.showPopup(QUICK_HACK));
 
     expect(firstCapture).toBe(secondCapture);
-    expect(firstCapture.loadURL).toHaveBeenCalledWith('hackdesk://renderer/index.html#/quick-capture');
+    expect(firstCapture.loadURL).toHaveBeenCalledWith('hackdesk://renderer/index.html#/popup/hackdesk.quick-hack.popup');
     expect(firstCapture.options).toEqual(expect.objectContaining({
       width: 480,
       height: 320,
@@ -886,20 +889,24 @@ describe('WindowManager close intent', () => {
 
   it('lets each window call only its own IPC channels', () => {
     const { manager, window } = createManagerWithWindow();
-    const capture = getMockWindow(manager.showQuickCaptureWindow());
+    const capture = getMockWindow(manager.showPopup(QUICK_HACK));
     const presentation = getMockWindow(manager.showPresentationWindow({ title: 'Deck', content: '' }));
     const allowed = (from: typeof window) => [
       ELECTRON_CHANNELS.settingsGet,
       ELECTRON_CHANNELS.appOpenPresentation,
-      ELECTRON_CHANNELS.appSubmitQuickCapture,
-      ELECTRON_CHANNELS.appSetQuickCapturePinned,
+      ELECTRON_CHANNELS.popupCreateDraft,
+      ELECTRON_CHANNELS.popupReadPluginData,
+      ELECTRON_CHANNELS.pluginsReadData,
+      ELECTRON_CHANNELS.pluginsSetData,
       ELECTRON_CHANNELS.appGetPresentation,
       ELECTRON_CHANNELS.appClosePresentation,
       ELECTRON_CHANNELS.appTogglePresentationFullScreen,
     ].filter(channel => manager.isTrustedIpcSender({ sender: from.webContents, senderFrame: from.webContents.mainFrame } as never, channel));
 
-    expect(allowed(window)).toEqual([ELECTRON_CHANNELS.settingsGet, ELECTRON_CHANNELS.appOpenPresentation]);
-    expect(allowed(capture)).toEqual([ELECTRON_CHANNELS.appSubmitQuickCapture, ELECTRON_CHANNELS.appSetQuickCapturePinned]);
+    expect(allowed(window)).toEqual([
+      ELECTRON_CHANNELS.settingsGet, ELECTRON_CHANNELS.appOpenPresentation, ELECTRON_CHANNELS.pluginsReadData, ELECTRON_CHANNELS.pluginsSetData,
+    ]);
+    expect(allowed(capture)).toEqual([ELECTRON_CHANNELS.popupCreateDraft, ELECTRON_CHANNELS.popupReadPluginData, ELECTRON_CHANNELS.pluginsSetData]);
     expect(allowed(presentation)).toEqual([
       ELECTRON_CHANNELS.appGetPresentation,
       ELECTRON_CHANNELS.appClosePresentation,
@@ -912,7 +919,7 @@ describe('WindowManager close intent', () => {
     const { manager, window } = createManagerWithWindow();
     mockState.state.lastWindow = null;
     window.show.mockClear();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
 
     expect(window.hide).toHaveBeenCalledTimes(2);
     manager.handleAppActivation();
@@ -924,7 +931,7 @@ describe('WindowManager close intent', () => {
     expect(captureWindow.hide).toHaveBeenCalledOnce();
     expect(captureWindow.destroy).not.toHaveBeenCalled();
     expect(mockState.state.appHide).toHaveBeenCalledOnce();
-    expect(manager.showQuickCaptureWindow()).toBe(captureWindow);
+    expect(manager.showPopup(QUICK_HACK)).toBe(captureWindow);
     expect(window.show).not.toHaveBeenCalled();
     expect(window.hide).toHaveBeenCalledTimes(4);
   });
@@ -933,13 +940,13 @@ describe('WindowManager close intent', () => {
     const { manager, window } = createManagerWithWindow();
     mockState.state.lastWindow = null;
     window.show.mockClear();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     captureWindow.emit('ready-to-show');
 
     manager.handleAppActivation();
     expect(window.show).not.toHaveBeenCalled();
 
-    manager.hideQuickCaptureWindow();
+    manager.hidePopup();
     manager.handleAppActivation();
 
     expect(window.show).toHaveBeenCalledOnce();
@@ -949,11 +956,11 @@ describe('WindowManager close intent', () => {
   it('returns focus to main when quick capture was opened from main on macOS', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const { manager, window } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     window.show.mockClear();
     window.focus.mockClear();
 
-    manager.hideQuickCaptureWindow();
+    manager.hidePopup();
 
     expect(captureWindow.hide).toHaveBeenCalledOnce();
     expect(window.hide).not.toHaveBeenCalled();
@@ -968,12 +975,12 @@ describe('WindowManager close intent', () => {
     const other = getMockWindow(manager.createMainWindow());
     const opener = getMockWindow(manager.createMainWindow());
     opener.focus();
-    manager.showQuickCaptureWindow();
+    manager.showPopup(QUICK_HACK);
     other.destroy();
     opener.show.mockClear();
     opener.focus.mockClear();
 
-    manager.hideQuickCaptureWindow();
+    manager.hidePopup();
 
     expect(opener.show).toHaveBeenCalledOnce();
     expect(opener.focus).toHaveBeenCalledOnce();
@@ -982,7 +989,7 @@ describe('WindowManager close intent', () => {
 
   it('keeps quick capture recoverable while quit is still unconfirmed', () => {
     const { manager } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     captureWindow.close();
 
     expect(captureWindow.hide).toHaveBeenCalledOnce();
@@ -995,7 +1002,7 @@ describe('WindowManager close intent', () => {
     // A 1920×1080 screen at 300% is 640×360 in window units.
     mockState.state.cursorDisplay = { workArea: { x: 0, y: 0, width: 640, height: 360 } };
     try {
-      const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+      const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
 
       expect(captureWindow.options).toEqual(expect.objectContaining({ x: 80, y: 40, width: 480, height: 320 }));
     } finally {
@@ -1007,7 +1014,7 @@ describe('WindowManager close intent', () => {
     const { manager } = createManagerWithWindow();
     mockState.state.cursorScreenPointError = true;
 
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
 
     expect(captureWindow.options).toEqual(expect.objectContaining({ x: 480, y: 162 }));
   });
@@ -1016,29 +1023,31 @@ describe('WindowManager close intent', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const { manager, window } = createManagerWithWindow();
     mockState.state.lastWindow = null;
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
 
     window.show.mockClear();
     window.focus.mockClear();
-    const submission = manager.submitQuickCapture('  # Capture  ');
+    const submission = manager.createDraft('  # Capture  ');
     const command = window.webContents.send.mock.calls.find(([channel]) => (
       channel === ELECTRON_CHANNELS.appCommand
     ))?.[1];
 
     expect(command).toEqual(expect.objectContaining({
-      type: 'quick-capture:create-draft',
-      content: '  # Capture  ',
+      type: 'draft:create',
+      text: '  # Capture  ',
       requestId: expect.any(String),
       expiresAt: expect.any(Number),
     }));
     expect(captureWindow.hide).not.toHaveBeenCalled();
     expect(window.show).not.toHaveBeenCalled();
 
-    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: command.requestId, accepted: true });
 
     await expect(submission).resolves.toEqual({ accepted: true });
     expect(window.webContents.session.flushStorageData).toHaveBeenCalledOnce();
-    expect(captureWindow.hide).toHaveBeenCalledOnce();
+    // Whether it closes now is up to the popup.
+    expect(captureWindow.hide).not.toHaveBeenCalled();
+    manager.hidePopup();
     expect(window.show).not.toHaveBeenCalled();
     expect(window.focus).not.toHaveBeenCalled();
     expect(mockState.state.appHide).toHaveBeenCalledOnce();
@@ -1049,7 +1058,7 @@ describe('WindowManager close intent', () => {
     const { manager } = createManagerWithWindow();
     manager.closeMainWindow();
     manager.confirmClose();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     const event = { preventDefault: vi.fn(), defaultPrevented: false };
 
     captureWindow.webContents.emit('before-input-event', event, {
@@ -1064,62 +1073,49 @@ describe('WindowManager close intent', () => {
 
   it('toggles Quick Hack from the hotkey: dismisses it in front, otherwise opens or focuses it', () => {
     const { manager } = createManagerWithWindow();
-    expect(manager.toggleQuickCaptureWindow()).not.toBeNull();
-    const captureWindow = getMockWindow(manager.getQuickCaptureWindow());
+    expect(manager.togglePopup(QUICK_HACK)).not.toBeNull();
+    const captureWindow = getMockWindow(manager.getPopupWindow());
     captureWindow.emit('ready-to-show');
     expect(captureWindow.isFocused()).toBe(true);
 
-    expect(manager.toggleQuickCaptureWindow()).toBeNull();
+    expect(manager.togglePopup(QUICK_HACK)).toBeNull();
     expect(captureWindow.hide).toHaveBeenCalledOnce();
 
-    expect(manager.toggleQuickCaptureWindow()).toBe(captureWindow);
+    expect(manager.togglePopup(QUICK_HACK)).toBe(captureWindow);
     expect(captureWindow.isVisible()).toBe(true);
     // Visible behind another app's window, the hotkey brings it back instead of closing it.
     mockState.state.lastWindow = null;
-    expect(manager.toggleQuickCaptureWindow()).toBe(captureWindow);
+    expect(manager.togglePopup(QUICK_HACK)).toBe(captureWindow);
     expect(captureWindow.hide).toHaveBeenCalledOnce();
   });
 
-  it('keeps a pinned Quick Hack open after an accepted capture', async () => {
-    const { manager, window } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
-    expect(manager.setQuickCapturePinned(true)).toEqual({ pinned: true, pinShortcut: 'mod+shift+p' });
-    expect(captureWindow.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.appQuickCaptureStateChanged, { pinned: true, pinShortcut: 'mod+shift+p' });
+  it('tells the popup when it opens and closes', () => {
+    const { manager } = createManagerWithWindow();
+    const popup = getMockWindow(manager.showPopup(QUICK_HACK));
+    expect(manager.getPopupState()).toEqual({ open: true, shortcuts: {} });
 
-    const submission = manager.submitQuickCapture('# Pinned capture');
-    const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
-    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    manager.hidePopup();
+    expect(manager.getPopupState()).toEqual({ open: false, shortcuts: {} });
+    expect(popup.webContents.send).toHaveBeenLastCalledWith(ELECTRON_CHANNELS.popupStateChanged, { open: false, shortcuts: {} });
 
-    await expect(submission).resolves.toEqual({ accepted: true });
-    expect(captureWindow.hide).not.toHaveBeenCalled();
-    expect(manager.getQuickCaptureState()).toEqual({ pinned: true, pinShortcut: 'mod+shift+p' });
+    manager.showPopup(QUICK_HACK);
+    expect(popup.webContents.send).toHaveBeenLastCalledWith(ELECTRON_CHANNELS.popupStateChanged, { open: true, shortcuts: {} });
   });
 
-  it('starts each Quick Hack opening from the keep-open setting', () => {
+  it('has one popup at a time', () => {
     const { manager } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
-    manager.setQuickCapturePinned(true);
+    const first = getMockWindow(manager.showPopup(QUICK_HACK));
+    const second = getMockWindow(manager.showPopup({ ...QUICK_HACK, id: 'hackdesk.timer.popup', title: 'Timer' }));
 
-    manager.hideQuickCaptureWindow();
-    expect(manager.getQuickCaptureState()).toEqual({ pinned: false, pinShortcut: 'mod+shift+p' });
-    expect(captureWindow.webContents.send).toHaveBeenLastCalledWith(ELECTRON_CHANNELS.appQuickCaptureStateChanged, { pinned: false, pinShortcut: 'mod+shift+p' });
-
-    // Turning the setting on pins the popup now and after each dismissal.
-    manager.setQuickCaptureKeepOpen(true);
-    expect(manager.getQuickCaptureState()).toEqual({ pinned: true, pinShortcut: 'mod+shift+p' });
-    manager.setQuickCapturePinned(false);
-    manager.hideQuickCaptureWindow();
-    expect(manager.getQuickCaptureState()).toEqual({ pinned: true, pinShortcut: 'mod+shift+p' });
-
-    // Re-applying the same setting (any settings save) leaves a changed pin alone.
-    manager.setQuickCapturePinned(false);
-    manager.setQuickCaptureKeepOpen(true);
-    expect(manager.getQuickCaptureState()).toEqual({ pinned: false, pinShortcut: 'mod+shift+p' });
+    expect(first.isDestroyed()).toBe(true);
+    expect(second.loadURL).toHaveBeenCalledWith(expect.stringContaining('/popup/hackdesk.timer.popup'));
+    expect(manager.getPopupWindow()).toBe(second);
+    expect(manager.getPopupState().open).toBe(true);
   });
 
   it('keeps the application menu off the keys the Quick Hack editor handles', () => {
     const { manager } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     const input = { type: 'keyDown', key: 'b', meta: process.platform === 'darwin', control: process.platform !== 'darwin', alt: false, shift: false };
 
     captureWindow.webContents.emit('before-input-event', { preventDefault: vi.fn() }, input);
@@ -1132,42 +1128,39 @@ describe('WindowManager close intent', () => {
     const key = (key: string, modifiers: Partial<{ meta: boolean; control: boolean; alt: boolean; shift: boolean }>) => ({
       type: 'keyDown', key, meta: false, control: false, alt: false, shift: false, ...modifiers,
     });
-    expect(isQuickCaptureOwnedShortcut(key('b', { meta: true }), 'mod+shift+p', 'darwin')).toBe(true);
-    expect(isQuickCaptureOwnedShortcut(key('I', { meta: true }), 'mod+shift+p', 'darwin')).toBe(true);
-    expect(isQuickCaptureOwnedShortcut(key('P', { meta: true, shift: true }), 'mod+shift+p', 'darwin')).toBe(true);
-    expect(isQuickCaptureOwnedShortcut(key('p', { meta: true }), 'mod+shift+p', 'darwin')).toBe(false);
-    expect(isQuickCaptureOwnedShortcut(key('b', { meta: true, shift: true }), 'mod+shift+p', 'darwin')).toBe(false);
-    expect(isQuickCaptureOwnedShortcut(key('b', { control: true }), 'mod+shift+p', 'darwin')).toBe(false);
-    expect(isQuickCaptureOwnedShortcut(key('b', { control: true }), 'mod+shift+p', 'win32')).toBe(true);
-    expect(isQuickCaptureOwnedShortcut(key('b', { control: true, alt: true }), 'mod+shift+p', 'linux')).toBe(false);
-    expect(isQuickCaptureOwnedShortcut({ ...key('b', { control: true }), type: 'keyUp' }, 'mod+shift+p', 'linux')).toBe(false);
+    expect(isPopupOwnedShortcut(key('b', { meta: true }), ['mod+shift+p'], 'darwin')).toBe(true);
+    expect(isPopupOwnedShortcut(key('I', { meta: true }), ['mod+shift+p'], 'darwin')).toBe(true);
+    expect(isPopupOwnedShortcut(key('P', { meta: true, shift: true }), ['mod+shift+p'], 'darwin')).toBe(true);
+    expect(isPopupOwnedShortcut(key('p', { meta: true }), ['mod+shift+p'], 'darwin')).toBe(false);
+    expect(isPopupOwnedShortcut(key('b', { meta: true, shift: true }), ['mod+shift+p'], 'darwin')).toBe(false);
+    expect(isPopupOwnedShortcut(key('b', { control: true }), ['mod+shift+p'], 'darwin')).toBe(false);
+    expect(isPopupOwnedShortcut(key('b', { control: true }), ['mod+shift+p'], 'win32')).toBe(true);
+    expect(isPopupOwnedShortcut(key('b', { control: true, alt: true }), ['mod+shift+p'], 'linux')).toBe(false);
+    expect(isPopupOwnedShortcut({ ...key('b', { control: true }), type: 'keyUp' }, ['mod+shift+p'], 'linux')).toBe(false);
 
     // A pin shortcut chosen in Settings replaces the default one.
-    expect(isQuickCaptureOwnedShortcut(key('k', { control: true, alt: true }), 'mod+alt+k', 'win32')).toBe(true);
-    expect(isQuickCaptureOwnedShortcut(key('P', { control: true, shift: true }), 'mod+alt+k', 'win32')).toBe(false);
-    expect(isQuickCaptureOwnedShortcut(key('P', { control: true, shift: true }), 'none', 'win32')).toBe(false);
+    expect(isPopupOwnedShortcut(key('k', { control: true, alt: true }), ['mod+alt+k'], 'win32')).toBe(true);
+    expect(isPopupOwnedShortcut(key('P', { control: true, shift: true }), ['mod+alt+k'], 'win32')).toBe(false);
+    expect(isPopupOwnedShortcut(key('P', { control: true, shift: true }), ['none'], 'win32')).toBe(false);
   });
 
-  it('sends a changed pin shortcut to an open Quick Hack and its menu handling', () => {
+  it('sends changed shortcuts to an open popup and its menu handling', () => {
     const { manager } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const popup = getMockWindow(manager.showPopup(QUICK_HACK));
 
-    manager.setQuickCapturePinShortcut('mod+alt+k');
-    expect(manager.getQuickCaptureState()).toEqual({ pinned: false, pinShortcut: 'mod+alt+k' });
-    expect(captureWindow.webContents.send).toHaveBeenLastCalledWith(
-      ELECTRON_CHANNELS.appQuickCaptureStateChanged,
-      { pinned: false, pinShortcut: 'mod+alt+k' },
-    );
+    const shortcuts = { 'hackdesk.quick-hack.pin': 'mod+alt+k' };
+    manager.setPopupShortcuts(shortcuts);
+    expect(popup.webContents.send).toHaveBeenLastCalledWith(ELECTRON_CHANNELS.popupStateChanged, { open: true, shortcuts });
 
     const mac = process.platform === 'darwin';
     const input = { type: 'keyDown', key: 'k', meta: mac, control: !mac, alt: true, shift: false };
-    captureWindow.webContents.emit('before-input-event', { preventDefault: vi.fn() }, input);
-    expect(captureWindow.webContents.setIgnoreMenuShortcuts).toHaveBeenLastCalledWith(true);
+    popup.webContents.emit('before-input-event', { preventDefault: vi.fn() }, input);
+    expect(popup.webContents.setIgnoreMenuShortcuts).toHaveBeenLastCalledWith(true);
 
-    // Every settings save applies it again; an unchanged shortcut sends nothing.
-    const sends = captureWindow.webContents.send.mock.calls.length;
-    manager.setQuickCapturePinShortcut('mod+alt+k');
-    expect(captureWindow.webContents.send).toHaveBeenCalledTimes(sends);
+    // Every settings save applies them again; unchanged ones send nothing.
+    const sends = popup.webContents.send.mock.calls.length;
+    manager.setPopupShortcuts({ ...shortcuts });
+    expect(popup.webContents.send).toHaveBeenCalledTimes(sends);
   });
 
   it('creates a hidden draft in background mode and reveals it only when HackDesk is opened', async () => {
@@ -1176,18 +1169,18 @@ describe('WindowManager close intent', () => {
     manager.closeMainWindow();
     manager.confirmClose();
     mockState.state.lastWindow = null;
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    manager.showPopup(QUICK_HACK);
 
-    const submission = manager.submitQuickCapture('# Background draft');
+    const submission = manager.createDraft('# Background draft');
     const hiddenMain = getMockWindow(manager.getMainWindow());
     const command = hiddenMain.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
-    expect(command).toEqual(expect.objectContaining({ content: '# Background draft' }));
+    expect(command).toEqual(expect.objectContaining({ text: '# Background draft' }));
     expect(hiddenMain.show).not.toHaveBeenCalled();
 
-    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: command.requestId, accepted: true });
     await expect(submission).resolves.toEqual({ accepted: true });
 
-    expect(captureWindow.hide).toHaveBeenCalledOnce();
+    manager.hidePopup();
     expect(hiddenMain.show).not.toHaveBeenCalled();
     expect(app.setActivationPolicy).toHaveBeenCalledTimes(1);
 
@@ -1215,18 +1208,18 @@ describe('WindowManager close intent', () => {
   it('shows the draft on Linux when Quick Hack captured it with every window closed', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('linux');
     const { manager } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     captureWindow.emit('ready-to-show');
     manager.closeMainWindow();
     manager.confirmClose();
 
-    const submission = manager.submitQuickCapture('# Linux draft');
+    const submission = manager.createDraft('# Linux draft');
     const hiddenMain = getMockWindow(manager.getMainWindow());
     const command = hiddenMain.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
-    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: command.requestId, accepted: true });
     await expect(submission).resolves.toEqual({ accepted: true });
 
-    expect(captureWindow.hide).toHaveBeenCalledOnce();
+    manager.hidePopup();
     expect(hiddenMain.show).toHaveBeenCalledOnce();
     expect(hiddenMain.focus).toHaveBeenCalledOnce();
     expect(app.quit).not.toHaveBeenCalled();
@@ -1236,37 +1229,39 @@ describe('WindowManager close intent', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const { manager, window } = createManagerWithWindow();
     window.focus();
-    manager.showQuickCaptureWindow();
+    manager.showPopup(QUICK_HACK);
     window.show.mockClear();
     window.focus.mockClear();
-    const submission = manager.submitQuickCapture('# Draft');
+    const submission = manager.createDraft('# Draft');
     const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
 
-    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: command.requestId, accepted: true });
 
     await expect(submission).resolves.toEqual({ accepted: true });
+    expect(window.show).not.toHaveBeenCalled();
+    manager.hidePopup();
     expect(window.show).toHaveBeenCalledOnce();
     expect(window.focus).toHaveBeenCalledOnce();
   });
 
   it('keeps quick capture open when the main window rejects the submission', async () => {
     const { manager, window } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     window.show.mockClear();
-    const submission = manager.submitQuickCapture('# Capture');
+    const submission = manager.createDraft('# Capture');
     const command = window.webContents.send.mock.calls.find(([channel]) => (
       channel === ELECTRON_CHANNELS.appCommand
     ))?.[1];
 
-    manager.resolveQuickCaptureSubmission({
+    manager.resolveDraftRequest({
       requestId: command.requestId,
       accepted: false,
-      error: 'Connect HackMD in Settings before capturing here.',
+      error: 'Connect HackMD in Settings first.',
     });
 
     await expect(submission).resolves.toEqual({
       accepted: false,
-      error: 'Connect HackMD in Settings before capturing here.',
+      error: 'Connect HackMD in Settings first.',
     });
     expect(captureWindow.hide).not.toHaveBeenCalled();
     expect(captureWindow.focus).toHaveBeenCalled();
@@ -1276,13 +1271,13 @@ describe('WindowManager close intent', () => {
   it('ignores unknown quick capture acknowledgements', () => {
     const { manager } = createManagerWithWindow();
 
-    expect(() => manager.resolveQuickCaptureSubmission({
+    expect(() => manager.resolveDraftRequest({
       requestId: 'unknown-request',
       accepted: true,
     })).not.toThrow();
     expect(mockState.state.writeLog).toHaveBeenCalledWith(
       'main',
-      'received unknown quick capture submission acknowledgement',
+      'received unknown draft acknowledgement',
       { requestId: 'unknown-request' },
       'warn',
     );
@@ -1290,7 +1285,7 @@ describe('WindowManager close intent', () => {
 
   it('sends app menu commands to the main window when quick capture is focused', () => {
     const { manager, window } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
 
     expect(mockState.BrowserWindowMock.getFocusedWindow()).toBe(captureWindow);
 
@@ -1316,69 +1311,59 @@ describe('WindowManager close intent', () => {
     const { manager, window } = createManagerWithWindow();
     window.isLoadingValue = true;
 
-    const submission = manager.submitQuickCapture('# Later');
+    const submission = manager.createDraft('# Later');
 
     expect(window.webContents.send).not.toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, expect.anything());
 
     await vi.advanceTimersByTimeAsync(15_000);
     await expect(submission).resolves.toEqual({
       accepted: false,
-      error: 'Quick Hack did not reach HackDesk. Your text is still here.',
+      error: 'HackDesk did not answer. Your text is still here.',
     });
 
     window.isLoadingValue = false;
     window.webContents.emit('did-finish-load');
 
     expect(window.webContents.send).not.toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, expect.objectContaining({
-      type: 'quick-capture:create-draft',
+      type: 'draft:create',
     }));
-  });
-
-  it('refuses an empty capture without contacting the main window', async () => {
-    const { manager, window } = createManagerWithWindow();
-
-    await expect(manager.submitQuickCapture('  \n ')).resolves.toEqual({
-      accepted: false,
-      error: 'Write something before capturing.',
-    });
-    expect(window.webContents.send).not.toHaveBeenCalledWith(ELECTRON_CHANNELS.appCommand, expect.anything());
   });
 
   it('delivers a queued capture once the main window finishes loading', async () => {
     const { manager, window } = createManagerWithWindow();
     window.isLoadingValue = true;
-    const submission = manager.submitQuickCapture('# Queued');
+    const submission = manager.createDraft('# Queued');
 
     await vi.advanceTimersByTimeAsync(5_000);
     window.isLoadingValue = false;
     window.webContents.emit('did-finish-load');
     const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
-    expect(command).toEqual(expect.objectContaining({ type: 'quick-capture:create-draft', content: '# Queued' }));
+    expect(command).toEqual(expect.objectContaining({ type: 'draft:create', text: '# Queued' }));
 
-    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: command.requestId, accepted: true });
     await expect(submission).resolves.toEqual({ accepted: true });
   });
 
   it('reopens Quick Hack and forgets the capture when the main window never answers', async () => {
     const { manager, window } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
     captureWindow.focus.mockClear();
-    const submission = manager.submitQuickCapture('# Unanswered');
+    const submission = manager.createDraft('# Unanswered');
     const command = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
 
     await vi.advanceTimersByTimeAsync(15_000);
 
     await expect(submission).resolves.toEqual({
       accepted: false,
-      error: 'Quick Hack did not reach HackDesk. Your text is still here.',
+      error: 'HackDesk did not answer. Your text is still here.',
     });
     expect(captureWindow.focus).toHaveBeenCalled();
 
     // A late answer belongs to nothing any more.
-    manager.resolveQuickCaptureSubmission({ requestId: command.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: command.requestId, accepted: true });
     expect(mockState.state.writeLog).toHaveBeenCalledWith(
       'main',
-      'received unknown quick capture submission acknowledgement',
+      'received unknown draft acknowledgement',
       { requestId: command.requestId },
       'warn',
     );
@@ -1387,15 +1372,15 @@ describe('WindowManager close intent', () => {
 
   it('settles concurrent captures by their own request ids', async () => {
     const { manager, window } = createManagerWithWindow();
-    const first = manager.submitQuickCapture('# First');
-    const second = manager.submitQuickCapture('# Second');
+    const first = manager.createDraft('# First');
+    const second = manager.createDraft('# Second');
     const [firstCommand, secondCommand] = window.webContents.send.mock.calls
       .filter(([channel]) => channel === ELECTRON_CHANNELS.appCommand)
       .map(([, command]) => command);
     expect(firstCommand.requestId).not.toBe(secondCommand.requestId);
 
-    manager.resolveQuickCaptureSubmission({ requestId: secondCommand.requestId, accepted: false, error: 'No vault.' });
-    manager.resolveQuickCaptureSubmission({ requestId: firstCommand.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: secondCommand.requestId, accepted: false, error: 'No vault.' });
+    manager.resolveDraftRequest({ requestId: firstCommand.requestId, accepted: true });
 
     await expect(first).resolves.toEqual({ accepted: true });
     await expect(second).resolves.toEqual({ accepted: false, error: 'No vault.' });
@@ -1465,23 +1450,23 @@ describe('WindowManager close intent', () => {
 
   it('answers every waiting capture when the Quick Hack window is destroyed', async () => {
     const { manager, window } = createManagerWithWindow();
-    const captureWindow = getMockWindow(manager.showQuickCaptureWindow());
-    const first = manager.submitQuickCapture('# First');
-    const second = manager.submitQuickCapture('# Second');
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
+    const first = manager.createDraft('# First');
+    const second = manager.createDraft('# Second');
     const firstCommand = window.webContents.send.mock.calls.find(([channel]) => channel === ELECTRON_CHANNELS.appCommand)?.[1];
 
     captureWindow.destroy();
 
     const closed = {
       accepted: false,
-      error: 'Quick Hack closed before HackDesk could create the draft. Your text is still saved.',
+      error: 'The window closed before the note opened.',
     };
     await expect(first).resolves.toEqual(closed);
     await expect(second).resolves.toEqual(closed);
-    manager.resolveQuickCaptureSubmission({ requestId: firstCommand.requestId, accepted: true });
+    manager.resolveDraftRequest({ requestId: firstCommand.requestId, accepted: true });
     expect(mockState.state.writeLog).toHaveBeenCalledWith(
       'main',
-      'received unknown quick capture submission acknowledgement',
+      'received unknown draft acknowledgement',
       { requestId: firstCommand.requestId },
       'warn',
     );
@@ -1610,7 +1595,7 @@ describe('WindowManager multi-window', () => {
       )).toBe(true);
       expect(manager.isTrustedIpcSender(
         { sender: window.webContents, senderFrame: window.webContents.mainFrame } as never,
-        ELECTRON_CHANNELS.appSubmitQuickCapture,
+        ELECTRON_CHANNELS.popupCreateDraft,
       )).toBe(false);
     }
   });

@@ -35,6 +35,7 @@ const wordCount = {
     }],
     fences: [{ language: 'words', title: 'Word cloud' }],
     editors: [],
+    popups: [],
     providers: [{ scheme: 'words', title: 'Words' }],
     settings: { ignoreCode: { type: 'boolean', title: 'Ignore code', default: true } },
   },
@@ -56,7 +57,7 @@ describe('plugin manifests', () => {
         api: '1',
         title: 'Empty',
         activation: [],
-        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], providers: [], settings: {} },
+        contributes: { commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], popups: [], providers: [], settings: {} },
         requires: [],
         permissions: [],
       });
@@ -198,6 +199,12 @@ describe('plugin manifests', () => {
     const editor = (id: string) => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { editors: [{ id: `${id}.plain`, title: 'Plain' }] } });
     expect(() => parsePluginManifest(editor('hackdesk.pad'), { builtIn: true })).not.toThrow();
     expect(() => parsePluginManifest(editor('acme.pad'), { builtIn: false })).toThrow('contributes.editors: Only built-in plugins can have an editor for now.');
+  });
+
+  it('takes a popup only from a built-in plugin, for the same reason', () => {
+    const popup = (id: string) => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { popups: [{ id: `${id}.popup`, title: 'Pad', width: 480, height: 320 }] } });
+    expect(() => parsePluginManifest(popup('hackdesk.pad'), { builtIn: true })).not.toThrow();
+    expect(() => parsePluginManifest(popup('acme.pad'), { builtIn: false })).toThrow('contributes.popups: Only built-in plugins can have a popup for now.');
   });
 
   it('takes a command for the editor only from a built-in plugin, for the same reason', () => {

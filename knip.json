@@ -9,7 +9,7 @@
     "src/components/ui/select.tsx",
     "electron/src/main/index.ts",
     "electron/src/preload/index.ts",
-    "electron/src/preload/quick-capture.ts",
+    "electron/src/preload/popup.ts",
     "electron/src/preload/presentation.ts",
     "src/core/plugin-main-api.ts",
     "electron/src/plugin-host/host.ts",

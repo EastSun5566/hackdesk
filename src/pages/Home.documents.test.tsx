@@ -687,8 +687,8 @@ describe('Home window close, import, export and saving', () => {
 
     act(() => {
       commandHandler?.({
-        type: 'quick-capture:create-draft',
-        content: '# Captured\n\nBody',
+        type: 'draft:create',
+        text: '# Captured\n\nBody',
         requestId: 'capture-request',
         expiresAt: Date.now() + 1000,
       });
@@ -700,7 +700,7 @@ describe('Home window close, import, export and saving', () => {
       expect(screen.getByTestId('hackmd-markdown-editor')).toHaveTextContent('Captured');
     });
     expect(api.hackmd.createNote).not.toHaveBeenCalled();
-    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({
+    expect(api.app.resolveDraftRequest).toHaveBeenCalledWith({
       requestId: 'capture-request',
       accepted: true,
     });

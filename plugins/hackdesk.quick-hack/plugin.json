@@ -1,0 +1,15 @@
+{
+  "id": "hackdesk.quick-hack",
+  "version": "1.0.0",
+  "api": "1",
+  "title": "Quick Hack",
+  "description": "Writes a new note from any app.",
+  "requires": ["hackdesk.editor"],
+  "contributes": {
+    "popups": [{ "id": "hackdesk.quick-hack.popup", "title": "Quick Hack", "width": 480, "height": 320 }],
+    "commands": [{ "id": "hackdesk.quick-hack.pin", "title": "Pin Quick Hack", "effect": "view", "private": true }],
+    "settings": {
+      "keepOpen": { "type": "boolean", "title": "Keep open after capture", "default": false }
+    }
+  }
+}

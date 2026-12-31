@@ -7,7 +7,7 @@ import type {
   ConfirmDialogOptions,
   OpenTextFileInput,
   PresentationDeck,
-  QuickCaptureSubmissionAck,
+  DraftRequestAck,
   SaveTextFileInput,
   FatalRendererError,
   ThemeSurfaceInput,
@@ -71,14 +71,14 @@ import {
   popupMenuInputSchema,
   pluginDataUpdateSchema,
   pluginIdSchema,
+  pluginIdsSchema,
   pluginSecretUpdateSchema,
   pluginLogEntrySchema,
   pluginPermissionsSchema,
   presentationDeckSchema,
   providerCallSchema,
-  quickCaptureContentSchema,
-  quickCapturePinnedSchema,
-  quickCaptureSubmissionAckSchema,
+  draftTextSchema,
+  draftRequestAckSchema,
   agentRequestAckSchema,
   notifyInputSchema,
   saveTextFileInputSchema,
@@ -106,9 +106,9 @@ export function registerIpcHandlers(
   windowManager: Pick<WindowManager,
     | 'cancelClose' | 'cancelCloseForSender' | 'confirmClose' | 'confirmCloseForSender' | 'holdClose' | 'holdCloseForSender'
     | 'getMainWindow' | 'getMainWindows' | 'getMainWindowForWebContents' | 'getTargetWindow' | 'sendToAllMainWindows'
-    | 'getWindowPresentationState' | 'getWindowPresentationStateForSender' | 'controlWindowForSender' | 'hideQuickCaptureWindow' | 'isTrustedIpcSender'
-    | 'resolveQuickCaptureSubmission' | 'requestForAgent' | 'resolveAgentRequest' | 'setMenuShortcutsIgnored' | 'setThemeSurface' | 'setWindowTranslucency' | 'newMainWindow'
-    | 'submitQuickCapture' | 'getQuickCaptureState' | 'setQuickCapturePinned' | 'showPresentationWindow' | 'isMainWindowFocused' | 'showAndFocusMainWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
+    | 'getWindowPresentationState' | 'getWindowPresentationStateForSender' | 'controlWindowForSender' | 'hidePopup' | 'isTrustedIpcSender'
+    | 'resolveDraftRequest' | 'requestForAgent' | 'resolveAgentRequest' | 'setMenuShortcutsIgnored' | 'setThemeSurface' | 'setWindowTranslucency' | 'newMainWindow'
+    | 'createDraft' | 'getPopupState' | 'showPresentationWindow' | 'isMainWindowFocused' | 'showAndFocusMainWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
   >,
   options: {
     hackmd: Omit<Hackmd, 'api' | 'getImageToken'>;
@@ -478,28 +478,17 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, (_event, installed: unknown) => (
     setDesktopEntryInstalled(validateBoolean(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, installed))
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.appSubmitQuickCapture, (_event, content: string) => (
-    windowManager.submitQuickCapture(validateIpcInput(
-      ELECTRON_CHANNELS.appSubmitQuickCapture,
-      quickCaptureContentSchema,
-      content,
-    ))
+  ipcMain.handle(ELECTRON_CHANNELS.popupCreateDraft, (_event, text: string) => (
+    windowManager.createDraft(validateIpcInput(ELECTRON_CHANNELS.popupCreateDraft, draftTextSchema, text))
   ));
-  ipcMain.handle(ELECTRON_CHANNELS.appHideQuickCapture, () => {
-    windowManager.hideQuickCaptureWindow();
+  ipcMain.handle(ELECTRON_CHANNELS.popupClose, () => {
+    windowManager.hidePopup();
   });
-  ipcMain.handle(ELECTRON_CHANNELS.appGetQuickCaptureState, () => windowManager.getQuickCaptureState());
-  ipcMain.handle(ELECTRON_CHANNELS.appSetQuickCapturePinned, (_event, pinned: boolean) => (
-    windowManager.setQuickCapturePinned(validateIpcInput(
-      ELECTRON_CHANNELS.appSetQuickCapturePinned,
-      quickCapturePinnedSchema,
-      pinned,
-    ))
-  ));
-  ipcMain.handle(ELECTRON_CHANNELS.appResolveQuickCaptureSubmission, (_event, ack: QuickCaptureSubmissionAck) => {
-    windowManager.resolveQuickCaptureSubmission(validateIpcInput(
-      ELECTRON_CHANNELS.appResolveQuickCaptureSubmission,
-      quickCaptureSubmissionAckSchema,
+  ipcMain.handle(ELECTRON_CHANNELS.popupGetState, () => windowManager.getPopupState());
+  ipcMain.handle(ELECTRON_CHANNELS.appResolveDraftRequest, (_event, ack: DraftRequestAck) => {
+    windowManager.resolveDraftRequest(validateIpcInput(
+      ELECTRON_CHANNELS.appResolveDraftRequest,
+      draftRequestAckSchema,
       ack,
     ));
   });
@@ -642,6 +631,9 @@ export function registerIpcHandlers(
       commandRuns.cancel(event.sender, validateIpcInput(ELECTRON_CHANNELS.pluginsCancelRun, requestOptionsSchema, { requestId })!.requestId);
     });
     ipcMain.handle(ELECTRON_CHANNELS.pluginsReadData, () => plugins.data.readAll());
+    ipcMain.handle(ELECTRON_CHANNELS.popupReadPluginData, (_event, ids: unknown) => (
+      plugins.data.read(validateIpcInput(ELECTRON_CHANNELS.popupReadPluginData, pluginIdsSchema, ids))
+    ));
     ipcMain.handle(ELECTRON_CHANNELS.pluginsSetData, (_event, update: unknown) => (
       plugins.data.set(validateIpcInput(ELECTRON_CHANNELS.pluginsSetData, pluginDataUpdateSchema, update))
     ));

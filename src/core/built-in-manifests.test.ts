@@ -24,6 +24,7 @@ describe('built-in manifests', () => {
       // Only a person can use these, which electron-actions.ts says.
       'hackdesk.ai.menu': 'view',
       'hackdesk.palette.show': 'view',
+      'hackdesk.quick-hack.pin': 'view',
       'hackdesk.search.quick-open': 'view',
     });
   });

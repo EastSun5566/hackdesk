@@ -2,7 +2,7 @@ import { insertNewlineContinueMarkup, markdown, markdownLanguage } from '@codemi
 import { EditorSelection, EditorState, type StateCommand } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
 
-import { toggleMarkdownWrap } from './quick-capture-markdown';
+import { toggleMarkdownWrap } from './markdown-field';
 
 function run(command: StateCommand, doc: string, from: number, to = from) {
   let state = EditorState.create({
@@ -15,7 +15,7 @@ function run(command: StateCommand, doc: string, from: number, to = from) {
   return { doc: state.doc.toString(), selected: state.sliceDoc(main.from, main.to), cursor: main.head };
 }
 
-describe('Quick Hack markdown commands', () => {
+describe('Markdown field commands', () => {
   it('wraps a selection in bold and unwraps it again', () => {
     expect(run(toggleMarkdownWrap('**'), 'make this bold', 5, 9)).toEqual({ doc: 'make **this** bold', selected: 'this', cursor: 11 });
     expect(run(toggleMarkdownWrap('**'), 'make **this** bold', 7, 11)).toMatchObject({ doc: 'make this bold', selected: 'this' });

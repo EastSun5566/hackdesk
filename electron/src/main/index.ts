@@ -26,7 +26,7 @@ import { createPathOpener } from './open-paths';
 import { recordMicrophone } from './microphone';
 import { findNativeHelper } from './native-helper';
 import { getHackDeskRootPath } from './paths';
-import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
+import { getBuiltInPopup, listBuiltInManifests } from '../../../src/core/built-in-manifests';
 import { setPluginsWithActions } from '../../../src/lib/electron-actions';
 import { readTerminalPath } from '../../../src/lib/terminal-path';
 import type { NoteOpener } from '../../../src/core/documents/open-notes';
@@ -49,6 +49,8 @@ import { WindowManager, type TrayBackground } from './window-manager';
 keepE2EWindowsInBackground();
 
 const windowManager = new WindowManager();
+const quickHack = getBuiltInPopup('hackdesk.quick-hack.popup');
+const toggleQuickHack = () => { windowManager.togglePopup(quickHack); };
 let tray: Electron.Tray | null = null;
 let quickHackShortcut: string = DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT;
 let trayCommands: TrayCommand[] = [];
@@ -120,11 +122,16 @@ const plugins = createUserPlugins({
     pluginHost.receiveData(change);
     builtInPlugins.receiveData(change);
     windowManager.sendToAllMainWindows(ELECTRON_CHANNELS.pluginsDataChanged, change);
+    windowManager.sendToPopup(ELECTRON_CHANNELS.pluginsDataChanged, change);
   },
   // Until they became plugins, these had their settings in `settings.json`. They stay there for an older HackDesk.
   oldData: {
     'hackdesk.ai': async () => toOldData((await readStoredSettings()).ai),
     'hackdesk.dictation': async () => toOldData((await readStoredSettings()).dictation),
+    'hackdesk.quick-hack': async () => {
+      const { keepOpen } = (await readStoredSettings()).quickCapture;
+      return keepOpen ? { settings: { keepOpen } } : null;
+    },
   },
   background: pluginHost,
   log: (message, error) => writeLog('plugins', message, error, error ? 'warn' : 'info'),
@@ -224,7 +231,7 @@ if (!gotLock) {
     // which a Wayland desktop without the GlobalShortcuts portal (GNOME 46) cannot give apps.
     if (argv.includes('--quick-capture')) {
       writeLog('main', 'second instance requested Quick Hack');
-      windowManager.toggleQuickCaptureWindow();
+      toggleQuickHack();
       return;
     }
     writeLog('main', 'second instance requested focus');
@@ -289,7 +296,7 @@ function refreshMenus(settings: Pick<ElectronSafeSettings, 'shortcuts' | 'keyboa
 
 const trayActions = {
   showMainWindow: () => windowManager.showAndFocusMainWindow(),
-  showQuickCaptureWindow: () => windowManager.showQuickCaptureWindow(),
+  showQuickHack: () => windowManager.showPopup(quickHack),
   runPluginCommand: createTrayCommandRunner({
     runInBackground: pluginHost.runInBackground,
     showWindow: () => windowManager.showAndFocusMainWindow(),
@@ -338,12 +345,11 @@ const trayBackground: TrayBackground = {
 };
 
 function applyQuickCaptureSettings(settings: QuickCaptureSettings) {
-  windowManager.setQuickCaptureKeepOpen(settings.keepOpen);
-  windowManager.setQuickCapturePinShortcut(settings.pinShortcut);
+  windowManager.setPopupShortcuts({ 'hackdesk.quick-hack.pin': settings.pinShortcut });
   quickHackShortcut = settings.toggleShortcut;
   // At startup the hotkey and the tray wait until the main window is up.
   if (!startupComplete) return;
-  registerQuickCaptureGlobalShortcut(windowManager, settings.toggleShortcut);
+  registerQuickCaptureGlobalShortcut(toggleQuickHack, settings.toggleShortcut);
   refreshTrayMenu();
 }
 
@@ -395,9 +401,9 @@ app.whenReady().then(async () => {
   void plugins.startBackground().then(followPlugins);
   pathOpener.start(process.argv, process.cwd());
   if (app.commandLine.hasSwitch('quick-capture')) {
-    windowManager.showQuickCaptureWindow();
+    windowManager.showPopup(quickHack);
   }
-  registerQuickCaptureGlobalShortcut(windowManager, storedSettings.quickCapture.toggleShortcut);
+  registerQuickCaptureGlobalShortcut(toggleQuickHack, storedSettings.quickCapture.toggleShortcut);
   refreshDesktopEntry().then((refreshed) => {
     if (refreshed) writeLog('main', 'pointed the applications menu entry at this AppImage');
   }, (error) => writeLog('main', 'failed to refresh the applications menu entry', error, 'warn'));

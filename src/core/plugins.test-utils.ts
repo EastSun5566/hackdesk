@@ -12,5 +12,5 @@ export const pluginServices: Parameters<typeof createPlugins>[0] = {
   data: { get: () => undefined, set: async () => undefined, onDidChange: () => () => undefined },
   runAppCommand: async (commandId) => { throw new Error(`Unknown command: ${commandId}`); },
   showEditor: async () => undefined,
-  proposed: { commands: { list: () => [] }, files: { save: async () => null } },
+  proposed: { commands: { list: () => [] }, drafts: { create: async () => undefined }, files: { save: async () => null } },
 };

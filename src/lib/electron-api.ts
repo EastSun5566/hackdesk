@@ -478,8 +478,8 @@ export type HackDeskCommandPaletteCommand =
   /** `fromShortcut` marks an app-menu accelerator, which runs an unavailable action quietly like any shortcut. */
   | { type: ElectronActionId; fromShortcut?: boolean }
   | {
-    type: 'quick-capture:create-draft';
-    content: string;
+    type: 'draft:create';
+    text: string;
     requestId: string;
     expiresAt: number;
   }
@@ -568,20 +568,20 @@ export type QuickCaptureShortcutStatus = {
   wayland?: boolean;
 };
 
-export type QuickCaptureSubmissionAck =
+export type DraftRequestAck =
   | { requestId: string; accepted: true }
   | { requestId: string; accepted: false; error: string };
 
-export type QuickCaptureSubmitResult =
+export type DraftResult =
   | { accepted: true }
   | { accepted: false; error: string };
 
-/** The Quick Hack popup's runtime state, owned by the main process. */
-export type QuickCaptureState = {
-  /** Pinned keeps the popup open after a capture. Each opening starts from the Keep open setting. */
-  pinned: boolean;
-  /** The configured pin shortcut, such as `mod+shift+p`, or `none`. */
-  pinShortcut: string;
+/** A popup's state, which the main process has. */
+export type PopupState = {
+  /** Whether it is on screen, or on its way there. */
+  open: boolean;
+  /** The keys of its plugin's commands, such as `mod+shift+p` or `none`, by the command's id. */
+  shortcuts: Record<string, string>;
 };
 
 export type HackDeskElectronAPI = {
@@ -762,9 +762,7 @@ export type HackDeskElectronAPI = {
     /** Whether the system opens HackDesk at login, read from the system each time. */
     getLoginItem?: () => Promise<LoginItemState>;
     setLoginItem?: (openAtLogin: boolean) => Promise<LoginItemState>;
-    submitQuickCapture?: (content: string) => Promise<QuickCaptureSubmitResult>;
-    hideQuickCapture?: () => Promise<void>;
-    resolveQuickCaptureSubmission?: (ack: QuickCaptureSubmissionAck) => Promise<void>;
+    resolveDraftRequest?: (ack: DraftRequestAck) => Promise<void>;
     resolveAgentRequest?: (ack: AgentRequestAck) => Promise<void>;
     openPresentation?: (deck: PresentationDeck) => Promise<void>;
   };
@@ -803,16 +801,20 @@ export type HackDeskPresentationAPI = {
   onFullScreenChange: (listener: (fullScreen: boolean) => void) => () => void;
 };
 
-export type HackDeskQuickCaptureAPI = {
-  submit: (content: string) => Promise<QuickCaptureSubmitResult>;
-  hide: () => Promise<void>;
-  getState: () => Promise<QuickCaptureState>;
-  setPinned: (pinned: boolean) => Promise<QuickCaptureState>;
-  onStateChange: (listener: (state: QuickCaptureState) => void) => () => void;
+export type HackDeskPopupAPI = {
+  getState: () => Promise<PopupState>;
+  onStateChange: (listener: (state: PopupState) => void) => () => void;
+  close: () => Promise<void>;
+  /** Opens an unsaved note with this text in the main window. */
+  createDraft: (text: string) => Promise<DraftResult>;
+  /** What these plugins keep. */
+  readPluginData: (pluginIds: string[]) => Promise<Record<string, PluginData>>;
+  setPluginData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
+  onPluginDataChange: (listener: (change: PluginDataChange) => void) => () => void;
 };
 
 export function getRuntimeEnvironment(): RuntimeEnvironment {
-  if (typeof window !== 'undefined' && (window.hackdeskAPI || window.hackdeskQuickCaptureAPI || window.hackdeskPresentationAPI)) {
+  if (typeof window !== 'undefined' && (window.hackdeskAPI || window.hackdeskPopupAPI || window.hackdeskPresentationAPI)) {
     return 'electron';
   }
 
