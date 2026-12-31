@@ -34,13 +34,13 @@ With the pin off, **Capture** closes the popup and returns you to the app you we
 
 Select the pin or press **Cmd+Shift+P** / **Ctrl+Shift+P**. After each capture, the popup clears and stays open.
 
-The pin lasts until you close the popup. To start pinned every time, turn on **Settings → General → Quick Hack → Keep open after capture**.
+The pin lasts until you close the popup. To start pinned every time, turn on **Settings → Plugins → Quick Hack → Keep open after capture**.
 
 ## Save or resume a draft
 
 Press **Cmd+S** / **Ctrl+S** in the workbench to save the draft to its destination.
 
-Escape closes the popup without submitting and preserves the input for reopening. A failed capture keeps the text visible with an error. Copy the text if HackDesk reports that it cannot persist or back up the capture.
+Escape closes the popup without submitting and preserves the input for reopening. A failed capture keeps the text visible with an error.
 
 ## Change the global shortcut
 

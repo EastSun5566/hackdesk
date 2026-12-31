@@ -39,7 +39,7 @@ Use the **Quick Hack** group to [change its global shortcut](./quick-hack.md#cha
 
 ## Keep Quick Hack open
 
-Turn on **Settings → General → Quick Hack → Keep open after capture** to [start Quick Hack pinned](./quick-hack.md#keep-the-popup-open).
+Turn on **Settings → Plugins → Quick Hack → Keep open after capture** to [start Quick Hack pinned](./quick-hack.md#keep-the-popup-open).
 
 ## Open HackDesk at login
 
