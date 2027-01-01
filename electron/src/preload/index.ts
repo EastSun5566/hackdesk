@@ -8,7 +8,6 @@ import type {
   ConfirmDialogOptions,
   ElectronSettingsUpdate,
   FatalRendererError,
-  HackDeskCloseRequest,
   HackDeskCommandPaletteCommand,
   HackDeskElectronAPI,
   RequestOptions,
@@ -40,6 +39,7 @@ import type { NoteBacklinksInput, NoteSearchInput, ResolveNoteLinkInput } from '
 import type { PluginProvider } from '../../../src/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
+import { onCloseRequest } from './close-requests';
 import { runInBackground } from './run-in-background';
 
 function resolveRendererPlatform() {
@@ -276,16 +276,7 @@ const api: HackDeskElectronAPI = {
         commandListeners.delete(callback);
       };
     },
-    onCloseRequest: (callback: (request: HackDeskCloseRequest) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, request: HackDeskCloseRequest) => {
-        callback(request);
-      };
-
-      ipcRenderer.on(ELECTRON_CHANNELS.appCloseRequested, listener);
-      return () => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.appCloseRequested, listener);
-      };
-    },
+    onCloseRequest,
     confirmClose: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appConfirmClose),
     cancelClose: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appCancelClose),
     holdClose: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appHoldClose),

@@ -469,6 +469,33 @@ describe('WindowManager close intent', () => {
     expect(window.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.appCloseRequested, { source: 'app-quit' });
   });
 
+  it('asks again when the page is there, if it was asked to close before', () => {
+    const { manager, window } = createManagerWithWindow();
+    window.webContents.emit('dom-ready');
+    expect(window.webContents.send).not.toHaveBeenCalled();
+
+    manager.handleBeforeQuit({ preventDefault: vi.fn(), defaultPrevented: false });
+    window.webContents.emit('dom-ready');
+    const request = [ELECTRON_CHANNELS.appCloseRequested, { source: 'app-quit' }];
+    expect(window.webContents.send.mock.calls).toEqual([request, request]);
+
+    manager.confirmClose();
+    window.webContents.emit('dom-ready');
+    expect(window.webContents.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a window alone that closed while its page loaded', () => {
+    const { window } = createManagerWithWindow();
+    const { webContents } = window;
+    window.destroy();
+    Object.defineProperty(window, 'webContents', { get: () => { throw new TypeError('Object has been destroyed'); } });
+
+    expect(() => {
+      webContents.emit('dom-ready');
+      webContents.emit('did-finish-load');
+    }).not.toThrow();
+  });
+
   it('lets the approved quit close the main window without a second request', () => {
     const { manager, window } = createManagerWithWindow();
     const quitEvent = { preventDefault: vi.fn(), defaultPrevented: false };
