@@ -232,6 +232,8 @@ describe('electron action registry', () => {
       expect(getShortcutProblem(popup, 'shift+f5')).toBe('modifier');
       expect(getShortcutProblem('save-note', 'shift+f5')).toBeNull();
       expect(resolveWorkbenchShortcut(popup, { [popup]: 'shift+f5' })).toBe('control+alt+h');
+      // The default in its place still yields to another command that has the same keys.
+      expect(resolveWorkbenchShortcut(popup, { [popup]: 'shift+f5', 'save-note': 'control+alt+h' })).toBe('none');
       expect(resolveWorkbenchShortcut(pin, { [pin]: 'mod+b' })).toBe('mod+shift+p');
       expect(resolveWorkbenchShortcut(pin, { [pin]: 'none' })).toBe('none');
     });
