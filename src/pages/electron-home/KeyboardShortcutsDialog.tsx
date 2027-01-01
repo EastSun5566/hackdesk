@@ -54,7 +54,7 @@ export function KeyboardShortcutsDialog({ open, region, returnFocus, shortcuts, 
             {actions.map(action => {
               const config = resolveWorkbenchShortcut(action.id, shortcuts, characterShortcutsEnabled);
               const shortcut = getResolvedActionShortcut(action.id, shortcuts, platform, characterShortcutsEnabled);
-              const contextLabel = action.keyboardContext === 'scroll' ? 'Non-editing UI' : action.keyboardContext === 'region' ? 'Workbench' : action.keyboardContext === 'character' && (config === '/' || config === '?') ? 'Non-editing Workbench' : 'App';
+              const contextLabel = action.global ? 'From any app' : action.keyboardContext === 'scroll' ? 'Non-editing UI' : action.keyboardContext === 'region' ? 'Workbench' : action.keyboardContext === 'character' && (config === '/' || config === '?') ? 'Non-editing Workbench' : 'App';
               return <li key={action.id} className="flex items-center gap-4 py-3">
                 <div className="min-w-0 flex-1"><p className="text-sm font-medium">{action.label}</p><p className="text-xs text-text-subtle">{contextLabel}</p></div>
                 <kbd className="shrink-0 rounded-md border border-border-default bg-background-muted px-2 py-1 text-xs">{shortcut || (config === 'none' ? 'Disabled' : 'Unassigned')}</kbd>
@@ -66,7 +66,6 @@ export function KeyboardShortcutsDialog({ open, region, returnFocus, shortcuts, 
             </li>)}
             {matches('hold keyboard navigation hints Cmd Ctrl') ? <li className="py-3"><p className="text-sm font-medium">Hold {platform === 'darwin' ? 'Cmd' : 'Ctrl'} for hints</p><p className="text-xs text-text-subtle">Type a code. Enter activates focused buttons; Esc cancels.</p></li> : null}
             {(!currentOnly || region === 'navigator') && matches('Go to workspace My Workspace pinned teams') ? <li className="flex items-center gap-4 py-3"><div className="flex-1"><p className="text-sm font-medium">Go to Workspace</p><p className="text-xs text-text-subtle">1: My Workspace · 2–9: pinned teams</p></div><kbd className="text-xs">{displayShortcutConfig('mod+1', platform)}…9</kbd></li> : null}
-            {!currentOnly && matches('Quick Hack global') ? <li className="flex items-center gap-4 py-3"><div className="flex-1"><p className="text-sm font-medium">Quick Hack</p><p className="text-xs text-text-subtle">From any app</p></div><kbd className="text-xs">{displayShortcutConfig('ctrl+alt+h', platform)}</kbd></li> : null}
           </ul>
         </div>
         <div className="scroll-edge-bottom relative mt-4 flex shrink-0 justify-end p-4"><Button onClick={() => { customizing.current = true; onCustomize(); }}>Customize in Settings</Button></div>

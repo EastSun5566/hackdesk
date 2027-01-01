@@ -28,6 +28,11 @@ describe('keyboard shortcuts help', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Customize in Settings' }));
     expect(onCustomize).toHaveBeenCalledOnce();
   });
+  it('lists a global shortcut once, with the keys the user chose', () => {
+    fixture({ shortcuts: { 'hackdesk.quick-hack.popup': 'control+alt+j' } });
+    fireEvent.click(screen.getByRole('button', { name: 'All Actions' }));
+    expect(screen.getByText('Quick Hack').closest('li')).toHaveTextContent('Quick HackFrom any app⌃⌥J');
+  });
   it('lists the command of a plugin while it is there', () => {
     fixture();
     fireEvent.click(screen.getByRole('button', { name: 'All Actions' }));
