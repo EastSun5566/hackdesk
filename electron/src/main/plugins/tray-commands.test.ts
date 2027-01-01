@@ -21,13 +21,23 @@ describe('listTrayCommands', () => {
   });
 });
 
+it('lists a popup with what opens it', () => {
+  const manifest = parsePluginManifest({
+    id: 'hackdesk.capture', version: '1.0.0', api: '1', title: 'Capture',
+    contributes: { popups: [{ id: 'hackdesk.capture.popup', title: 'Capture', width: 480, height: 320 }], slots: [{ slot: 'menu.tray', command: 'hackdesk.capture.popup' }] },
+  }, { builtIn: true });
+  const [popup] = manifest.contributes.popups;
+  expect(listTrayCommands([manifest])).toEqual([{ id: 'hackdesk.capture.popup', title: 'Capture', popup }]);
+});
+
 describe('createTrayCommandRunner', () => {
   const steps: string[] = [];
   const runInBackground = vi.fn(async (): Promise<unknown> => null);
   const runInWindow = vi.fn(async (id: string): Promise<unknown> => { steps.push(`run ${id}`); return null; });
   const onError = vi.fn();
   const command = { id: 'me.timer.start', title: 'Start' };
-  const run = createTrayCommandRunner({ runInBackground, showWindow: () => steps.push('show'), runInWindow, onError });
+  const showPopup = vi.fn();
+  const run = createTrayCommandRunner({ runInBackground, showPopup, showWindow: () => steps.push('show'), runInWindow, onError });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -45,6 +55,14 @@ describe('createTrayCommandRunner', () => {
     await run(command);
     expect(steps).toEqual(['show', 'run me.timer.start']);
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('opens a popup without the main window', async () => {
+    const popup = { id: 'hackdesk.capture.popup', title: 'Capture', description: '', keywords: [], width: 480, height: 320 };
+    await run({ id: popup.id, title: popup.title, popup });
+    expect(showPopup).toHaveBeenCalledExactlyOnceWith(popup);
+    expect(runInBackground).not.toHaveBeenCalled();
+    expect(steps).toEqual([]);
   });
 
   it('says why a command failed', async () => {

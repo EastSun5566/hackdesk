@@ -207,6 +207,27 @@ describe('plugin manifests', () => {
     expect(() => parsePluginManifest(popup('acme.pad'), { builtIn: false })).toThrow('contributes.popups: Only built-in plugins can have a popup for now.');
   });
 
+  it('lets a popup have a command of its own, a global shortcut and a place in the tray', () => {
+    const parse = (contributes: object) => parsePluginManifest({ id: 'hackdesk.pad', version: '1.0.0', api: '1', title: 'Pad', contributes }, { builtIn: true });
+    const popups = [{ id: 'hackdesk.pad.popup', title: 'Pad', width: 480, height: 320 }];
+    const pin = { id: 'hackdesk.pad.pin', title: 'Pin', when: 'popup' };
+    const open = { command: 'hackdesk.pad.popup', key: 'mod+alt+k', global: true };
+    expect(() => parse({
+      popups,
+      commands: [pin],
+      keybindings: [open, { command: pin.id, key: 'mod+shift+p' }],
+      slots: [{ slot: 'menu.tray', command: open.command }],
+    })).not.toThrow();
+
+    expect(() => parse({ commands: [pin] })).toThrow('contributes.commands.0.when: This plugin has no popup.');
+    expect(() => parse({ popups, commands: [pin], keybindings: [{ ...open, command: pin.id }] }))
+      .toThrow('contributes.keybindings.0.global: Only the command of a popup can have a global shortcut for now.');
+    expect(() => parse({ popups, commands: [pin], slots: [{ slot: 'menu.tray', command: pin.id }] }))
+      .toThrow("hackdesk.pad.pin needs an open popup, which the tray doesn't have.");
+    const tray = { slot: 'menu.tray', command: open.command };
+    expect(() => parse({ popups, slots: [tray, tray] })).toThrow('hackdesk.pad.popup is in the tray twice.');
+  });
+
   it('takes a command for the editor only from a built-in plugin, for the same reason', () => {
     const forEditor = (id: string) => ({ id, version: '1.0.0', api: '1', title: 'Pad', contributes: { commands: [{ id: `${id}.sort`, title: 'Sort Lines', when: 'editor' }] } });
     expect(() => parsePluginManifest(forEditor('hackdesk.pad'), { builtIn: true })).not.toThrow();

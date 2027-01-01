@@ -13,7 +13,7 @@ import type {
   ThemeSurfaceInput,
   RequestOptions,
 } from '../../../src/lib/electron-api';
-import { listBuiltInManifests } from '../../../src/core/built-in-manifests';
+import { getBuiltInPopup, listBuiltInManifests } from '../../../src/core/built-in-manifests';
 import { callProvider, requireProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -48,7 +48,7 @@ import type { WindowManager } from './window-manager';
 import { openTextFile, saveTextFile } from './app-file-dialog';
 import { createWindowNotifier, showNotification } from './notifications';
 import { checkForElectronUpdates } from './app-updater';
-import { getQuickCaptureShortcutStatus } from './global-shortcuts';
+import { getGlobalShortcutStatus } from './global-shortcuts';
 import { getDesktopEntryStatus, setDesktopEntryInstalled } from './linux-desktop-entry';
 import { isTrayAvailable } from './tray-availability';
 import { getLoginItem, setLoginItem } from './login-item';
@@ -71,7 +71,7 @@ import {
   popupMenuInputSchema,
   pluginDataUpdateSchema,
   pluginIdSchema,
-  pluginIdsSchema,
+  popupIdSchema,
   pluginSecretUpdateSchema,
   pluginLogEntrySchema,
   pluginPermissionsSchema,
@@ -108,7 +108,7 @@ export function registerIpcHandlers(
     | 'getMainWindow' | 'getMainWindows' | 'getMainWindowForWebContents' | 'getTargetWindow' | 'sendToAllMainWindows'
     | 'getWindowPresentationState' | 'getWindowPresentationStateForSender' | 'controlWindowForSender' | 'hidePopup' | 'isTrustedIpcSender'
     | 'resolveDraftRequest' | 'requestForAgent' | 'resolveAgentRequest' | 'setMenuShortcutsIgnored' | 'setThemeSurface' | 'setWindowTranslucency' | 'newMainWindow'
-    | 'createDraft' | 'getPopupState' | 'showPresentationWindow' | 'isMainWindowFocused' | 'showAndFocusMainWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
+    | 'createDraft' | 'getPopupState' | 'getPopupPlugins' | 'showPopup' | 'showPresentationWindow' | 'isMainWindowFocused' | 'showAndFocusMainWindow' | 'getPresentationDeck' | 'closePresentationWindow' | 'togglePresentationFullScreen'
   >,
   options: {
     hackmd: Omit<Hackmd, 'api' | 'getImageToken'>;
@@ -468,7 +468,10 @@ export function registerIpcHandlers(
     const window = windowManager.getMainWindowForWebContents(event.sender);
     return window ? popupWindowMenu(window, popup) : false;
   });
-  ipcMain.handle(ELECTRON_CHANNELS.appGetQuickCaptureShortcutStatus, () => getQuickCaptureShortcutStatus());
+  ipcMain.handle(ELECTRON_CHANNELS.appGetGlobalShortcutStatus, () => getGlobalShortcutStatus());
+  ipcMain.handle(ELECTRON_CHANNELS.appOpenPopup, (_event, popupId: unknown) => {
+    windowManager.showPopup(getBuiltInPopup(validateIpcInput(ELECTRON_CHANNELS.appOpenPopup, popupIdSchema, popupId)));
+  });
   ipcMain.handle(ELECTRON_CHANNELS.appGetDesktopEntryStatus, () => getDesktopEntryStatus());
   ipcMain.handle(ELECTRON_CHANNELS.appGetTrayAvailable, () => isTrayAvailable());
   ipcMain.handle(ELECTRON_CHANNELS.appGetLoginItem, () => getLoginItem({ app }));
@@ -631,12 +634,12 @@ export function registerIpcHandlers(
       commandRuns.cancel(event.sender, validateIpcInput(ELECTRON_CHANNELS.pluginsCancelRun, requestOptionsSchema, { requestId })!.requestId);
     });
     ipcMain.handle(ELECTRON_CHANNELS.pluginsReadData, () => plugins.data.readAll());
-    ipcMain.handle(ELECTRON_CHANNELS.popupReadPluginData, (_event, ids: unknown) => (
-      plugins.data.read(validateIpcInput(ELECTRON_CHANNELS.popupReadPluginData, pluginIdsSchema, ids))
-    ));
-    ipcMain.handle(ELECTRON_CHANNELS.pluginsSetData, (_event, update: unknown) => (
-      plugins.data.set(validateIpcInput(ELECTRON_CHANNELS.pluginsSetData, pluginDataUpdateSchema, update))
-    ));
+    ipcMain.handle(ELECTRON_CHANNELS.popupReadPluginData, (event) => plugins.data.read([...windowManager.getPopupPlugins(event.sender) ?? []]));
+    ipcMain.handle(ELECTRON_CHANNELS.pluginsSetData, (event, input: unknown) => {
+      const update = validateIpcInput(ELECTRON_CHANNELS.pluginsSetData, pluginDataUpdateSchema, input);
+      if (windowManager.getPopupPlugins(event.sender)?.has(update.id) === false) throw new Error(`This popup does not run ${update.id}.`);
+      return plugins.data.set(update);
+    });
     ipcMain.handle(ELECTRON_CHANNELS.pluginsListSecrets, (_event, id: unknown) => (
       plugins.secrets.list(validateIpcInput(ELECTRON_CHANNELS.pluginsListSecrets, pluginIdSchema, id))
     ));

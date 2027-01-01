@@ -1,4 +1,5 @@
 import { createPluginDataCopy } from '@/core/plugin-data-copy';
+import { listNeeded } from '@/core/plugin-manifest';
 import { createPlugins, type PluginSource } from '@/core/plugins';
 import type { HackDeskPopupAPI, PopupState } from '@/lib/electron-api';
 
@@ -12,18 +13,11 @@ async function needWorkspace(): Promise<never> {
   throw new Error('A popup has no workspace.');
 }
 
-/** The plugin and those it needs, each once. */
-function listNeeded(pluginId: string, needed = new Set<string>()) {
-  if (needed.has(pluginId)) return needed;
-  needed.add(pluginId);
-  const manifest = manifests[`/plugins/${pluginId}/plugin.json`] as { requires?: string[] } | undefined;
-  for (const id of manifest?.requires ?? []) listNeeded(id, needed);
-  return needed;
-}
+const getRequires = (pluginId: string) => (manifests[`/plugins/${pluginId}/plugin.json`] as { requires?: string[] } | undefined)?.requires ?? [];
 
 /** Starts what draws a popup. Its window has only the popup's plugin and those it needs, so that it opens fast. */
 export function openPopup(popupId: string, api: HackDeskPopupAPI) {
-  const sources = [...listNeeded(popupId.slice(0, popupId.lastIndexOf('.')))].map((id): PluginSource => ({
+  const sources = [...listNeeded(popupId.slice(0, popupId.lastIndexOf('.')), getRequires)].map((id): PluginSource => ({
     folder: id,
     manifest: manifests[`/plugins/${id}/plugin.json`],
     builtIn: true,
@@ -65,7 +59,7 @@ export function openPopup(popupId: string, api: HackDeskPopupAPI) {
     await Promise.all([
       api.getState().then(setState),
       // Plugins read what they keep without waiting, so it has to be here before they start.
-      api.readPluginData(sources.map(({ folder }) => folder)).then(data.load),
+      api.readPluginData().then(data.load),
       ...sources.map(({ load }) => load?.()),
     ]);
     return popup.load();

@@ -3,7 +3,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { getFeatures, type ProviderFeature } from '@/core/providers/features';
 import {
   APP_ACTIONS,
+  canClash,
+  getActionsWithShortcut,
   getElectronActions,
+  getShortcutProblem,
   getActionDisabledReason,
   getActionLabel,
   getAgentActions,
@@ -12,6 +15,7 @@ import {
   getPluginActions,
   isElectronAction,
   isPluginCommand,
+  isPluginPopup,
   isPluginView,
   setPluginsWithActions,
   getResolvedActionShortcut,
@@ -123,7 +127,7 @@ describe('electron action registry', () => {
     for (const platform of ['darwin', 'win32']) {
       const bound = [...APP_ACTIONS, ...BUILT_IN_MANIFESTS.flatMap(getPluginActions)].filter((action) => action.defaultKeybinding);
       const clashes = bound.flatMap((action, index) => bound.slice(index + 1)
-        .filter((other) => shortcutConfigsOverlap(action.defaultKeybinding!, other.defaultKeybinding!, platform))
+        .filter((other) => canClash(action, other) && shortcutConfigsOverlap(action.defaultKeybinding!, other.defaultKeybinding!, platform))
         .map((other) => `${action.id} and ${other.id}`));
       expect(clashes, platform).toEqual([]);
     }
@@ -197,12 +201,46 @@ describe('electron action registry', () => {
 
   it('tells plugin commands from HackDesk\'s own', () => {
     const plugin = BUILT_IN_MANIFESTS.flatMap(getPluginActions).map(({ id }) => id);
-    expect(getElectronActions().map(({ id }) => id).filter(isPluginCommand)).toEqual(plugin);
+    expect(getActionsWithShortcut().map(({ id }) => id).filter(isPluginCommand)).toEqual(plugin);
+  });
+
+  describe('with a popup', () => {
+    const popup = 'hackdesk.quick-hack.popup';
+    const pin = 'hackdesk.quick-hack.pin';
+
+    it('has a command that opens it, and its own commands only among the shortcuts', () => {
+      expect(getElectronAction(popup)).toMatchObject({ label: 'Quick Hack', category: 'app', effect: 'never', global: true, defaultKeybinding: 'control+alt+h' });
+      expect(isPluginPopup(popup)).toBe(true);
+      expect(isPluginPopup(pin)).toBe(false);
+      expect(isElectronAction(popup)).toBe(true);
+      // Nothing but the popup can run its own.
+      expect(isElectronAction(pin)).toBe(false);
+      expect(getElectronActions().map(({ id }) => id)).not.toContain(pin);
+      expect(getAgentActions(BUILT_IN_MANIFESTS).map(({ id }) => id)).not.toContain(pin);
+      expect(getActionsWithShortcut().map(({ id }) => id)).toEqual(expect.arrayContaining([popup, pin]));
+    });
+
+    it('lets it share keys with the main window, but not a global shortcut', () => {
+      const palette = 'hackdesk.palette.show';
+      expect(resolveWorkbenchShortcut(palette, { [pin]: 'mod+k' })).toBe('mod+k,mod+shift+p');
+      expect(resolveWorkbenchShortcut(pin, { [palette]: 'mod+shift+p' })).toBe('mod+shift+p');
+      expect(resolveWorkbenchShortcut(palette, { [popup]: 'mod+k' })).toBe('none');
+      expect(resolveWorkbenchShortcut(pin, { [popup]: 'mod+shift+p' })).toBe('none');
+    });
+
+    it('ignores saved keys that would take typing away', () => {
+      expect(getShortcutProblem(popup, 'shift+f5')).toBe('modifier');
+      expect(getShortcutProblem('save-note', 'shift+f5')).toBeNull();
+      expect(resolveWorkbenchShortcut(popup, { [popup]: 'shift+f5' })).toBe('control+alt+h');
+      expect(resolveWorkbenchShortcut(pin, { [pin]: 'mod+b' })).toBe('mod+shift+p');
+      expect(resolveWorkbenchShortcut(pin, { [pin]: 'none' })).toBe('none');
+    });
   });
 
   it('lists the commands only a person can use, each with a reason', () => {
     const reasons = Object.fromEntries(getElectronActions().flatMap(action => action.effect === 'never' ? [[action.id, action.notForAgents]] : []));
     expect(reasons).toEqual({
+      'hackdesk.quick-hack.popup': 'It waits for the user to write something.',
       'open-leader-menu': 'It waits for the user’s next key.',
       'focus-next-region': 'It acts on where the user’s keyboard is.',
       'focus-previous-region': 'It acts on where the user’s keyboard is.',

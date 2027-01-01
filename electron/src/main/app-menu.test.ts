@@ -170,6 +170,23 @@ describe('createApplicationMenu', () => {
     expect(sendCommand).not.toHaveBeenCalled();
   });
 
+  it('leaves the main windows alone when its shortcuts are pressed in a popup, where a click still works', () => {
+    const popup = { id: 9 };
+    const options = defaultOptions({ ignoresShortcuts: (window) => window === popup as never });
+    createApplicationMenu(options);
+    const click = (label: string, window: unknown, event: object) => (
+      findMenuItem(label)?.click?.({} as Electron.MenuItem, window as never, event as Electron.KeyboardEvent)
+    );
+    for (const label of ['New Window', 'Save Note']) click(label, popup, { triggeredByAccelerator: true });
+    expect(options.newWindow).not.toHaveBeenCalled();
+    expect(options.sendCommand).not.toHaveBeenCalled();
+
+    for (const label of ['New Window', 'Save Note']) click(label, popup, {});
+    click('New Window', { id: 3 }, { triggeredByAccelerator: true });
+    expect(options.newWindow).toHaveBeenCalledTimes(2);
+    expect(options.sendCommand).toHaveBeenCalledExactlyOnceWith({ type: 'save-note' }, popup);
+  });
+
   it('routes action clicks to the window whose menu was clicked', () => {
     const sendCommand = vi.fn();
     createApplicationMenu(defaultOptions({ sendCommand }));

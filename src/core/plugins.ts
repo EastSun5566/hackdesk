@@ -6,7 +6,7 @@ import { followRun, toCommandRun } from './command-run';
 import type { EditorComponent } from './editor-host';
 import type { CommandHandler, CommandRunOptions, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
 import type { BuiltInPluginApi, PopupProps, ProposedApi, SettingsPageEntry } from './plugin-api-proposed';
-import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
+import { isOwnCommand, parsePluginManifest, type PluginManifest } from './plugin-manifest';
 import { readDeclaredSetting } from './plugin-settings';
 
 /** Keeps the values of plugins' settings and what they store, by the plugin's id. */
@@ -329,7 +329,7 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
         },
         run: (commandId, args, options) => followRun(async (followed) => {
           const owner = ownerOf(commandId);
-          if (owner !== run && owner?.manifest.contributes.commands.some(({ id, private: isPrivate }) => isPrivate && id === commandId)) {
+          if (owner !== run && owner?.manifest.contributes.commands.some((command) => isOwnCommand(command) && command.id === commandId)) {
             throw new Error(`Only ${owner.manifest.id} itself can run ${commandId}.`);
           }
           return runAnyCommand(commandId, args, followed);

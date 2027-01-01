@@ -44,6 +44,14 @@ describe('useWorkbenchShortcuts', () => {
     input.remove();
   });
 
+  it('leaves a global shortcut to the system, which also runs it', () => {
+    const handlers = createHandlers();
+    renderHook(() => useWorkbenchShortcuts(handlers));
+    const isUnused = fireEvent.keyDown(window, { key: 'h', ctrlKey: true, altKey: true });
+    expect(isUnused).toBe(true);
+    expect(handlers.runAction).not.toHaveBeenCalled();
+  });
+
   it('releases Ctrl+Tab aliases when next/previous actions are overridden or disabled', () => {
     const handlers = createHandlers({ shortcuts: { 'focus-next-tab': 'none', 'focus-previous-tab': 'mod+e' } });
     renderHook(() => useWorkbenchShortcuts(handlers));

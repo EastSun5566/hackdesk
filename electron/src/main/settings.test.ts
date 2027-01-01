@@ -100,24 +100,16 @@ describe('Electron settings', () => {
     expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).agentBridge).toEqual(all);
   });
 
-  it('persists Quick Hack keep-open and shortcuts through the settings update', async () => {
-    const defaults = {
-      keepOpen: false,
-      pinShortcut: 'mod+shift+p',
-      toggleShortcut: 'control+alt+h',
-    };
-    expect((await getSafeSettings()).quickCapture).toEqual(defaults);
-    const saved = await updateStoredSettings({ quickCapture: { keepOpen: true } });
-    expect(saved.quickCapture).toEqual({ ...defaults, keepOpen: true });
-    expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).quickCapture).toEqual({ ...defaults, keepOpen: true });
-    // Each saves on its own, from its own Settings tab, without changing the others.
-    expect((await updateStoredSettings({ quickCapture: { pinShortcut: 'mod+alt+k' } })).quickCapture)
-      .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k' });
-    expect((await updateStoredSettings({ quickCapture: { toggleShortcut: 'control+shift+space' } })).quickCapture)
-      .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
-    // Saving another section keeps them.
-    expect((await updateStoredSettings({ title: 'Other' })).quickCapture)
-      .toEqual({ ...defaults, keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'control+shift+space' });
+  it('moves the old Quick Hack shortcuts for good, and keeps what its plugin still has to take over', async () => {
+    await mkdir(dirname(getSettingsPath()), { recursive: true });
+    await writeFile(getSettingsPath(), JSON.stringify({ quickCapture: { keepOpen: true, pinShortcut: 'mod+alt+k', toggleShortcut: 'none' } }));
+    const moved = { 'hackdesk.quick-hack.pin': 'mod+alt+k', 'hackdesk.quick-hack.popup': 'none' };
+    expect((await getSafeSettings()).shortcuts).toEqual(moved);
+
+    // Reset in Settings, they stay at their defaults: the old ones do not come back.
+    await updateStoredSettings({ shortcuts: {} });
+    expect((await getSafeSettings()).shortcuts).toEqual({});
+    expect(JSON.parse(await readFile(getSettingsPath(), 'utf8')).quickCapture).toEqual({ keepOpen: true });
   });
 
   it('persists each tray setting without changing the other, and moves the old ones for good', async () => {

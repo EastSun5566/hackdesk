@@ -1,55 +1,57 @@
 import { app, globalShortcut } from 'electron';
 
-import type { QuickCaptureShortcutStatus } from '../../../src/lib/electron-api';
+import type { GlobalShortcutStatus } from '../../../src/lib/electron-api';
 import { toGlobalShortcutAccelerator } from '../../../src/lib/keyboard-shortcuts';
-import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { writeLog } from './logging';
 
 type GlobalShortcutApi = Pick<typeof globalShortcut, 'register' | 'unregister'>;
 
-/** The hotkey from Settings, and the accelerator the system holds for it while registered. */
-let quickCaptureShortcut = DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT;
-let registeredAccelerator: string | null = null;
+export type GlobalShortcut = {
+  /** The command it runs. */
+  commandId: string;
+  /** As Settings saves it; `none` turns it off. */
+  shortcut: string;
+  onPressed: () => void;
+};
 
-/**
- * Registers the Quick Hack hotkey from Settings, replacing the one registered before. Applied
- * again with the same keys, it only retries a registration that failed (another app may have
- * let the keys go). `none` turns the hotkey off.
- */
-export function registerQuickCaptureGlobalShortcut(
-  onPressed: () => void,
-  shortcut: string = DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT,
-  api: GlobalShortcutApi = globalShortcut,
-) {
-  if (shortcut === quickCaptureShortcut && registeredAccelerator) return true;
+/** By the command, its shortcut and the accelerator the system holds for it, or null while it holds none. */
+const current = new Map<string, { shortcut: string; accelerator: string | null }>();
 
-  unregisterQuickCaptureGlobalShortcut(api);
-  quickCaptureShortcut = shortcut;
-  if (shortcut === 'none') return false;
-
-  const accelerator = toGlobalShortcutAccelerator(shortcut, process.platform);
-  let registered = false;
-  if (accelerator) {
-    try {
-      // Pressed again while Quick Hack is in front, the hotkey dismisses it, like Escape.
-      registered = api.register(accelerator, onPressed);
-    } catch (error) {
-      writeLog('main', 'Quick Hack global shortcut rejected', { accelerator, error }, 'warn');
-    }
-  }
-
-  if (registered) {
-    registeredAccelerator = accelerator!;
-  } else {
-    writeLog('main', 'failed to register Quick Hack global shortcut', { accelerator: accelerator ?? shortcut }, 'warn');
-  }
-
-  return registered;
+function release(commandId: string, api: Pick<GlobalShortcutApi, 'unregister'>) {
+  const accelerator = current.get(commandId)?.accelerator;
+  if (accelerator) api.unregister(accelerator);
+  current.delete(commandId);
 }
 
-export function unregisterQuickCaptureGlobalShortcut(api: Pick<GlobalShortcutApi, 'unregister'> = globalShortcut) {
-  if (registeredAccelerator) api.unregister(registeredAccelerator);
-  registeredAccelerator = null;
+function register({ commandId, shortcut, onPressed }: GlobalShortcut, api: GlobalShortcutApi) {
+  if (shortcut === 'none') return null;
+  const accelerator = toGlobalShortcutAccelerator(shortcut, process.platform);
+  try {
+    if (accelerator && api.register(accelerator, onPressed)) return accelerator;
+    writeLog('main', 'failed to register a global shortcut', { commandId, accelerator: accelerator ?? shortcut }, 'warn');
+  } catch (error) {
+    writeLog('main', 'a global shortcut was rejected', { commandId, accelerator, error }, 'warn');
+  }
+  return null;
+}
+
+/**
+ * Registers these shortcuts, and gives back those registered before that are not among them. One that
+ * is registered already stays; one that failed is tried again, as another app may have let its keys go.
+ */
+export function setGlobalShortcuts(shortcuts: GlobalShortcut[], api: GlobalShortcutApi = globalShortcut) {
+  const changed = shortcuts.filter(({ commandId, shortcut }) => {
+    const before = current.get(commandId);
+    return !before?.accelerator || before.shortcut !== shortcut;
+  });
+  const kept = new Set(shortcuts.filter((shortcut) => !changed.includes(shortcut)).map(({ commandId }) => commandId));
+  // First of all, so that a shortcut can take the keys another one had.
+  for (const commandId of [...current.keys()]) {
+    if (!kept.has(commandId)) release(commandId, api);
+  }
+  for (const shortcut of changed) {
+    current.set(shortcut.commandId, { shortcut: shortcut.shortcut, accelerator: register(shortcut, api) });
+  }
 }
 
 type StatusDeps = {
@@ -59,8 +61,8 @@ type StatusDeps = {
 };
 
 /**
- * On Wayland, Electron asks the desktop's GlobalShortcuts portal for the hotkey. The desktop may
- * ask the user first or not hand it over at all, so a registration there is only a request.
+ * On Wayland, Electron asks the desktop's GlobalShortcuts portal for the keys. The desktop may
+ * ask the user first or not hand them over at all, so a registration there is only a request.
  */
 function usesWaylandPortal({
   platform = process.platform,
@@ -70,10 +72,11 @@ function usesWaylandPortal({
   return platform === 'linux' && Boolean(env.WAYLAND_DISPLAY) && ozonePlatform() !== 'x11';
 }
 
-export function getQuickCaptureShortcutStatus(deps: StatusDeps = {}): QuickCaptureShortcutStatus {
+export function getGlobalShortcutStatus(deps: StatusDeps = {}): GlobalShortcutStatus {
   return {
-    shortcut: quickCaptureShortcut,
-    registered: registeredAccelerator !== null,
+    shortcuts: Object.fromEntries([...current].map(([commandId, { shortcut, accelerator }]) => (
+      [commandId, { shortcut, registered: accelerator !== null }]
+    ))),
     wayland: usesWaylandPortal(deps),
   };
 }

@@ -1,5 +1,5 @@
 import { BUILT_IN_MANIFESTS, canBeOff } from '@/core/built-in-manifests';
-import type { CommandEffect, PluginCommand, PluginIconName, PluginManifest } from '@/core/plugin-manifest';
+import { isOwnCommand, type CommandEffect, type PluginCommand, type PluginIconName, type PluginManifest } from '@/core/plugin-manifest';
 import type { ProviderFeature } from '@/core/providers/features';
 
 import type { ElectronActionId, PluginCommandId } from './electron-api';
@@ -11,6 +11,7 @@ import {
   shortcutConfigsOverlap,
   type ShortcutOverrides,
 } from './keyboard-shortcuts';
+import { getPopupShortcutProblem } from './popup-shortcuts';
 import type { EditorMode } from './settings';
 
 export type ElectronActionCategory = 'create' | 'navigation' | 'view' | 'note' | 'folder' | 'app';
@@ -79,6 +80,10 @@ export type ElectronActionDefinition = ElectronActionEffect & {
    * the same keys first (⌘K asks AI about a selection and opens the palette otherwise).
    */
   rendererShortcut?: boolean;
+  /** Its shortcut works from any app. The system has the keys, not the window. */
+  global?: true;
+  /** Its shortcut works only in its plugin's popup, and only Settings lists it. */
+  inPopup?: true;
   /** Its keys, also ones the user chose, come before those of the editor with the focus. */
   beforeEditor?: boolean;
   defaultKeybinding?: string;
@@ -1177,9 +1182,19 @@ const NOT_FOR_AGENTS: Partial<Record<string, string>> = {
 
 type CommandContribution = PluginManifest['contributes']['commands'][number];
 
-function toAction(command: CommandContribution, { contributes }: PluginManifest) {
+function getKeys({ contributes }: PluginManifest, commandId: string) {
+  const bindings = contributes.keybindings.filter(({ command }) => command === commandId);
+  return {
+    defaultKeybinding: bindings.map(({ key }) => key).join(',') || undefined,
+    // Keys a plugin declares reach the page first, so a focused editor can use them.
+    rendererShortcut: bindings.length > 0,
+    global: bindings.find(({ global }) => global)?.global,
+  };
+}
+
+function toAction(command: CommandContribution, manifest: PluginManifest) {
   const { id, title, description, keywords, icon, when, category, effect, args } = command;
-  const keys = contributes.keybindings.filter((binding) => binding.command === id).map(({ key }) => key);
+  const needsNote = when === 'note' || when === 'editor';
   const notForAgents = NOT_FOR_AGENTS[id];
   return {
     id: id as PluginCommandId,
@@ -1188,14 +1203,13 @@ function toAction(command: CommandContribution, { contributes }: PluginManifest)
     keywords,
     icon,
     // A command that needs a note sits with the note's other commands.
-    category: category ?? (when ? 'note' : 'app'),
-    ...(notForAgents ? { effect: 'never', notForAgents } : { effect, target: when ? 'note' : undefined, args }),
-    scope: when ? 'editor' : 'global',
-    defaultKeybinding: keys.join(',') || undefined,
-    // Keys a plugin declares reach the page first, so a focused editor can use them.
-    rendererShortcut: keys.length > 0,
+    category: category ?? (needsNote ? 'note' : 'app'),
+    ...(notForAgents ? { effect: 'never', notForAgents } : { effect, target: needsNote ? 'note' : undefined, args }),
+    scope: needsNote ? 'editor' : 'global',
+    ...getKeys(manifest, id),
+    inPopup: when === 'popup' || undefined,
     beforeEditor: when === 'editor',
-    getDisabledReason: when && { note: requireSelectedNote, editor: requireOpenTab }[when],
+    getDisabledReason: needsNote ? { note: requireSelectedNote, editor: requireOpenTab }[when] : undefined,
   } satisfies ElectronActionDefinition;
 }
 
@@ -1203,7 +1217,8 @@ const needsArgument = ({ args }: CommandContribution) => Boolean(args?.required.
 
 /**
  * A plugin's commands as actions, so menus, keys, Settings and the palette treat them all alike.
- * Each of its views has one, too, which shows the note in it or goes back to the editor.
+ * Each of its views has one, too, which shows the note in it or goes back to the editor, and so has
+ * each of its popups, which opens it.
  */
 export function getPluginActions(manifest: PluginManifest): ElectronActionDefinition[] {
   const { contributes } = manifest;
@@ -1221,7 +1236,19 @@ export function getPluginActions(manifest: PluginManifest): ElectronActionDefini
     scope: 'editor',
     getDisabledReason: requireSelectedNote,
   }) satisfies ElectronActionDefinition);
-  return [...commands, ...views];
+  const popups = contributes.popups.map(({ id, title, description, keywords, icon }) => ({
+    id: id as PluginCommandId,
+    label: title,
+    description,
+    keywords,
+    icon,
+    category: 'app',
+    effect: 'never',
+    notForAgents: 'It waits for the user to write something.',
+    scope: 'global',
+    ...getKeys(manifest, id),
+  }) satisfies ElectronActionDefinition);
+  return [...popups, ...commands, ...views];
 }
 
 /** A command as agents see it. Some have no place in the app, so their ids are not among the app's. */
@@ -1251,7 +1278,7 @@ export function getAgentActions(plugins: PluginManifest[]): AgentAction[] {
     ...plugins.flatMap((plugin) => {
       const { commands, views } = plugin.contributes;
       return [
-        ...commands.filter((command) => !command.private).map((command) => ({ ...toAction(command, plugin), fromPlugin: true as const })),
+        ...commands.filter((command) => !isOwnCommand(command)).map((command) => ({ ...toAction(command, plugin), fromPlugin: true as const })),
         ...getPluginActions(plugin).filter(({ id }) => views.some((view) => view.id === id)),
       ];
     }),
@@ -1263,12 +1290,19 @@ function keysOverlap(first: string, second: string) {
   return ['darwin', 'win32'].some((platform) => shortcutConfigsOverlap(first, second, platform));
 }
 
+/** Whether two actions can't have the same keys. One in a popup and one in the main window can: only one of them has the focus. */
+export function canClash(first: ElectronActionDefinition, second: ElectronActionDefinition) {
+  return Boolean(first.global || second.global) || first.inPopup === second.inPopup;
+}
+
 /** Leaves each key to the first action that has it by default, so no action shows keys that run another. */
 function withoutTakenKeys(actions: ElectronActionDefinition[]) {
-  const taken: string[] = [];
+  const taken: { action: ElectronActionDefinition; key: string }[] = [];
   return actions.map((action) => {
-    const keys = action.defaultKeybinding?.split(',').filter((key) => !taken.some((other) => keysOverlap(other, key))) ?? [];
-    taken.push(...keys);
+    const keys = action.defaultKeybinding?.split(',').filter((key) => (
+      !taken.some((other) => canClash(other.action, action) && keysOverlap(other.key, key))
+    )) ?? [];
+    taken.push(...keys.map((key) => ({ action, key })));
     return { ...action, defaultKeybinding: keys.join(',') || undefined };
   });
 }
@@ -1277,9 +1311,11 @@ function withoutTakenKeys(actions: ElectronActionDefinition[]) {
 function listActions(plugins: PluginManifest[]) {
   const actions = withoutTakenKeys([...APP_ACTIONS, ...plugins.flatMap(getPluginActions)]);
   return {
-    actions,
+    actions: actions.filter(({ inPopup }) => !inPopup),
+    withShortcut: actions,
     byId: new Map<string, ElectronActionDefinition>(actions.map((action) => [action.id, action])),
     viewIds: new Set(plugins.flatMap(({ contributes }) => contributes.views.map(({ id }) => id))),
+    popupIds: new Set(plugins.flatMap(({ contributes }) => contributes.popups.map(({ id }) => id))),
     defaultKeys: Object.fromEntries(actions.flatMap(({ id, defaultKeybinding }) => (defaultKeybinding ? [[id, defaultKeybinding]] : []))),
   };
 }
@@ -1289,6 +1325,11 @@ let current = listActions(BUILT_IN_MANIFESTS);
 /** Every command there is now. The same list until plugins come or go. */
 export function getElectronActions(): readonly ElectronActionDefinition[] {
   return current.actions;
+}
+
+/** The same, and those that only a popup runs, for the list of shortcuts. */
+export function getActionsWithShortcut(): readonly ElectronActionDefinition[] {
+  return current.withShortcut;
 }
 
 /**
@@ -1313,6 +1354,11 @@ export function isPluginView(actionId: ElectronActionId): actionId is PluginComm
   return current.viewIds.has(actionId);
 }
 
+/** Whether an action opens a plugin's popup. */
+export function isPluginPopup(actionId: ElectronActionId): actionId is PluginCommandId {
+  return current.popupIds.has(actionId);
+}
+
 export function getElectronAction(actionId: ElectronActionId) {
   const action = current.byId.get(actionId);
 
@@ -1328,20 +1374,33 @@ export function getElectronActionLabel(actionId: ElectronActionId) {
 }
 
 export function isElectronAction(id: string): id is ElectronActionId {
-  return current.byId.has(id);
+  return current.byId.has(id) && !current.byId.get(id)?.inPopup;
 }
 
-/** Saved shortcuts of actions that exist; others (a plugin's, or a removed action's) are ignored here. */
-function liveActionShortcuts(shortcuts: ShortcutOverrides) {
-  return Object.fromEntries(Object.entries(shortcuts).filter(([id]) => current.byId.has(id)));
+/** Saved shortcuts of actions that exist and could not share keys with this one. Others (a removed plugin's) are ignored. */
+function getClashingShortcuts(actionId: ElectronActionId, shortcuts: ShortcutOverrides) {
+  const action = current.byId.get(actionId);
+  return Object.fromEntries(Object.entries(shortcuts).filter(([id]) => {
+    const other = current.byId.get(id);
+    return other && (!action || canClash(action, other));
+  }));
+}
+
+/** Why an action can't have a shortcut that others may have, or null. */
+export function getShortcutProblem(actionId: ElectronActionId, config: string) {
+  const { global, inPopup } = getElectronAction(actionId);
+  return global || inPopup ? getPopupShortcutProblem(config, { global }) : null;
 }
 
 export function resolveWorkbenchShortcut(actionId: ElectronActionId, shortcuts: ShortcutOverrides | undefined, characterShortcutsEnabled = true) {
   if (!characterShortcutsEnabled && getElectronAction(actionId).keyboardContext === 'character' && shortcuts?.[actionId] === undefined) return 'none';
-  const resolved = resolveActionShortcut(actionId, current.defaultKeys, shortcuts);
+  const saved = shortcuts?.[actionId];
+  // Someone may have written one into the settings file that would take typing from every app.
+  const isUsable = saved === undefined || !current.byId.has(actionId) || getShortcutProblem(actionId, saved) === null;
+  const resolved = isUsable ? resolveActionShortcut(actionId, current.defaultKeys, shortcuts) : current.defaultKeys[actionId];
   // A default added after someone saved the same keys for another action yields to their choice.
-  if (resolved && shortcuts && shortcuts[actionId] === undefined
-    && ['darwin', 'win32'].some(platform => getShortcutConflicts(actionId, resolved, liveActionShortcuts(shortcuts), {}, platform).length > 0)) return 'none';
+  if (resolved && shortcuts && saved === undefined
+    && ['darwin', 'win32'].some(platform => getShortcutConflicts(actionId, resolved, getClashingShortcuts(actionId, shortcuts), {}, platform).length > 0)) return 'none';
   return resolved;
 }
 

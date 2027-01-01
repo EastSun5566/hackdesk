@@ -116,7 +116,7 @@ test('Close Window enters background mode, activation restores the app, and Quit
 });
 
 const readUnsentText = async (popup: Page) => {
-  const data = await popup.evaluate(() => window.hackdeskPopupAPI!.readPluginData(['hackdesk.quick-hack']));
+  const data = await popup.evaluate(() => window.hackdeskPopupAPI!.readPluginData());
   return data['hackdesk.quick-hack']?.storage.text;
 };
 
