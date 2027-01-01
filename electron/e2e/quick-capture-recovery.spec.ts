@@ -135,9 +135,22 @@ test('a pinned Quick Hack stays open across captures with Markdown kept as typed
 test('unsent Quick Hack text is there after a restart, also what an older HackDesk kept', async () => {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-smoke-'));
   const userData = join(home, 'user-data');
+  const vault = join(home, 'vault');
+  await mkdir(join(home, '.hackdesk'), { recursive: true });
+  await mkdir(vault);
+  await writeFile(join(home, '.hackdesk', 'settings.json'), JSON.stringify({
+    ...defaultSettings,
+    localVault: { vaults: [{ id: 'vault-e2e', path: vault }], activeVaultId: 'vault-e2e' },
+  }));
   const open = async () => {
     const app = await launchApp(home, userData, true);
-    await expect.poll(() => app.windows().map((page) => page.url())).toContainEqual(expect.stringContaining('#/popup/'));
+    await expect.poll(() => app.windows().map((page) => page.url())).toEqual(expect.arrayContaining([
+      expect.stringContaining('#/electron'),
+      expect.stringContaining('#/popup/'),
+    ]));
+    // Quitting asks the main window first, which can't answer while it loads.
+    const main = app.windows().find((page) => page.url().includes('#/electron'))!;
+    await expect(main.getByRole('button', { name: 'Switch workspace, current: vault', exact: true })).toBeVisible();
     const popup = app.windows().find((page) => page.url().includes('#/popup/'))!;
     return { app, popup, note: popup.getByLabel('Quick Hack note') };
   };
