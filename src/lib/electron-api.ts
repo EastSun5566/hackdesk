@@ -49,7 +49,6 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
   keyboardNavigation?: AppSettings['keyboardNavigation'];
   offline?: AppSettings['offline'];
   agentBridge?: AppSettings['agentBridge'];
-  quickCapture?: AppSettings['quickCapture'];
   tray?: AppSettings['tray'];
   startup?: AppSettings['startup'];
   appIcon?: AppSettings['appIcon'];
@@ -57,8 +56,6 @@ export type ElectronSafeSettings = Pick<AppSettings, 'title' | 'appearance' | 'e
 };
 
 export type ElectronSettingsUpdate = Partial<Pick<AppSettings, 'title' | 'appearance' | 'editor' | 'shortcuts' | 'onboarding' | 'workspaceNavigation' | 'keyboardNavigation' | 'offline' | 'startup' | 'appIcon'>> & {
-  /** Each Quick Hack setting saves on its own; the ones left out keep their saved values. */
-  quickCapture?: Partial<AppSettings['quickCapture']>;
   /** The switches left out keep their saved values. */
   agentBridge?: Partial<AppSettings['agentBridge']>;
   tray?: Partial<AppSettings['tray']>;
@@ -556,14 +553,12 @@ export type LoginItemState = {
   managedElsewhere: boolean;
 };
 
-export type QuickCaptureShortcutStatus = {
-  /** The global hotkey from Settings, such as `control+alt+h`, or `none` when turned off. */
-  shortcut: string;
-  /** Whether the system accepted it; another app may already own the keys. */
-  registered: boolean;
+export type GlobalShortcutStatus = {
+  /** By the command: its shortcut, or `none`, and whether the system accepted it. Another app may already own the keys. */
+  shortcuts: Record<string, { shortcut: string; registered: boolean }>;
   /**
-   * Linux on Wayland, where the desktop's portal holds the hotkey: it may ask before the keys
-   * work, and a desktop without the portal (GNOME 46) turns every hotkey down.
+   * Linux on Wayland, where the desktop's portal holds the keys: it may ask before the keys
+   * work, and a desktop without the portal (GNOME 46) turns every one down.
    */
   wayland?: boolean;
 };
@@ -753,7 +748,9 @@ export type HackDeskElectronAPI = {
     getMenuBar?: () => Promise<string[]>;
     /** Resolves when the menu closes; false when there was nothing to open. */
     popupMenu?: (input: PopupMenuInput) => Promise<boolean>;
-    getQuickCaptureShortcutStatus?: () => Promise<QuickCaptureShortcutStatus>;
+    getGlobalShortcutStatus?: () => Promise<GlobalShortcutStatus>;
+    /** Opens a plugin's popup, or brings it to the front. */
+    openPopup?: (popupId: string) => Promise<void>;
     /** Linux AppImage: whether HackDesk is in the applications menu. */
     getDesktopEntryStatus?: () => Promise<DesktopEntryStatus>;
     setDesktopEntryInstalled?: (installed: boolean) => Promise<DesktopEntryStatus>;
@@ -808,7 +805,7 @@ export type HackDeskPopupAPI = {
   /** Opens an unsaved note with this text in the main window. */
   createDraft: (text: string) => Promise<DraftResult>;
   /** What these plugins keep. */
-  readPluginData: (pluginIds: string[]) => Promise<Record<string, PluginData>>;
+  readPluginData: () => Promise<Record<string, PluginData>>;
   setPluginData: (update: PluginDataUpdate) => Promise<PluginDataUpdateResult>;
   onPluginDataChange: (listener: (change: PluginDataChange) => void) => () => void;
 };

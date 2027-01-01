@@ -12,7 +12,7 @@ import searchPlugin from '../../plugins/hackdesk.search/plugin.json';
 import slidesPlugin from '../../plugins/hackdesk.slides/plugin.json';
 import vaultPlugin from '../../plugins/hackdesk.vault/plugin.json';
 
-import { parsePluginManifest } from './plugin-manifest';
+import { isOwnCommand, listNeeded, parsePluginManifest } from './plugin-manifest';
 
 /**
  * What the built-in plugins declare. The main process, which builds the menus, needs this too, and
@@ -34,8 +34,14 @@ export function getBuiltInPopup(popupId: string) {
   return popup;
 }
 
+/** The plugins that a popup's window runs: its own and those that one needs. */
+export function listPopupPlugins(popupId: string) {
+  const owner = BUILT_IN_MANIFESTS.find(({ contributes }) => contributes.popups.some(({ id }) => id === popupId));
+  return owner ? listNeeded(owner.id, (pluginId) => BUILT_IN_MANIFESTS.find(({ id }) => id === pluginId)?.requires ?? []) : new Set<string>();
+}
+
 /** Fails for a command that only another plugin's own code may run. Only built-in plugins have those. */
 export function requireNotPrivate(commandId: string) {
-  const owner = BUILT_IN_MANIFESTS.find(({ contributes }) => contributes.commands.some(({ id, private: isPrivate }) => isPrivate && id === commandId));
+  const owner = BUILT_IN_MANIFESTS.find(({ contributes }) => contributes.commands.some((command) => isOwnCommand(command) && command.id === commandId));
   if (owner) throw new Error(`Only ${owner.id} itself can run ${commandId}.`);
 }

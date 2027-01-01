@@ -1102,6 +1102,14 @@ describe('WindowManager close intent', () => {
     expect(popup.webContents.send).toHaveBeenLastCalledWith(ELECTRON_CHANNELS.popupStateChanged, { open: true, shortcuts: {} });
   });
 
+  it('says which plugins a popup runs', () => {
+    const { manager, window } = createManagerWithWindow();
+    const popup = getMockWindow(manager.showPopup(QUICK_HACK));
+    const getPlugins = (contents: unknown) => manager.getPopupPlugins(contents as Electron.WebContents);
+    expect([...getPlugins(popup.webContents) ?? []]).toEqual(['hackdesk.quick-hack', 'hackdesk.editor']);
+    expect(getPlugins(window.webContents)).toBeNull();
+  });
+
   it('has one popup at a time', () => {
     const { manager } = createManagerWithWindow();
     const first = getMockWindow(manager.showPopup(QUICK_HACK));

@@ -111,69 +111,9 @@ describe('SettingsDialog: shortcuts and updates', () => {
     expect(within(row as HTMLElement).getByRole('button', { name: 'Set shortcut for Focus Editor' })).toHaveTextContent('Unassigned');
   });
 
-  it('shows quick capture global shortcut registration status', async () => {
-    const getQuickCaptureShortcutStatus = vi.fn(async () => ({
-      shortcut: 'control+alt+h',
-      registered: true,
-    }));
-    window.hackdeskAPI = {
-      app: { getQuickCaptureShortcutStatus },
-      platform: 'darwin',
-    } as unknown as typeof window.hackdeskAPI;
-
-    renderSettingsDialog();
-    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
-
-    const row = screen.getByText('Open or close Quick Hack').closest('li');
-    expect(row).not.toBeNull();
-    expect(within(row as HTMLElement).getByText('⌃⌥H')).toBeVisible();
-    expect(within(row as HTMLElement).getByText('Checking…')).toBeVisible();
-
-    await waitFor(() => expect(within(row as HTMLElement).getByText('Global')).toBeVisible());
-    expect(within(row?.closest('section') as HTMLElement).queryByRole('button', { name: 'About Quick Hack' })).toBeNull();
-  });
-
-  it('shows unavailable when the quick capture global shortcut is not registered', async () => {
-    window.hackdeskAPI = {
-      app: {
-        getQuickCaptureShortcutStatus: vi.fn(async () => ({
-          shortcut: 'control+alt+h',
-          registered: false,
-        })),
-      },
-      platform: 'darwin',
-    } as unknown as typeof window.hackdeskAPI;
-
-    renderSettingsDialog();
-    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
-
-    const row = screen.getByText('Open or close Quick Hack').closest('li');
-    expect(row).not.toBeNull();
-    await waitFor(() => expect(within(row as HTMLElement).getByText('Unavailable')).toBeVisible());
-  });
-
-  it.each([
-    [true, 'Requested from your desktop'],
-    [false, 'Unavailable on this desktop'],
-  ])('says the Wayland desktop holds the Quick Hack hotkey (registered: %s)', async (registered, label) => {
-    window.hackdeskAPI = {
-      app: {
-        getQuickCaptureShortcutStatus: vi.fn(async () => ({ shortcut: 'control+alt+h', registered, wayland: true })),
-      },
-      platform: 'linux',
-    } as unknown as typeof window.hackdeskAPI;
-
-    renderSettingsDialog({ platform: 'linux' });
-    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
-
-    const row = screen.getByText('Open or close Quick Hack').closest('li') as HTMLElement;
-    await waitFor(() => expect(within(row).getByText(label)).toBeVisible());
-    // Linux also tells where else Quick Hack opens from.
-    const section = row.closest('section') as HTMLElement;
-    expect(within(section).getByRole('button', { name: 'About Quick Hack' })).toBeVisible();
-  });
-
-  it('records the global Quick Hack hotkey and checks its registration again once saved', async () => {
+  describe('for a popup', () => {
+    const POPUP = 'hackdesk.quick-hack.popup';
+    const PIN = 'hackdesk.quick-hack.pin';
     const savedSettings = {
       title: 'HackDesk',
       workspaceNavigation: defaultSettings.workspaceNavigation,
@@ -185,111 +125,99 @@ describe('SettingsDialog: shortcuts and updates', () => {
       hasLocalVault: false,
       localVault: defaultSettings.localVault,
       onboarding: defaultSettings.onboarding,
-      quickCapture: defaultSettings.quickCapture,
       shouldShowHackmdOnboarding: true,
     };
-    let status = { shortcut: 'control+alt+h', registered: true };
-    const getQuickCaptureShortcutStatus = vi.fn(async () => status);
-    window.hackdeskAPI = { app: { getQuickCaptureShortcutStatus }, platform: 'darwin' } as unknown as typeof window.hackdeskAPI;
-    const { onSave, rerenderSettingsDialog } = renderSettingsDialog({ settings: savedSettings });
-    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
+    const answerStatus = (getStatus: () => { shortcut: string; registered: boolean }, wayland = false) => {
+      const getGlobalShortcutStatus = vi.fn(async () => ({ shortcuts: { [POPUP]: getStatus() }, wayland }));
+      window.hackdeskAPI = { app: { getGlobalShortcutStatus }, platform: 'darwin' } as unknown as typeof window.hackdeskAPI;
+      return getGlobalShortcutStatus;
+    };
+    const openShortcuts = () => fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
+    const getButton = (label: string) => screen.getByRole('button', { name: `Set shortcut for ${label}` });
+    const getRow = (label: string) => getButton(label).closest('li') as HTMLElement;
 
-    const row = screen.getByText('Open or close Quick Hack').closest('li') as HTMLElement;
-    const hotkey = within(row).getByRole('button', { name: 'Set shortcut for Open or close Quick Hack' });
-    await waitFor(() => expect(within(row).getByText('Global')).toBeVisible());
-    expect(hotkey).toHaveTextContent('⌃⌥H');
-    expect(within(row).getByRole('button', { name: 'Reset shortcut for Open or close Quick Hack' })).toBeDisabled();
+    it.each([
+      [true, false, 'Global'],
+      [false, false, 'Unavailable'],
+      [true, true, 'Requested from your desktop'],
+      [false, true, 'Unavailable on this desktop'],
+    ])('says whether its global shortcut works (registered: %s, Wayland: %s)', async (registered, wayland, label) => {
+      answerStatus(() => ({ shortcut: 'control+alt+h', registered }), wayland);
+      renderSettingsDialog();
+      openShortcuts();
 
-    // The pin already has ⇧⌘P; the system would take it first.
-    fireEvent.click(hotkey);
-    await waitFor(() => expect(hotkey).toHaveTextContent('Press keys…'));
-    fireEvent.keyDown(hotkey, { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true });
-    expect(await screen.findByRole('alert')).toHaveTextContent('⇧⌘P is already assigned to Pin Quick Hack.');
-    fireEvent.keyDown(hotkey, { key: 'F5', code: 'F5', shiftKey: true });
-    expect(screen.getByRole('alert')).toHaveTextContent('so it does not take keys you type in other apps');
-
-    // Option turns J into ∆ on macOS, but the hotkey belongs to the key.
-    fireEvent.keyDown(hotkey, { key: '∆', code: 'KeyJ', ctrlKey: true, altKey: true });
-    await waitFor(() => expect(hotkey).toHaveTextContent('⌃⌥J'));
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(onSave).toHaveBeenLastCalledWith({ title: 'HackDesk', quickCapture: { toggleShortcut: 'ctrl+alt+j' } });
-    expect(within(row).getByText('Checking…')).toBeVisible();
-
-    // Once main has applied the save, the row asks again whether the system took the keys.
-    status = { shortcut: 'ctrl+alt+j', registered: false };
-    rerenderSettingsDialog({ settings: { ...savedSettings, quickCapture: { ...savedSettings.quickCapture, toggleShortcut: 'ctrl+alt+j' } } });
-    await waitFor(() => expect(within(row).getByText('Unavailable')).toBeVisible());
-    expect(getQuickCaptureShortcutStatus).toHaveBeenCalledTimes(2);
-
-    fireEvent.click(hotkey);
-    await waitFor(() => expect(hotkey).toHaveTextContent('Press keys…'));
-    fireEvent.keyDown(hotkey, { key: 'Backspace' });
-    expect(onSave).toHaveBeenLastCalledWith({ title: 'HackDesk', quickCapture: { toggleShortcut: 'none' } });
-    expect(hotkey).toHaveTextContent('Disabled');
-    expect(within(row).getByText('Off')).toBeVisible();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reset Quick Hack shortcuts' }));
-    expect(onSave).toHaveBeenCalledWith({ title: 'HackDesk', quickCapture: { toggleShortcut: 'control+alt+h' } });
-    expect(onSave).toHaveBeenLastCalledWith({ title: 'HackDesk', quickCapture: { pinShortcut: 'mod+shift+p' } });
-    expect(hotkey).toHaveTextContent('⌃⌥H');
-  });
-
-  it('records the Pin Quick Hack shortcut into the Quick Hack settings', async () => {
-    const { onSave } = renderSettingsDialog();
-    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
-
-    const pinButton = screen.getByRole('button', { name: 'Set shortcut for Pin Quick Hack' });
-    expect(pinButton).toHaveTextContent('⇧⌘P');
-    expect(screen.getByRole('button', { name: 'Reset shortcut for Pin Quick Hack' })).toBeDisabled();
-
-    // Bold in the popup's editor: Quick Hack keeps it.
-    fireEvent.click(pinButton);
-    await waitFor(() => expect(pinButton).toHaveTextContent('Press keys…'));
-    fireEvent.keyDown(pinButton, { key: 'b', metaKey: true });
-    expect(await screen.findByRole('alert')).toHaveTextContent('The Quick Hack editor already uses ⌘B.');
-    // Shift alone would type into the note.
-    fireEvent.keyDown(pinButton, { key: 'K', shiftKey: true });
-    expect(screen.getByRole('alert')).toHaveTextContent('Use a shortcut with ⌘, ⌃ or ⌥');
-    expect(onSave).not.toHaveBeenCalled();
-
-    // The app's own ⌘K (Command Palette) is fine: the pin works only inside the popup.
-    fireEvent.keyDown(pinButton, { key: 'k', metaKey: true });
-    await waitFor(() => expect(pinButton).toHaveTextContent('⌘K'));
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(onSave).toHaveBeenLastCalledWith({ title: 'HackDesk', quickCapture: { pinShortcut: 'mod+k' } });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reset shortcut for Pin Quick Hack' }));
-    expect(onSave).toHaveBeenLastCalledWith({ title: 'HackDesk', quickCapture: { pinShortcut: 'mod+shift+p' } });
-    expect(pinButton).toHaveTextContent('⇧⌘P');
-
-    fireEvent.click(pinButton);
-    await waitFor(() => expect(pinButton).toHaveTextContent('Press keys…'));
-    fireEvent.keyDown(pinButton, { key: 'Backspace' });
-    expect(onSave).toHaveBeenLastCalledWith({ title: 'HackDesk', quickCapture: { pinShortcut: 'none' } });
-    expect(pinButton).toHaveTextContent('Disabled');
-  });
-
-  it('shows the saved Pin Quick Hack shortcut', () => {
-    renderSettingsDialog({
-      settings: {
-        title: 'HackDesk',
-        workspaceNavigation: defaultSettings.workspaceNavigation,
-        appearance: defaultSettings.appearance,
-        editor: defaultSettings.editor,
-        hasHackmdApiToken: false,
-        hackmdAccounts: { accounts: [], activeAccountId: null },
-        hackmdCliConfig: { hasAccessToken: false, hasCustomEndpoint: false },
-        hasLocalVault: false,
-        localVault: defaultSettings.localVault,
-        onboarding: defaultSettings.onboarding,
-        quickCapture: { ...defaultSettings.quickCapture, pinShortcut: 'mod+alt+k' },
-        shouldShowHackmdOnboarding: true,
-      },
+      const row = getRow('Quick Hack');
+      expect(within(row).getByText('⌃⌥H')).toBeVisible();
+      expect(within(row).getByText('Checking…')).toBeVisible();
+      await waitFor(() => expect(within(row).getByText(label)).toBeVisible());
+      // One that works only in the popup has no such line.
+      expect(within(getRow('Pin Quick Hack')).queryByText(label)).toBeNull();
     });
-    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
 
-    expect(screen.getByRole('button', { name: 'Set shortcut for Pin Quick Hack' })).toHaveTextContent('⌥⌘K');
-    expect(screen.getByRole('button', { name: 'Reset shortcut for Pin Quick Hack' })).toBeEnabled();
+    it('records its global shortcut, and asks again whether it works once saved', async () => {
+      let status = { shortcut: 'control+alt+h', registered: true };
+      const getGlobalShortcutStatus = answerStatus(() => status);
+      const { onSave, rerenderSettingsDialog } = renderSettingsDialog({ settings: savedSettings });
+      openShortcuts();
+
+      const row = getRow('Quick Hack');
+      const button = getButton('Quick Hack');
+      await waitFor(() => expect(within(row).getByText('Global')).toBeVisible());
+      expect(within(row).getByRole('button', { name: 'Reset shortcut for Quick Hack' })).toBeDisabled();
+
+      // The system would take the keys of the pin, and of the main window, first.
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveTextContent('Press keys…'));
+      fireEvent.keyDown(button, { key: 'P', code: 'KeyP', metaKey: true, shiftKey: true });
+      expect(await screen.findByRole('alert')).toHaveTextContent('⇧⌘P is already assigned to Command Palette, Pin Quick Hack.');
+      fireEvent.keyDown(button, { key: 'k', code: 'KeyK', metaKey: true });
+      expect(screen.getByRole('alert')).toHaveTextContent('⌘K is already assigned to Command Palette.');
+      fireEvent.keyDown(button, { key: 'F5', code: 'F5', shiftKey: true });
+      expect(screen.getByRole('alert')).toHaveTextContent('Use a shortcut with ⌘, ⌃ or ⌥.');
+      expect(onSave).not.toHaveBeenCalled();
+
+      // Option turns J into ∆ on macOS, but the shortcut belongs to the key.
+      fireEvent.keyDown(button, { key: '∆', code: 'KeyJ', ctrlKey: true, altKey: true });
+      await waitFor(() => expect(button).toHaveTextContent('⌃⌥J'));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ shortcuts: { [POPUP]: 'ctrl+alt+j' } }));
+      expect(within(row).getByText('Checking…')).toBeVisible();
+
+      status = { shortcut: 'ctrl+alt+j', registered: false };
+      rerenderSettingsDialog({ settings: { ...savedSettings, shortcuts: { [POPUP]: 'ctrl+alt+j' } } });
+      await waitFor(() => expect(within(row).getByText('Unavailable')).toBeVisible());
+      expect(getGlobalShortcutStatus).toHaveBeenCalledTimes(2);
+
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveTextContent('Press keys…'));
+      fireEvent.keyDown(button, { key: 'Backspace' });
+      expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ shortcuts: { [POPUP]: 'none' } }));
+      expect(button).toHaveTextContent('Disabled');
+      expect(within(row).queryByText(/Unavailable|Checking/)).toBeNull();
+    });
+
+    it('records one that works only in it, also with keys the main window uses', async () => {
+      const { onSave } = renderSettingsDialog();
+      openShortcuts();
+      const button = getButton('Pin Quick Hack');
+      expect(button).toHaveTextContent('⇧⌘P');
+
+      // Bold in the popup's text field.
+      fireEvent.click(button);
+      await waitFor(() => expect(button).toHaveTextContent('Press keys…'));
+      fireEvent.keyDown(button, { key: 'b', metaKey: true });
+      expect(await screen.findByRole('alert')).toHaveTextContent('The text field already uses ⌘B.');
+      fireEvent.keyDown(button, { key: 'K', shiftKey: true });
+      expect(screen.getByRole('alert')).toHaveTextContent('Use a shortcut with ⌘, ⌃ or ⌥.');
+      expect(onSave).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(button, { key: 'k', metaKey: true });
+      await waitFor(() => expect(button).toHaveTextContent('⌘K'));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ shortcuts: { [PIN]: 'mod+k' } }));
+      // The palette keeps it in the main window.
+      expect(getButton('Command Palette')).toHaveTextContent('⌘K');
+    });
   });
 
   it('shows shortcut conflicts and prevents saving invalid shortcut drafts', async () => {

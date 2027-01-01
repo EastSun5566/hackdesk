@@ -47,6 +47,7 @@ function createWorkspaceState(tabs: OpenNoteTab[] = [createTab()]): NoteWorkspac
 
 function createHandlers(overrides: Partial<WorkbenchActionHandlers> = {}): WorkbenchActionHandlers {
   return {
+    openPopup: vi.fn(),
     closeActiveTab: vi.fn(),
     closeOtherTabs: vi.fn(),
     closeTabsToRight: vi.fn(),
@@ -193,6 +194,14 @@ describe('useWorkbenchActions', () => {
     expect(handlers.runPluginCommand).not.toHaveBeenCalled();
     result.current.runAction('hackdesk.export.markdown');
     expect(handlers.runPluginCommand).toHaveBeenCalledWith('hackdesk.export.markdown');
+  });
+
+  it('asks for a plugin\'s popup instead of running a command', () => {
+    const handlers = createHandlers();
+    const { result } = renderHook(() => useWorkbenchActions(createOptions({ handlers })));
+    result.current.runAction('hackdesk.quick-hack.popup');
+    expect(handlers.openPopup).toHaveBeenCalledExactlyOnceWith('hackdesk.quick-hack.popup');
+    expect(handlers.runPluginCommand).not.toHaveBeenCalled();
   });
 
   it('routes show-trash to the trash handler', () => {

@@ -16,7 +16,7 @@ const api: HackDeskPopupAPI = {
   onStateChange: listenTo(ELECTRON_CHANNELS.popupStateChanged),
   close: () => ipcRenderer.invoke(ELECTRON_CHANNELS.popupClose),
   createDraft: (text) => ipcRenderer.invoke(ELECTRON_CHANNELS.popupCreateDraft, text),
-  readPluginData: (pluginIds) => ipcRenderer.invoke(ELECTRON_CHANNELS.popupReadPluginData, pluginIds),
+  readPluginData: () => ipcRenderer.invoke(ELECTRON_CHANNELS.popupReadPluginData),
   setPluginData: (update) => ipcRenderer.invoke(ELECTRON_CHANNELS.pluginsSetData, update),
   onPluginDataChange: listenTo(ELECTRON_CHANNELS.pluginsDataChanged),
 };

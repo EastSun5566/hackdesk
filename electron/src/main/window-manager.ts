@@ -16,6 +16,7 @@ import type {
 } from '../../../src/lib/electron-api';
 import type { AgentRequestAck } from '../../../src/lib/agent-bridge';
 import { matchShortcutConfig } from '../../../src/lib/keyboard-shortcuts';
+import { listPopupPlugins } from '../../../src/core/built-in-manifests';
 import type { PluginPopup } from '../../../src/core/plugin-manifest';
 import { WINDOW_TRANSLUCENCY_MATERIALS, type WindowTranslucency } from '../../../src/lib/window-translucency';
 import { appendWindowWorkspaceToUrl } from '../../../src/lib/window-workspace';
@@ -258,6 +259,11 @@ export class WindowManager {
 
   getPopupWindow() {
     return this.popupWindow && !this.popupWindow.isDestroyed() ? this.popupWindow : null;
+  }
+
+  /** The plugins whose data a popup's window can use, or null for another window. */
+  getPopupPlugins(contents: Electron.WebContents) {
+    return this.popup && contents === this.getPopupWindow()?.webContents ? listPopupPlugins(this.popup.id) : null;
   }
 
   isPopupActive() {

@@ -6,8 +6,25 @@
   "description": "Writes a new note from any app.",
   "requires": ["hackdesk.editor"],
   "contributes": {
-    "popups": [{ "id": "hackdesk.quick-hack.popup", "title": "Quick Hack", "width": 480, "height": 320 }],
-    "commands": [{ "id": "hackdesk.quick-hack.pin", "title": "Pin Quick Hack", "effect": "view", "private": true }],
+    "popups": [
+      {
+        "id": "hackdesk.quick-hack.popup",
+        "title": "Quick Hack",
+        "description": "Write a new note in a small window.",
+        "keywords": ["capture", "popup", "new note"],
+        "icon": "zap",
+        "width": 480,
+        "height": 320
+      }
+    ],
+    "commands": [
+      { "id": "hackdesk.quick-hack.pin", "title": "Pin Quick Hack", "keywords": ["keep open"], "when": "popup", "effect": "view" }
+    ],
+    "keybindings": [
+      { "command": "hackdesk.quick-hack.popup", "key": "control+alt+h", "global": true },
+      { "command": "hackdesk.quick-hack.pin", "key": "mod+shift+p" }
+    ],
+    "slots": [{ "slot": "menu.tray", "command": "hackdesk.quick-hack.popup" }],
     "settings": {
       "keepOpen": { "type": "boolean", "title": "Keep open after capture", "default": false }
     }

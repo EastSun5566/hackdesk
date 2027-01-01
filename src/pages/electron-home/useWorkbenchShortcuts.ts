@@ -94,7 +94,8 @@ export function useWorkbenchShortcuts({
     }
 
     const matchedAction = getElectronActions().find(action => {
-      if (action.id === 'save-note') return false;
+      // The system runs a global one, also when HackDesk is in front.
+      if (action.id === 'save-note' || action.global) return false;
       const config = resolveWorkbenchShortcut(action.id, shortcuts, characterShortcutsEnabled);
       return matchShortcutConfig(config, event, platform)
         && (!action.keyboardContext || canRunContextShortcut(action.id, event.target, event));

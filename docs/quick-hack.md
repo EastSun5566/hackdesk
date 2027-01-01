@@ -44,11 +44,11 @@ Escape closes the popup without submitting and preserves the input for reopening
 
 ## Change the global shortcut
 
-In **Settings → Shortcuts → Quick Hack**, select **Open or close Quick Hack**, then press the new keys. Use **Pin Quick Hack** to change the shortcut inside the popup. Press Backspace while recording to disable either shortcut, or use reset to restore its default.
+In **Settings → Shortcuts**, select **Quick Hack**, then press the new keys. Use **Pin Quick Hack** to change the shortcut inside the popup. Press Backspace while recording to disable either shortcut, or use reset to restore its default.
 
 The global shortcut needs Cmd, Ctrl, or Alt plus a letter, number, function key, Space, arrow, or punctuation key. If the row says **Unavailable**, try different keys or quit the app using the shortcut and record it again.
 
-The tray menu's **Quick Hack** action (in the macOS menu bar) is another way to open the popup. On Windows and Linux, clicking the tray icon shows HackDesk; right-click it for the menu. Fully quitting HackDesk stops the global shortcut; on Windows and Linux, so does closing its last window, unless you turn on [Keep running in the tray](./config.md#keep-running-in-the-tray).
+You can also open it with **Quick Hack** in the command palette or in the tray menu (the menu bar on macOS). On Windows and Linux, clicking the tray icon shows HackDesk; right-click it for the menu. Fully quitting HackDesk stops the global shortcut; on Windows and Linux, so does closing its last window, unless you turn on [Keep running in the tray](./config.md#keep-running-in-the-tray).
 
 ### On Linux
 

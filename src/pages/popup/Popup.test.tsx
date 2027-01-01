@@ -3,9 +3,28 @@ import { EditorView } from '@codemirror/view';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { PluginSource } from '@/core/plugins';
 import type { HackDeskPopupAPI, PopupState } from '@/lib/electron-api';
 
 import { Popup } from './Popup';
+
+const started = vi.hoisted((): string[] => []);
+vi.mock('@/core/plugins', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/core/plugins')>();
+  return {
+    ...actual,
+    createPlugins: (...options: Parameters<typeof actual.createPlugins>) => {
+      const plugins = actual.createPlugins(...options);
+      return {
+        ...plugins,
+        add: (sources: PluginSource[]) => {
+          started.push(...sources.map(({ folder }) => folder));
+          return plugins.add(sources);
+        },
+      };
+    },
+  };
+});
 
 const PLUGIN = 'hackdesk.quick-hack';
 const PIN = `${PLUGIN}.pin`;
@@ -76,9 +95,10 @@ describe('Quick Hack in its popup', () => {
   });
 
   it('starts only its own plugin and the editor', async () => {
-    const { api } = renderQuickHack();
+    started.length = 0;
+    renderQuickHack();
     await getEditor();
-    expect(api.readPluginData).toHaveBeenCalledExactlyOnceWith([PLUGIN, 'hackdesk.editor']);
+    expect(started).toEqual([PLUGIN, 'hackdesk.editor']);
     expect(screen.getByRole('heading', { name: 'Quick Hack' })).toBeInTheDocument();
   });
 

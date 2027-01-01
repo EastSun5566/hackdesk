@@ -1,20 +1,18 @@
 import { app, Menu, nativeImage, Tray } from 'electron';
 
 import { displayShortcutConfig } from '../../../src/lib/keyboard-shortcuts';
-import { DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
 import { createTrayIcon, onAppIconChanged } from './app-icon';
 import type { TrayCommand } from './plugins/tray-commands';
 
+/** What plugins add to the menu. `shortcut` is the one that works from any app, if it has one. */
+export type TrayMenuCommand = TrayCommand & { shortcut?: string };
+
 type ApplicationTrayActions = {
   showMainWindow: () => void;
-  showQuickHack: () => void;
   runPluginCommand: (command: TrayCommand) => void;
 };
 
-export function createApplicationTray(
-  actions: ApplicationTrayActions,
-  quickHackShortcut: string = DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT,
-) {
+export function createApplicationTray(actions: ApplicationTrayActions, pluginCommands: TrayMenuCommand[] = []) {
   const trayIcon = createTrayIcon();
 
   const tray = new Tray(trayIcon.isEmpty() ? nativeImage.createEmpty() : trayIcon);
@@ -30,7 +28,7 @@ export function createApplicationTray(
       if (!next.isEmpty()) tray.setImage(next);
     });
   }
-  setApplicationTrayMenu(tray, actions, quickHackShortcut);
+  setApplicationTrayMenu(tray, actions, pluginCommands);
   // Windows, and a Linux panel that sends a left click to the app (KDE and most others), get a click:
   // it shows HackDesk, as the menu's Show HackDesk does. The menu stays on the right button. macOS
   // opens the menu on any click.
@@ -39,31 +37,32 @@ export function createApplicationTray(
   return tray;
 }
 
-/** Builds the tray menu; called again when the Quick Hack hotkey or what plugins add changes. */
+/** Builds the tray menu; called again when what plugins add, or a global shortcut, changes. */
 export function setApplicationTrayMenu(
   tray: Tray,
-  { showMainWindow, showQuickHack, runPluginCommand }: ApplicationTrayActions,
-  quickHackShortcut: string,
-  pluginCommands: TrayCommand[] = [],
+  { showMainWindow, runPluginCommand }: ApplicationTrayActions,
+  pluginCommands: TrayMenuCommand[],
 ) {
   if (tray.isDestroyed()) return;
-  const shortcutLabel = displayShortcutConfig(quickHackShortcut, process.platform);
+  const toItem = (command: TrayMenuCommand) => {
+    const keys = displayShortcutConfig(command.shortcut, process.platform);
+    return {
+      // A single & marks the letter after it as a key on Windows and Linux.
+      label: `${command.title}${keys && ` (${keys})`}`.replaceAll('&', '&&'),
+      click: () => runPluginCommand(command),
+    };
+  };
+  const popups = pluginCommands.filter(({ popup }) => popup);
+  const others = pluginCommands.filter(({ popup }) => !popup);
   tray.setContextMenu(Menu.buildFromTemplate([
-    {
-      label: shortcutLabel ? `Quick Hack (${shortcutLabel})` : 'Quick Hack',
-      click: showQuickHack,
-    },
+    ...popups.map(toItem),
     {
       label: `Show ${app.getName()}`,
       click: showMainWindow,
     },
     { type: 'separator' },
-    ...pluginCommands.map((command) => ({
-      // A single & marks the letter after it as a key on Windows and Linux.
-      label: command.title.replaceAll('&', '&&'),
-      click: () => runPluginCommand(command),
-    })),
-    ...(pluginCommands.length > 0 ? [{ type: 'separator' } as const] : []),
+    ...others.map(toItem),
+    ...(others.length > 0 ? [{ type: 'separator' } as const] : []),
     {
       label: 'Quit',
       click: () => app.quit(),

@@ -54,8 +54,8 @@ test('the main window and Quick Hack come on screen in a Wayland session', async
     await expect.poll(() => visibleWindows(app), { timeout: 20_000 })
       .toEqual(['#/electron', '#/electron', '#/popup/hackdesk.quick-hack.popup']);
 
-    // Settings says the desktop's portal, not HackDesk, decides whether the hotkey works.
-    expect(await main.evaluate(() => window.hackdeskAPI?.app.getQuickCaptureShortcutStatus?.()))
+    // Settings says the desktop's portal, not HackDesk, decides whether the global shortcut works.
+    expect(await main.evaluate(() => window.hackdeskAPI?.app.getGlobalShortcutStatus?.()))
       .toMatchObject({ wayland: true });
 
     // The session has a mouse, as a desktop does, so hover styles apply: headless mutter has none
