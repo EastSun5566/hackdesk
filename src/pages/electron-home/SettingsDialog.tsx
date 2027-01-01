@@ -205,6 +205,16 @@ function SettingsDialogContent({
   const [wasOpen, setWasOpen] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
+    if (open) {
+      // The form can be older than the settings: it was there before they loaded, and another window can change them.
+      setFormState((current) => ({
+        ...current,
+        appIcon: settings?.appIcon ?? defaultSettings.appIcon,
+        shortcuts: settings?.shortcuts ?? defaultSettings.shortcuts,
+        characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
+        keyHintsVisible: settings?.keyboardNavigation?.keyHintsVisible ?? true,
+      }));
+    }
     if (!open && formState.tokenTest.status === 'testing') {
       setFormState((current) => ({ ...current, tokenTest: { status: 'idle', message: '' } }));
     }
@@ -467,9 +477,6 @@ function SettingsDialogContent({
         ...current,
         // An empty title never saves; closing puts the saved one back.
         title: current.title.trim() ? current.title : savedTitle,
-        shortcuts: settings?.shortcuts ?? defaultSettings.shortcuts,
-        characterShortcutsEnabled: settings?.keyboardNavigation?.characterShortcutsEnabled ?? true,
-        keyHintsVisible: settings?.keyboardNavigation?.keyHintsVisible ?? true,
       }));
     }
     onOpenChange(nextOpen);

@@ -220,6 +220,36 @@ describe('SettingsDialog: shortcuts and updates', () => {
     });
   });
 
+  it('opens with the saved shortcuts, also those that came after the dialog, and keeps them', async () => {
+    const settings = (shortcuts: Record<string, string>) => ({
+      title: 'HackDesk',
+      workspaceNavigation: defaultSettings.workspaceNavigation,
+      appearance: defaultSettings.appearance,
+      editor: defaultSettings.editor,
+      shortcuts,
+      hasHackmdApiToken: false,
+      hackmdAccounts: { accounts: [], activeAccountId: null },
+      hackmdCliConfig: { hasAccessToken: false, hasCustomEndpoint: false },
+      hasLocalVault: false,
+      localVault: defaultSettings.localVault,
+      onboarding: defaultSettings.onboarding,
+      shouldShowHackmdOnboarding: true,
+    });
+    // The dialog is there, closed, before the settings have loaded.
+    const { onSave, rerenderSettingsDialog } = renderSettingsDialog({ open: false, settings: settings({}) });
+    const saved = settings({ 'save-note': 'mod+alt+s' });
+    rerenderSettingsDialog({ open: false, settings: saved });
+    rerenderSettingsDialog({ open: true, settings: saved });
+    fireEvent.click(screen.getByRole('tab', { name: /Shortcuts/ }));
+    expect(screen.getByRole('button', { name: 'Set shortcut for Save Note' })).toHaveTextContent('⌥⌘S');
+
+    const button = screen.getByRole('button', { name: 'Set shortcut for Command Palette' });
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveTextContent('Press keys…'));
+    fireEvent.keyDown(button, { key: 'j', metaKey: true, altKey: true });
+    expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ shortcuts: { 'save-note': 'mod+alt+s', 'hackdesk.palette.show': 'mod+alt+j' } }));
+  });
+
   it('shows shortcut conflicts and prevents saving invalid shortcut drafts', async () => {
     const { onSave } = renderSettingsDialog();
 
