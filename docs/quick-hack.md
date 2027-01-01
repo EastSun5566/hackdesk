@@ -54,3 +54,7 @@ You can also open it with **Quick Hack** in the command palette or in the tray m
 
 - **Wayland:** HackDesk asks the desktop for the shortcut, and the desktop may ask you to confirm it, so the row says **Requested from your desktop**. KDE Plasma and GNOME 48 or later support this; GNOME 46 (Ubuntu 24.04) does not, so the row says **Unavailable on this desktop** there. The desktop also has to know which app is asking: add HackDesk to the applications menu (**Settings → General → Add to Menu** in the AppImage) and start it from there. Where the desktop can't do this, add a custom shortcut in its keyboard settings that runs `~/Applications/HackDesk.AppImage --quick-capture` (the path of your AppImage). It opens Quick Hack, or closes it when it is in front, like the global shortcut.
 - **Without a shortcut:** right-click HackDesk in the dock or the applications menu and choose **Quick Hack**. The entry that **Add to Menu** writes has this action.
+
+## Turn off Quick Hack
+
+Use its switch at the end of **Settings → Plugins**. Its shortcut is then free for other apps. Text you have not captured is kept for when you turn it on again.

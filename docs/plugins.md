@@ -21,9 +21,9 @@ The list of what a plugin uses comes from the plugin itself. It helps you decide
 
 Turn a plugin off with the same switch. A plugin's own settings are on the same page. **Remove** moves its folder and settings to the Trash.
 
-## Turn off AI or dictation
+## Turn off AI, dictation or Quick Hack
 
-Both come with HackDesk, and have a switch at the end of **Settings → Plugins**. Turned off, their commands and settings are gone from every window. HackDesk keeps the settings for when you turn them on again. [Agent access](./agents.md) is not part of AI, and stays.
+They come with HackDesk, and each has a switch at the end of **Settings → Plugins**. Turned off, its commands, shortcuts and settings are gone. HackDesk keeps the settings for when you turn it on again. [Agent access](./agents.md) is not part of AI, and stays.
 
 ## Write a plugin
 

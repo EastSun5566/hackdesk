@@ -181,7 +181,7 @@ describe('electron action registry', () => {
     it('keeps the commands of a built-in one that is missing, unless the user can turn it off', () => {
       const all = getElectronActions().map(({ id }) => id);
       setPluginsWithActions([]);
-      expect(all.filter((id) => !isElectronAction(id))).toEqual(['hackdesk.ai.menu', 'hackdesk.dictation.toggle']);
+      expect(all.filter((id) => !isElectronAction(id))).toEqual(['hackdesk.ai.menu', 'hackdesk.dictation.toggle', 'hackdesk.quick-hack.popup']);
       expect(() => getElectronAction('hackdesk.ai.menu')).toThrow();
     });
 
