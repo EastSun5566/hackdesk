@@ -28,10 +28,10 @@ test('keeps drafts when workspace backup fails, rejects Quick Hack and clears af
   try {
     await expect.poll(() => app.windows().map((page) => page.url())).toEqual(expect.arrayContaining([
       expect.stringContaining('#/electron'),
-      expect.stringContaining('#/quick-capture'),
+      expect.stringContaining('#/popup/'),
     ]));
     const main = app.windows().find((page) => page.url().includes('#/electron'))!;
-    const quickCapture = app.windows().find((page) => page.url().includes('#/quick-capture'))!;
+    const quickCapture = app.windows().find((page) => page.url().includes('#/popup/'))!;
     await expect(main.getByRole('button', { name: 'Switch workspace, current: vault', exact: true })).toBeVisible();
 
     await quickCapture.getByLabel('Quick Hack note').fill('Backed up capture');
@@ -50,7 +50,7 @@ test('keeps drafts when workspace backup fails, rejects Quick Hack and clears af
     await expect(notice).toBeVisible();
 
     await app.evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/quick-capture'))?.show();
+      BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/popup/'))?.show();
     });
     await quickCapture.getByLabel('Quick Hack note').fill('Rejected capture');
     await quickCapture.getByRole('button', { name: 'Capture' }).click();

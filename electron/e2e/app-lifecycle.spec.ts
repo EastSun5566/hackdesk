@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -61,7 +61,7 @@ async function openQuickHackFromMain(app: ElectronApplication) {
   const popup = await popupPromise;
   await expect(popup.getByLabel('Quick Hack note')).toBeVisible();
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => (
-    BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/quick-capture'))?.isFocused()
+    BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/popup/'))?.isFocused()
   )), { message: 'Quick Hack has native focus before keyboard input' }).toBe(true);
   return { main, popup };
 }
@@ -115,22 +115,27 @@ test('Close Window enters background mode, activation restores the app, and Quit
   }
 });
 
+const readUnsentText = async (popup: Page) => {
+  const data = await popup.evaluate(() => window.hackdeskPopupAPI!.readPluginData(['hackdesk.quick-hack']));
+  return data['hackdesk.quick-hack']?.storage.text;
+};
+
 test('canceling Quick Hack returns focus to main and preserves the capture buffer', async () => {
   const app = await launchQuickHackFixture();
   try {
     const { main, popup } = await openQuickHackFromMain(app);
     await popup.getByLabel('Quick Hack note').fill('Keep this canceled capture');
-    await expect.poll(() => popup.evaluate(() => JSON.parse(localStorage.getItem('hackdesk_quick_capture_buffer') ?? 'null')?.content)).toBe('Keep this canceled capture');
+    await expect.poll(() => readUnsentText(popup)).toBe('Keep this canceled capture');
     await popup.keyboard.press('Escape');
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => {
       const windows = BrowserWindow.getAllWindows();
       return {
         mainFocused: windows.find(window => window.webContents.getURL().includes('#/electron'))?.isFocused(),
-        popupVisible: windows.find(window => window.webContents.getURL().includes('#/quick-capture'))?.isVisible(),
+        popupVisible: windows.find(window => window.webContents.getURL().includes('#/popup/'))?.isVisible(),
       };
     })).toEqual({ mainFocused: true, popupVisible: false });
     await expect(main.getByRole('heading', { name: 'No note selected' })).toBeVisible();
-    expect(await popup.evaluate(() => JSON.parse(localStorage.getItem('hackdesk_quick_capture_buffer') ?? 'null')?.content)).toBe('Keep this canceled capture');
+    expect(await readUnsentText(popup)).toBe('Keep this canceled capture');
     expect(app.process().exitCode).toBeNull();
   } finally {
     if (app.process().exitCode === null) app.process().kill('SIGKILL');
@@ -147,13 +152,13 @@ test('the Quick Hack hotkey dismisses the popup it opened and keeps its text', a
       const windows = BrowserWindow.getAllWindows();
       return {
         mainFocused: windows.find(window => window.webContents.getURL().includes('#/electron'))?.isFocused(),
-        popupVisible: windows.find(window => window.webContents.getURL().includes('#/quick-capture'))?.isVisible(),
+        popupVisible: windows.find(window => window.webContents.getURL().includes('#/popup/'))?.isVisible(),
       };
     })).toEqual({ mainFocused: true, popupVisible: false });
 
     await app.evaluate(() => (globalThis as typeof globalThis & { openQuickHack: () => void }).openQuickHack());
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => (
-      BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/quick-capture'))?.isFocused()
+      BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/popup/'))?.isFocused()
     ))).toBe(true);
     await expect(popup.getByLabel('Quick Hack note')).toHaveText('Toggle keeps this');
   } finally {
@@ -168,7 +173,7 @@ test('Cmd+Q from Quick Hack exits the whole app', async () => {
     await openQuickHackFromMain(app);
     // Exercise Electron's native before-input-event handler, not OS key delivery.
     await app.evaluate(({ BrowserWindow }) => {
-      const popup = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/quick-capture'))!;
+      const popup = BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/popup/'))!;
       popup.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Q', modifiers: ['meta'] });
     });
     await expect.poll(() => appProcess.exitCode).toBe(0);

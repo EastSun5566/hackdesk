@@ -14,6 +14,16 @@ export default defineConfig(async () => ({
     },
   },
 
+  build: {
+    rollupOptions: {
+      treeshake: {
+        // A component module only has components, so a plugin that uses a button doesn't load the dialogs as well,
+        // though `@hackdesk/plugin/ui/proposed` has both.
+        moduleSideEffects: (id: string) => !id.startsWith(path.resolve(__dirname, './src/components/')),
+      },
+    },
+  },
+
   clearScreen: false,
   server: {
     port: Number(process.env.HACKDESK_VITE_PORT ?? '1420'),

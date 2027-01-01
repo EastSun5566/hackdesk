@@ -207,12 +207,9 @@ describe('IPC runtime validation', () => {
   });
 
   it('validates Quick Hack settings updates', () => {
-    expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: true } }))
-      .toEqual({ quickCapture: { keepOpen: true } });
-    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: 'yes' } })).toThrow();
-    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { keepOpen: true, extra: 1 } })).toThrow();
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { pinShortcut: 'mod+alt+k' } }))
       .toEqual({ quickCapture: { pinShortcut: 'mod+alt+k' } });
+    expect(() => validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { pinShortcut: 'mod+alt+k', extra: 1 } })).toThrow();
     expect(validateIpcInput('settings:update', settingsUpdateSchema, { quickCapture: { pinShortcut: 'none' } }))
       .toEqual({ quickCapture: { pinShortcut: 'none' } });
     for (const pinShortcut of ['mod+b', 'mod+enter', 'shift+k', 'k', 'mod+c', 7]) {

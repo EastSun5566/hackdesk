@@ -6,17 +6,17 @@ import {
   normalizeSafeSettings,
   type ElectronSafeSettings,
   type HackDeskElectronAPI,
-  type HackDeskQuickCaptureAPI,
+  type HackDeskPopupAPI,
 } from './electron-api';
 
 describe('Electron API runtime detection', () => {
   afterEach(() => {
     delete window.hackdeskAPI;
-    delete window.hackdeskQuickCaptureAPI;
+    delete window.hackdeskPopupAPI;
   });
 
-  it('detects Electron from the minimal Quick Hack preload', () => {
-    window.hackdeskQuickCaptureAPI = {} as HackDeskQuickCaptureAPI;
+  it('detects Electron from the popup preload', () => {
+    window.hackdeskPopupAPI = {} as HackDeskPopupAPI;
 
     expect(getRuntimeEnvironment()).toBe('electron');
   });

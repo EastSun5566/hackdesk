@@ -1,21 +1,22 @@
 import { app, BrowserWindow, nativeTheme, screen } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 import type {
   HackDeskCommandPaletteCommand,
   NewWindowInput,
   PresentationDeck,
   PresentedDeck,
-  QuickCaptureState,
-  QuickCaptureSubmissionAck,
-  QuickCaptureSubmitResult,
+  PopupState,
+  DraftRequestAck,
+  DraftResult,
   WindowControlAction,
   WindowPresentationState,
 } from '../../../src/lib/electron-api';
 import type { AgentRequestAck } from '../../../src/lib/agent-bridge';
 import { matchShortcutConfig } from '../../../src/lib/keyboard-shortcuts';
-import { DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT } from '../../../src/lib/quick-capture-shortcuts';
+import type { PluginPopup } from '../../../src/core/plugin-manifest';
 import { WINDOW_TRANSLUCENCY_MATERIALS, type WindowTranslucency } from '../../../src/lib/window-translucency';
 import { appendWindowWorkspaceToUrl } from '../../../src/lib/window-workspace';
 import { getRendererEntryUrl, getRendererRouteUrl } from './paths';
@@ -39,15 +40,14 @@ export function isGrantedRendererPermission(permission: string, url: string | un
   return permission === 'media' && Boolean(media?.isRecording) && media!.types.length > 0 && media!.types.every(type => type === 'audio');
 }
 import { createUnresponsiveSampler } from './unresponsive-sampler';
-import { centerInWorkArea, mainWindowMinimumSize, quickCaptureBounds } from './window-geometry';
+import { centerInWorkArea, mainWindowMinimumSize, popupBounds } from './window-geometry';
 import { persistWindowState, readWindowState } from './window-state';
 
 const PRESENTATION_BACKGROUND_COLOR = '#191919';
 const WINDOW_BACKGROUND_COLOR = process.platform === 'darwin' ? '#00000000' : '#fdfdfd';
 const DEFAULT_WINDOW_SIZE = { width: 1180, height: 760 };
-const QUICK_CAPTURE_SIZE = { width: 480, height: 320 };
-const QUICK_CAPTURE_PRESENTATION_TIMEOUT_MS = 1000;
-const QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS = 15_000;
+const POPUP_PRESENTATION_TIMEOUT_MS = 1000;
+const DRAFT_TIMEOUT_MS = 15_000;
 const AGENT_REQUEST_TIMEOUT_MS = 10_000;
 const SLOW_AGENT_REQUESTS_MS: Partial<Record<AgentRequestAck['type'], number>> = {
   // A command can wait for the user to pick something.
@@ -56,12 +56,12 @@ const SLOW_AGENT_REQUESTS_MS: Partial<Record<AgentRequestAck['type'], number>> =
   'agent:run-action': 45_000,
 };
 
-// Channels only the Quick Hack and presentation windows may call; the main window may call the rest.
-const QUICK_CAPTURE_CHANNELS = new Set<string>([
-  ELECTRON_CHANNELS.appSubmitQuickCapture,
-  ELECTRON_CHANNELS.appHideQuickCapture,
-  ELECTRON_CHANNELS.appGetQuickCaptureState,
-  ELECTRON_CHANNELS.appSetQuickCapturePinned,
+// Channels only popups and the presentation window may call; the main window may call the rest.
+const POPUP_CHANNELS = new Set<string>([
+  ELECTRON_CHANNELS.popupCreateDraft,
+  ELECTRON_CHANNELS.popupClose,
+  ELECTRON_CHANNELS.popupGetState,
+  ELECTRON_CHANNELS.popupReadPluginData,
 ]);
 const PRESENTATION_CHANNELS = new Set<string>([
   ELECTRON_CHANNELS.appGetPresentation,
@@ -88,16 +88,19 @@ function presentationStateOf(window: BrowserWindow | null | undefined): WindowPr
   };
 }
 
-type QuickCaptureKeyInput = Pick<Electron.Input, 'type' | 'key' | 'meta' | 'control' | 'alt' | 'shift'>;
+/** A popup, as its plugin's `plugin.json` declares it. */
+type PopupDefinition = Pick<PluginPopup, 'id' | 'title' | 'width' | 'height'>;
+
+type PopupKeyInput = Pick<Electron.Input, 'type' | 'key' | 'meta' | 'control' | 'alt' | 'shift'>;
 
 /**
- * Keys the Quick Hack popup handles itself: bold, italic and the pin shortcut. The application menu
- * also serves the popup, so without this its accelerators, such as Toggle Sidebar on Mod+B, would
+ * Keys a popup handles itself: bold, italic and the shortcuts of its plugin's commands. The application menu
+ * also serves popups, so without this its accelerators, such as Toggle Sidebar on Mod+B, would
  * fire too.
  */
-export function isQuickCaptureOwnedShortcut(
-  input: QuickCaptureKeyInput,
-  pinShortcut: string = DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT,
+export function isPopupOwnedShortcut(
+  input: PopupKeyInput,
+  shortcuts: string[],
   platform: NodeJS.Platform = process.platform,
 ) {
   if (input.type !== 'keyDown' && input.type !== 'rawKeyDown') return false;
@@ -108,7 +111,7 @@ export function isQuickCaptureOwnedShortcut(
     metaKey: input.meta,
     shiftKey: input.shift,
   };
-  return ['mod+b', 'mod+i', pinShortcut].some(config => matchShortcutConfig(config, press, platform));
+  return ['mod+b', 'mod+i', ...shortcuts].some(config => matchShortcutConfig(config, press, platform));
 }
 
 /** A command the main window must answer; its `requestId` matches the answer to the request. */
@@ -116,7 +119,7 @@ type MainWindowRequestCommand = Extract<HackDeskCommandPaletteCommand, { request
 type MainWindowRequestType = MainWindowRequestCommand['type'];
 /** The answer the renderer sends back for each kind of request. */
 type MainWindowRequestAcks = {
-  'quick-capture:create-draft': QuickCaptureSubmissionAck;
+  'draft:create': DraftRequestAck;
   'agent:editor-snapshot': Extract<AgentRequestAck, { type: 'agent:editor-snapshot' }>;
   'agent:list-problems': Extract<AgentRequestAck, { type: 'agent:list-problems' }>;
   'agent:run-action': Extract<AgentRequestAck, { type: 'agent:run-action' }>;
@@ -156,7 +159,11 @@ export class WindowManager {
     source: import('../../../src/lib/electron-api').HackDeskCloseRequestSource;
     timeout: NodeJS.Timeout | null;
   }>();
-  private quickCaptureWindow: BrowserWindow | null = null;
+  private popupWindow: BrowserWindow | null = null;
+  /** The popup in that window. */
+  private popup: PopupDefinition | null = null;
+  /** Whether it was asked onto the screen and not dismissed since. */
+  private popupOpen = false;
   private presentationWindow: BrowserWindow | null = null;
   private presentationDeck: PresentationDeck | null = null;
   private presentationFullScreen = false;
@@ -167,16 +174,12 @@ export class WindowManager {
   private activationMode: 'regular' | 'accessory' = 'regular';
   private pendingMainWindowCommands: HackDeskCommandPaletteCommand[] = [];
   private pendingMainWindowRequests = new Map<string, PendingMainWindowRequest>();
-  /** The main window that had focus when Quick Hack opened; dismissing Quick Hack returns to it. */
-  private quickCaptureOpener: BrowserWindow | null = null;
-  private quickCapturePresentationInProgress = false;
-  private quickCapturePresentationTimeout: NodeJS.Timeout | null = null;
-  /** The Keep open setting: whether each Quick Hack opening starts pinned. */
-  private quickCaptureKeepOpen = false;
-  /** Pinned keeps the popup open after a capture; it lasts until the popup is dismissed. */
-  private quickCapturePinned = false;
-  /** The Pin Quick Hack shortcut from Settings, which the popup and its menu handling both follow. */
-  private quickCapturePinShortcut = DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT;
+  /** The main window that had focus when the popup opened; dismissing the popup returns to it. */
+  private popupOpener: BrowserWindow | null = null;
+  private popupPresentationInProgress = false;
+  private popupPresentationTimeout: NodeJS.Timeout | null = null;
+  /** The keys of popups' commands, by the command's id. A popup and its menu handling both follow them. */
+  private popupShortcuts: Record<string, string> = {};
   /** Windows and Linux: the Keep running in the tray setting. */
   private keepRunningInTray = false;
   private trayBackground: TrayBackground | null = null;
@@ -253,18 +256,18 @@ export class WindowManager {
     return this.presentationWindow && !this.presentationWindow.isDestroyed() ? this.presentationWindow : null;
   }
 
-  getQuickCaptureWindow() {
-    return this.quickCaptureWindow && !this.quickCaptureWindow.isDestroyed() ? this.quickCaptureWindow : null;
+  getPopupWindow() {
+    return this.popupWindow && !this.popupWindow.isDestroyed() ? this.popupWindow : null;
   }
 
-  isQuickCaptureActive() {
-    const window = this.getQuickCaptureWindow();
-    return this.quickCapturePresentationInProgress
+  isPopupActive() {
+    const window = this.getPopupWindow();
+    return this.popupPresentationInProgress
       || Boolean(window?.isVisible() || window?.isFocused());
   }
 
   handleAppActivation() {
-    if (this.isQuickCaptureActive()) {
+    if (this.isPopupActive()) {
       return;
     }
 
@@ -515,14 +518,14 @@ export class WindowManager {
     if (event.senderFrame !== event.sender.mainFrame || !isTrustedRendererUrl(event.senderFrame.url)) {
       return false;
     }
-    if (event.sender === this.getQuickCaptureWindow()?.webContents) {
-      return QUICK_CAPTURE_CHANNELS.has(channel);
+    if (event.sender === this.getPopupWindow()?.webContents) {
+      return POPUP_CHANNELS.has(channel) || channel === ELECTRON_CHANNELS.pluginsSetData;
     }
     if (event.sender === this.getPresentationWindow()?.webContents) {
       return PRESENTATION_CHANNELS.has(channel);
     }
     return this.getMainWindowForWebContents(event.sender) !== null
-      && !QUICK_CAPTURE_CHANNELS.has(channel)
+      && !POPUP_CHANNELS.has(channel)
       && !PRESENTATION_CHANNELS.has(channel);
   }
 
@@ -568,13 +571,13 @@ export class WindowManager {
 
   private isNothingShown() {
     if (process.platform === 'darwin' || this.allowAppQuit || this.mainWindows.size > 0) return false;
-    // A Quick Hack still on its way to the screen counts as shown.
-    return !this.isQuickCaptureActive() && !this.getPresentationWindow();
+    // A popup still on its way to the screen counts as shown.
+    return !this.isPopupActive() && !this.getPresentationWindow();
   }
 
   /**
    * Linux and Windows quit when the last window closes, unless Keep running in the tray is on and
-   * there is a tray to come back from. A dismissed Quick Hack is only hidden, so once it has opened,
+   * there is a tray to come back from. A dismissed popup is only hidden, so once it has opened,
    * Electron no longer sees every window closed: without this the app would keep running with
    * nothing on screen, and on desktops without a tray, nothing to quit from.
    */
@@ -610,8 +613,12 @@ export class WindowManager {
     this.activationMode = mode;
   }
 
-  showQuickCaptureWindow() {
-    const existingWindow = this.getQuickCaptureWindow();
+  /** Opens a popup, or brings it to the front. There is one at a time: another one takes its place. */
+  showPopup(popup: PopupDefinition) {
+    if (this.popup?.id !== popup.id) this.getPopupWindow()?.destroy();
+    this.popup = popup;
+    this.setPopupOpen(true);
+    const existingWindow = this.getPopupWindow();
     if (existingWindow?.isFocused()) {
       existingWindow.show();
       existingWindow.focus();
@@ -619,14 +626,14 @@ export class WindowManager {
     }
 
     const mainWindow = this.getMainWindow();
-    this.quickCaptureOpener = mainWindow?.isFocused() ? mainWindow : null;
-    this.beginQuickCapturePresentation();
+    this.popupOpener = mainWindow?.isFocused() ? mainWindow : null;
+    this.beginPopupPresentation();
     if (process.platform === 'darwin') {
-      if (!this.quickCaptureOpener) {
+      if (!this.popupOpener) {
         mainWindow?.hide();
       }
       app.show();
-      if (!this.quickCaptureOpener) {
+      if (!this.popupOpener) {
         mainWindow?.hide();
       }
     }
@@ -638,15 +645,15 @@ export class WindowManager {
     }
 
     const isMac = process.platform === 'darwin';
-    const workArea = this.getQuickCaptureWorkArea();
-    const bounds = quickCaptureBounds(QUICK_CAPTURE_SIZE, workArea);
+    const workArea = this.getPopupWorkArea();
+    const bounds = popupBounds(popup, workArea);
 
     const window = new BrowserWindow({
       ...bounds,
       minWidth: Math.min(360, bounds.width),
       minHeight: Math.min(220, bounds.height),
       show: false,
-      title: 'Quick Hack',
+      title: popup.title,
       titleBarStyle: isMac ? 'hiddenInset' : 'default',
       // Linux and Windows: the app menu bar stays hidden until Alt, as in the main window.
       autoHideMenuBar: true,
@@ -659,17 +666,17 @@ export class WindowManager {
       resizable: false,
       icon: getAppIconPath(),
       webPreferences: {
-        preload: join(__dirname, 'quick-capture-preload.cjs'),
+        preload: join(__dirname, 'popup-preload.cjs'),
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
         webviewTag: false,
       },
     });
-    this.quickCaptureWindow = window;
+    this.popupWindow = window;
     this.configureWindowPolicy(window);
-    const rendererUrl = getRendererRouteUrl('/quick-capture');
-    this.configureWindowRecovery(window, rendererUrl, 'Quick Hack');
+    const rendererUrl = getRendererRouteUrl(`/popup/${popup.id}`);
+    this.configureWindowRecovery(window, rendererUrl, popup.title);
 
     onceReadyToShow(window, () => {
       if (window.isDestroyed()) return;
@@ -677,10 +684,10 @@ export class WindowManager {
       window.focus();
     });
     window.on('focus', () => {
-      this.completeQuickCapturePresentation();
+      this.completePopupPresentation();
     });
     window.webContents.on('before-input-event', (event, input) => {
-      window.webContents.setIgnoreMenuShortcuts(isQuickCaptureOwnedShortcut(input, this.quickCapturePinShortcut));
+      window.webContents.setIgnoreMenuShortcuts(isPopupOwnedShortcut(input, Object.values(this.popupShortcuts)));
       if (process.platform === 'darwin' && input.type === 'keyDown'
         && input.key?.toLowerCase() === 'q' && input.meta
         && !input.alt && !input.control && !input.shift) {
@@ -694,76 +701,71 @@ export class WindowManager {
       }
 
       event.preventDefault();
-      this.hideQuickCaptureWindow();
+      this.hidePopup();
     });
     window.on('closed', () => {
-      this.completeQuickCapturePresentation();
-      if (this.quickCaptureWindow === window) {
-        this.quickCaptureWindow = null;
+      this.completePopupPresentation();
+      if (this.popupWindow === window) {
+        this.popupWindow = null;
+        this.popup = null;
+        this.popupOpen = false;
       }
-      this.cancelMainWindowRequests('quick-capture:create-draft');
+      this.cancelMainWindowRequests('draft:create');
     });
 
-    void window.loadURL(rendererUrl).catch(error => writeLog('renderer', 'Quick Hack load failed', error, 'error'));
+    void window.loadURL(rendererUrl).catch(error => writeLog('renderer', `${popup.title} load failed`, error, 'error'));
     return window;
   }
 
-  /** The Quick Hack hotkey: dismisses the popup while it is in front, otherwise opens or focuses it. */
-  toggleQuickCaptureWindow() {
-    const existingWindow = this.getQuickCaptureWindow();
+  /** For a popup's hotkey: dismisses the popup while it is in front, otherwise opens or focuses it. */
+  togglePopup(popup: PopupDefinition) {
+    const existingWindow = this.popup?.id === popup.id ? this.getPopupWindow() : null;
     if (existingWindow?.isVisible() && existingWindow.isFocused()) {
-      this.hideQuickCaptureWindow();
+      this.hidePopup();
       return null;
     }
 
-    return this.showQuickCaptureWindow();
+    return this.showPopup(popup);
   }
 
-  getQuickCaptureState(): QuickCaptureState {
-    return { pinned: this.quickCapturePinned, pinShortcut: this.quickCapturePinShortcut };
+  getPopupState(): PopupState {
+    return { open: this.popupOpen, shortcuts: this.popupShortcuts };
   }
 
-  private sendQuickCaptureState() {
-    const contents = this.getQuickCaptureWindow()?.webContents;
-    if (contents && !contents.isDestroyed()) {
-      contents.send(ELECTRON_CHANNELS.appQuickCaptureStateChanged, this.getQuickCaptureState());
-    }
+  private sendPopupState() {
+    this.sendToPopup(ELECTRON_CHANNELS.popupStateChanged, this.getPopupState());
   }
 
-  setQuickCapturePinned(pinned: boolean): QuickCaptureState {
-    if (this.quickCapturePinned !== pinned) {
-      this.quickCapturePinned = pinned;
-      this.sendQuickCaptureState();
-    }
-    return this.getQuickCaptureState();
+  /** Tells the popup something, when there is one. */
+  sendToPopup(channel: string, payload: unknown) {
+    const contents = this.getPopupWindow()?.webContents;
+    if (contents && !contents.isDestroyed()) contents.send(channel, payload);
   }
 
-  /** Applies the Pin Quick Hack shortcut from Settings, also to a popup that is open now. */
-  setQuickCapturePinShortcut(pinShortcut: string) {
-    if (this.quickCapturePinShortcut === pinShortcut) return;
-    this.quickCapturePinShortcut = pinShortcut;
-    this.sendQuickCaptureState();
+  private setPopupOpen(open: boolean) {
+    if (this.popupOpen === open) return;
+    this.popupOpen = open;
+    this.sendPopupState();
   }
 
-  /** Applies the Keep open setting; a change also re-pins or unpins a popup that is open now. */
-  setQuickCaptureKeepOpen(keepOpen: boolean) {
-    if (this.quickCaptureKeepOpen === keepOpen) return;
-    this.quickCaptureKeepOpen = keepOpen;
-    this.setQuickCapturePinned(keepOpen);
+  /** Applies the keys from Settings, also to a popup that is open now. */
+  setPopupShortcuts(shortcuts: Record<string, string>) {
+    if (isDeepStrictEqual(this.popupShortcuts, shortcuts)) return;
+    this.popupShortcuts = shortcuts;
+    this.sendPopupState();
   }
 
-  hideQuickCaptureWindow() {
-    this.completeQuickCapturePresentation();
-    this.getQuickCaptureWindow()?.hide();
-    // The pin covers one opening; the next one starts from the setting again.
-    this.setQuickCapturePinned(this.quickCaptureKeepOpen);
+  hidePopup() {
+    this.completePopupPresentation();
+    this.getPopupWindow()?.hide();
+    this.setPopupOpen(false);
 
     if (process.platform !== 'darwin') {
       this.quitWhenNothingIsShown();
       return;
     }
 
-    const opener = this.quickCaptureOpener;
+    const opener = this.popupOpener;
     if (opener && !opener.isDestroyed() && this.mainWindows.has(opener)) {
       this.setActivationMode('regular');
       if (opener.isMinimized()) opener.restore();
@@ -775,36 +777,28 @@ export class WindowManager {
     app.hide();
   }
 
-  submitQuickCapture(content: string): Promise<QuickCaptureSubmitResult> {
-    if (!content.trim()) {
-      return Promise.resolve({ accepted: false, error: 'Write something before capturing.' });
-    }
-
+  /** Opens an unsaved note with this text in the main window. One that can't brings the popup that asked back. */
+  createDraft(text: string): Promise<DraftResult> {
     return new Promise((resolve) => {
-      this.requestFromMainWindow('quick-capture:create-draft', { content }, QUICK_CAPTURE_SUBMISSION_TIMEOUT_MS, (outcome) => {
+      const refuse = (error: string) => {
+        resolve({ accepted: false, error });
+        if (this.popup) this.showPopup(this.popup);
+      };
+      this.requestFromMainWindow('draft:create', { text }, DRAFT_TIMEOUT_MS, (outcome) => {
         if (outcome.status === 'cancelled') {
-          resolve({ accepted: false, error: 'Quick Hack closed before HackDesk could create the draft. Your text is still saved.' });
+          resolve({ accepted: false, error: 'The window closed before the note opened.' });
           return;
         }
-
         if (outcome.status === 'timed-out') {
-          resolve({ accepted: false, error: 'Quick Hack did not reach HackDesk. Your text is still here.' });
-          this.showQuickCaptureWindow();
+          refuse('HackDesk did not answer. Your text is still here.');
           return;
         }
-
-        const { ack } = outcome;
-        if (!ack.accepted) {
-          resolve({ accepted: false, error: ack.error });
-          this.showQuickCaptureWindow();
+        if (!outcome.ack.accepted) {
+          refuse(outcome.ack.error);
           return;
         }
 
         this.getMainWindow()?.webContents.session.flushStorageData();
-        // Pinned, the popup stays for the next capture; the renderer clears the accepted text.
-        if (!this.quickCapturePinned) {
-          this.hideQuickCaptureWindow();
-        }
         // With every window closed, the draft went to a hidden window. macOS keeps it in the
         // background; Linux and Windows have no background mode, so show where the draft went.
         if (process.platform !== 'darwin' && !this.getMainWindows().some(window => window.isVisible())) {
@@ -815,11 +809,9 @@ export class WindowManager {
     });
   }
 
-  resolveQuickCaptureSubmission(ack: QuickCaptureSubmissionAck) {
-    if (!this.answerMainWindowRequest('quick-capture:create-draft', ack.requestId, ack)) {
-      writeLog('main', 'received unknown quick capture submission acknowledgement', {
-        requestId: ack.requestId,
-      }, 'warn');
+  resolveDraftRequest(ack: DraftRequestAck) {
+    if (!this.answerMainWindowRequest('draft:create', ack.requestId, ack)) {
+      writeLog('main', 'received unknown draft acknowledgement', { requestId: ack.requestId }, 'warn');
     }
   }
 
@@ -1085,8 +1077,8 @@ export class WindowManager {
       this.clearPendingCloseTimeout(window);
       const wasAskingToQuit = this.pendingCloseByWindow.get(window)?.source === 'app-quit';
       this.pendingCloseByWindow.delete(window);
-      // Only the window Quick Hack opened from forgets it; closing another window changes nothing.
-      if (this.quickCaptureOpener === window) this.quickCaptureOpener = null;
+      // Only the window the popup opened from forgets it; closing another window changes nothing.
+      if (this.popupOpener === window) this.popupOpener = null;
       this.emitMenuStateChanged();
       // The last window an app quit waited for went away without answering: the others agreed.
       if (wasAskingToQuit && !this.allowAppQuit && !this.hasPendingAppQuit()) {
@@ -1170,24 +1162,24 @@ export class WindowManager {
       && this.pendingMainWindowRequests.get(command.requestId)?.type === command.type;
   }
 
-  private beginQuickCapturePresentation() {
-    this.completeQuickCapturePresentation();
-    this.quickCapturePresentationInProgress = true;
-    this.quickCapturePresentationTimeout = setTimeout(() => {
-      this.quickCapturePresentationInProgress = false;
-      this.quickCapturePresentationTimeout = null;
-    }, QUICK_CAPTURE_PRESENTATION_TIMEOUT_MS);
+  private beginPopupPresentation() {
+    this.completePopupPresentation();
+    this.popupPresentationInProgress = true;
+    this.popupPresentationTimeout = setTimeout(() => {
+      this.popupPresentationInProgress = false;
+      this.popupPresentationTimeout = null;
+    }, POPUP_PRESENTATION_TIMEOUT_MS);
   }
 
-  private completeQuickCapturePresentation() {
-    this.quickCapturePresentationInProgress = false;
-    if (this.quickCapturePresentationTimeout) {
-      clearTimeout(this.quickCapturePresentationTimeout);
-      this.quickCapturePresentationTimeout = null;
+  private completePopupPresentation() {
+    this.popupPresentationInProgress = false;
+    if (this.popupPresentationTimeout) {
+      clearTimeout(this.popupPresentationTimeout);
+      this.popupPresentationTimeout = null;
     }
   }
 
-  private getQuickCaptureWorkArea() {
+  private getPopupWorkArea() {
     try {
       return screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     } catch {

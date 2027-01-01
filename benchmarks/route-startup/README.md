@@ -1,7 +1,7 @@
 # Renderer route startup
 
-Both windows load the same renderer entry; the Quick Hack window renders `#/quick-capture` from
-it. Two scripts show what each route costs.
+Both windows load the same renderer entry; the Quick Hack window renders
+`#/popup/hackdesk.quick-hack.popup` from it. Two scripts show what each route costs.
 
 ## What a route loads
 
@@ -11,9 +11,9 @@ node scripts/route-chunks.ts --modules  # and the src/ modules each route evalua
 ```
 
 It builds the renderer with the project's Vite config into a temporary directory (`dist/` is left
-alone) and walks the chunk graph. "Eager" is the entry chunk, the route's own chunk, and their
-static imports: what the window parses before the route renders. Chunks reached only through a
-later `import()` (the Quick Hack editor, reveal.js) are reported as deferred.
+alone) and walks the chunk graph. "Eager" is the entry chunk, the route's own chunks (for Quick
+Hack, its plugin and the editor's, too), and their static imports: what the window parses before the route renders. Chunks reached only through a
+later `import()` (the note editor, reveal.js) are reported as deferred.
 `src/test/route-boundaries.test.ts` keeps the workbench out of the entry's static graph.
 
 ## Startup time and memory
@@ -31,8 +31,8 @@ keyboard. Each run measures:
 | Scenario | How |
 | --- | --- |
 | `main cold` / `main warm` | Launch; a new profile, then the same profile again (Chromium's code cache filled). |
-| `quick-capture-launch cold` / `warm` | Launch with `--quick-capture`, so the popup loads alongside the main window. |
-| `quick-capture-open first` / `again` | In a running app with its main window loaded, open a popup window the way `showQuickCaptureWindow` does (same preload, sandbox and URL), twice. The window manager does not know this window, so its IPC calls are refused; it loads and renders the same modules. |
+| `quick-hack-launch cold` / `warm` | Launch with `--quick-capture`, so the popup loads alongside the main window. |
+| `quick-hack-open first` / `again` | In a running app with its main window loaded, open the popup, twice. |
 
 Times are milliseconds from the window's navigation start, read from the renderer's own
 performance timeline: `domContentLoaded`, `firstContentfulPaint`, and `ready`, when the route's

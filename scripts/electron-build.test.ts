@@ -35,7 +35,7 @@ describe('Electron build readiness', () => {
   it('builds each output once outside watch mode', async () => {
     await buildTargets();
     expect(vi.mocked(build).mock.calls.map(([options]) => options!.outfile)).toEqual([
-      'electron/dist/main.cjs', 'electron/dist/preload.cjs', 'electron/dist/quick-capture-preload.cjs',
+      'electron/dist/main.cjs', 'electron/dist/preload.cjs', 'electron/dist/popup-preload.cjs',
       'electron/dist/presentation-preload.cjs', 'electron/dist/plugin-host.cjs', 'electron/dist/plugin-thread.cjs',
       'electron/dist/dictation-engine.cjs',
     ]);

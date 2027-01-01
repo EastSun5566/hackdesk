@@ -380,6 +380,18 @@ describe('loading plugins', () => {
     await expect(editors()[0].load()).resolves.toBe(Editor);
   });
 
+  it('loads a popup from the plugin that declares it', async () => {
+    const Popup = () => null;
+    const popup = { id: 'hackdesk.pad.popup', title: 'Pad', width: 480, height: 320 };
+    const { popups } = load([source(
+      { ...manifest('hackdesk.pad', []), contributes: { popups: [popup] } } as never,
+      (hd) => { hd.proposed.popups.register('hackdesk.pad.popup', Popup); },
+      { builtIn: true },
+    )]);
+    expect(popups()).toEqual([expect.objectContaining({ ...popup, pluginId: 'hackdesk.pad' })]);
+    await expect(popups()[0].load()).resolves.toBe(Popup);
+  });
+
   it('loads what a plugin shows in Settings', async () => {
     const shown = { component: () => null, reset: async () => undefined };
     const slot = { slot: 'settings', id: 'hackdesk.pad.settings', title: 'Pad', page: 'ai' };

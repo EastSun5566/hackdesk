@@ -66,9 +66,8 @@ import {
   useElectronHomeSelectionRefs,
 } from './electron-home/useElectronHomeSelection';
 import {
-  getQuickCaptureDraftError,
+  getDraftError,
   useElectronHomeShellEffects,
-  type QuickCaptureDraftResult,
 } from './electron-home/useElectronHomeShellEffects';
 import { cacheSavedNote, useElectronNoteMutations } from './electron-home/useElectronNoteMutations';
 import { useDocumentCommands } from './electron-home/useDocumentCommands';
@@ -1108,7 +1107,20 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     return runAction(id);
   }, [runAction, getLastFocusedTarget]);
   const { settings: pluginSettings } = usePluginContributions();
+  const openDraftWithText = useCallback(async (text: string) => {
+    const problem = getDraftError({
+      scope,
+      hasToken,
+      hasConfiguredLocalVault,
+      isLocalVaultReady: !!vaultSession.vaultId && !vaultSession.isChanging,
+    });
+    if (problem) throw new Error(problem);
+    await noteWorkspace.openRecoverableDraftNote({ content: text });
+    focusZone('editor');
+  }, [focusZone, hasConfiguredLocalVault, hasToken, noteWorkspace, vaultSession.vaultId, vaultSession.isChanging, scope]);
+
   const handlePickerClosed = usePluginWorkbench({
+    openDraftWithText,
     overlayStore,
     listActions: () => getActionCommands(actionContext, {
       shortcuts: settings?.shortcuts,
@@ -1146,38 +1158,6 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
     confirmCloseUnsafeTabs,
     openTabs: noteWorkspace.state.tabs,
   });
-
-  const openQuickCaptureDraft = useCallback(async (content: string): Promise<QuickCaptureDraftResult> => {
-    if (!content.trim()) {
-      return { accepted: false, error: 'Write something before capturing.' };
-    }
-
-    const guardError = getQuickCaptureDraftError({
-      scope,
-      hasToken,
-      hasConfiguredLocalVault,
-      isLocalVaultReady: !!vaultSession.vaultId && !vaultSession.isChanging,
-    });
-    if (guardError) {
-      return { accepted: false, error: guardError };
-    }
-
-    try {
-      await noteWorkspace.openRecoverableDraftNote({ content });
-    } catch (error) {
-      return { accepted: false, error: error instanceof Error ? error.message : 'HackDesk could not save this capture. Your text is still here.' };
-    }
-    focusZone('editor');
-    return { accepted: true };
-  }, [
-    focusZone,
-    hasConfiguredLocalVault,
-    hasToken,
-    noteWorkspace,
-    vaultSession.vaultId,
-    vaultSession.isChanging,
-    scope,
-  ]);
 
   // Folders start collapsed, so open the ones above the open note: it stays visible in the tree.
   const selectedNoteFolderIds = useMemo(() => folderTree.allNotes
@@ -1297,15 +1277,15 @@ function Workbench({ unsavedNotes }: { unsavedNotes: UnsavedNotesConnection | nu
   useElectronHomeShellEffects({
     api,
     expandedFolderIds,
-    openQuickCaptureDraft,
+    openDraftWithText,
     getAgentEditorSnapshot,
     agentActions,
     openAgentTab,
     openPath: requestOpenPath,
     runAction,
     folderStateKey: workspaceState.folderStateKey,
-    // A configured vault is still opening until it has an id; the capture waits for it.
-    captureReady: readyForOutsideRequests && (scope.type !== 'local' || !hasConfiguredLocalVault || Boolean(vaultSession.vaultId)),
+    // A configured vault is still opening until it has an id; a draft waits for it.
+    readyForDrafts: readyForOutsideRequests && (scope.type !== 'local' || !hasConfiguredLocalVault || Boolean(vaultSession.vaultId)),
   });
 
   const openHackmdTokenSetup = useCallback(() => {

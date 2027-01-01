@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { BaseWindow, MessageBoxOptions } from 'electron';
@@ -27,6 +27,11 @@ async function launchApp(home: string, userData: string, openQuickCapture = fals
   });
 }
 
+async function readUnsentText(home: string) {
+  const data = JSON.parse(await readFile(join(home, '.hackdesk/plugin-data/hackdesk.quick-hack.json'), 'utf8')) as { storage: { text?: string } };
+  return data.storage.text;
+}
+
 async function stopAfterCrash(app: ElectronApplication) {
   await killApp(app);
 }
@@ -48,10 +53,10 @@ test('recovers an accepted Quick Hack after restart and clears recovery after sa
   try {
     await expect.poll(() => firstApp.windows().map((page) => page.url())).toEqual(expect.arrayContaining([
       expect.stringContaining('#/electron'),
-      expect.stringContaining('#/quick-capture'),
+      expect.stringContaining('#/popup/'),
     ]));
     const firstMain = firstApp.windows().find((page) => page.url().includes('#/electron'))!;
-    const quickCapture = firstApp.windows().find((page) => page.url().includes('#/quick-capture'))!;
+    const quickCapture = firstApp.windows().find((page) => page.url().includes('#/popup/'))!;
 
     await expect(firstMain.getByRole('button', { name: 'Switch workspace, current: vault', exact: true })).toBeVisible();
     await quickCapture.getByLabel('Quick Hack note').fill(capturedText);
@@ -93,12 +98,12 @@ test('a pinned Quick Hack stays open across captures with Markdown kept as typed
   try {
     await expect.poll(() => app.windows().map((page) => page.url())).toEqual(expect.arrayContaining([
       expect.stringContaining('#/electron'),
-      expect.stringContaining('#/quick-capture'),
+      expect.stringContaining('#/popup/'),
     ]));
     const main = app.windows().find((page) => page.url().includes('#/electron'))!;
-    const popup = app.windows().find((page) => page.url().includes('#/quick-capture'))!;
+    const popup = app.windows().find((page) => page.url().includes('#/popup/'))!;
     const popupVisible = () => app.evaluate(({ BrowserWindow }) => (
-      BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/quick-capture'))?.isVisible() ?? false
+      BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/popup/'))?.isVisible() ?? false
     ));
     await expect(main.getByRole('button', { name: 'Switch workspace, current: vault', exact: true })).toBeVisible();
     const pin = popup.getByRole('button', { name: 'Pin Quick Hack' });
@@ -127,6 +132,41 @@ test('a pinned Quick Hack stays open across captures with Markdown kept as typed
   }
 });
 
+test('unsent Quick Hack text is there after a restart, also what an older HackDesk kept', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'hackdesk-smoke-'));
+  const userData = join(home, 'user-data');
+  const open = async () => {
+    const app = await launchApp(home, userData, true);
+    await expect.poll(() => app.windows().map((page) => page.url())).toContainEqual(expect.stringContaining('#/popup/'));
+    const popup = app.windows().find((page) => page.url().includes('#/popup/'))!;
+    return { app, popup, note: popup.getByLabel('Quick Hack note') };
+  };
+
+  const older = await open();
+  try {
+    await expect(older.note).toBeVisible();
+    await older.popup.evaluate(() => localStorage.setItem('hackdesk_quick_capture_buffer', JSON.stringify({ version: 1, content: 'Kept before' })));
+  } finally {
+    await older.app.close();
+  }
+
+  const updated = await open();
+  try {
+    await expect(updated.note).toHaveText('Kept before');
+    await expect.poll(() => updated.popup.evaluate(() => localStorage.getItem('hackdesk_quick_capture_buffer'))).toBeNull();
+    await updated.note.fill('Typed just before quitting');
+  } finally {
+    await updated.app.close();
+  }
+
+  const restarted = await open();
+  try {
+    await expect(restarted.note).toHaveText('Typed just before quitting');
+  } finally {
+    await killApp(restarted.app);
+  }
+});
+
 test('renderer recovery targets the failing window and keeps Quick Hack text on its route', async () => {
   const home = await mkdtemp(join(tmpdir(), 'hackdesk-window-recovery-'));
   const vault = join(home, 'vault');
@@ -138,13 +178,13 @@ test('renderer recovery targets the failing window and keeps Quick Hack text on 
   const app = await launchApp(home, join(home, 'user-data'), true);
   try {
     await expect.poll(() => app.windows().map(page => page.url())).toEqual(expect.arrayContaining([
-      expect.stringContaining('#/electron'), expect.stringContaining('#/quick-capture'),
+      expect.stringContaining('#/electron'), expect.stringContaining('#/popup/'),
     ]));
     const main = app.windows().find(page => page.url().includes('#/electron'))!;
-    const capture = app.windows().find(page => page.url().includes('#/quick-capture'))!;
+    const capture = app.windows().find(page => page.url().includes('#/popup/'))!;
     await expect(main.getByRole('button', { name: 'Switch workspace, current: vault', exact: true })).toBeVisible();
     await capture.getByLabel('Quick Hack note').fill('Recover this Quick Hack');
-    await expect.poll(() => capture.evaluate(() => JSON.parse(localStorage.getItem('hackdesk_quick_capture_buffer') ?? 'null')?.content)).toBe('Recover this Quick Hack');
+    await expect.poll(() => readUnsentText(home)).toBe('Recover this Quick Hack');
 
     const ids = await app.evaluate(({ BrowserWindow, dialog }) => {
       const calls: { windowId: number; message: string }[] = [];
@@ -157,7 +197,7 @@ test('renderer recovery targets the failing window and keeps Quick Hack text on 
       return BrowserWindow.getAllWindows().map(window => ({ id: window.id, url: window.webContents.getURL() }));
     });
     const mainId = ids.find(window => window.url.includes('#/electron'))!.id;
-    const captureId = ids.find(window => window.url.includes('#/quick-capture'))!.id;
+    const captureId = ids.find(window => window.url.includes('#/popup/'))!.id;
     const recoveryCalls = () => app.evaluate(() => (globalThis as typeof globalThis & {
       recoveryCalls: { windowId: number; message: string }[];
     }).recoveryCalls);
@@ -178,7 +218,7 @@ test('renderer recovery targets the failing window and keeps Quick Hack text on 
     await expect.poll(recoveryCalls, recovery).toEqual([{ windowId: mainId, message: 'HackDesk renderer stopped' }]);
     // The recovered window is back on the folder it showed.
     await expect.poll(async () => (await rendererState(mainId)).workspace, recovery).toBe('Switch workspace, current: vault');
-    await expect(capture).toHaveURL(/#\/quick-capture$/);
+    await expect(capture).toHaveURL(/#\/popup\/hackdesk.quick-hack.popup$/);
     await expect(capture.getByLabel('Quick Hack note')).toHaveText('Recover this Quick Hack');
 
     await crash(captureId, mainId);
@@ -187,7 +227,7 @@ test('renderer recovery targets the failing window and keeps Quick Hack text on 
       { windowId: captureId, message: 'Quick Hack renderer stopped' },
     ]);
     await expect.poll(() => rendererState(captureId), recovery).toMatchObject({
-      url: expect.stringMatching(/#\/quick-capture$/), input: 'Recover this Quick Hack',
+      url: expect.stringMatching(/#\/popup\/hackdesk.quick-hack.popup$/), input: 'Recover this Quick Hack',
     });
     expect((await rendererState(mainId)).url).toMatch(/#\/electron$/);
   } finally {

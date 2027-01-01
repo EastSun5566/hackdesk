@@ -32,7 +32,6 @@ import { defaultSettings, type EditorMode } from '@/lib/settings';
 import { AdvancedSettingsPanel } from './AdvancedSettingsPanel';
 import { AgentAccessSection } from './AgentAccessSection';
 import { OfflineSettingsSection } from './OfflineSettingsSection';
-import { QuickCaptureSettingsSection } from './QuickCaptureSettingsSection';
 import { StartupSettingsSection } from './StartupSettingsSection';
 import { AppearanceSettingsPanel } from './AppearanceSettingsPanel';
 import { EditorSettingsPanel } from './EditorSettingsPanel';
@@ -579,10 +578,6 @@ function SettingsDialogContent({
                       }}
                     />
                     <OfflineSettingsSection
-                      active={open && activeTab === 'general'}
-                      resetSignal={resetRequest?.tab === 'general' ? resetRequest.nonce : 0}
-                    />
-                    <QuickCaptureSettingsSection
                       active={open && activeTab === 'general'}
                       resetSignal={resetRequest?.tab === 'general' ? resetRequest.nonce : 0}
                     />

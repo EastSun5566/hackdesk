@@ -17,7 +17,7 @@ import type {
   OpenTextFileInput,
   OpenHackmdEditorInput,
   PresentationDeck,
-  QuickCaptureSubmissionAck,
+  DraftRequestAck,
   SaveTextFileInput,
   ElectronSafeSettings,
   PopupMenuInput,
@@ -263,10 +263,8 @@ const api: HackDeskElectronAPI = {
     getLoginItem: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetLoginItem),
     setLoginItem: (openAtLogin: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSetLoginItem, openAtLogin),
     setDesktopEntryInstalled: (installed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, installed),
-    submitQuickCapture: (content: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSubmitQuickCapture, content),
-    hideQuickCapture: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appHideQuickCapture),
-    resolveQuickCaptureSubmission: (ack: QuickCaptureSubmissionAck) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveQuickCaptureSubmission, ack)
+    resolveDraftRequest: (ack: DraftRequestAck) => (
+      ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveDraftRequest, ack)
     ),
     resolveAgentRequest: (ack: AgentRequestAck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveAgentRequest, ack),
     openPresentation: (deck: PresentationDeck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appOpenPresentation, deck),

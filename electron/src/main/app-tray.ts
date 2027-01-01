@@ -7,7 +7,7 @@ import type { TrayCommand } from './plugins/tray-commands';
 
 type ApplicationTrayActions = {
   showMainWindow: () => void;
-  showQuickCaptureWindow: () => void;
+  showQuickHack: () => void;
   runPluginCommand: (command: TrayCommand) => void;
 };
 
@@ -42,7 +42,7 @@ export function createApplicationTray(
 /** Builds the tray menu; called again when the Quick Hack hotkey or what plugins add changes. */
 export function setApplicationTrayMenu(
   tray: Tray,
-  { showMainWindow, showQuickCaptureWindow, runPluginCommand }: ApplicationTrayActions,
+  { showMainWindow, showQuickHack, runPluginCommand }: ApplicationTrayActions,
   quickHackShortcut: string,
   pluginCommands: TrayCommand[] = [],
 ) {
@@ -51,7 +51,7 @@ export function setApplicationTrayMenu(
   tray.setContextMenu(Menu.buildFromTemplate([
     {
       label: shortcutLabel ? `Quick Hack (${shortcutLabel})` : 'Quick Hack',
-      click: showQuickCaptureWindow,
+      click: showQuickHack,
     },
     {
       label: `Show ${app.getName()}`,

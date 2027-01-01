@@ -12,11 +12,8 @@ import {
 } from './ui-preferences';
 import { runCommandFromMain, startUserPlugin } from './user-plugins';
 
-export type QuickCaptureDraftResult =
-  | { accepted: true }
-  | { accepted: false; error: string };
-
-export function getQuickCaptureDraftError({ scope, ...input }: {
+/** Why the workspace can't take a new note now, or null when it can. */
+export function getDraftError({ scope, ...input }: {
   scope: WorkspaceScope;
   hasToken: boolean;
   hasConfiguredLocalVault: boolean;
@@ -25,7 +22,7 @@ export function getQuickCaptureDraftError({ scope, ...input }: {
   if (scope.type === 'plugin') return workspaceHas(scope, 'newNotes') ? null : `${scope.label} can’t take new notes.`;
 
   if (scope.type === 'local' && !input.hasConfiguredLocalVault) {
-    return 'Choose a local vault before capturing here.';
+    return 'Choose a local vault first.';
   }
 
   if (scope.type === 'local' && input.isLocalVaultReady === false) {
@@ -33,7 +30,7 @@ export function getQuickCaptureDraftError({ scope, ...input }: {
   }
 
   if (!input.hasToken && scope.type !== 'local') {
-    return 'Connect HackMD in Settings before capturing here.';
+    return 'Connect HackMD in Settings first.';
   }
 
   return null;
@@ -42,7 +39,8 @@ export function getQuickCaptureDraftError({ scope, ...input }: {
 export type ElectronHomeShellEffectsOptions = {
   api?: HackDeskElectronAPI;
   expandedFolderIds: Set<string>;
-  openQuickCaptureDraft: (content: string) => Promise<QuickCaptureDraftResult>;
+  /** Opens a new note with this text. Fails, saying why, when the window can't take it. */
+  openDraftWithText: (text: string) => Promise<void>;
   /** What the window shows, for a coding agent that asks through the agent bridge. */
   getAgentEditorSnapshot: () => AgentEditorSnapshot;
   /** Sees to it that a note an agent edits has a tab. */
@@ -55,58 +53,56 @@ export type ElectronHomeShellEffectsOptions = {
   /** Where the open folder keeps its expanded folders (see getFolderStateStorageKey). */
   folderStateKey: string | null;
   /**
-   * False while the window is loading its workspace. A Quick Hack capture that arrives before the
-   * first load is done, as it does in a window opened to take it, waits for it. Once loaded, a
-   * capture is answered at once, refused while a vault is changing.
+   * False while the window is loading its workspace. A draft asked for before the first load is
+   * done, as in a window opened to take it, waits for it. Once loaded, the answer comes at once,
+   * and is a no while a vault is changing.
    */
-  captureReady?: boolean;
+  readyForDrafts?: boolean;
 };
 
-type QuickCaptureCommand = Extract<HackDeskCommandPaletteCommand, { type: 'quick-capture:create-draft' }>;
+type DraftRequest = Extract<HackDeskCommandPaletteCommand, { type: 'draft:create' }>;
 
 export function useElectronHomeShellEffects({
   api,
   expandedFolderIds,
-  openQuickCaptureDraft,
+  openDraftWithText,
   getAgentEditorSnapshot,
   agentActions,
   openAgentTab,
   openPath,
   runAction,
   folderStateKey,
-  captureReady = true,
+  readyForDrafts = true,
 }: ElectronHomeShellEffectsOptions) {
   useEffect(() => {
     if (!folderStateKey) return;
     writeStringArrayStorage(`${FOLDER_EXPANDED_PREFIX}${folderStateKey}`, expandedFolderIds);
   }, [expandedFolderIds, folderStateKey]);
 
-  const heldCapturesRef = useRef<QuickCaptureCommand[]>([]);
+  const heldDraftsRef = useRef<DraftRequest[]>([]);
   const loadedOnceRef = useRef(false);
-  const answerQuickCapture = useCallback(async (command: QuickCaptureCommand) => {
-    const result = command.expiresAt > Date.now()
-      ? await openQuickCaptureDraft(command.content)
-      : {
-        accepted: false as const,
-        error: 'Quick Hack did not reach HackDesk. Your text is still here.',
-      };
-    void api?.app.resolveQuickCaptureSubmission?.({
-      requestId: command.requestId,
-      ...result,
-    });
-  }, [api, openQuickCaptureDraft]);
+  const answerDraftRequest = useCallback(async (command: DraftRequest) => {
+    const { requestId } = command;
+    // Past its expiry the popup has already been told that nobody answered.
+    if (command.expiresAt <= Date.now()) return;
+    const ack = await openDraftWithText(command.text).then(
+      () => ({ requestId, accepted: true as const }),
+      (error: unknown) => ({ requestId, accepted: false as const, error: error instanceof Error ? error.message : String(error) }),
+    );
+    void api?.app.resolveDraftRequest?.(ack);
+  }, [api, openDraftWithText]);
 
   useEffect(() => {
-    if (!captureReady) return;
+    if (!readyForDrafts) return;
     loadedOnceRef.current = true;
-    for (const command of heldCapturesRef.current.splice(0)) void answerQuickCapture(command);
-  }, [answerQuickCapture, captureReady]);
+    for (const command of heldDraftsRef.current.splice(0)) void answerDraftRequest(command);
+  }, [answerDraftRequest, readyForDrafts]);
 
   useEffect(() => {
     return api?.app.onCommand((command) => {
-      if (command.type === 'quick-capture:create-draft') {
-        if (captureReady || loadedOnceRef.current) void answerQuickCapture(command);
-        else heldCapturesRef.current.push(command);
+      if (command.type === 'draft:create') {
+        if (readyForDrafts || loadedOnceRef.current) void answerDraftRequest(command);
+        else heldDraftsRef.current.push(command);
         return;
       }
 
@@ -144,7 +140,7 @@ export function useElectronHomeShellEffects({
       if (command.type === 'agent:open-tab') {
         if (command.expiresAt <= Date.now()) return;
         const { requestId, type, draftKey, title, scopeKey, vault, mayOpen } = command;
-        const tab = captureReady ? openAgentTab({ draftKey, title, scopeKey, vault, mayOpen }) : { problem: 'not-ready' as const };
+        const tab = readyForDrafts ? openAgentTab({ draftKey, title, scopeKey, vault, mayOpen }) : { problem: 'not-ready' as const };
         void api.app.resolveAgentRequest?.({ requestId, type, tab });
         return;
       }
@@ -168,5 +164,5 @@ export function useElectronHomeShellEffects({
 
       runAction(command.type, { quiet: command.fromShortcut });
     });
-  }, [agentActions, answerQuickCapture, api, captureReady, getAgentEditorSnapshot, openAgentTab, openPath, runAction]);
+  }, [agentActions, answerDraftRequest, api, readyForDrafts, getAgentEditorSnapshot, openAgentTab, openPath, runAction]);
 }

@@ -4,13 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { getFeatures } from '@/core/providers/features';
 import { toast } from '@/components/ui/toast';
 import type { PickItem, PickOptions } from '@/core/plugin-api';
-import type { AppCommand } from '@/core/plugin-api-proposed';
+import type { AppCommand, BuiltInPluginApi } from '@/core/plugin-api-proposed';
 import type { ElectronActionContext } from '@/lib/electron-actions';
 import { buildHackmdFolderTree } from '@/lib/hackmd-folders';
 import type { ShortcutOverrides } from '@/lib/keyboard-shortcuts';
 import { HACKDESK_THEME_PRESETS, type ThemeMode, type ThemePresetId } from '@/lib/themes';
 
-import { runPluginCommand } from './plugins';
+import { plugins, runPluginCommand } from './plugins';
 import { pickFromList } from './pick-from-list';
 import { createOverlayWrapper } from './test-overlays';
 import { usePluginWorkbench } from './usePluginWorkbench';
@@ -59,6 +59,7 @@ type WorkbenchState = {
 function renderWorkbench(initial: Partial<WorkbenchState> = {}) {
   const { store, wrapper } = createOverlayWrapper();
   const calls = {
+    openDraftWithText: vi.fn(async () => undefined),
     runAction: vi.fn(),
     showEditor: vi.fn(async () => undefined),
     showFinderResults: vi.fn(),
@@ -72,6 +73,7 @@ function renderWorkbench(initial: Partial<WorkbenchState> = {}) {
   function Workbench(state: WorkbenchState) {
     const onClosed = usePluginWorkbench({
       overlayStore: store,
+      openDraftWithText: calls.openDraftWithText,
       listActions: () => [
         ...getActionCommands(state.context, { shortcuts: state.shortcuts, platform: 'darwin', characterShortcutsEnabled: true }),
         ...state.extraCommands ?? [],
@@ -114,6 +116,23 @@ async function pick(name: RegExp | string) {
 }
 
 const headings = () => Array.from(document.querySelectorAll('[cmdk-group-heading]')).map((heading) => heading.textContent);
+
+it('lets a built-in plugin open a draft, and says why when it can’t', async () => {
+  const { openDraftWithText } = renderWorkbench();
+  let hd!: BuiltInPluginApi;
+  act(() => plugins.add([{
+    folder: 'hackdesk.pad',
+    builtIn: true,
+    manifest: { id: 'hackdesk.pad', version: '1.0.0', api: '1', title: 'Pad', contributes: { commands: [{ id: 'hackdesk.pad.run', title: 'Run' }] } },
+    load: async () => ({ default: (api: BuiltInPluginApi) => { hd = api; api.commands.handle('hackdesk.pad.run', () => undefined); } }),
+  }]));
+  await act(() => plugins.runCommand('hackdesk.pad.run'));
+  await hd.proposed.drafts.create({ text: '# Idea' });
+  expect(openDraftWithText).toHaveBeenCalledExactlyOnceWith('# Idea');
+  openDraftWithText.mockRejectedValueOnce(new Error('Choose a local vault first.'));
+  await expect(hd.proposed.drafts.create({ text: '# Idea' })).rejects.toThrow('Choose a local vault first.');
+  act(() => plugins.remove('hackdesk.pad'));
+});
 
 describe('the command palette', () => {
   it('lists every command, everyday ones first, without a search', async () => {
