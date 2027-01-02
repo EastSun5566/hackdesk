@@ -1113,6 +1113,12 @@ export class WindowManager {
       event.preventDefault();
     });
 
+    window.webContents.on('dom-ready', () => {
+      // Asked before this page was there, which could not hear it.
+      const pending = this.pendingCloseByWindow.get(window);
+      if (pending) window.webContents.send(ELECTRON_CHANNELS.appCloseRequested, { source: pending.source });
+    });
+
     window.webContents.on('did-finish-load', () => {
       this.flushPendingMainWindowCommands(window);
     });
@@ -1141,7 +1147,7 @@ export class WindowManager {
 
   private flushPendingMainWindowCommands(target?: BrowserWindow) {
     const window = target ?? this.getMainWindow();
-    if (!window || window.webContents.isDestroyed() || this.pendingMainWindowCommands.length === 0) {
+    if (!window || window.isDestroyed() || this.pendingMainWindowCommands.length === 0) {
       return;
     }
 
