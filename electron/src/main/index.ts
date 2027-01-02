@@ -351,7 +351,7 @@ function followPlugins({ plugins: running, off }: RunningPlugins) {
 const showTrayHintOnce = createTrayHint({
   readSettings: async () => {
     const { tray: { hintShown } } = await readStoredSettings();
-    return { hintShown, toggleShortcut: getShortcut(quickHack.id) };
+    return { hintShown, toggleShortcut: isQuickHackOn() ? getShortcut(quickHack.id) : 'none' };
   },
   markShown: () => updateStoredSettings({ tray: { hintShown: true } }),
   notify: (title, body) => {
