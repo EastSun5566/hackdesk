@@ -65,6 +65,12 @@ ipcRenderer.on(ELECTRON_CHANNELS.appCommand, (_event, command: HackDeskCommandPa
   for (const listener of commandListeners) listener(command);
 });
 
+/**
+ * Whether the main process knows that this page listens for close requests. It keeps a request until then, rather
+ * than this page: the answer must not overtake what the window is told first, such as text that is not on disk.
+ */
+let isListeningForClose = false;
+
 const api: HackDeskElectronAPI = {
   getRuntimeEnvironment: () => 'electron',
   platform: resolveRendererPlatform(),
@@ -283,6 +289,11 @@ const api: HackDeskElectronAPI = {
       };
 
       ipcRenderer.on(ELECTRON_CHANNELS.appCloseRequested, listener);
+      // Once for the page: the workbench subscribes again each time its tabs change.
+      if (!isListeningForClose) {
+        isListeningForClose = true;
+        void ipcRenderer.invoke(ELECTRON_CHANNELS.appListenForClose);
+      }
       return () => {
         ipcRenderer.removeListener(ELECTRON_CHANNELS.appCloseRequested, listener);
       };

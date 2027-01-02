@@ -156,6 +156,8 @@ export class WindowManager {
     source: import('../../../src/lib/electron-api').HackDeskCloseRequestSource;
     timeout: NodeJS.Timeout | null;
   }>();
+  /** Windows whose page listens for close requests. One that is still loading would miss them. */
+  private listeningForClose = new WeakSet<BrowserWindow>();
   private quickCaptureWindow: BrowserWindow | null = null;
   private presentationWindow: BrowserWindow | null = null;
   private presentationDeck: PresentationDeck | null = null;
@@ -405,6 +407,15 @@ export class WindowManager {
     } else {
       window.close();
     }
+  }
+
+  /** The window's page listens for close requests from now on, and gets the one made while it was loading. */
+  listenForCloseForSender(sender: Electron.WebContents) {
+    const window = this.getMainWindowForWebContents(sender);
+    if (!window) return;
+    this.listeningForClose.add(window);
+    const pending = this.pendingCloseByWindow.get(window);
+    if (pending) this.sendCloseRequest(window, pending.source);
   }
 
   confirmCloseForSender(sender: Electron.WebContents) {
@@ -1110,6 +1121,11 @@ export class WindowManager {
       event.preventDefault();
     });
 
+    // A new page, as after a reload, doesn't listen yet.
+    window.webContents.on('did-navigate', () => {
+      this.listeningForClose.delete(window);
+    });
+
     window.webContents.on('did-finish-load', () => {
       this.flushPendingMainWindowCommands(window);
     });
@@ -1260,8 +1276,10 @@ export class WindowManager {
     if (window.isDestroyed() || window.webContents.isDestroyed()) {
       return;
     }
+    this.clearPendingCloseTimeout(window);
     this.pendingCloseByWindow.set(window, { source, timeout: null });
-    window.webContents.send(ELECTRON_CHANNELS.appCloseRequested, { source });
+    if (this.listeningForClose.has(window)) window.webContents.send(ELECTRON_CHANNELS.appCloseRequested, { source });
+    else writeLog('main', 'close request waits for the window to load', { source });
     this.startPendingCloseTimeout(window, source);
   }
 

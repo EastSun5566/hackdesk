@@ -56,6 +56,8 @@ export type LaunchOptions = {
   env?: Record<string, string>;
   /** More command-line arguments, such as the flag a login item starts HackDesk with. */
   args?: string[];
+  /** A file to start instead of HackDesk, which then starts the real main process itself. */
+  entry?: string;
 };
 
 /** Faults the fake HackMD applies to note writes while the app runs. */
@@ -146,8 +148,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
   hackdesk: async ({}, provide) => {
     const processes: ReturnType<ElectronApplication['process']>[] = [];
 
-    const launch = async (home: string, { fakeHackmd = false, env, args = [] }: LaunchOptions) => {
-      const entry = fakeHackmd ? fakeHackmdEntry : repoRoot;
+    const launch = async (home: string, { fakeHackmd = false, env, args = [], entry = fakeHackmd ? fakeHackmdEntry : repoRoot }: LaunchOptions) => {
       const app = await electron.launch({
         args: [entry, `--hackdesk-home=${home}`, `--user-data-dir=${join(home, 'user-data')}`, ...args],
         cwd: repoRoot,
