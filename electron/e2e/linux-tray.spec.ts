@@ -277,7 +277,10 @@ test('Quick Hack leaves the tray menu and its notification when it is turned off
   const panel = await startPanelTray();
   const without = ['Show HackDesk', 'separator', 'Quit'];
   try {
-    const desk = await hackdesk({ vault: { 'Note.md': '# Note\n' }, settings: { tray: { keepRunning: true } } });
+    const desk = await hackdesk({
+      vault: { 'Note.md': '# Note\n' },
+      settings: { tray: { keepRunning: true }, shortcuts: { 'hackdesk.quick-hack.popup': 'control+alt+j' } },
+    });
     await panel.item();
     const settings = await openPluginsPage(desk);
     await settings.getByRole('switch', { name: 'Quick Hack', exact: true }).click();
