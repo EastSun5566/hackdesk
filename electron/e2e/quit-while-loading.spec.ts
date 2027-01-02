@@ -1,8 +1,9 @@
 import type { ElectronApplication } from '@playwright/test';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, primary, runCommand, test } from './fixtures/hackdesk';
+import { unsavedNotesFolder } from './fixtures/unsaved-notes';
 
 type Moment = 'created' | 'did-navigate';
 
@@ -67,3 +68,26 @@ for (const moment of ['did-start-navigation', 'did-navigate'] as const) {
     expect(await readFile(join(desk.vault, 'Note.md'), 'utf8')).toBe('# Note\n');
   });
 }
+
+test('HackDesk asks before it quits while its window loads when unsaved text is not on disk', async ({ hackdesk }) => {
+  const { app, page, home } = await hackdesk({ vault: { 'Note.md': '# Note\n' } });
+  const text = page.locator('.cm-content');
+  // As when the disk is full: a file where the folder belongs refuses every write.
+  await rm(unsavedNotesFolder(home), { recursive: true, force: true });
+  await writeFile(unsavedNotesFolder(home), '');
+  await page.getByRole('treeitem', { name: /^Note\b/ }).click();
+  await text.click();
+  await page.keyboard.press(`${primary}+End`);
+  await page.keyboard.type('Only in memory');
+  await expect(page.getByRole('alert').filter({ hasText: 'Workspace backup failed' })).toBeVisible();
+
+  await app.evaluate(({ app: electronApp, BrowserWindow }) => {
+    const { webContents } = BrowserWindow.getAllWindows()[0];
+    webContents.once('did-navigate', () => electronApp.quit());
+    setImmediate(() => webContents.reload());
+  });
+  const question = page.getByRole('alertdialog', { name: 'Workspace backup failed. Close anyway?' });
+  await expect(question).toBeVisible({ timeout: 10_000 });
+  await question.getByRole('button', { name: 'Keep Editing' }).click();
+  await expect(text).toContainText('Only in memory');
+});

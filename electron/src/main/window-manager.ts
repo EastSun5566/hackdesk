@@ -416,6 +416,13 @@ export class WindowManager {
     }
   }
 
+  /** The window was asked to close before its workbench was there, and has to ask the user. */
+  repeatCloseRequestForSender(sender: Electron.WebContents) {
+    const window = this.getMainWindowForWebContents(sender);
+    const pending = window && this.pendingCloseByWindow.get(window);
+    if (pending) this.sendCloseRequest(window, pending.source);
+  }
+
   confirmCloseForSender(sender: Electron.WebContents) {
     this.confirmClose(this.getMainWindowForWebContents(sender));
   }
@@ -1269,6 +1276,7 @@ export class WindowManager {
     if (window.isDestroyed() || window.webContents.isDestroyed()) {
       return;
     }
+    this.clearPendingCloseTimeout(window);
     this.pendingCloseByWindow.set(window, { source, timeout: null });
     window.webContents.send(ELECTRON_CHANNELS.appCloseRequested, { source });
     this.startPendingCloseTimeout(window, source);

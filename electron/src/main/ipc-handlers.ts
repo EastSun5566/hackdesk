@@ -106,7 +106,7 @@ const READING_METHODS = new Set<WorkspaceMethod>([
 
 export function registerIpcHandlers(
   windowManager: Pick<WindowManager,
-    | 'cancelClose' | 'cancelCloseForSender' | 'confirmClose' | 'confirmCloseForSender' | 'holdClose' | 'holdCloseForSender'
+    | 'cancelClose' | 'cancelCloseForSender' | 'confirmClose' | 'confirmCloseForSender' | 'holdClose' | 'holdCloseForSender' | 'repeatCloseRequestForSender'
     | 'getMainWindow' | 'getMainWindows' | 'getMainWindowForWebContents' | 'getTargetWindow' | 'sendToAllMainWindows'
     | 'getWindowPresentationState' | 'getWindowPresentationStateForSender' | 'controlWindowForSender' | 'hidePopup' | 'isTrustedIpcSender'
     | 'resolveDraftRequest' | 'requestForAgent' | 'resolveAgentRequest' | 'setMenuShortcutsIgnored' | 'setThemeSurface' | 'setWindowTranslucency' | 'newMainWindow'
@@ -414,6 +414,9 @@ export function registerIpcHandlers(
   ipcMain.handle(ELECTRON_CHANNELS.appRecordFatalRendererError, (_event, error: FatalRendererError) => (
     recordFatalRendererError(validateIpcInput(ELECTRON_CHANNELS.appRecordFatalRendererError, fatalRendererErrorSchema, error))
   ));
+  ipcMain.handle(ELECTRON_CHANNELS.appRepeatCloseRequest, (event) => {
+    windowManager.repeatCloseRequestForSender(event.sender);
+  });
   ipcMain.handle(ELECTRON_CHANNELS.appConfirmClose, (event) => {
     windowManager.confirmCloseForSender(event.sender);
   });

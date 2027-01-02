@@ -484,6 +484,35 @@ describe('WindowManager close intent', () => {
     expect(window.webContents.send).toHaveBeenCalledTimes(2);
   });
 
+  it('asks again when the workbench is there, and gives it the full time to answer', async () => {
+    const { manager, window } = createManagerWithWindow();
+    const sender = window.webContents as unknown as Electron.WebContents;
+    manager.repeatCloseRequestForSender(sender);
+    expect(window.webContents.send).not.toHaveBeenCalled();
+
+    manager.handleBeforeQuit({ preventDefault: vi.fn(), defaultPrevented: false });
+    await vi.advanceTimersByTimeAsync(14_000);
+    manager.repeatCloseRequestForSender(sender);
+    const request = [ELECTRON_CHANNELS.appCloseRequested, { source: 'app-quit' }];
+    expect(window.webContents.send.mock.calls).toEqual([request, request]);
+
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce();
+  });
+
+  it('shows the close fallback once when asked to close twice', async () => {
+    const { window } = createManagerWithWindow();
+    // The user leaves it open.
+    vi.mocked(dialog.showMessageBox).mockImplementationOnce(() => new Promise(() => undefined));
+    emitClose(window);
+    await vi.advanceTimersByTimeAsync(5_000);
+    emitClose(window);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce();
+  });
+
   it('leaves a window alone that closed while its page loaded', () => {
     const { window } = createManagerWithWindow();
     const { webContents } = window;

@@ -199,6 +199,7 @@ const windowManager = {
   cancelCloseForSender: vi.fn(),
   holdClose: vi.fn(),
   holdCloseForSender: vi.fn(),
+  repeatCloseRequestForSender: vi.fn(),
   confirmClose: vi.fn(),
   confirmCloseForSender: vi.fn(),
   getMainWindow: vi.fn<WindowManager['getMainWindow']>(() => null),

@@ -68,6 +68,7 @@ export const ELECTRON_CHANNELS = {
   appConfirm: 'app:confirm',
   appCommand: 'app:command',
   appCloseRequested: 'app:close-requested',
+  appRepeatCloseRequest: 'app:repeat-close-request',
   appConfirmClose: 'app:confirm-close',
   appCancelClose: 'app:cancel-close',
   appHoldClose: 'app:hold-close',
