@@ -21,7 +21,7 @@ import { isOwnCommand, listNeeded, parsePluginManifest } from './plugin-manifest
 export const BUILT_IN_MANIFESTS = [aiPlugin, backlinksPlugin, dictationPlugin, editorPlugin, exportPlugin, hackmdPlugin, markdownPlugin, outlinePlugin, palettePlugin, quickHackPlugin, searchPlugin, slidesPlugin, vaultPlugin].map((manifest) => parsePluginManifest(manifest, { builtIn: true }));
 
 /** The built-in plugins the user can turn off. HackDesk's own menus leave out what those add. */
-const CAN_BE_OFF: readonly string[] = ['hackdesk.ai', 'hackdesk.dictation'];
+const CAN_BE_OFF: readonly string[] = ['hackdesk.ai', 'hackdesk.dictation', 'hackdesk.quick-hack'];
 export const canBeOff = (pluginId: string) => CAN_BE_OFF.includes(pluginId);
 
 /** What the built-in plugins declare that are on. */

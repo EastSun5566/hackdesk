@@ -160,8 +160,6 @@ export class WindowManager {
     source: import('../../../src/lib/electron-api').HackDeskCloseRequestSource;
     timeout: NodeJS.Timeout | null;
   }>();
-  /** Windows whose page listens for close requests. One that is still loading would miss them. */
-  private listeningForClose = new WeakSet<BrowserWindow>();
   private popupWindow: BrowserWindow | null = null;
   /** The popup in that window. */
   private popup: PopupDefinition | null = null;
@@ -418,12 +416,10 @@ export class WindowManager {
     }
   }
 
-  /** The window's page listens for close requests from now on, and gets the one made while it was loading. */
-  listenForCloseForSender(sender: Electron.WebContents) {
+  /** The window was asked to close before its workbench was there, and has to ask the user. */
+  repeatCloseRequestForSender(sender: Electron.WebContents) {
     const window = this.getMainWindowForWebContents(sender);
-    if (!window) return;
-    this.listeningForClose.add(window);
-    const pending = this.pendingCloseByWindow.get(window);
+    const pending = window && this.pendingCloseByWindow.get(window);
     if (pending) this.sendCloseRequest(window, pending.source);
   }
 
@@ -732,6 +728,11 @@ export class WindowManager {
 
     void window.loadURL(rendererUrl).catch(error => writeLog('renderer', `${popup.title} load failed`, error, 'error'));
     return window;
+  }
+
+  /** Ends the popup when one of these plugins, which the user turned off, draws it. */
+  closePopupOf(pluginIds: readonly string[]) {
+    if (pluginIds.some((pluginId) => this.popup?.id.startsWith(`${pluginId}.`))) this.getPopupWindow()?.destroy();
   }
 
   /** For a popup's hotkey: dismisses the popup while it is in front, otherwise opens or focuses it. */
@@ -1119,9 +1120,10 @@ export class WindowManager {
       event.preventDefault();
     });
 
-    // A new page, as after a reload, doesn't listen yet.
-    window.webContents.on('did-navigate', () => {
-      this.listeningForClose.delete(window);
+    window.webContents.on('dom-ready', () => {
+      // Asked before this page was there, which could not hear it.
+      const pending = this.pendingCloseByWindow.get(window);
+      if (pending) window.webContents.send(ELECTRON_CHANNELS.appCloseRequested, { source: pending.source });
     });
 
     window.webContents.on('did-finish-load', () => {
@@ -1152,7 +1154,7 @@ export class WindowManager {
 
   private flushPendingMainWindowCommands(target?: BrowserWindow) {
     const window = target ?? this.getMainWindow();
-    if (!window || window.webContents.isDestroyed() || this.pendingMainWindowCommands.length === 0) {
+    if (!window || window.isDestroyed() || this.pendingMainWindowCommands.length === 0) {
       return;
     }
 
@@ -1276,8 +1278,7 @@ export class WindowManager {
     }
     this.clearPendingCloseTimeout(window);
     this.pendingCloseByWindow.set(window, { source, timeout: null });
-    if (this.listeningForClose.has(window)) window.webContents.send(ELECTRON_CHANNELS.appCloseRequested, { source });
-    else writeLog('main', 'close request waits for the window to load', { source });
+    window.webContents.send(ELECTRON_CHANNELS.appCloseRequested, { source });
     this.startPendingCloseTimeout(window, source);
   }
 

@@ -213,24 +213,9 @@ function getMockWindow(window: unknown) {
 
 function createManagerWithWindow() {
   const manager = new WindowManager();
-  const window = createListeningWindow(manager);
+  const window = getMockWindow(manager.createMainWindow());
   return { manager, window };
 }
-
-/** A main window that has loaded, and listens for close requests. */
-function createListeningWindow(manager: WindowManager) {
-  const window = getMockWindow(manager.createMainWindow());
-  listenForClose(manager, window);
-  return window;
-}
-
-function listenForClose(manager: WindowManager, window: InstanceType<typeof mockState.BrowserWindowMock>) {
-  manager.listenForCloseForSender(window.webContents as unknown as Electron.WebContents);
-}
-
-const closeRequestsTo = (window: InstanceType<typeof mockState.BrowserWindowMock>) => (
-  window.webContents.send.mock.calls.filter(([channel]) => channel === ELECTRON_CHANNELS.appCloseRequested).map(([, request]) => request as unknown)
-);
 
 function emitClose(window: InstanceType<typeof mockState.BrowserWindowMock>) {
   const event = { preventDefault: vi.fn(), defaultPrevented: false };
@@ -484,70 +469,60 @@ describe('WindowManager close intent', () => {
     expect(window.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.appCloseRequested, { source: 'app-quit' });
   });
 
-  describe('while the window loads', () => {
-    const quitEvent = () => ({ preventDefault: vi.fn(), defaultPrevented: false });
+  it('asks again when the page is there, if it was asked to close before', () => {
+    const { manager, window } = createManagerWithWindow();
+    window.webContents.emit('dom-ready');
+    expect(window.webContents.send).not.toHaveBeenCalled();
 
-    it('passes on a quit once the page listens, and quits when it agrees', async () => {
-      const manager = new WindowManager();
-      const window = getMockWindow(manager.createMainWindow());
-      manager.handleBeforeQuit(quitEvent());
-      expect(closeRequestsTo(window)).toEqual([]);
+    manager.handleBeforeQuit({ preventDefault: vi.fn(), defaultPrevented: false });
+    window.webContents.emit('dom-ready');
+    const request = [ELECTRON_CHANNELS.appCloseRequested, { source: 'app-quit' }];
+    expect(window.webContents.send.mock.calls).toEqual([request, request]);
 
-      listenForClose(manager, window);
-      expect(closeRequestsTo(window)).toEqual([{ source: 'app-quit' }]);
-      manager.confirmClose();
-      expect(app.quit).toHaveBeenCalledOnce();
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(dialog.showMessageBox).not.toHaveBeenCalled();
-    });
+    manager.confirmClose();
+    window.webContents.emit('dom-ready');
+    expect(window.webContents.send).toHaveBeenCalledTimes(2);
+  });
 
-    it('passes on a window close once the page listens, however often it was asked for', () => {
-      const manager = new WindowManager();
-      const window = getMockWindow(manager.createMainWindow());
-      emitClose(window);
-      emitClose(window);
+  it('asks again when the workbench is there, and gives it the full time to answer', async () => {
+    const { manager, window } = createManagerWithWindow();
+    const sender = window.webContents as unknown as Electron.WebContents;
+    manager.repeatCloseRequestForSender(sender);
+    expect(window.webContents.send).not.toHaveBeenCalled();
 
-      listenForClose(manager, window);
-      expect(closeRequestsTo(window)).toEqual([{ source: 'window-button' }]);
-      manager.confirmClose();
-      expect(window.destroy).toHaveBeenCalledOnce();
-    });
+    manager.handleBeforeQuit({ preventDefault: vi.fn(), defaultPrevented: false });
+    await vi.advanceTimersByTimeAsync(14_000);
+    manager.repeatCloseRequestForSender(sender);
+    const request = [ELECTRON_CHANNELS.appCloseRequested, { source: 'app-quit' }];
+    expect(window.webContents.send.mock.calls).toEqual([request, request]);
 
-    it('asks a reloaded page again when the one before it went without an answer', () => {
-      const { manager, window } = createManagerWithWindow();
-      emitClose(window);
-      window.webContents.emit('did-navigate');
-      emitClose(window);
-      expect(closeRequestsTo(window)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce();
+  });
 
-      listenForClose(manager, window);
-      expect(closeRequestsTo(window)).toHaveLength(2);
-    });
+  it('shows the close fallback once when asked to close twice', async () => {
+    const { window } = createManagerWithWindow();
+    // The user leaves it open.
+    vi.mocked(dialog.showMessageBox).mockImplementationOnce(() => new Promise(() => undefined));
+    emitClose(window);
+    await vi.advanceTimersByTimeAsync(5_000);
+    emitClose(window);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(dialog.showMessageBox).toHaveBeenCalledOnce();
+  });
 
-    it('gives the page the full time to answer, and asks the user once when it does not', async () => {
-      const manager = new WindowManager();
-      const window = getMockWindow(manager.createMainWindow());
-      manager.handleBeforeQuit(quitEvent());
-      await vi.advanceTimersByTimeAsync(14_000);
-      listenForClose(manager, window);
-      await vi.advanceTimersByTimeAsync(14_000);
-      expect(dialog.showMessageBox).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(dialog.showMessageBox).toHaveBeenCalledOnce();
-    });
+  it('leaves a window alone that closed while its page loaded', () => {
+    const { window } = createManagerWithWindow();
+    const { webContents } = window;
+    window.destroy();
+    Object.defineProperty(window, 'webContents', { get: () => { throw new TypeError('Object has been destroyed'); } });
 
-    it('asks the user when the page never listens, and drops the quit when they wait', async () => {
-      const manager = new WindowManager();
-      const window = getMockWindow(manager.createMainWindow());
-      vi.mocked(dialog.showMessageBox).mockResolvedValueOnce({ response: 0, checkboxChecked: false });
-      manager.handleBeforeQuit(quitEvent());
-      await vi.advanceTimersByTimeAsync(15_000);
-      expect(dialog.showMessageBox).toHaveBeenCalledOnce();
-
-      listenForClose(manager, window);
-      expect(closeRequestsTo(window)).toEqual([]);
-      expect(app.quit).not.toHaveBeenCalled();
-    });
+    expect(() => {
+      webContents.emit('dom-ready');
+      webContents.emit('did-finish-load');
+    }).not.toThrow();
   });
 
   it('lets the approved quit close the main window without a second request', () => {
@@ -1100,6 +1075,19 @@ describe('WindowManager close intent', () => {
     expect(captureWindow.options).toEqual(expect.objectContaining({ x: 480, y: 162 }));
   });
 
+  it('ends a popup when its plugin is turned off, and no other', () => {
+    const { manager } = createManagerWithWindow();
+    manager.closePopupOf(['hackdesk.quick-hack']);
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
+
+    manager.closePopupOf(['hackdesk.ai', 'hackdesk.quick']);
+    expect(captureWindow.destroy).not.toHaveBeenCalled();
+
+    manager.closePopupOf(['hackdesk.ai', 'hackdesk.quick-hack']);
+    expect(captureWindow.destroy).toHaveBeenCalledOnce();
+    expect(manager.getPopupState().open).toBe(false);
+  });
+
   it('submits Quick Hack from another app without focusing the main window after acceptance', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const { manager, window } = createManagerWithWindow();
@@ -1614,8 +1602,8 @@ describe('WindowManager multi-window', () => {
 
   it('closes one window without disturbing the other', () => {
     const manager = new WindowManager();
-    const first = createListeningWindow(manager);
-    const second = createListeningWindow(manager);
+    const first = getMockWindow(manager.createMainWindow());
+    const second = getMockWindow(manager.createMainWindow());
 
     manager.closeMainWindow(first as unknown as BrowserWindow);
     expect(first.webContents.send).toHaveBeenCalledWith(ELECTRON_CHANNELS.appCloseRequested, { source: 'window-button' });
@@ -1629,8 +1617,8 @@ describe('WindowManager multi-window', () => {
 
   it('quits only after every window confirms during app quit', () => {
     const manager = new WindowManager();
-    const first = createListeningWindow(manager);
-    const second = createListeningWindow(manager);
+    const first = getMockWindow(manager.createMainWindow());
+    const second = getMockWindow(manager.createMainWindow());
     const event = { preventDefault: vi.fn(), defaultPrevented: false };
 
     manager.handleBeforeQuit(event);

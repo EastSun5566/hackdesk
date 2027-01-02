@@ -1396,10 +1396,10 @@ export function resolveWorkbenchShortcut(actionId: ElectronActionId, shortcuts: 
   if (!characterShortcutsEnabled && getElectronAction(actionId).keyboardContext === 'character' && shortcuts?.[actionId] === undefined) return 'none';
   const saved = shortcuts?.[actionId];
   // Someone may have written one into the settings file that would take typing from every app.
-  const isUsable = saved === undefined || !current.byId.has(actionId) || getShortcutProblem(actionId, saved) === null;
+  const isUsable = saved !== undefined && (!current.byId.has(actionId) || getShortcutProblem(actionId, saved) === null);
   const resolved = isUsable ? resolveActionShortcut(actionId, current.defaultKeys, shortcuts) : current.defaultKeys[actionId];
   // A default added after someone saved the same keys for another action yields to their choice.
-  if (resolved && shortcuts && saved === undefined
+  if (resolved && shortcuts && !isUsable
     && ['darwin', 'win32'].some(platform => getShortcutConflicts(actionId, resolved, getClashingShortcuts(actionId, shortcuts), {}, platform).length > 0)) return 'none';
   return resolved;
 }

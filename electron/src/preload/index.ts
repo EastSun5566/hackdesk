@@ -8,7 +8,6 @@ import type {
   ConfirmDialogOptions,
   ElectronSettingsUpdate,
   FatalRendererError,
-  HackDeskCloseRequest,
   HackDeskCommandPaletteCommand,
   HackDeskElectronAPI,
   RequestOptions,
@@ -40,6 +39,7 @@ import type { NoteBacklinksInput, NoteSearchInput, ResolveNoteLinkInput } from '
 import type { PluginProvider } from '../../../src/core/providers/features';
 import type { WorkspaceChange, WorkspaceLists } from '../../../src/core/providers/note-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
+import { onCloseRequest } from './close-requests';
 import { runInBackground } from './run-in-background';
 
 function resolveRendererPlatform() {
@@ -64,12 +64,6 @@ ipcRenderer.on(ELECTRON_CHANNELS.appCommand, (_event, command: HackDeskCommandPa
   }
   for (const listener of commandListeners) listener(command);
 });
-
-/**
- * Whether the main process knows that this page listens for close requests. It keeps a request until then, rather
- * than this page: the answer must not overtake what the window is told first, such as text that is not on disk.
- */
-let isListeningForClose = false;
 
 const api: HackDeskElectronAPI = {
   getRuntimeEnvironment: () => 'electron',
@@ -282,21 +276,7 @@ const api: HackDeskElectronAPI = {
         commandListeners.delete(callback);
       };
     },
-    onCloseRequest: (callback: (request: HackDeskCloseRequest) => void) => {
-      const listener = (_event: Electron.IpcRendererEvent, request: HackDeskCloseRequest) => {
-        callback(request);
-      };
-
-      ipcRenderer.on(ELECTRON_CHANNELS.appCloseRequested, listener);
-      // Once for the page: the workbench subscribes again each time its tabs change.
-      if (!isListeningForClose) {
-        isListeningForClose = true;
-        void ipcRenderer.invoke(ELECTRON_CHANNELS.appListenForClose);
-      }
-      return () => {
-        ipcRenderer.removeListener(ELECTRON_CHANNELS.appCloseRequested, listener);
-      };
-    },
+    onCloseRequest,
     confirmClose: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appConfirmClose),
     cancelClose: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appCancelClose),
     holdClose: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appHoldClose),

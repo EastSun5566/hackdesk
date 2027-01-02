@@ -28,8 +28,9 @@ async function launchApp(home: string, userData: string, openQuickCapture = fals
 }
 
 async function readUnsentText(home: string) {
-  const data = JSON.parse(await readFile(join(home, '.hackdesk/plugin-data/hackdesk.quick-hack.json'), 'utf8')) as { storage: { text?: string } };
-  return data.storage.text;
+  // Until Quick Hack keeps something, there is no file.
+  const file = await readFile(join(home, '.hackdesk/plugin-data/hackdesk.quick-hack.json'), 'utf8').catch(() => null);
+  return file === null ? undefined : (JSON.parse(file) as { storage: { text?: string } }).storage.text;
 }
 
 async function stopAfterCrash(app: ElectronApplication) {
@@ -148,9 +149,6 @@ test('unsent Quick Hack text is there after a restart, also what an older HackDe
       expect.stringContaining('#/electron'),
       expect.stringContaining('#/popup/'),
     ]));
-    // Quitting asks the main window first, which can't answer while it loads.
-    const main = app.windows().find((page) => page.url().includes('#/electron'))!;
-    await expect(main.getByRole('button', { name: 'Switch workspace, current: vault', exact: true })).toBeVisible();
     const popup = app.windows().find((page) => page.url().includes('#/popup/'))!;
     return { app, popup, note: popup.getByLabel('Quick Hack note') };
   };

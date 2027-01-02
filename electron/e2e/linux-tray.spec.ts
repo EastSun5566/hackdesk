@@ -273,6 +273,25 @@ export default definePlugin((hd) => {
   } finally { await panel.stop(); }
 });
 
+test('Quick Hack leaves the tray menu and its notification when it is turned off, also after a restart', async ({ hackdesk }) => {
+  const panel = await startPanelTray();
+  const without = ['Show HackDesk', 'separator', 'Quit'];
+  try {
+    const desk = await hackdesk({ vault: { 'Note.md': '# Note\n' }, settings: { tray: { keepRunning: true } } });
+    await panel.item();
+    const settings = await openPluginsPage(desk);
+    await settings.getByRole('switch', { name: 'Quick Hack', exact: true }).click();
+    await expect.poll(panel.menu).toEqual(without);
+    const { app, page } = await desk.restart();
+    await expect(async () => expect(await panel.menu()).toEqual(without)).toPass({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: /^Switch workspace, current: / })).toBeVisible();
+
+    await closeMainWindows(app);
+    await expect.poll(() => panel.notifications().length).toBe(1);
+    expect(panel.notifications()[0].body).toBe('Closed windows leave HackDesk in the tray. Quit from the tray icon\'s menu.');
+  } finally { await panel.stop(); }
+});
+
 test('opened at login with Start in background on, HackDesk waits in the tray until clicked', async ({ hackdesk }) => {
   const panel = await startPanelTray();
   try {
