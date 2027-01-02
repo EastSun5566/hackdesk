@@ -11,9 +11,11 @@ import type {
   SaveTextFileInput,
   FatalRendererError,
   ThemeSurfaceInput,
+  PluginCommandId,
   RequestOptions,
 } from '../../../src/lib/electron-api';
 import { getBuiltInPopup, listBuiltInManifests } from '../../../src/core/built-in-manifests';
+import { isPluginPopup } from '../../../src/lib/electron-actions';
 import { callProvider, requireProvider, type NoteProviders, type ProviderCall, type WorkspaceLists, type WorkspaceMethod } from '../../../src/core/providers/note-provider';
 import { createVaultProvider, type OnVaultLists } from '../../../src/core/providers/vault-provider';
 import { ELECTRON_CHANNELS } from '../shared/channels';
@@ -470,7 +472,9 @@ export function registerIpcHandlers(
   });
   ipcMain.handle(ELECTRON_CHANNELS.appGetGlobalShortcutStatus, () => getGlobalShortcutStatus());
   ipcMain.handle(ELECTRON_CHANNELS.appOpenPopup, (_event, popupId: unknown) => {
-    windowManager.showPopup(getBuiltInPopup(validateIpcInput(ELECTRON_CHANNELS.appOpenPopup, popupIdSchema, popupId)));
+    const popup = getBuiltInPopup(validateIpcInput(ELECTRON_CHANNELS.appOpenPopup, popupIdSchema, popupId));
+    // The window may not know yet that the popup's plugin is off.
+    if (isPluginPopup(popup.id as PluginCommandId)) windowManager.showPopup(popup);
   });
   ipcMain.handle(ELECTRON_CHANNELS.appGetDesktopEntryStatus, () => getDesktopEntryStatus());
   ipcMain.handle(ELECTRON_CHANNELS.appGetTrayAvailable, () => isTrayAvailable());

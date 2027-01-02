@@ -1,4 +1,6 @@
 import { describe, expect, it, vi, beforeEach, type Mock } from 'vitest';
+import { BUILT_IN_MANIFESTS, listBuiltInManifests } from '../../../src/core/built-in-manifests';
+import { setPluginsWithActions } from '../../../src/lib/electron-actions';
 import { defaultSettings } from '../../../src/lib/settings';
 import type { WindowManager } from './window-manager';
 import { EventEmitter } from 'node:events';
@@ -562,6 +564,15 @@ describe('registerIpcHandlers', () => {
     expect(windowManager.showPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'hackdesk.quick-hack.popup', title: 'Quick Hack' }));
     expect(() => open?.({}, 'hackdesk.none.popup')).toThrow('hackdesk.none.popup');
     expect(() => open?.({}, 1)).toThrow(/Invalid app:open-popup payload/);
+  });
+
+  it('opens no popup of a plugin that is off, also for a window that does not know it yet', () => {
+    register();
+    setPluginsWithActions(listBuiltInManifests(['hackdesk.quick-hack']));
+    try {
+      ipcHandlers.get(ELECTRON_CHANNELS.appOpenPopup)?.({}, 'hackdesk.quick-hack.popup');
+    } finally { setPluginsWithActions(BUILT_IN_MANIFESTS); }
+    expect(windowManager.showPopup).not.toHaveBeenCalled();
   });
 
   it('adds and removes the Linux applications menu entry', async () => {
