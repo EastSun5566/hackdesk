@@ -1,4 +1,5 @@
 import type { ElectronApplication, Page } from '@playwright/test';
+import { join } from 'node:path';
 
 import { expect, openPluginsPage, primary, runCommand, test } from './fixtures/hackdesk';
 
@@ -8,6 +9,9 @@ const hasGlobalShortcut = (app: ElectronApplication) => app.evaluate(({ globalSh
 const askForQuickHack = (app: ElectronApplication) => app.evaluate(({ app: electronApp }) => {
   electronApp.emit('second-instance', {}, ['--quick-capture'], electronApp.getAppPath());
 });
+
+const askAtStartup = join(import.meta.dirname, 'fixtures/ask-at-startup.cjs');
+const countWindows = (app: ElectronApplication) => app.evaluate(() => (globalThis as { windowCount?: number }).windowCount);
 
 async function toggleQuickHack(page: Page, on: boolean) {
   const plugins = await openPluginsPage({ page });
@@ -68,4 +72,15 @@ test('Quick Hack can be turned off, also while it is open and after a restart, a
   await askForQuickHack(desk.app);
   await expect.poll(() => popupOf(desk.app) !== undefined).toBe(true);
   await expect(popupOf(desk.app)!.getByLabel('Quick Hack note')).toHaveText('Not sent yet');
+});
+
+test('asked for Quick Hack while it starts, HackDesk opens it only if it is on', async ({ hackdesk }) => {
+  let desk = await hackdesk({ vault: { 'Note.md': '# Note\n' }, entry: askAtStartup });
+  await toggleQuickHack(desk.page, false);
+  desk = await desk.restart(['--ask-at-startup']);
+  await toggleQuickHack(desk.page, true);
+  expect(await countWindows(desk.app)).toBe(1);
+
+  desk = await desk.restart(['--ask-at-startup']);
+  await expect.poll(() => popupOf(desk.app) !== undefined).toBe(true);
 });

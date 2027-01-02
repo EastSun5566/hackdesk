@@ -57,6 +57,8 @@ let noteOpener: NoteOpener | null = null;
 let finishSaves: () => Promise<unknown> | null = () => null;
 // Windows must not open before settings are readable; the renderer depends on them.
 let startupComplete = false;
+/** Resolves once HackDesk knows which plugins are on. */
+let pluginsFollowed: Promise<unknown> = Promise.resolve();
 let windowRequestedDuringStartup = false;
 let latestMenuSettings: Pick<ElectronSafeSettings, 'shortcuts' | 'keyboardNavigation'> | null = null;
 
@@ -212,6 +214,17 @@ app.on('open-file', (event, path) => {
   pathOpener.openPaths([path]);
 });
 
+function showWindow() {
+  writeLog('main', 'second instance requested focus');
+  windowManager.showAndFocusMainWindow();
+}
+
+function toggleQuickHackOrShowWindow() {
+  if (!isQuickHackOn()) return showWindow();
+  writeLog('main', 'second instance requested Quick Hack');
+  windowManager.togglePopup(quickHack);
+}
+
 const gotLock = app.requestSingleInstanceLock();
 
 if (!gotLock) {
@@ -227,13 +240,8 @@ if (!gotLock) {
     }
     // A desktop keyboard shortcut bound to `hackdesk --quick-capture` acts like the global hotkey,
     // which a Wayland desktop without the GlobalShortcuts portal (GNOME 46) cannot give apps.
-    if (argv.includes('--quick-capture') && isQuickHackOn()) {
-      writeLog('main', 'second instance requested Quick Hack');
-      windowManager.togglePopup(quickHack);
-      return;
-    }
-    writeLog('main', 'second instance requested focus');
-    windowManager.showAndFocusMainWindow();
+    if (argv.includes('--quick-capture')) void pluginsFollowed.then(toggleQuickHackOrShowWindow);
+    else showWindow();
   });
 }
 
@@ -411,13 +419,13 @@ app.whenReady().then(async () => {
   if (openedAtLogin) writeLog('main', `opened at login; ${startInBackground ? 'started in the background' : 'opening a window'}`);
   if (!startInBackground || windowRequestedDuringStartup) windowManager.createMainWindow();
   startupComplete = true;
-  const following = plugins.startBackground().then(followPlugins);
-  pathOpener.start(process.argv, process.cwd());
   // A plugin that is off must not take its global shortcut from other apps, not even for a moment.
-  await following.catch((error) => {
+  pluginsFollowed = plugins.startBackground().then(followPlugins).catch((error) => {
     writeLog('plugins', 'failed to read which plugins are on', error, 'error');
     applyShortcuts();
   });
+  pathOpener.start(process.argv, process.cwd());
+  await pluginsFollowed;
   if (app.commandLine.hasSwitch('quick-capture') && isQuickHackOn()) windowManager.showPopup(quickHack);
   refreshDesktopEntry().then((refreshed) => {
     if (refreshed) writeLog('main', 'pointed the applications menu entry at this AppImage');

@@ -37,6 +37,8 @@ export type LaunchOptions = {
   vault?: Record<string, string>;
   /** Runs the real main process against the in-memory HackMD in fake-hackmd.cjs. */
   fakeHackmd?: boolean;
+  /** A script to start instead of the app. It runs the real main process itself. */
+  entry?: string;
   /** Notes the fake HackMD starts with, instead of its single default note. */
   hackmdNotes?: FakeHackmdNote[];
   /** The rest of what the fake HackMD starts with, in the shapes HackMD answers with. Needs `hackmdNotes`. */
@@ -146,8 +148,7 @@ export const test = base.extend<{ hackdesk: Launch }>({
   hackdesk: async ({}, provide) => {
     const processes: ReturnType<ElectronApplication['process']>[] = [];
 
-    const launch = async (home: string, { fakeHackmd = false, env, args = [] }: LaunchOptions) => {
-      const entry = fakeHackmd ? fakeHackmdEntry : repoRoot;
+    const launch = async (home: string, { fakeHackmd = false, entry = fakeHackmd ? fakeHackmdEntry : repoRoot, env, args = [] }: LaunchOptions) => {
       const app = await electron.launch({
         args: [entry, `--hackdesk-home=${home}`, `--user-data-dir=${join(home, 'user-data')}`, ...args],
         cwd: repoRoot,
