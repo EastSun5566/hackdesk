@@ -723,6 +723,11 @@ export class WindowManager {
     return window;
   }
 
+  /** Ends the popup when one of these plugins, which the user turned off, draws it. */
+  closePopupOf(pluginIds: readonly string[]) {
+    if (pluginIds.some((pluginId) => this.popup?.id.startsWith(`${pluginId}.`))) this.getPopupWindow()?.destroy();
+  }
+
   /** For a popup's hotkey: dismisses the popup while it is in front, otherwise opens or focuses it. */
   togglePopup(popup: PopupDefinition) {
     const existingWindow = this.popup?.id === popup.id ? this.getPopupWindow() : null;

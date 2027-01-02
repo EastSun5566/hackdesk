@@ -1019,6 +1019,19 @@ describe('WindowManager close intent', () => {
     expect(captureWindow.options).toEqual(expect.objectContaining({ x: 480, y: 162 }));
   });
 
+  it('ends a popup when its plugin is turned off, and no other', () => {
+    const { manager } = createManagerWithWindow();
+    manager.closePopupOf(['hackdesk.quick-hack']);
+    const captureWindow = getMockWindow(manager.showPopup(QUICK_HACK));
+
+    manager.closePopupOf(['hackdesk.ai', 'hackdesk.quick']);
+    expect(captureWindow.destroy).not.toHaveBeenCalled();
+
+    manager.closePopupOf(['hackdesk.ai', 'hackdesk.quick-hack']);
+    expect(captureWindow.destroy).toHaveBeenCalledOnce();
+    expect(manager.getPopupState().open).toBe(false);
+  });
+
   it('submits Quick Hack from another app without focusing the main window after acceptance', async () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
     const { manager, window } = createManagerWithWindow();

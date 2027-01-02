@@ -28,8 +28,9 @@ async function launchApp(home: string, userData: string, openQuickCapture = fals
 }
 
 async function readUnsentText(home: string) {
-  const data = JSON.parse(await readFile(join(home, '.hackdesk/plugin-data/hackdesk.quick-hack.json'), 'utf8')) as { storage: { text?: string } };
-  return data.storage.text;
+  // Until Quick Hack keeps something, there is no file.
+  const file = await readFile(join(home, '.hackdesk/plugin-data/hackdesk.quick-hack.json'), 'utf8').catch(() => null);
+  return file === null ? undefined : (JSON.parse(file) as { storage: { text?: string } }).storage.text;
 }
 
 async function stopAfterCrash(app: ElectronApplication) {
