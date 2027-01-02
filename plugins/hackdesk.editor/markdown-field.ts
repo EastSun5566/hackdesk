@@ -4,10 +4,10 @@ import { syntaxHighlighting } from '@codemirror/language';
 import { EditorSelection, Prec, type EditorState, type Extension, type StateCommand } from '@codemirror/state';
 import { drawSelection, EditorView, keymap, placeholder } from '@codemirror/view';
 
-import { resolveCodeLanguage } from '../../../plugins/hackdesk.editor/hackmd-code-languages';
-import { EDITOR_SELECTION_BACKGROUND } from '../../../plugins/hackdesk.editor/hackmd-preview-theme-sections';
-import { hackmdMarkdownHighlightStyle } from '../../../plugins/hackdesk.editor/hackmd-syntax';
-import { editorHistoryKeymap } from '../../../plugins/hackdesk.editor/history-keymap';
+import { resolveCodeLanguage } from './hackmd-code-languages';
+import { EDITOR_SELECTION_BACKGROUND } from './hackmd-preview-theme-sections';
+import { hackmdMarkdownHighlightStyle } from './hackmd-syntax';
+import { editorHistoryKeymap } from './history-keymap';
 
 function isWrappedOutside(state: EditorState, from: number, to: number, marker: string) {
   if (from < marker.length || to + marker.length > state.doc.length) return false;
@@ -57,7 +57,7 @@ export function toggleMarkdownWrap(marker: string): StateCommand {
   };
 }
 
-const quickCaptureTheme = EditorView.theme({
+const markdownFieldTheme = EditorView.theme({
   '&': {
     height: '100%',
     backgroundColor: 'transparent',
@@ -94,24 +94,23 @@ const quickCaptureTheme = EditorView.theme({
   },
 });
 
-type QuickCaptureMarkdownOptions = {
+type MarkdownFieldOptions = {
   placeholderText: string;
   onSubmit: () => void;
 };
 
 /**
- * The Quick Hack editor: Markdown highlighted with the note editor's colours, list and quote
- * continuation on Enter, and bold/italic shortcuts. Syntax stays visible; the note editor renders
- * the draft once it is in the workbench.
+ * What the Markdown field does: highlighting with the note editor's colours, list and quote
+ * continuation on Enter, and bold/italic shortcuts. Syntax stays visible.
  */
-export function quickCaptureMarkdownExtensions({ placeholderText, onSubmit }: QuickCaptureMarkdownOptions): Extension[] {
+export function markdownFieldExtensions({ placeholderText, onSubmit }: MarkdownFieldOptions): Extension[] {
   return [
     history(),
     drawSelection(),
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage, codeLanguages: resolveCodeLanguage }),
     syntaxHighlighting(hackmdMarkdownHighlightStyle),
-    quickCaptureTheme,
+    markdownFieldTheme,
     placeholder(placeholderText),
     Prec.highest(keymap.of([
       {

@@ -51,18 +51,24 @@ async function eagerModules(entry: string) {
 }
 
 describe('renderer route boundaries', () => {
-  // Both windows load src/main.tsx; the Quick Hack window renders #/quick-capture from it.
+  // Both windows load src/main.tsx; a popup's window renders #/popup/<id> from it.
   let eager: string[] = [];
 
   beforeAll(async () => {
     eager = await eagerModules('src/main.tsx');
   });
 
-  it('renders Quick Hack from the entry chunk', () => {
-    expect(eager).toContain('src/pages/QuickCapture.tsx');
+  it('renders popups from the entry chunk', () => {
+    expect(eager).toContain('src/pages/popup/Popup.tsx');
   });
 
-  it('keeps the workbench out of what the Quick Hack window evaluates', () => {
+  it('keeps the note editor out of what a popup with a Markdown field evaluates', async () => {
+    const editor = await eagerModules('plugins/hackdesk.editor/ui.ts');
+    expect(editor).toContain('plugins/hackdesk.editor/MarkdownField.tsx');
+    expect(editor).not.toContain('plugins/hackdesk.editor/MarkdownEditor.tsx');
+  });
+
+  it('keeps the workbench out of what a popup evaluates', () => {
     const workbench = eager.filter((file) => (
       file === 'src/pages/Home.tsx'
       || file.startsWith('src/pages/electron-home/')
@@ -77,7 +83,7 @@ describe('editor boundary', () => {
   // Another editor can take this one's place only while the workbench asks through src/core/editors.ts.
   it('keeps CodeMirror out of the workbench', () => {
     const files = readdirSync(path.join(ROOT, 'src/pages'), { recursive: true, encoding: 'utf8' })
-      .filter((file) => /\.tsx?$/.test(file) && !/\.test(-utils)?\.tsx?$/.test(file) && !file.startsWith('quick-capture'))
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test(-utils)?\.tsx?$/.test(file))
       .filter((file) => /@codemirror|hackdesk\.editor|\bcm-[a-zA-Z]/.test(readFileSync(path.join(ROOT, 'src/pages', file), 'utf8')))
       .map((file) => path.basename(file));
     expect(files).toEqual([]);

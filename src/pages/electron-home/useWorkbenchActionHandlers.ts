@@ -203,6 +203,7 @@ export function useWorkbenchActionHandlers({
     openBlankTab,
     exportDebugLogs: () => exportDebugLogs(api),
     runPluginCommand,
+    openPopup: (popupId) => { void api?.app.openPopup?.(popupId); },
     toggleView: (viewId) => {
       if (activeTab && !isBlankNoteTab(activeTab)) showTabView(activeTab.tabId, activeTab.view === viewId ? null : viewId);
     },

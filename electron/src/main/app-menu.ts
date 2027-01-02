@@ -25,6 +25,8 @@ export type ApplicationMenuOptions = {
   focusWindow: (target: BrowserWindow) => void;
   windows: MenuWindowEntry[];
   characterShortcutsEnabled?: boolean;
+  /** Whether the menu's shortcuts do nothing in this window, which has the menu only because every window does. */
+  ignoresShortcuts?: (window: BrowserWindow | null) => boolean;
 };
 
 function windowLabel(entry: MenuWindowEntry, index: number) {
@@ -34,11 +36,17 @@ function windowLabel(entry: MenuWindowEntry, index: number) {
 
 function actionMenuItem(
   actionId: ElectronActionId,
-  sendCommand: MenuCommandSender,
-  shortcuts: ShortcutOverrides,
-  characterShortcutsEnabled: boolean,
-  onNewWindow: () => void,
+  { sendCommand, shortcuts, characterShortcutsEnabled = true, newWindow, ignoresShortcuts = () => false }: ApplicationMenuOptions,
 ) {
+  const click = (run: (sourceWindow: BrowserWindow | null, fromShortcut: boolean) => void) => (
+    _item: Electron.MenuItem,
+    source: Electron.BaseWindow | undefined,
+    event: Electron.KeyboardEvent,
+  ) => {
+    const sourceWindow = (source ?? null) as BrowserWindow | null;
+    const fromShortcut = Boolean(event?.triggeredByAccelerator);
+    if (!fromShortcut || !ignoresShortcuts(sourceWindow)) run(sourceWindow, fromShortcut);
+  };
   const action = getElectronAction(actionId);
   const keybinding = resolveWorkbenchShortcut(actionId, shortcuts, characterShortcutsEnabled);
 
@@ -47,7 +55,7 @@ function actionMenuItem(
     return {
       label: action.label,
       accelerator: keybinding === 'none' ? undefined : toMenuAccelerator(keybinding, process.platform),
-      click: onNewWindow,
+      click: click(() => newWindow()),
     };
   }
 
@@ -58,16 +66,9 @@ function actionMenuItem(
       ? undefined
       : toMenuAccelerator(keybinding, process.platform),
     // Route the command to the window whose menu was clicked, so every window runs its own actions.
-    click: (
-      _item: Electron.MenuItem,
-      sourceWindow: Electron.BaseWindow | undefined,
-      event: Electron.KeyboardEvent,
-    ) => (
-      sendCommand(
-        event?.triggeredByAccelerator ? { type: action.id, fromShortcut: true } : { type: action.id },
-        (sourceWindow ?? null) as BrowserWindow | null,
-      )
-    ),
+    click: click((sourceWindow, fromShortcut) => {
+      sendCommand(fromShortcut ? { type: action.id, fromShortcut: true } : { type: action.id }, sourceWindow);
+    }),
   };
 }
 
@@ -107,13 +108,7 @@ function schemaItemToMenuItem(
 ): Electron.MenuItemConstructorOptions {
   switch (item.type) {
   case 'action': {
-    const menuItem = actionMenuItem(
-      item.actionId,
-      options.sendCommand,
-      options.shortcuts,
-      options.characterShortcutsEnabled ?? true,
-      options.newWindow,
-    );
+    const menuItem = actionMenuItem(item.actionId, options);
     return item.label ? { ...menuItem, label: item.label } : menuItem;
   }
   case 'role':

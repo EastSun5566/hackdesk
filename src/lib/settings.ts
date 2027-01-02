@@ -4,12 +4,6 @@ import { DEFAULT_TITLE } from '@/constants';
 import { APP_ICON_IDS, DEFAULT_APP_ICON } from '@/lib/app-icons';
 import { isValidCustomShortcutConfig } from '@/lib/keyboard-shortcuts';
 import {
-  DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT,
-  DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT,
-  isValidQuickCapturePinShortcut,
-  isValidQuickCaptureToggleShortcut,
-} from '@/lib/quick-capture-shortcuts';
-import {
   DEFAULT_EDITOR_FONT_SIZE,
   DEFAULT_UI_FONT_SIZE,
   MAX_EDITOR_FONT_SIZE,
@@ -144,13 +138,9 @@ export const defaultWorkspaceNavigationSettings: WorkspaceNavigationSettings = {
   pinnedTeamIds: null,
 };
 
-export type QuickCaptureSettings = {
-  /** Starts Quick Hack pinned: the popup stays open after a capture for the next one. */
+/** What is left of Quick Hack's settings, which its plugin takes over once. */
+type QuickCaptureSettings = {
   keepOpen: boolean;
-  /** Pins or unpins the open popup; `none` turns the shortcut off. */
-  pinShortcut: string;
-  /** The global hotkey that opens and closes Quick Hack from any app; `none` turns it off. */
-  toggleShortcut: string;
 };
 
 export type TraySettings = {
@@ -163,10 +153,8 @@ export type TraySettings = {
   hintShown: boolean;
 };
 
-export const defaultQuickCaptureSettings: QuickCaptureSettings = {
+const defaultQuickCaptureSettings: QuickCaptureSettings = {
   keepOpen: false,
-  pinShortcut: DEFAULT_QUICK_CAPTURE_PIN_SHORTCUT,
-  toggleShortcut: DEFAULT_QUICK_CAPTURE_TOGGLE_SHORTCUT,
 };
 
 export const defaultTraySettings: TraySettings = {
@@ -717,22 +705,8 @@ const agentBridgeSettingsSchema = z.object({
   save: z.boolean().default(false),
   unopenedNotes: z.boolean().default(false),
 }).default(defaultAgentBridgeSettings);
-const quickCapturePinShortcutSchema = z.string().trim().toLowerCase().refine(isValidQuickCapturePinShortcut, {
-  message: 'Use a shortcut with Command, Control or Alt that Quick Hack does not already use.',
-});
-const quickCaptureToggleShortcutSchema = z.string().trim().toLowerCase().refine(isValidQuickCaptureToggleShortcut, {
-  message: 'Use a shortcut with Command, Control or Alt and a letter, number or function key.',
-});
 const quickCaptureSettingsSchema = z.object({
   keepOpen: z.boolean().default(defaultQuickCaptureSettings.keepOpen),
-  pinShortcut: quickCapturePinShortcutSchema.default(defaultQuickCaptureSettings.pinShortcut),
-  toggleShortcut: quickCaptureToggleShortcutSchema.default(defaultQuickCaptureSettings.toggleShortcut),
-}).default(defaultQuickCaptureSettings);
-// One unreadable field falls back alone, so a hand-edited shortcut does not also turn off Keep open.
-const storedQuickCaptureSettingsSchema = z.object({
-  keepOpen: quickCaptureSettingsSchema.unwrap().shape.keepOpen.catch(defaultQuickCaptureSettings.keepOpen),
-  pinShortcut: quickCaptureSettingsSchema.unwrap().shape.pinShortcut.catch(defaultQuickCaptureSettings.pinShortcut),
-  toggleShortcut: quickCaptureSettingsSchema.unwrap().shape.toggleShortcut.catch(defaultQuickCaptureSettings.toggleShortcut),
 }).default(defaultQuickCaptureSettings);
 const traySettingsSchema = z.object({
   keepRunning: z.boolean().default(defaultTraySettings.keepRunning),
@@ -857,7 +831,7 @@ const storedSettingsSchema = z.object({
   dictation: settingsSchema.shape.dictation,
   offline: settingsSchema.shape.offline.catch(defaultSettings.offline),
   agentBridge: settingsSchema.shape.agentBridge.catch(defaultSettings.agentBridge),
-  quickCapture: storedQuickCaptureSettingsSchema.catch(defaultSettings.quickCapture),
+  quickCapture: settingsSchema.shape.quickCapture.catch(defaultSettings.quickCapture),
   tray: storedTraySettingsSchema.catch(defaultSettings.tray),
   startup: settingsSchema.shape.startup.catch(defaultSettings.startup),
   appIcon: settingsSchema.shape.appIcon,
@@ -918,6 +892,23 @@ function withTraySettings(stored: unknown): unknown {
   return { ...settings, tray: { keepRunning: keepRunningInTray, hintShown: trayHintShown } };
 }
 
+/** Quick Hack's shortcuts, by the command that has each now, and what each was unless the user changed it. */
+const OLD_QUICK_HACK_SHORTCUTS = [
+  { key: 'toggleShortcut', commandId: 'hackdesk.quick-hack.popup', wasDefault: 'control+alt+h' },
+  { key: 'pinShortcut', commandId: 'hackdesk.quick-hack.pin', wasDefault: 'mod+shift+p' },
+];
+
+/** Before Quick Hack was a plugin, its shortcuts were saved with its settings. */
+function withQuickHackShortcuts(stored: unknown): unknown {
+  const settings = z.looseObject({ quickCapture: z.looseObject({}), shortcuts: z.record(z.string(), z.unknown()).catch({}) }).safeParse(stored).data;
+  if (!settings) return stored;
+  const moved = OLD_QUICK_HACK_SHORTCUTS.flatMap(({ key, commandId, wasDefault }) => {
+    const shortcut = settings.quickCapture[key];
+    return shortcut === undefined || shortcut === wasDefault ? [] : [[commandId, shortcut]];
+  });
+  return { ...settings, shortcuts: { ...Object.fromEntries(moved), ...settings.shortcuts } };
+}
+
 export function parseStoredSettings(content: string): AppSettings {
   let parsed: unknown;
   try {
@@ -929,7 +920,7 @@ export function parseStoredSettings(content: string): AppSettings {
     throw getSettingsError(error);
   }
 
-  const result = storedSettingsSchema.safeParse(withTraySettings(parsed));
+  const result = storedSettingsSchema.safeParse(withQuickHackShortcuts(withTraySettings(parsed)));
   if (!result.success) {
     throw getSettingsError(result.error);
   }

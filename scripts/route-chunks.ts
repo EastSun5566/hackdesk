@@ -7,8 +7,8 @@
  *   node scripts/route-chunks.ts --modules  # also list the source modules each route evaluates
  *
  * "Eager" is the entry chunk, every chunk it imports statically, and, for a lazy route, the route's
- * own chunk and its static imports. Chunks a route reaches only through a later dynamic import
- * (the Quick Hack editor, the presentation's reveal.js) are counted separately as "deferred".
+ * own chunks and their static imports. Chunks a route reaches only through a later dynamic import
+ * (the note editor, the presentation's reveal.js) are counted separately as "deferred".
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
@@ -27,11 +27,11 @@ type ChunkInfo = {
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
-/** The page module of each route, as `src/routes.tsx` maps them. */
+/** The page module of each route, as `src/routes.tsx` maps them. A popup also needs its plugins. */
 const ROUTE_PAGES = {
-  main: 'src/pages/Home.tsx',
-  'quick-capture': 'src/pages/QuickCapture.tsx',
-  present: 'src/pages/Presentation.tsx',
+  main: ['src/pages/Home.tsx'],
+  'quick-hack': ['src/pages/popup/Popup.tsx', 'plugins/hackdesk.quick-hack/ui.tsx', 'plugins/hackdesk.editor/ui.ts'],
+  present: ['src/pages/Presentation.tsx'],
 } as const;
 
 type RouteName = keyof typeof ROUTE_PAGES;
@@ -122,9 +122,9 @@ function routeLoads(chunks: Map<string, ChunkInfo>): RouteLoad[] {
   if (!entry) throw new Error('The build has no entry chunk');
 
   return (Object.keys(ROUTE_PAGES) as RouteName[]).map((route) => {
-    const page = chunkOf(chunks, ROUTE_PAGES[route]);
-    const eager = staticClosure(chunks, [entry.fileName, page]);
-    const everything = fullClosure(chunks, [page]);
+    const pages = ROUTE_PAGES[route].map((page) => chunkOf(chunks, page));
+    const eager = staticClosure(chunks, [entry.fileName, ...pages]);
+    const everything = fullClosure(chunks, pages);
     const sum = (names: Iterable<string>) => [...names].reduce((total, name) => total + (chunks.get(name)?.bytes ?? 0), 0);
     const deferred = [...everything].filter((name) => !eager.has(name));
     return {

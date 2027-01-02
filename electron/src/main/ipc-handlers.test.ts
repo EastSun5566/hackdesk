@@ -181,10 +181,7 @@ vi.mock('./login-item', () => ({
 }));
 
 vi.mock('./global-shortcuts', () => ({
-  getQuickCaptureShortcutStatus: vi.fn(() => ({
-    shortcut: 'control+alt+h',
-    registered: true,
-  })),
+  getGlobalShortcutStatus: vi.fn(() => ({ shortcuts: {}, wayland: false })),
 }));
 
 import { registerIpcHandlers } from './ipc-handlers';
@@ -212,17 +209,18 @@ const windowManager = {
   getWindowPresentationState: vi.fn(() => ({ fullScreen: true, maximized: false })),
   getWindowPresentationStateForSender: vi.fn(() => ({ fullScreen: true, maximized: false })),
   controlWindowForSender: vi.fn(),
-  hideQuickCaptureWindow: vi.fn(),
+  hidePopup: vi.fn(),
   isTrustedIpcSender: vi.fn(() => true),
-  resolveQuickCaptureSubmission: vi.fn(),
+  resolveDraftRequest: vi.fn(),
   requestForAgent: vi.fn(),
   resolveAgentRequest: vi.fn(),
   setMenuShortcutsIgnored: vi.fn(),
   setThemeSurface: vi.fn(),
   setWindowTranslucency: vi.fn(),
-  submitQuickCapture: vi.fn(async () => ({ accepted: true as const })),
-  getQuickCaptureState: vi.fn(() => ({ pinned: false, pinShortcut: 'mod+shift+p' })),
-  setQuickCapturePinned: vi.fn((pinned: boolean) => ({ pinned, pinShortcut: 'mod+shift+p' })),
+  createDraft: vi.fn(async () => ({ accepted: true as const })),
+  showPopup: vi.fn(),
+  getPopupPlugins: vi.fn((): Set<string> | null => null),
+  getPopupState: vi.fn(() => ({ open: true, shortcuts: {} })),
   showPresentationWindow: vi.fn(),
   isMainWindowFocused: vi.fn(() => false),
   showAndFocusMainWindow: vi.fn(),
@@ -553,14 +551,18 @@ describe('registerIpcHandlers', () => {
     expect(() => handler?.({}, 'true')).toThrow(/Invalid app:set-menu-shortcuts-ignored payload/);
   });
 
-  it('exposes quick capture shortcut status', () => {
+  it('exposes the status of the global shortcuts', () => {
     register();
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appGetQuickCaptureShortcutStatus);
+    expect(ipcHandlers.get(ELECTRON_CHANNELS.appGetGlobalShortcutStatus)?.({})).toEqual({ shortcuts: {}, wayland: false });
+  });
 
-    expect(handler?.({})).toEqual({
-      shortcut: 'control+alt+h',
-      registered: true,
-    });
+  it('opens a popup that a plugin has', () => {
+    register();
+    const open = ipcHandlers.get(ELECTRON_CHANNELS.appOpenPopup);
+    open?.({}, 'hackdesk.quick-hack.popup');
+    expect(windowManager.showPopup).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'hackdesk.quick-hack.popup', title: 'Quick Hack' }));
+    expect(() => open?.({}, 'hackdesk.none.popup')).toThrow('hackdesk.none.popup');
+    expect(() => open?.({}, 1)).toThrow(/Invalid app:open-popup payload/);
   });
 
   it('adds and removes the Linux applications menu entry', async () => {
@@ -1024,12 +1026,12 @@ describe('registerIpcHandlers', () => {
 
   it('validates and forwards quick capture submissions', () => {
     register();
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appSubmitQuickCapture);
+    const handler = ipcHandlers.get(ELECTRON_CHANNELS.popupCreateDraft);
 
     handler?.({}, '  # Capture  ');
 
-    expect(windowManager.submitQuickCapture).toHaveBeenCalledWith('  # Capture  ');
-    expect(() => handler?.({}, '   ')).toThrow(/Invalid app:submit-quick-capture payload/);
+    expect(windowManager.createDraft).toHaveBeenCalledWith('  # Capture  ');
+    expect(() => handler?.({}, '   ')).toThrow(/Invalid popup:create-draft payload/);
   });
 
   it('validates decks to present, and serves and closes the presentation', () => {
@@ -1047,22 +1049,16 @@ describe('registerIpcHandlers', () => {
 
   it('hides the quick capture window from renderer requests', () => {
     register();
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appHideQuickCapture);
+    const handler = ipcHandlers.get(ELECTRON_CHANNELS.popupClose);
 
     handler?.({});
 
-    expect(windowManager.hideQuickCaptureWindow).toHaveBeenCalledOnce();
+    expect(windowManager.hidePopup).toHaveBeenCalledOnce();
   });
 
-  it('reads and validates the Quick Hack pin', () => {
+  it('gives a popup its state', () => {
     register();
-
-    expect(ipcHandlers.get(ELECTRON_CHANNELS.appGetQuickCaptureState)?.({})).toEqual({ pinned: false, pinShortcut: 'mod+shift+p' });
-    expect(ipcHandlers.get(ELECTRON_CHANNELS.appSetQuickCapturePinned)?.({}, true)).toEqual({ pinned: true, pinShortcut: 'mod+shift+p' });
-    expect(windowManager.setQuickCapturePinned).toHaveBeenCalledWith(true);
-    expect(() => ipcHandlers.get(ELECTRON_CHANNELS.appSetQuickCapturePinned)?.({}, 'yes')).toThrow(
-      /Invalid app:set-quick-capture-pinned payload/,
-    );
+    expect(ipcHandlers.get(ELECTRON_CHANNELS.popupGetState)?.({})).toEqual({ open: true, shortcuts: {} });
   });
 
   it('validates and forwards agent request acknowledgements', () => {
@@ -1152,7 +1148,7 @@ describe('registerIpcHandlers', () => {
 
   it('passes on what the user decides about plugins, validated', async () => {
     const plugins = {
-      turnOn: vi.fn(async () => 'on'), reload: vi.fn(async () => 'reloaded'), data: { readAll: vi.fn(), set: vi.fn(async () => ({ value: 1 })) },
+      turnOn: vi.fn(async () => 'on'), reload: vi.fn(async () => 'reloaded'), data: { readAll: vi.fn(), read: vi.fn(async () => ({})), set: vi.fn(async () => ({ value: 1 })) },
       secrets: { list: vi.fn(async () => ['token']), set: vi.fn(async () => undefined), get: vi.fn() }, ensureFolder: vi.fn(async () => '/plugins'),
     } as unknown as UserPluginsService;
     register({ plugins });
@@ -1181,6 +1177,26 @@ describe('registerIpcHandlers', () => {
     for (const wrong of [{ id: '../settings' }, { name: '' }, { value: '' }, { value: 'x'.repeat(10_001) }]) {
       expect(() => call(ELECTRON_CHANNELS.pluginsSetSecret, { ...secret, ...wrong })).toThrow(/^Invalid plugins:set-secret payload: (?!.*xxx)/);
     }
+  });
+
+  it('lets a popup use only the data of the plugins it runs', async () => {
+    const data = { readAll: vi.fn(), read: vi.fn(async () => ({})), set: vi.fn(async () => ({ value: 1 })) };
+    register({ plugins: { data } as unknown as UserPluginsService });
+    const call = (channel: string, ...args: unknown[]) => ipcHandlers.get(channel)?.({}, ...args);
+    windowManager.getPopupPlugins.mockReturnValue(new Set(['hackdesk.quick-hack', 'hackdesk.editor']));
+    try {
+      await call(ELECTRON_CHANNELS.popupReadPluginData);
+      expect(data.read).toHaveBeenCalledExactlyOnceWith(['hackdesk.quick-hack', 'hackdesk.editor']);
+
+      const update = { id: 'hackdesk.quick-hack', kind: 'storage', key: 'text', value: 'Hi' };
+      await expect(call(ELECTRON_CHANNELS.pluginsSetData, update)).resolves.toEqual({ value: 1 });
+      expect(() => call(ELECTRON_CHANNELS.pluginsSetData, { ...update, id: 'hackdesk.ai' })).toThrow('This popup does not run hackdesk.ai.');
+      expect(data.set).toHaveBeenCalledExactlyOnceWith(update);
+    } finally {
+      windowManager.getPopupPlugins.mockReturnValue(null);
+    }
+    await call(ELECTRON_CHANNELS.popupReadPluginData);
+    expect(data.read).toHaveBeenLastCalledWith([]);
   });
 
   it('shares unsaved text between the windows, validated', async () => {
@@ -1232,16 +1248,16 @@ describe('registerIpcHandlers', () => {
 
   it('validates and forwards quick capture submission acknowledgements', () => {
     register();
-    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appResolveQuickCaptureSubmission);
+    const handler = ipcHandlers.get(ELECTRON_CHANNELS.appResolveDraftRequest);
 
     handler?.({}, { requestId: 'capture-request', accepted: true as const });
 
-    expect(windowManager.resolveQuickCaptureSubmission).toHaveBeenCalledWith({
+    expect(windowManager.resolveDraftRequest).toHaveBeenCalledWith({
       requestId: 'capture-request',
       accepted: true,
     });
     expect(() => handler?.({}, { requestId: '', accepted: false, error: '' })).toThrow(
-      /Invalid app:resolve-quick-capture-submission payload/,
+      /Invalid app:resolve-draft-request payload/,
     );
   });
 });

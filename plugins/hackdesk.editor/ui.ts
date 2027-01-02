@@ -1,9 +1,14 @@
 import { EditorView } from '@codemirror/view';
-import { definePlugin } from '@hackdesk/plugin/proposed';
+import { definePlugin, type EditorComponent } from '@hackdesk/plugin/proposed';
+import { createElement, lazy } from 'react';
 
 import type { EditorApi } from './api';
 import { addExtension } from './added-extensions';
-import { MarkdownEditor } from './MarkdownEditor';
+import { MarkdownField } from './MarkdownField';
+
+// Loaded with the first note, so that a popup that has only the field never parses it.
+const LazyEditor = lazy(async () => ({ default: (await import('./MarkdownEditor')).MarkdownEditor }));
+const MarkdownEditor: EditorComponent = (props) => createElement(LazyEditor, props);
 
 export default definePlugin((hd) => {
   hd.proposed.editors.register('hackdesk.editor.markdown', MarkdownEditor);
@@ -19,5 +24,6 @@ export default definePlugin((hd) => {
       if (!view) throw new Error('Put the cursor in a note first.');
       return view;
     },
+    MarkdownField,
   });
 });

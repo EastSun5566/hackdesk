@@ -46,7 +46,7 @@ async function launch({ keepRunning = false } = {}): Promise<Launched> {
 /** Shows or closes Quick Hack; closing it hides it, as its close button and Escape do. */
 async function quickHackWindow(app: ElectronApplication, action: 'show' | 'close') {
   await app.evaluate(({ BrowserWindow }, act) => {
-    BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/quick-capture'))?.[act]();
+    BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('#/popup/'))?.[act]();
   }, action);
 }
 
@@ -56,8 +56,8 @@ async function mainPage(app: ElectronApplication) {
 }
 
 async function quickHackPage(app: ElectronApplication) {
-  await expect.poll(() => app.windows().some(page => page.url().includes('#/quick-capture'))).toBe(true);
-  return app.windows().find(page => page.url().includes('#/quick-capture'))!;
+  await expect.poll(() => app.windows().some(page => page.url().includes('#/popup/'))).toBe(true);
+  return app.windows().find(page => page.url().includes('#/popup/'))!;
 }
 
 /** Closes every main window with its close button, the way a user does. */
@@ -157,7 +157,7 @@ test('launching HackDesk again with --quick-capture opens Quick Hack, as a deskt
     await quickHackPage(app);
     await quickHackWindow(app, 'close');
     const quickHackVisible = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()
-      .find(window => window.webContents.getURL().includes('#/quick-capture'))?.isVisible() ?? false);
+      .find(window => window.webContents.getURL().includes('#/popup/'))?.isVisible() ?? false);
     await expect.poll(quickHackVisible).toBe(false);
 
     const electronBinary = createRequire(import.meta.url)('electron') as unknown as string;

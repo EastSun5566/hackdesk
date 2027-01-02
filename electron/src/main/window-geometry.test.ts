@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { centerInWorkArea, fitToWorkArea, mainWindowMinimumSize, quickCaptureBounds } from './window-geometry';
+import { centerInWorkArea, fitToWorkArea, mainWindowMinimumSize, popupBounds } from './window-geometry';
 
 // A 1920×1080 screen at 100% and at 200% display scaling, as windows measure them.
 const fullHd = { x: 0, y: 0, width: 1920, height: 1080 };
@@ -46,17 +46,17 @@ describe('placing Quick Hack', () => {
   const popup = { width: 480, height: 320 };
 
   it('opens centered across and 18% down where there is room', () => {
-    expect(quickCaptureBounds(popup, fullHd)).toEqual({ x: 720, y: 194, width: 480, height: 320 });
+    expect(popupBounds(popup, fullHd)).toEqual({ x: 720, y: 194, width: 480, height: 320 });
   });
 
   it('moves up instead of hanging off the bottom of a small work area', () => {
     // A 1920×1080 screen at 300% is 640×360 in window units.
-    expect(quickCaptureBounds(popup, { x: 0, y: 0, width: 640, height: 360 }))
+    expect(popupBounds(popup, { x: 0, y: 0, width: 640, height: 360 }))
       .toEqual({ x: 80, y: 40, width: 480, height: 320 });
   });
 
   it('shrinks to a work area smaller than the popup', () => {
-    expect(quickCaptureBounds(popup, { x: 0, y: 30, width: 400, height: 300 }))
+    expect(popupBounds(popup, { x: 0, y: 30, width: 400, height: 300 }))
       .toEqual({ x: 0, y: 30, width: 400, height: 300 });
   });
 });

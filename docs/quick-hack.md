@@ -34,21 +34,21 @@ With the pin off, **Capture** closes the popup and returns you to the app you we
 
 Select the pin or press **Cmd+Shift+P** / **Ctrl+Shift+P**. After each capture, the popup clears and stays open.
 
-The pin lasts until you close the popup. To start pinned every time, turn on **Settings → General → Quick Hack → Keep open after capture**.
+The pin lasts until you close the popup. To start pinned every time, turn on **Settings → Plugins → Quick Hack → Keep open after capture**.
 
 ## Save or resume a draft
 
 Press **Cmd+S** / **Ctrl+S** in the workbench to save the draft to its destination.
 
-Escape closes the popup without submitting and preserves the input for reopening. A failed capture keeps the text visible with an error. Copy the text if HackDesk reports that it cannot persist or back up the capture.
+Escape closes the popup without submitting and preserves the input for reopening. A failed capture keeps the text visible with an error.
 
 ## Change the global shortcut
 
-In **Settings → Shortcuts → Quick Hack**, select **Open or close Quick Hack**, then press the new keys. Use **Pin Quick Hack** to change the shortcut inside the popup. Press Backspace while recording to disable either shortcut, or use reset to restore its default.
+In **Settings → Shortcuts**, select **Quick Hack**, then press the new keys. Use **Pin Quick Hack** to change the shortcut inside the popup. Press Backspace while recording to disable either shortcut, or use reset to restore its default.
 
 The global shortcut needs Cmd, Ctrl, or Alt plus a letter, number, function key, Space, arrow, or punctuation key. If the row says **Unavailable**, try different keys or quit the app using the shortcut and record it again.
 
-The tray menu's **Quick Hack** action (in the macOS menu bar) is another way to open the popup. On Windows and Linux, clicking the tray icon shows HackDesk; right-click it for the menu. Fully quitting HackDesk stops the global shortcut; on Windows and Linux, so does closing its last window, unless you turn on [Keep running in the tray](./config.md#keep-running-in-the-tray).
+You can also open it with **Quick Hack** in the command palette or in the tray menu (the menu bar on macOS). On Windows and Linux, clicking the tray icon shows HackDesk; right-click it for the menu. Fully quitting HackDesk stops the global shortcut; on Windows and Linux, so does closing its last window, unless you turn on [Keep running in the tray](./config.md#keep-running-in-the-tray).
 
 ### On Linux
 

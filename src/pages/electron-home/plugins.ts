@@ -46,6 +46,8 @@ const documents = fromWorkspace<Omit<PluginApi['documents'], 'onDidChange'>>();
 const folders = fromWorkspace<Omit<PluginApi['folders'], 'onDidChange'>>();
 const notes = fromWorkspace<Omit<PluginApi['notes'], 'onDidChange'>>();
 const workbench = fromWorkspace<{
+  /** Opens a new note with this text. */
+  createDraft: (text: string) => Promise<void>;
   pick: PluginApi['ui']['pick'];
   listCommands: ProposedApi['commands']['list'];
   /** Runs one of HackDesk's own commands. Throws when there is none with this id. */
@@ -102,6 +104,9 @@ export const plugins = createPlugins({
   proposed: {
     commands: {
       list: () => workbench.get()?.listCommands() ?? [],
+    },
+    drafts: {
+      create: async ({ text }) => workbench.need().createDraft(text),
     },
     files: {
       save: async ({ name, text, filters }) => {

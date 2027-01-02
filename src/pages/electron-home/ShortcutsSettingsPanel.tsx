@@ -1,14 +1,18 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 
 import {
+  canClash,
+  getActionsWithShortcut,
+  getElectronAction,
   getResolvedActionShortcut,
+  getShortcutProblem,
   resolveWorkbenchShortcut,
   type ElectronActionCategory,
 } from '@/lib/electron-actions';
 import { Button } from '@/components/ui/button';
 import { SettingsInput, SettingsPage, SettingsSection, SettingsSwitchRow } from '@/components/SettingsPrimitives';
-import type { ElectronActionId } from '@/lib/electron-api';
+import type { ElectronActionId, GlobalShortcutStatus } from '@/lib/electron-api';
 import {
   displayShortcutConfig,
   getShortcutConflicts,
@@ -21,8 +25,9 @@ import {
 
 import { usePluginContributions } from './plugins';
 import { holdHintsPreference, leaderSpacePreference } from './keyboard-feature-preferences';
-import { QuickHackShortcutsSection } from './QuickHackShortcutsSection';
+import { recordGlobalShortcutFromEvent, type PopupShortcutProblem } from '@/lib/popup-shortcuts';
 import { defaultSettings } from '@/lib/settings';
+import { cn } from '@/lib/utils';
 
 const SHORTCUT_LIST_CLASS = 'm-0 flex list-none flex-col divide-y divide-border-subtle p-0';
 const SHORTCUT_ROW_CLASS = 'flex min-w-0 items-center gap-3 py-2 pl-4 pr-2';
@@ -37,6 +42,43 @@ const GROUP_LABELS: Record<ElectronActionCategory, string> = {
   view: 'View',
 };
 
+/** What is wrong with a shortcut for a popup, or for one that works from any app. */
+function describeProblem(problem: PopupShortcutProblem, shortcut: string, platform: string) {
+  switch (problem) {
+  case 'reserved':
+    return 'This shortcut is reserved by the editor or operating system.';
+  case 'modifier':
+    return `Use a shortcut with ${isMacPlatform(platform) ? '⌘, ⌃ or ⌥' : 'Ctrl or Alt'}.`;
+  case 'field':
+    return `The text field already uses ${displayShortcutConfig(shortcut, platform)}.`;
+  case 'key':
+    return 'Use a letter, number, function key, Space or arrow key.';
+  }
+}
+
+/** Whether the system gave HackDesk the keys of a shortcut that works from any app. */
+function describeStatus(status: GlobalShortcutStatus | null, commandId: string, shortcut: string) {
+  const known = status?.shortcuts[commandId];
+  // Until a new shortcut is saved, the status is still that of the one before.
+  if (!known || known.shortcut !== shortcut) return { text: 'Checking…', warns: false };
+  // On Wayland the desktop holds the keys, and may still ask first, or never pass them on.
+  if (status.wayland) return { text: known.registered ? 'Requested from your desktop' : 'Unavailable on this desktop', warns: !known.registered };
+  return { text: known.registered ? 'Global' : 'Unavailable', warns: !known.registered };
+}
+
+/** Asks again once the main process has applied what was saved. */
+function useGlobalShortcutStatus(savedShortcuts: ShortcutOverrides | undefined) {
+  const [status, setStatus] = useState<GlobalShortcutStatus | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    window.hackdeskAPI?.app.getGlobalShortcutStatus?.().then((next) => {
+      if (!cancelled) setStatus(next);
+    }).catch((error: unknown) => console.error('Could not read the global shortcuts.', error));
+    return () => { cancelled = true; };
+  }, [savedShortcuts]);
+  return status;
+}
+
 export function ShortcutsSettingsPanel({
   platform,
   shortcuts,
@@ -45,11 +87,7 @@ export function ShortcutsSettingsPanel({
   onCharacterShortcutsChange,
   keyHintsVisible,
   onKeyHintsVisibleChange,
-  quickCaptureToggleShortcut,
-  savedQuickCaptureToggleShortcut,
-  onQuickCaptureToggleShortcutChange,
-  quickCapturePinShortcut,
-  onQuickCapturePinShortcutChange,
+  savedShortcuts,
 }: {
   characterShortcutsEnabled: boolean;
   onCharacterShortcutsChange: (enabled: boolean) => void;
@@ -58,13 +96,13 @@ export function ShortcutsSettingsPanel({
   platform: string;
   shortcuts: ShortcutOverrides;
   onShortcutsChange: (shortcuts: ShortcutOverrides) => void;
-  quickCaptureToggleShortcut: string;
-  savedQuickCaptureToggleShortcut: string | undefined;
-  onQuickCaptureToggleShortcutChange: (shortcut: string) => void;
-  quickCapturePinShortcut: string;
-  onQuickCapturePinShortcutChange: (shortcut: string) => void;
+  /** Those the main process has. */
+  savedShortcuts: ShortcutOverrides | undefined;
 }) {
-  const { actions } = usePluginContributions();
+  // Draws again when plugins come or go.
+  usePluginContributions();
+  const actions = getActionsWithShortcut();
+  const globalStatus = useGlobalShortcutStatus(savedShortcuts);
   const leaderSpaceEnabled = leaderSpacePreference.use();
   const holdHintsEnabled = holdHintsPreference.use();
   const [filter, setFilter] = useState('');
@@ -151,8 +189,15 @@ export function ShortcutsSettingsPanel({
       return;
     }
 
-    const nextShortcut = recordShortcutFromEvent(event.nativeEvent, platform);
+    const action = getElectronAction(actionId);
+    const nextShortcut = (action.global ? recordGlobalShortcutFromEvent : recordShortcutFromEvent)(event.nativeEvent, platform);
     if (!nextShortcut) {
+      return;
+    }
+
+    const problem = getShortcutProblem(actionId, nextShortcut);
+    if (problem) {
+      setError(describeProblem(problem, nextShortcut, platform));
       return;
     }
 
@@ -163,7 +208,13 @@ export function ShortcutsSettingsPanel({
       return;
     }
 
-    const conflicts = getShortcutConflicts(actionId, nextShortcut, resolvedShortcuts, labels, platform);
+    const conflicts = getShortcutConflicts(
+      actionId,
+      nextShortcut,
+      Object.fromEntries(actions.filter((other) => canClash(action, other)).map(({ id }) => [id, resolvedShortcuts[id]])),
+      labels,
+      platform,
+    );
     if (conflicts.length > 0) {
       setError(`${displayShortcutConfig(nextShortcut, platform)} is already assigned to ${conflicts.join(', ')}.`);
       return;
@@ -226,18 +277,6 @@ export function ShortcutsSettingsPanel({
         </p>
       ) : null}
 
-      <QuickHackShortcutsSection
-        platform={platform}
-        filter={normalizedFilter}
-        listClassName={SHORTCUT_LIST_CLASS}
-        rowClassName={SHORTCUT_ROW_CLASS}
-        toggleShortcut={quickCaptureToggleShortcut}
-        savedToggleShortcut={savedQuickCaptureToggleShortcut}
-        pinShortcut={quickCapturePinShortcut}
-        onToggleShortcutChange={onQuickCaptureToggleShortcutChange}
-        onPinShortcutChange={onQuickCapturePinShortcutChange}
-      />
-
       {GROUPS.map((group) => {
         const actions = filteredActions.filter((action) => action.category === group);
         if (actions.length === 0) {
@@ -255,12 +294,17 @@ export function ShortcutsSettingsPanel({
               {actions.map((action) => {
                 const isActive = activeActionId === action.id;
                 const displayShortcut = getResolvedActionShortcut(action.id, shortcuts, platform, characterShortcutsEnabled) || (resolveWorkbenchShortcut(action.id, shortcuts, characterShortcutsEnabled) === 'none' ? 'Disabled' : 'Unassigned');
+                const resolved = resolvedShortcuts[action.id];
+                const status = action.global && resolved && resolved !== 'none' ? describeStatus(globalStatus, action.id, resolved) : null;
                 const hasOverride = Object.prototype.hasOwnProperty.call(shortcuts, action.id);
 
                 return (
                   <li key={action.id} className={SHORTCUT_ROW_CLASS}>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm text-text-default">{action.label}</p>
+                      {status ? (
+                        <p className={cn('truncate text-xs', status.warns ? 'text-warning-default' : 'text-text-subtle')}>{status.text}</p>
+                      ) : null}
                     </div>
                     <Button
                       ref={isActive ? activeButtonRef : undefined}

@@ -2,9 +2,9 @@ import { lazy, Suspense, useLayoutEffect } from 'react';
 import { useLocation, useRoutes, type RouteObject } from 'react-router';
 
 import { HomeFallback } from './pages/HomeFallback';
-import { QuickCapture } from './pages/QuickCapture';
+import { Popup } from './pages/popup/Popup';
 
-// The workbench loads only in the main window, so the Quick Hack popup never parses it.
+// The workbench loads only in the main window, so a popup never parses it.
 const Home = lazy(async () => {
   const module = await import('./pages/Home');
   return { default: module.Home };
@@ -23,8 +23,8 @@ const routes: RouteObject[] = [
     element: <Suspense fallback={<HomeFallback />}><Home /></Suspense>,
   },
   {
-    path: '/quick-capture',
-    element: <QuickCapture />,
+    path: '/popup/:popupId',
+    element: <Popup />,
   },
 ];
 

@@ -13,10 +13,11 @@ import type { OverlayStore } from './WorkbenchOverlaysContext';
  * Gives plugins the window's commands and its list to pick from, as `hd.proposed.commands`,
  * `hd.commands.run` and `hd.ui.pick`. Returns what to call once that list has closed.
  */
-export function usePluginWorkbench({ overlayStore, listActions, listChoices, runAction, showEditor, showFinderResults }: {
+export function usePluginWorkbench({ overlayStore, listActions, listChoices, openDraftWithText, runAction, showEditor, showFinderResults }: {
   overlayStore: OverlayStore;
   listActions: () => AppCommand[];
   listChoices: () => ChoiceCommand[];
+  openDraftWithText: (text: string) => Promise<void>;
   runAction: (actionId: ElectronActionId) => void;
   showEditor: () => Promise<void>;
   showFinderResults: (query: string) => void;
@@ -54,6 +55,7 @@ export function usePluginWorkbench({ overlayStore, listActions, listChoices, run
 
   // Every render, so a plugin always gets the commands as they are now.
   useLayoutEffect(() => providePluginWorkbench({
+    createDraft: openDraftWithText,
     pick: (options) => pickFromList(overlayStore, options),
     listCommands: () => [...listActions(), ...listChoices()],
     runCommand,

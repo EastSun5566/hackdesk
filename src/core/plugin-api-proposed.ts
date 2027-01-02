@@ -41,10 +41,23 @@ export type SettingsPageEntry = {
   reset: () => Promise<void>;
 };
 
+/** What a popup is drawn with. */
+export type PopupProps = {
+  /** Whether it is on screen. A closed popup is only hidden, so that it opens at once the next time. */
+  open: boolean;
+  close: () => void;
+  /** The keys of the plugin's commands, by the command's id: as they are shown, and as `aria-keyshortcuts` has them. */
+  keys: Record<string, { label: string; aria: string }>;
+};
+
 export type ProposedApi = {
   commands: {
     /** Everything the window can do now, as the command palette lists it. */
     list: () => AppCommand[];
+  };
+  drafts: {
+    /** Opens a new note with this text, unsaved, in the main window. Fails, saying why, when that window can't take it. */
+    create: (draft: { text: string }) => Promise<void>;
   };
   editors: {
     /** Shows notes in `component`, an editor this plugin's `plugin.json` declares. */
@@ -57,6 +70,10 @@ export type ProposedApi = {
      * when the user cancels.
      */
     save: (file: { name: string; text: string; filters: { name: string; extensions: string[] }[] }) => Promise<string | null>;
+  };
+  popups: {
+    /** Shows a popup this plugin's `plugin.json` declares. */
+    register: (popupId: string, component: ComponentType<PopupProps>) => void;
   };
   settings: {
     /** Shows a `settings` slot entry this plugin's `plugin.json` declares. */

@@ -11,7 +11,6 @@ import { isPluginScheme, parseResourceUri } from '../../../src/core/resource-uri
 import { APP_ICON_IDS } from '../../../src/lib/app-icons';
 import { WINDOW_TRANSLUCENCY_LEVELS } from '../../../src/lib/window-translucency';
 import { MAX_NOTE_SEARCH_QUERY_LENGTH } from '../../../src/lib/note-index';
-import { isValidQuickCapturePinShortcut, isValidQuickCaptureToggleShortcut } from '../../../src/lib/quick-capture-shortcuts';
 
 import { writeLog } from './logging';
 
@@ -113,12 +112,6 @@ export const settingsUpdateSchema = z.strictObject({
     enabled: z.boolean().optional(),
     save: z.boolean().optional(),
     unopenedNotes: z.boolean().optional(),
-  }).optional(),
-  // Each Quick Hack setting saves on its own, from different Settings tabs.
-  quickCapture: z.strictObject({
-    keepOpen: z.boolean().optional(),
-    pinShortcut: z.string().max(100).refine(isValidQuickCapturePinShortcut).optional(),
-    toggleShortcut: z.string().max(100).refine(isValidQuickCaptureToggleShortcut).optional(),
   }).optional(),
   tray: z.strictObject({
     keepRunning: z.boolean(),
@@ -257,13 +250,14 @@ export const windowTranslucencySchema = z.enum(WINDOW_TRANSLUCENCY_LEVELS);
 export const windowControlSchema = z.enum(['minimize', 'toggle-maximize', 'close']);
 
 /** A menu bar entry (or, with `section: null`, the whole menu) to open at a point in the window. */
+export const popupIdSchema = z.string().max(200);
 export const popupMenuInputSchema = z.strictObject({
   section: z.number().int().min(0).max(32).nullable(),
   x: z.number().int().min(0).max(100_000),
   y: z.number().int().min(0).max(100_000),
 });
 
-export const quickCaptureSubmissionAckSchema = z.discriminatedUnion('accepted', [
+export const draftRequestAckSchema = z.discriminatedUnion('accepted', [
   z.strictObject({
     requestId: nonEmptyStringSchema,
     accepted: z.literal(true),
@@ -502,6 +496,7 @@ export const providerCallSchema = z.discriminatedUnion('method', (Object.keys(pr
 
 export const pluginIdSchema = z.string().refine(isPluginId);
 
+
 export const pluginDataUpdateSchema = z.strictObject({
   id: pluginIdSchema,
   kind: z.enum(['settings', 'storage']),
@@ -522,10 +517,8 @@ export const pluginLogEntrySchema = z.strictObject({
   failedBuild: nonEmptyStringSchema.optional(),
 });
 
-export const quickCapturePinnedSchema = z.boolean();
-
-export const quickCaptureContentSchema = z.string().refine((value) => value.trim().length > 0, {
-  message: 'Content must not be blank',
+export const draftTextSchema = z.string().refine((value) => value.trim().length > 0, {
+  message: 'It must not be blank',
 });
 
 export const presentationDeckSchema = z.strictObject({

@@ -26,8 +26,8 @@ async function stop(app: ElectronApplication) {
 }
 
 async function captureDraft(app: ElectronApplication, page: Page, text: string) {
-  const popup = app.windows().find((candidate) => candidate.url().includes('#/quick-capture'))!;
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/quick-capture'))?.show());
+  const popup = app.windows().find((candidate) => candidate.url().includes('#/popup/'))!;
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/popup/'))?.show());
   await popup.getByLabel('Quick Hack note').fill(text);
   await popup.getByRole('button', { name: 'Capture', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText(text);
@@ -167,8 +167,8 @@ test('Quick Hack rejects capture during the in-app folder picker and keeps popup
     await page.getByRole('button', { name: 'Add Folder', exact: true }).click();
     const picker = page.getByRole('dialog', { name: 'Choose a Vault Folder' });
     await expect(picker).toBeVisible();
-    const popup = app.windows().find((candidate) => candidate.url().includes('#/quick-capture'))!;
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/quick-capture'))?.show());
+    const popup = app.windows().find((candidate) => candidate.url().includes('#/popup/'))!;
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/popup/'))?.show());
     await popup.getByLabel('Quick Hack note').fill('Keep this text during switching');
     await popup.getByRole('button', { name: 'Capture', exact: true }).click();
     await expect(popup.getByText('Local Vault is still loading. Your text is still here.')).toBeVisible();

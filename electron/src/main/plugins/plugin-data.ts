@@ -24,7 +24,7 @@ type OpenFile = Record<PluginDataKind, Map<string, unknown>> & {
 };
 
 /** By the plugin's id. Gives null when it had none. */
-export type OldPluginData = Record<string, () => Promise<{ storage: unknown } | null>>;
+export type OldPluginData = Record<string, () => Promise<{ settings?: unknown; storage?: unknown } | null>>;
 
 type PluginDataOptions = {
   /** `~/.hackdesk/plugin-data`, with a file for each plugin. */
@@ -132,6 +132,11 @@ export function createPluginData({ folder, exists, trashItem, old = {}, onDidCha
       await Promise.all([...new Set([...ids, ...Object.keys(old)])].map(open));
       // All at once, so that no change that a window hears of before this answer is missing from it.
       return Object.fromEntries([...opened].map(([id, file]) => [id, toData(file)]));
+    },
+    /** What these plugins keep, for a popup that opens. */
+    async read(ids: string[]): Promise<Record<string, PluginData>> {
+      await Promise.all(ids.map(open));
+      return Object.fromEntries(ids.map((id) => [id, toData(opened.get(id)!)]));
     },
     /** Keeps a value, or forgets it when it is undefined. Gives the value there is then: another window may have been later. */
     async set({ id, kind, key, value }: PluginDataUpdate): Promise<PluginDataUpdateResult> {

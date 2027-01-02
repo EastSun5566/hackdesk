@@ -49,6 +49,16 @@ describe('what plugins keep', () => {
     expect(await onDisk()).toEqual({ settings: { minutes: 50 }, storage: {} });
   });
 
+  it('gives a popup what its plugins keep, and nothing of others', async () => {
+    const data = start();
+    await data.set(store('done', 1));
+    await data.set(store('done', 2, 'acme.other'));
+    expect(await data.read([ID, 'acme.new'])).toEqual({
+      [ID]: { settings: {}, storage: { done: 1 } },
+      'acme.new': { settings: {}, storage: {} },
+    });
+  });
+
   it('has the last of many changes made at once, and leaves no other file', async () => {
     const data = start();
     const answers = await Promise.all(Array.from({ length: 20 }, (_, count) => data.set(store('count', count))));
@@ -94,6 +104,11 @@ describe('what plugins keep', () => {
       await data.set(store('language', undefined));
       expect(old).toHaveBeenCalledOnce();
       expect(await start({ [ID]: old }).readAll()).toEqual({ [ID]: { settings: {}, storage: { chip: false } } });
+    });
+
+    it('can be settings, too', async () => {
+      const data = start({ [ID]: async () => ({ settings: { keepOpen: true } }) });
+      expect(await data.read([ID])).toEqual({ [ID]: { settings: { keepOpen: true }, storage: {} } });
     });
 
     it('is there for a change that comes first', async () => {

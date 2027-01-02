@@ -96,7 +96,7 @@ test('the tray opens Quick Hack, and a left click brings HackDesk back when only
     await panel.item();
 
     await panel.send('click Quick Hack (Ctrl+Alt+H)');
-    await expect.poll(() => windowVisible(app, '#/quick-capture')).toBe(true);
+    await expect.poll(() => windowVisible(app, '#/popup/')).toBe(true);
 
     // With Quick Hack on screen, closing the main window keeps HackDesk running.
     await app.evaluate(({ BrowserWindow }) => {

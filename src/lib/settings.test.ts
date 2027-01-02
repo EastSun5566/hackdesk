@@ -91,30 +91,23 @@ describe('settings helpers', () => {
       .toEqual(defaultSettings.offline);
   });
 
-  it('closes Quick Hack after capture by default and drops a damaged Quick Hack setting alone', () => {
-    expect(defaultSettings.quickCapture).toEqual({
-      keepOpen: false, pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h',
-    });
-    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepOpen: true } })).quickCapture)
-      .toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
-    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: { keepOpen: 'yes' } })).quickCapture)
-      .toEqual(defaultSettings.quickCapture);
-    expect(parseStoredSettings(JSON.stringify({
-      title: 'Workspace',
-      quickCapture: { keepOpen: true, pinShortcut: 'Mod+Alt+K' },
-    })).quickCapture).toEqual({ ...defaultSettings.quickCapture, keepOpen: true, pinShortcut: 'mod+alt+k' });
-    // A shortcut Quick Hack already uses (Mod+B is bold) falls back without turning Keep open off.
-    expect(parseStoredSettings(JSON.stringify({
-      title: 'Workspace',
-      quickCapture: { keepOpen: true, pinShortcut: 'mod+b', toggleShortcut: 'Control+Shift+Space' },
-    })).quickCapture).toEqual({ ...defaultSettings.quickCapture, keepOpen: true, toggleShortcut: 'control+shift+space' });
-    // A global hotkey without Command, Control or Alt would take keys from every app.
-    expect(parseStoredSettings(JSON.stringify({
-      title: 'Workspace',
-      quickCapture: { keepOpen: true, toggleShortcut: 'shift+f5' },
-    })).quickCapture).toEqual({ ...defaultSettings.quickCapture, keepOpen: true });
-    expect(parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture: 'on' })).quickCapture)
-      .toEqual(defaultSettings.quickCapture);
+  it('keeps the Quick Hack setting its plugin has to take over, and drops a damaged one alone', () => {
+    const parse = (quickCapture: unknown) => parseStoredSettings(JSON.stringify({ title: 'Workspace', quickCapture }));
+    expect(parse({ keepOpen: true }).quickCapture).toEqual({ keepOpen: true });
+    expect(parse({ keepOpen: 'yes' })).toMatchObject({ title: 'Workspace', quickCapture: { keepOpen: false } });
+    expect(parse('on')).toMatchObject({ title: 'Workspace', quickCapture: { keepOpen: false } });
+  });
+
+  it('moves the old Quick Hack shortcuts to the commands that have them now', () => {
+    const parse = (quickCapture: object, shortcuts?: unknown) => parseStoredSettings(JSON.stringify({ quickCapture, shortcuts })).shortcuts;
+    expect(parse({ pinShortcut: 'mod+alt+k', toggleShortcut: 'none' })).toEqual({ 'hackdesk.quick-hack.pin': 'mod+alt+k', 'hackdesk.quick-hack.popup': 'none' });
+    // Every old file has both; one at its default was not chosen.
+    expect(parse({ pinShortcut: 'mod+shift+p', toggleShortcut: 'control+alt+h' })).toEqual({});
+    // A newer choice stays, and so do the shortcuts of other commands.
+    const saved = { 'hackdesk.quick-hack.pin': 'mod+alt+j', 'save-note': 'mod+alt+s' };
+    expect(parse({ pinShortcut: 'mod+alt+k' }, saved)).toEqual(saved);
+    expect(parse({ pinShortcut: 'mod+alt+k' }, 'damaged')).toEqual({ 'hackdesk.quick-hack.pin': 'mod+alt+k' });
+    expect(parse({ pinShortcut: 7 })).toEqual({});
   });
 
   it('quits when the last window closes until the tray is chosen, and keeps a damaged tray setting from the rest', () => {
@@ -604,9 +597,7 @@ describe('settings helpers', () => {
     "unopenedNotes": false
   },
   "quickCapture": {
-    "keepOpen": false,
-    "pinShortcut": "mod+shift+p",
-    "toggleShortcut": "control+alt+h"
+    "keepOpen": false
   },
   "tray": {
     "keepRunning": false,

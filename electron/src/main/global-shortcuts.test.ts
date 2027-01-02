@@ -1,113 +1,94 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-  globalShortcut: {
-    register: vi.fn(),
-    unregister: vi.fn(),
-  },
-  writeLog: vi.fn(),
-}));
+const mocks = vi.hoisted(() => ({ writeLog: vi.fn() }));
 
-vi.mock('electron', () => ({
-  globalShortcut: mocks.globalShortcut,
-}));
+vi.mock('electron', () => ({ globalShortcut: {} }));
+vi.mock('./logging', () => ({ writeLog: mocks.writeLog }));
 
-vi.mock('./logging', () => ({
-  writeLog: mocks.writeLog,
-}));
+import { getGlobalShortcutStatus, setGlobalShortcuts } from './global-shortcuts';
 
-import {
-  getQuickCaptureShortcutStatus,
-  registerQuickCaptureGlobalShortcut,
-  unregisterQuickCaptureGlobalShortcut,
-} from './global-shortcuts';
+const api = { register: vi.fn<(accelerator: string, onPressed: () => void) => boolean>(), unregister: vi.fn() };
+const POPUP = 'hackdesk.quick-hack.popup';
+const quickHack = (shortcut: string, onPressed = vi.fn()) => ({ commandId: POPUP, shortcut, onPressed });
+const getShortcuts = () => getGlobalShortcutStatus({ platform: 'darwin' }).shortcuts;
 
-describe('quick capture global shortcut', () => {
+describe('setGlobalShortcuts', () => {
   beforeEach(() => {
+    setGlobalShortcuts([], api);
     vi.clearAllMocks();
-    mocks.globalShortcut.register.mockReturnValue(true);
-    unregisterQuickCaptureGlobalShortcut(mocks.globalShortcut);
-    registerQuickCaptureGlobalShortcut({ toggleQuickCaptureWindow: vi.fn() }, 'none', mocks.globalShortcut);
-    vi.clearAllMocks();
-    mocks.globalShortcut.register.mockReturnValue(true);
+    api.register.mockReturnValue(true);
   });
 
-  it('registers Control+Alt+H by default and toggles quick capture when triggered', () => {
-    const windowManager = { toggleQuickCaptureWindow: vi.fn() };
+  it('registers a shortcut and runs its command when it is pressed', () => {
+    const onPressed = vi.fn();
+    setGlobalShortcuts([quickHack('control+alt+h', onPressed)], api);
 
-    const registered = registerQuickCaptureGlobalShortcut(windowManager, undefined, mocks.globalShortcut);
-
-    expect(registered).toBe(true);
-    expect(mocks.globalShortcut.register).toHaveBeenCalledWith('Control+Alt+H', expect.any(Function));
-
-    const callback = mocks.globalShortcut.register.mock.calls[0]?.[1];
-    callback?.();
-
-    expect(windowManager.toggleQuickCaptureWindow).toHaveBeenCalledOnce();
-    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: true, wayland: false });
+    expect(api.register).toHaveBeenCalledExactlyOnceWith('Control+Alt+H', expect.any(Function));
+    api.register.mock.calls[0]?.[1]();
+    expect(onPressed).toHaveBeenCalledOnce();
+    expect(getShortcuts()).toEqual({ [POPUP]: { shortcut: 'control+alt+h', registered: true } });
   });
 
-  it('logs a warning when registration fails without throwing', () => {
-    const windowManager = { toggleQuickCaptureWindow: vi.fn() };
-    mocks.globalShortcut.register.mockReturnValueOnce(false);
-
-    const registered = registerQuickCaptureGlobalShortcut(windowManager, 'control+alt+h', mocks.globalShortcut);
-
-    expect(registered).toBe(false);
-    expect(mocks.writeLog).toHaveBeenCalledWith(
-      'main',
-      'failed to register Quick Hack global shortcut',
-      { accelerator: 'Control+Alt+H' },
-      'warn',
-    );
-    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: false, wayland: false });
+  it('logs one that fails, and tries it again the next time', () => {
+    api.register.mockReturnValueOnce(false);
+    setGlobalShortcuts([quickHack('control+alt+h')], api);
+    expect(mocks.writeLog).toHaveBeenCalledWith('main', 'failed to register a global shortcut', { commandId: POPUP, accelerator: 'Control+Alt+H' }, 'warn');
+    expect(getShortcuts()).toEqual({ [POPUP]: { shortcut: 'control+alt+h', registered: false } });
 
     // The next settings save retries, in case the other app let the keys go.
-    expect(registerQuickCaptureGlobalShortcut(windowManager, 'control+alt+h', mocks.globalShortcut)).toBe(true);
-    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: true, wayland: false });
+    setGlobalShortcuts([quickHack('control+alt+h')], api);
+    expect(getShortcuts()).toEqual({ [POPUP]: { shortcut: 'control+alt+h', registered: true } });
   });
 
   it('survives an accelerator the system rejects', () => {
-    mocks.globalShortcut.register.mockImplementationOnce(() => {
+    api.register.mockImplementationOnce(() => {
       throw new Error('Invalid accelerator');
     });
-
-    expect(registerQuickCaptureGlobalShortcut({ toggleQuickCaptureWindow: vi.fn() }, 'mod+alt+q', mocks.globalShortcut)).toBe(false);
-    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'mod+alt+q', registered: false, wayland: false });
+    setGlobalShortcuts([quickHack('mod+alt+q')], api);
+    expect(getShortcuts()).toEqual({ [POPUP]: { shortcut: 'mod+alt+q', registered: false } });
   });
 
-  it('moves to a hotkey chosen in Settings and lets the old keys go', () => {
-    const windowManager = { toggleQuickCaptureWindow: vi.fn() };
-    registerQuickCaptureGlobalShortcut(windowManager, 'control+alt+h', mocks.globalShortcut);
-
-    expect(registerQuickCaptureGlobalShortcut(windowManager, 'control+shift+space', mocks.globalShortcut)).toBe(true);
-    expect(mocks.globalShortcut.unregister).toHaveBeenCalledWith('Control+Alt+H');
-    expect(mocks.globalShortcut.register).toHaveBeenLastCalledWith('Control+Shift+Space', expect.any(Function));
-    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+shift+space', registered: true, wayland: false });
+  it('moves to new keys and lets the old ones go', () => {
+    setGlobalShortcuts([quickHack('control+alt+h')], api);
+    setGlobalShortcuts([quickHack('control+shift+space')], api);
+    expect(api.unregister).toHaveBeenCalledExactlyOnceWith('Control+Alt+H');
+    expect(api.register).toHaveBeenLastCalledWith('Control+Shift+Space', expect.any(Function));
 
     // Applied again unchanged (any settings save), it stays registered without re-registering.
-    registerQuickCaptureGlobalShortcut(windowManager, 'control+shift+space', mocks.globalShortcut);
-    expect(mocks.globalShortcut.register).toHaveBeenCalledTimes(2);
+    setGlobalShortcuts([quickHack('control+shift+space')], api);
+    expect(api.register).toHaveBeenCalledTimes(2);
 
     // Turned off, the keys go back to other apps.
-    expect(registerQuickCaptureGlobalShortcut(windowManager, 'none', mocks.globalShortcut)).toBe(false);
-    expect(mocks.globalShortcut.unregister).toHaveBeenLastCalledWith('Control+Shift+Space');
-    expect(mocks.globalShortcut.register).toHaveBeenCalledTimes(2);
-    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'none', registered: false, wayland: false });
+    setGlobalShortcuts([quickHack('none')], api);
+    expect(api.unregister).toHaveBeenLastCalledWith('Control+Shift+Space');
+    expect(api.register).toHaveBeenCalledTimes(2);
+    expect(getShortcuts()).toEqual({ [POPUP]: { shortcut: 'none', registered: false } });
   });
 
-  it('unregisters the quick capture shortcut', () => {
-    registerQuickCaptureGlobalShortcut({ toggleQuickCaptureWindow: vi.fn() }, 'control+alt+h', mocks.globalShortcut);
-
-    unregisterQuickCaptureGlobalShortcut(mocks.globalShortcut);
-
-    expect(mocks.globalShortcut.unregister).toHaveBeenCalledWith('Control+Alt+H');
-    expect(getQuickCaptureShortcutStatus({ platform: 'darwin' })).toEqual({ shortcut: 'control+alt+h', registered: false, wayland: false });
+  it('gives back the keys of a command that is gone', () => {
+    setGlobalShortcuts([quickHack('control+alt+h')], api);
+    setGlobalShortcuts([], api);
+    expect(api.unregister).toHaveBeenCalledExactlyOnceWith('Control+Alt+H');
+    expect(getShortcuts()).toEqual({});
   });
 
-  it('reports a Wayland session, where the desktop portal holds the hotkey', () => {
+  it('lets two commands trade their keys', () => {
+    const held = new Set<string>();
+    const system = {
+      register: vi.fn((accelerator: string) => !held.has(accelerator) && Boolean(held.add(accelerator))),
+      unregister: vi.fn((accelerator: string) => { held.delete(accelerator); }),
+    };
+    const other = (shortcut: string) => ({ commandId: 'acme.timer.popup', shortcut, onPressed: vi.fn() });
+    setGlobalShortcuts([quickHack('control+alt+h'), other('control+alt+t')], system);
+    setGlobalShortcuts([quickHack('control+alt+t'), other('control+alt+h')], system);
+    expect(Object.values(getShortcuts()).map(({ registered }) => registered)).toEqual([true, true]);
+  });
+});
+
+describe('getGlobalShortcutStatus', () => {
+  it('reports a Wayland session, where the desktop portal holds the keys', () => {
     const wayland = { WAYLAND_DISPLAY: 'wayland-0' };
-    const status = (deps: Parameters<typeof getQuickCaptureShortcutStatus>[0]) => getQuickCaptureShortcutStatus(deps).wayland;
+    const status = (deps: Parameters<typeof getGlobalShortcutStatus>[0]) => getGlobalShortcutStatus(deps).wayland;
 
     expect(status({ platform: 'linux', env: wayland, ozonePlatform: () => '' })).toBe(true);
     // Forced onto XWayland, Electron grabs the keys from the X server itself.

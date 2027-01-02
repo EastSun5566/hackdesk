@@ -10,7 +10,7 @@ import { plugins } from './plugins';
 import { getScopeStorageKey } from './repository';
 import type { WorkspaceScope } from './types';
 import { FOLDER_EXPANDED_PREFIX, readStringArrayStorage } from './ui-preferences';
-import { getQuickCaptureDraftError, useElectronHomeShellEffects } from './useElectronHomeShellEffects';
+import { getDraftError, useElectronHomeShellEffects } from './useElectronHomeShellEffects';
 
 const emptySnapshot = () => ({ workspace: null, tabs: [], activeTab: null });
 const agentActions = { listProblems: () => ({ 'close-book': 'No book is open.' }), run: vi.fn(async () => ({ said: 'Done.' })) };
@@ -25,7 +25,7 @@ function createApiMock() {
         commandListener = listener;
         return unsubscribe;
       }),
-      resolveQuickCaptureSubmission: vi.fn(async () => undefined),
+      resolveDraftRequest: vi.fn(async () => undefined),
       resolveAgentRequest: vi.fn(async () => undefined),
     },
   } as unknown as HackDeskElectronAPI;
@@ -33,9 +33,9 @@ function createApiMock() {
   return {
     api,
     emitRefreshCommand: (fromShortcut?: boolean) => commandListener?.(fromShortcut ? { type: 'refresh', fromShortcut } : { type: 'refresh' }),
-    emitQuickCaptureCommand: (content: string, expiresAt = Date.now() + 1000) => commandListener?.({
-      type: 'quick-capture:create-draft',
-      content,
+    emitDraftRequest: (text: string, expiresAt = Date.now() + 1000) => commandListener?.({
+      type: 'draft:create',
+      text,
       requestId: 'capture-request',
       expiresAt,
     }),
@@ -62,10 +62,10 @@ describe('useElectronHomeShellEffects', () => {
     const { api, emitAgentCommand } = createApiMock();
     const input: AgentTabInput = { draftKey: 'draft:d1', title: 'Plan', scopeKey: null, vault: null, mayOpen: true };
     const options = {
-      api, expandedFolderIds: new Set<string>(), openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })), getAgentEditorSnapshot: emptySnapshot,
+      api, expandedFolderIds: new Set<string>(), openDraftWithText: vi.fn(async () => undefined), getAgentEditorSnapshot: emptySnapshot,
       agentActions, openAgentTab, openPath: vi.fn(), runAction: vi.fn(), folderStateKey: null,
     };
-    const { rerender } = renderHook((captureReady: boolean) => useElectronHomeShellEffects({ ...options, captureReady }), { initialProps: false });
+    const { rerender } = renderHook((readyForDrafts: boolean) => useElectronHomeShellEffects({ ...options, readyForDrafts }), { initialProps: false });
     emitAgentCommand({ type: 'agent:open-tab', ...input });
     expect(openAgentTab).not.toHaveBeenCalled();
     expect(api.app.resolveAgentRequest).toHaveBeenLastCalledWith({ requestId: 'agent-request', type: 'agent:open-tab', tab: { problem: 'not-ready' } });
@@ -85,7 +85,7 @@ describe('useElectronHomeShellEffects', () => {
 
     renderHook(() => useElectronHomeShellEffects({
       expandedFolderIds: new Set(['folder-a']),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -103,7 +103,7 @@ describe('useElectronHomeShellEffects', () => {
     const { unmount } = renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -127,14 +127,14 @@ describe('useElectronHomeShellEffects', () => {
     expect(unsubscribe).toHaveBeenCalledOnce();
   });
 
-  it('routes quick capture commands to draft creation and acknowledges the result', async () => {
-    const { api, emitQuickCaptureCommand } = createApiMock();
-    const openQuickCaptureDraft = vi.fn(async () => ({ accepted: true as const }));
+  it('opens the draft a popup asks for and says so', async () => {
+    const { api, emitDraftRequest } = createApiMock();
+    const openDraftWithText = vi.fn(async () => undefined);
     const runAction = vi.fn();
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft,
+      openDraftWithText,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -144,11 +144,11 @@ describe('useElectronHomeShellEffects', () => {
     }));
 
     await act(async () => {
-      emitQuickCaptureCommand('  # Capture\n  Body  ');
+      emitDraftRequest('  # Capture\n  Body  ');
     });
 
-    expect(openQuickCaptureDraft).toHaveBeenCalledWith('  # Capture\n  Body  ');
-    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({
+    expect(openDraftWithText).toHaveBeenCalledWith('  # Capture\n  Body  ');
+    expect(api.app.resolveDraftRequest).toHaveBeenCalledWith({
       requestId: 'capture-request',
       accepted: true,
     });
@@ -156,99 +156,95 @@ describe('useElectronHomeShellEffects', () => {
   });
 
   it('holds a capture that arrives while the workspace loads and answers it once ready', async () => {
-    const { api, emitQuickCaptureCommand, emitRefreshCommand } = createApiMock();
-    const openQuickCaptureDraft = vi.fn(async () => ({ accepted: true as const }));
+    const { api, emitDraftRequest, emitRefreshCommand } = createApiMock();
+    const openDraftWithText = vi.fn(async () => undefined);
     const runAction = vi.fn();
-    const { rerender } = renderHook(({ captureReady }) => useElectronHomeShellEffects({
+    const { rerender } = renderHook(({ readyForDrafts }) => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft,
+      openDraftWithText,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
       openPath: vi.fn(),
       runAction,
       folderStateKey: 'personal',
-      captureReady,
-    }), { initialProps: { captureReady: false } });
+      readyForDrafts,
+    }), { initialProps: { readyForDrafts: false } });
 
     await act(async () => {
-      emitQuickCaptureCommand('# Early capture');
+      emitDraftRequest('# Early capture');
       emitRefreshCommand();
     });
-    expect(openQuickCaptureDraft).not.toHaveBeenCalled();
-    expect(api.app.resolveQuickCaptureSubmission).not.toHaveBeenCalled();
+    expect(openDraftWithText).not.toHaveBeenCalled();
+    expect(api.app.resolveDraftRequest).not.toHaveBeenCalled();
     expect(runAction).toHaveBeenCalledWith('refresh', { quiet: undefined });
 
-    await act(async () => { rerender({ captureReady: true }); });
+    await act(async () => { rerender({ readyForDrafts: true }); });
 
-    expect(openQuickCaptureDraft).toHaveBeenCalledOnce();
-    expect(openQuickCaptureDraft).toHaveBeenCalledWith('# Early capture');
-    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({ requestId: 'capture-request', accepted: true });
+    expect(openDraftWithText).toHaveBeenCalledOnce();
+    expect(openDraftWithText).toHaveBeenCalledWith('# Early capture');
+    expect(api.app.resolveDraftRequest).toHaveBeenCalledWith({ requestId: 'capture-request', accepted: true });
   });
 
   it('answers a capture at once once the workspace has loaded, even while a vault changes', async () => {
-    const { api, emitQuickCaptureCommand } = createApiMock();
-    const refused = { accepted: false as const, error: 'Local Vault is still loading. Your text is still here.' };
-    const openQuickCaptureDraft = vi.fn(async () => refused);
-    const { rerender } = renderHook(({ captureReady }) => useElectronHomeShellEffects({
+    const { api, emitDraftRequest } = createApiMock();
+    const error = 'Local Vault is still loading. Your text is still here.';
+    const openDraftWithText = vi.fn(async () => { throw new Error(error); });
+    const { rerender } = renderHook(({ readyForDrafts }) => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft,
+      openDraftWithText,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
-      captureReady,
-    }), { initialProps: { captureReady: true } });
+      readyForDrafts,
+    }), { initialProps: { readyForDrafts: true } });
 
-    rerender({ captureReady: false });
+    rerender({ readyForDrafts: false });
     await act(async () => {
-      emitQuickCaptureCommand('# During a vault change');
+      emitDraftRequest('# During a vault change');
     });
 
-    expect(openQuickCaptureDraft).toHaveBeenCalledWith('# During a vault change');
-    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({ requestId: 'capture-request', ...refused });
+    expect(openDraftWithText).toHaveBeenCalledWith('# During a vault change');
+    expect(api.app.resolveDraftRequest).toHaveBeenCalledWith({ requestId: 'capture-request', accepted: false, error });
   });
 
-  it('answers a held capture that expired while the workspace loaded without creating a draft', async () => {
-    const { api, emitQuickCaptureCommand } = createApiMock();
-    const openQuickCaptureDraft = vi.fn(async () => ({ accepted: true as const }));
-    const { rerender } = renderHook(({ captureReady }) => useElectronHomeShellEffects({
+  it('drops a held request that expired while the workspace loaded', async () => {
+    const { api, emitDraftRequest } = createApiMock();
+    const openDraftWithText = vi.fn(async () => undefined);
+    const { rerender } = renderHook(({ readyForDrafts }) => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft,
+      openDraftWithText,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
       openPath: vi.fn(),
       runAction: vi.fn(),
       folderStateKey: 'personal',
-      captureReady,
-    }), { initialProps: { captureReady: false } });
+      readyForDrafts,
+    }), { initialProps: { readyForDrafts: false } });
 
     await act(async () => {
-      emitQuickCaptureCommand('# Too late', Date.now() - 1);
+      emitDraftRequest('# Too late', Date.now() - 1);
     });
-    await act(async () => { rerender({ captureReady: true }); });
+    await act(async () => { rerender({ readyForDrafts: true }); });
 
-    expect(openQuickCaptureDraft).not.toHaveBeenCalled();
-    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({
-      requestId: 'capture-request',
-      accepted: false,
-      error: 'Quick Hack did not reach HackDesk. Your text is still here.',
-    });
+    expect(openDraftWithText).not.toHaveBeenCalled();
+    expect(api.app.resolveDraftRequest).not.toHaveBeenCalled();
   });
 
-  it('rejects expired quick capture commands without creating a draft', async () => {
-    const { api, emitQuickCaptureCommand } = createApiMock();
-    const openQuickCaptureDraft = vi.fn(async () => ({ accepted: true as const }));
+  it('drops an expired request: the popup already knows nobody answered', async () => {
+    const { api, emitDraftRequest } = createApiMock();
+    const openDraftWithText = vi.fn(async () => undefined);
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft,
+      openDraftWithText,
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -258,15 +254,11 @@ describe('useElectronHomeShellEffects', () => {
     }));
 
     await act(async () => {
-      emitQuickCaptureCommand('# Too late', Date.now() - 1);
+      emitDraftRequest('# Too late', Date.now() - 1);
     });
 
-    expect(openQuickCaptureDraft).not.toHaveBeenCalled();
-    expect(api.app.resolveQuickCaptureSubmission).toHaveBeenCalledWith({
-      requestId: 'capture-request',
-      accepted: false,
-      error: 'Quick Hack did not reach HackDesk. Your text is still here.',
-    });
+    expect(openDraftWithText).not.toHaveBeenCalled();
+    expect(api.app.resolveDraftRequest).not.toHaveBeenCalled();
   });
 
   it('answers an agent snapshot request with what the window shows', () => {
@@ -276,7 +268,7 @@ describe('useElectronHomeShellEffects', () => {
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot: () => snapshot,
       agentActions,
       openAgentTab,
@@ -299,7 +291,7 @@ describe('useElectronHomeShellEffects', () => {
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -324,7 +316,7 @@ describe('useElectronHomeShellEffects', () => {
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -343,7 +335,7 @@ describe('useElectronHomeShellEffects', () => {
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -377,7 +369,7 @@ describe('useElectronHomeShellEffects', () => {
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot: emptySnapshot,
       agentActions,
       openAgentTab,
@@ -401,7 +393,7 @@ describe('useElectronHomeShellEffects', () => {
     renderHook(() => useElectronHomeShellEffects({
       api,
       expandedFolderIds: new Set(),
-      openQuickCaptureDraft: vi.fn(async () => ({ accepted: true as const })),
+      openDraftWithText: vi.fn(async () => undefined),
       getAgentEditorSnapshot,
       agentActions,
       openAgentTab,
@@ -420,18 +412,18 @@ describe('useElectronHomeShellEffects', () => {
     expect(api.app.resolveAgentRequest).not.toHaveBeenCalled();
   });
 
-  it('returns stable quick capture guard reasons without opening other UI', () => {
-    expect(getQuickCaptureDraftError({
+  it('says why the workspace can’t take a new note', () => {
+    expect(getDraftError({
       scope: { type: 'personal', label: 'My Workspace' },
       hasToken: false,
       hasConfiguredLocalVault: false,
-    })).toBe('Connect HackMD in Settings before capturing here.');
-    expect(getQuickCaptureDraftError({
+    })).toBe('Connect HackMD in Settings first.');
+    expect(getDraftError({
       scope: { type: 'local', label: 'Notes' },
       hasToken: false,
       hasConfiguredLocalVault: false,
-    })).toBe('Choose a local vault before capturing here.');
-    expect(getQuickCaptureDraftError({
+    })).toBe('Choose a local vault first.');
+    expect(getDraftError({
       scope: { type: 'team', label: 'Team', teamPath: 'team' },
       hasToken: true,
       hasConfiguredLocalVault: false,
@@ -441,9 +433,9 @@ describe('useElectronHomeShellEffects', () => {
   it('takes a capture into a plugin’s notes only if they can take new ones', () => {
     const input = { scope: { type: 'plugin', label: 'Box', provider: 'box' }, hasToken: false, hasConfiguredLocalVault: false } as const;
     setPluginProviders([{ scheme: 'box', title: 'Box', features: [] }]);
-    expect(getQuickCaptureDraftError(input)).toBe('Box can’t take new notes.');
+    expect(getDraftError(input)).toBe('Box can’t take new notes.');
     setPluginProviders([{ scheme: 'box', title: 'Box', features: ['newNotes'] }]);
-    expect(getQuickCaptureDraftError(input)).toBeNull();
+    expect(getDraftError(input)).toBeNull();
     setPluginProviders([]);
   });
 });

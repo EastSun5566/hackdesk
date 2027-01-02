@@ -13,6 +13,7 @@ import {
   getActionDisabledReason,
   getElectronAction,
   isPluginCommand,
+  isPluginPopup,
   isPluginView,
   type ElectronActionContext,
 } from '@/lib/electron-actions';
@@ -61,6 +62,7 @@ export type WorkbenchActionHandlers = {
   openBlankTab: () => void;
   exportDebugLogs: () => void;
   runPluginCommand: (commandId: PluginCommandId) => void;
+  openPopup: (popupId: PluginCommandId) => void;
   /** Shows the active tab's note in a plugin's view, or back in the editor when it already is. */
   toggleView: (viewId: PluginCommandId) => void;
   attachImage: () => void;
@@ -261,6 +263,10 @@ export function useWorkbenchActions(options: WorkbenchActionsOptions) {
 
     if (isPluginView(actionId)) {
       handlers.toggleView(actionId);
+      return;
+    }
+    if (isPluginPopup(actionId)) {
+      handlers.openPopup(actionId);
       return;
     }
     if (isPluginCommand(actionId)) {

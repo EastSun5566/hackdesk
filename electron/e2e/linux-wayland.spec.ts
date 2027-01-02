@@ -46,16 +46,16 @@ test('the main window and Quick Hack come on screen in a Wayland session', async
   const app = await launch();
   try {
     expect(await app.evaluate(() => process.env.XDG_SESSION_TYPE)).toBe('wayland');
-    await expect.poll(() => visibleWindows(app), { timeout: 20_000 }).toEqual(['#/electron', '#/quick-capture']);
+    await expect.poll(() => visibleWindows(app), { timeout: 20_000 }).toEqual(['#/electron', '#/popup/hackdesk.quick-hack.popup']);
 
     // A window opened later, as File → New Window does, comes on screen too.
     const main = app.windows().find(page => page.url().includes('#/electron'))!;
     await main.evaluate(() => window.hackdeskAPI?.app.newWindow?.());
     await expect.poll(() => visibleWindows(app), { timeout: 20_000 })
-      .toEqual(['#/electron', '#/electron', '#/quick-capture']);
+      .toEqual(['#/electron', '#/electron', '#/popup/hackdesk.quick-hack.popup']);
 
-    // Settings says the desktop's portal, not HackDesk, decides whether the hotkey works.
-    expect(await main.evaluate(() => window.hackdeskAPI?.app.getQuickCaptureShortcutStatus?.()))
+    // Settings says the desktop's portal, not HackDesk, decides whether the global shortcut works.
+    expect(await main.evaluate(() => window.hackdeskAPI?.app.getGlobalShortcutStatus?.()))
       .toMatchObject({ wayland: true });
 
     // The session has a mouse, as a desktop does, so hover styles apply: headless mutter has none

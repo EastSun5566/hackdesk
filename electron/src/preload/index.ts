@@ -17,7 +17,7 @@ import type {
   OpenTextFileInput,
   OpenHackmdEditorInput,
   PresentationDeck,
-  QuickCaptureSubmissionAck,
+  DraftRequestAck,
   SaveTextFileInput,
   ElectronSafeSettings,
   PopupMenuInput,
@@ -263,16 +263,15 @@ const api: HackDeskElectronAPI = {
     controlWindow: (action: WindowControlAction) => ipcRenderer.invoke(ELECTRON_CHANNELS.appWindowControl, action),
     getMenuBar: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetMenuBar),
     popupMenu: (input: PopupMenuInput) => ipcRenderer.invoke(ELECTRON_CHANNELS.appPopupMenu, input),
-    getQuickCaptureShortcutStatus: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetQuickCaptureShortcutStatus),
+    getGlobalShortcutStatus: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetGlobalShortcutStatus),
+    openPopup: (popupId: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.appOpenPopup, popupId),
     getDesktopEntryStatus: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetDesktopEntryStatus),
     getTrayAvailable: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetTrayAvailable),
     getLoginItem: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appGetLoginItem),
     setLoginItem: (openAtLogin: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSetLoginItem, openAtLogin),
     setDesktopEntryInstalled: (installed: boolean) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSetDesktopEntryInstalled, installed),
-    submitQuickCapture: (content: string) => ipcRenderer.invoke(ELECTRON_CHANNELS.appSubmitQuickCapture, content),
-    hideQuickCapture: () => ipcRenderer.invoke(ELECTRON_CHANNELS.appHideQuickCapture),
-    resolveQuickCaptureSubmission: (ack: QuickCaptureSubmissionAck) => (
-      ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveQuickCaptureSubmission, ack)
+    resolveDraftRequest: (ack: DraftRequestAck) => (
+      ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveDraftRequest, ack)
     ),
     resolveAgentRequest: (ack: AgentRequestAck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appResolveAgentRequest, ack),
     openPresentation: (deck: PresentationDeck) => ipcRenderer.invoke(ELECTRON_CHANNELS.appOpenPresentation, deck),

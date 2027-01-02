@@ -12,10 +12,10 @@ import { dirname, join, resolve } from 'node:path';
 
 const repoRoot = resolve(import.meta.dirname, '..');
 
-type Scenario = 'main' | 'quick-capture';
+type Scenario = 'main' | 'quick-hack';
 type Sample = {
-  /** `main` and `quick-capture-launch` start the app; `quick-capture-open` opens the popup in a running one. */
-  scenario: 'main' | 'quick-capture-launch' | 'quick-capture-open';
+  /** `main` and `quick-hack-launch` start the app; `quick-hack-open` opens the popup in a running one. */
+  scenario: 'main' | 'quick-hack-launch' | 'quick-hack-open';
   run: 'cold' | 'warm' | 'first' | 'again';
   /** Milliseconds from the window's navigation start, read from the renderer's performance timeline. */
   domContentLoaded: number;
@@ -30,12 +30,12 @@ type Sample = {
 
 const READY_SELECTOR: Record<Scenario, string> = {
   main: '[aria-label^="Switch workspace"]',
-  'quick-capture': '.cm-content',
+  'quick-hack': '.cm-content',
 };
 
 const ROUTE_FRAGMENT: Record<Scenario, string> = {
   main: '#/electron',
-  'quick-capture': '#/quick-capture',
+  'quick-hack': '#/popup/hackdesk.quick-hack.popup',
 };
 
 function option(name: string, fallback: string) {
@@ -56,13 +56,13 @@ async function createProfile() {
   return { home, userData: join(home, 'user-data') };
 }
 
-function launch(profile: { home: string; userData: string }, quickCapture: boolean) {
+function launch(profile: { home: string; userData: string }, quickHack: boolean) {
   return electron.launch({
     args: [
       repoRoot,
       `--user-data-dir=${profile.userData}`,
       `--hackdesk-home=${profile.home}`,
-      ...(quickCapture ? ['--quick-capture'] : []),
+      ...(quickHack ? ['--quick-capture'] : []),
     ],
     cwd: repoRoot,
     // Background windows (see e2e-background-windows.ts) keep the run off the screen and keyboard.
@@ -125,7 +125,7 @@ async function memory(app: ElectronApplication, page: Page) {
 }
 
 async function sampleLaunch(scenario: Scenario, run: 'cold' | 'warm', profile: { home: string; userData: string }) {
-  const app = await launch(profile, scenario === 'quick-capture');
+  const app = await launch(profile, scenario === 'quick-hack');
   try {
     await app.context().addInitScript(recordReady, Object.values(READY_SELECTOR));
     const page = await waitForPage(app, ROUTE_FRAGMENT[scenario]);
@@ -134,7 +134,7 @@ async function sampleLaunch(scenario: Scenario, run: 'cold' | 'warm', profile: {
       throw new Error(`${scenario}: ${READY_SELECTOR[scenario]} appeared before the init script ran`);
     }
     const sample: Sample = {
-      scenario: scenario === 'main' ? 'main' : 'quick-capture-launch',
+      scenario: scenario === 'main' ? 'main' : 'quick-hack-launch',
       run,
       ...timing,
       ...(await memory(app, page)),
@@ -146,11 +146,9 @@ async function sampleLaunch(scenario: Scenario, run: 'cold' | 'warm', profile: {
 }
 
 /**
- * The usual way the popup opens: the app is already running with its main window loaded, and the
- * shortcut creates the Quick Hack window. A harness cannot press a global shortcut, so it creates a
- * window like WindowManager.showQuickCaptureWindow does (same preload, sandbox and URL). The window
- * manager does not know it, so its IPC calls are refused; the renderer still loads and renders the
- * same modules. `first` is the first popup in the process, `again` a second one after it closed.
+ * The usual way the popup opens: the app is already running with its main window loaded. A harness cannot press a
+ * global shortcut, so it says what a second `hackdesk --quick-capture` would, which opens the popup the same way.
+ * `first` is the first popup in the process, `again` a second one after it was destroyed.
  */
 async function samplePopupOpen(profile: { home: string; userData: string }) {
   const app = await launch(profile, false);
@@ -163,26 +161,16 @@ async function samplePopupOpen(profile: { home: string; userData: string }) {
 
     for (const run of ['first', 'again'] as const) {
       const opened = app.waitForEvent('window');
-      await app.evaluate(({ app: electronApp, BrowserWindow }) => {
-        const mainWindow = BrowserWindow.getAllWindows().find((window) => window.webContents.getURL().includes('#/electron'))!;
-        const window = new BrowserWindow({
-          width: 480,
-          height: 320,
-          show: false,
-          webPreferences: {
-            preload: `${electronApp.getAppPath()}/electron/dist/quick-capture-preload.cjs`,
-            contextIsolation: true,
-            nodeIntegration: false,
-            sandbox: true,
-          },
-        });
-        window.once('ready-to-show', () => window.showInactive());
-        void window.loadURL(mainWindow.webContents.getURL().replace(/#.*$/, '#/quick-capture'));
+      await app.evaluate(({ app: electronApp }) => {
+        electronApp.emit('second-instance', {}, ['--quick-capture'], electronApp.getAppPath());
       });
       const page = await opened;
-      const timing = await measure(page, READY_SELECTOR['quick-capture']);
-      samples.push({ scenario: 'quick-capture-open', run, ...timing, ...(await memory(app, page)) });
-      await page.close();
+      const timing = await measure(page, READY_SELECTOR['quick-hack']);
+      samples.push({ scenario: 'quick-hack-open', run, ...timing, ...(await memory(app, page)) });
+      // Closing it only hides it.
+      await app.evaluate(({ BrowserWindow }, url) => {
+        BrowserWindow.getAllWindows().find((window) => window.webContents.getURL() === url)?.destroy();
+      }, page.url());
     }
     return samples;
   } finally {
@@ -202,7 +190,7 @@ async function main() {
   const samples: Sample[] = [];
 
   for (let index = 0; index < runs; index += 1) {
-    for (const scenario of ['main', 'quick-capture'] as const) {
+    for (const scenario of ['main', 'quick-hack'] as const) {
       // Cold: a new profile, so Chromium has no code cache for the renderer bundle yet.
       // Warm: the same profile launched again, with that cache filled.
       const profile = await createProfile();

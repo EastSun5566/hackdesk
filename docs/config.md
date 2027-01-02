@@ -35,11 +35,11 @@ Editor modes control text editing. [Workbench navigation](./keyboard-navigation.
 
 In **Settings → Shortcuts**, find an action and record a shortcut. Use its reset control to restore the default. You can also disable `?`, `/`, and Space outside text editing.
 
-Use the **Quick Hack** group to [change its global shortcut](./quick-hack.md#change-the-global-shortcut) or set a shortcut for the pin.
+**Quick Hack** there is [the global shortcut](./quick-hack.md#change-the-global-shortcut), which works from any app.
 
 ## Keep Quick Hack open
 
-Turn on **Settings → General → Quick Hack → Keep open after capture** to [start Quick Hack pinned](./quick-hack.md#keep-the-popup-open).
+Turn on **Settings → Plugins → Quick Hack → Keep open after capture** to [start Quick Hack pinned](./quick-hack.md#keep-the-popup-open).
 
 ## Open HackDesk at login
 

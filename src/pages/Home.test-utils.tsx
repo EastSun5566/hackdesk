@@ -430,13 +430,12 @@ export function createApi(overrides: HackDeskElectronAPIOverrides = {}, vault?: 
       prepareFileDrag: vi.fn(async () => []),
       startFileDrag: vi.fn(async () => undefined),
       checkForUpdates: vi.fn(async () => ({ status: 'upToDate' as const })),
-      getQuickCaptureShortcutStatus: vi.fn(async () => ({
-        shortcut: 'control+alt+h',
-        registered: true,
+      getGlobalShortcutStatus: vi.fn(async () => ({
+        shortcuts: { 'hackdesk.quick-hack.popup': { shortcut: 'control+alt+h', registered: true } },
+        wayland: false,
       })),
-      submitQuickCapture: vi.fn(async () => ({ accepted: true as const })),
-      hideQuickCapture: vi.fn(async () => undefined),
-      resolveQuickCaptureSubmission: vi.fn(async () => undefined),
+      openPopup: vi.fn(async () => undefined),
+      resolveDraftRequest: vi.fn(async () => undefined),
       onCommand: vi.fn(() => () => undefined),
       onCloseRequest: vi.fn(() => () => undefined),
       confirmClose: vi.fn(async () => undefined),

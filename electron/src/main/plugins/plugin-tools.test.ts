@@ -125,8 +125,8 @@ it('has a plugin for v1 that uses each part of the API', async () => {
 
   const contributed = await Promise.all(ids.map(async (id) => parsePluginManifest(JSON.parse(await readFile(join(samples, id, 'plugin.json'), 'utf8')), { builtIn: false }).contributes));
   const missing = Object.keys(contributed[0]).filter((kind) => contributed.every((contributes) => Object.keys(contributes[kind as keyof typeof contributes]).length === 0));
-  // Only built-in plugins can have one.
-  expect(missing).toEqual(['editors']);
+  // Only built-in plugins can have these.
+  expect(missing).toEqual(['editors', 'popups']);
 });
 
 it('comes with the guide', async () => {

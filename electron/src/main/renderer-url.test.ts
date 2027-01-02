@@ -30,7 +30,7 @@ describe('renderer URL helpers', () => {
     electronMock.isPackaged = true;
     vi.stubEnv('HACKDESK_ELECTRON_DEV_SERVER_URL', 'https://attacker.example/');
     expect(getRendererEntryUrl()).toBe(getProductionRendererUrl());
-    expect(getRendererRouteUrl('/quick-capture')).toBe('hackdesk://renderer/index.html#/quick-capture');
+    expect(getRendererRouteUrl('/popup/hackdesk.quick-hack.popup')).toBe('hackdesk://renderer/index.html#/popup/hackdesk.quick-hack.popup');
     expect(isTrustedRendererUrl('https://attacker.example/#/electron')).toBe(false);
     expect(isTrustedRendererUrl(getProductionRendererUrl())).toBe(true);
   });

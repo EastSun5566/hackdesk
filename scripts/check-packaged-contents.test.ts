@@ -25,7 +25,7 @@ async function fixture(extra: Record<string, string> = {}, omit?: string) {
   const resources = join(root, 'resources');
   const files = {
     'electron/dist/main.cjs': 'main', 'electron/dist/preload.cjs': 'preload',
-    'electron/dist/quick-capture-preload.cjs': 'quick', 'electron/dist/presentation-preload.cjs': 'present',
+    'electron/dist/popup-preload.cjs': 'popup', 'electron/dist/presentation-preload.cjs': 'present',
     'electron/dist/plugin-host.cjs': 'host', 'electron/dist/plugin-thread.cjs': 'thread',
     'electron/dist/dictation-engine.cjs': 'engine',
     'dist/index.html': '<html></html>',

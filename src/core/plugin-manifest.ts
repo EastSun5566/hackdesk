@@ -22,7 +22,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const pluginIdSchema = z.string().regex(PLUGIN_ID, 'Use <publisher>.<name> in lowercase kebab-case, like acme.word-count.');
 
 /** The icons HackDesk has for plugins. A new one is added when a plugin needs it. */
-const PLUGIN_ICONS = ['download', 'mic', 'outline', 'search', 'slides', 'sparkles'] as const;
+const PLUGIN_ICONS = ['download', 'mic', 'outline', 'search', 'slides', 'sparkles', 'zap'] as const;
 export type PluginIconName = (typeof PLUGIN_ICONS)[number];
 
 /** What a plugin can say it uses, as HackDesk shows it before the plugin first runs. One with a `main.ts` must say `background`. */
@@ -65,9 +65,10 @@ const commandSchema = z.strictObject({
   ...listed,
   /**
    * What the command needs. Without it, the command is dimmed and says why. `editor` also takes a draft, and HackDesk
-   * puts the focus in the note's editor before the command runs, in place of a view that shows the note.
+   * puts the focus in the note's editor before the command runs, in place of a view that shows the note. `popup` runs
+   * only in the plugin's popup, with its keys: the palette, menus, agents and other plugins don't have it.
    */
-  when: z.enum(['note', 'editor']).optional(),
+  when: z.enum(['note', 'editor', 'popup']).optional(),
   /**
    * Where Settings lists the command. Without it, that is with the app's commands, or the note's when
    * it needs one. More of HackDesk's categories are added when a plugin needs them.
@@ -94,6 +95,8 @@ const keybindingSchema = z.strictObject({
   key: z.string().trim().refine(isValidCustomShortcutConfig, {
     message: 'Use a shortcut with a modifier, like mod+shift+w, that the editor and the system do not reserve.',
   }),
+  /** Works from any app. For the command of a popup, which it also closes. */
+  global: z.literal(true).optional(),
 });
 
 const slotEntry = { id: z.string(), title: z.string().trim().min(1).max(80) };
@@ -103,7 +106,7 @@ const slotEntrySchema = z.discriminatedUnion('slot', [
   z.strictObject({ slot: z.literal('details'), ...slotEntry }),
   /** An item in the line at the bottom of the window. A click runs `command`, one of the plugin's own. */
   z.strictObject({ slot: z.literal('statusLine'), ...slotEntry, command: z.string().min(1).optional() }),
-  /** An item in the menu of the tray icon (the menu bar on macOS), with the title of `command`, one of the plugin's own. */
+  /** An item in the menu of the tray icon (the menu bar on macOS), with the title of `command`, one of the plugin's own or a popup's. */
   z.strictObject({ slot: z.literal('menu.tray'), command: z.string().min(1) }),
   /**
    * Settings that need more than a form, drawn by the plugin (`hd.proposed.settings`). `page` is where Settings shows
@@ -158,6 +161,17 @@ const settingSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('secret'), ...settingText }),
 ]);
 
+/**
+ * A small window of its own, in front of other apps. The plugin draws it with `hd.proposed.popups`. HackDesk gives
+ * each popup a command that opens it, with the popup's id and title.
+ */
+const popupSchema = z.strictObject({
+  ...listed,
+  width: z.number().int().min(200).max(1200),
+  height: z.number().int().min(120).max(900),
+});
+export type PluginPopup = z.infer<typeof popupSchema>;
+
 /** An editor for notes. HackDesk uses the first one it has. */
 const editorSchema = z.strictObject({
   id: z.string(),
@@ -182,15 +196,27 @@ const manifestSchema = z.strictObject({
     views: z.array(viewSchema).max(50).default([]),
     fences: z.array(fenceSchema).max(50).default([]),
     editors: z.array(editorSchema).max(1).default([]),
+    popups: z.array(popupSchema).max(10).default([]),
     providers: z.array(providerSchema).max(10).default([]),
     /** By the name the plugin reads each with. */
     settings: z.record(z.string(), settingSchema).default({}),
-  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], providers: [], settings: {} }),
+  }).default({ commands: [], keybindings: [], slots: [], views: [], fences: [], editors: [], popups: [], providers: [], settings: {} }),
   // Disclosures only: plugins are trusted code (RFC 0001, Trust).
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
 });
 
 export type PluginManifest = z.infer<typeof manifestSchema>;
+
+/** Whether only the plugin itself can run a command. */
+export const isOwnCommand = ({ private: isPrivate, when }: PluginCommand) => Boolean(isPrivate) || when === 'popup';
+
+/** A plugin and those it needs, each once. */
+export function listNeeded(pluginId: string, getRequires: (id: string) => readonly string[], needed = new Set<string>()) {
+  if (needed.has(pluginId)) return needed;
+  needed.add(pluginId);
+  for (const id of getRequires(pluginId)) listNeeded(id, getRequires, needed);
+  return needed;
+}
 
 export const isPluginId = (id: string) => PLUGIN_ID.test(id);
 
@@ -233,9 +259,23 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     throw issue(['contributes', 'editors'], 'Only built-in plugins can have an editor for now.');
   }
 
+  if (manifest.contributes.popups.length > 0 && !builtIn) {
+    throw issue(['contributes', 'popups'], 'Only built-in plugins can have a popup for now.');
+  }
+
   const settingsSlot = manifest.contributes.slots.findIndex(({ slot }) => slot === 'settings');
   if (settingsSlot >= 0 && !builtIn) {
     throw issue(['contributes', 'slots', settingsSlot, 'slot'], 'Only built-in plugins can draw their own settings for now.');
+  }
+
+  const isGlobal = manifest.contributes.keybindings.findIndex((binding) => binding.global);
+  if (isGlobal >= 0 && !manifest.contributes.popups.some(({ id }) => id === manifest.contributes.keybindings[isGlobal].command)) {
+    throw issue(['contributes', 'keybindings', isGlobal, 'global'], 'Only the command of a popup can have a global shortcut for now.');
+  }
+
+  const forPopup = manifest.contributes.commands.findIndex(({ when }) => when === 'popup');
+  if (forPopup >= 0 && manifest.contributes.popups.length === 0) {
+    throw issue(['contributes', 'commands', forPopup, 'when'], 'This plugin has no popup.');
   }
 
   const forEditor = manifest.contributes.commands.findIndex(({ when }) => when === 'editor');
@@ -249,7 +289,7 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   }
 
   const ids = new Set<string>();
-  for (const kind of ['commands', 'slots', 'views', 'editors'] as const) {
+  for (const kind of ['commands', 'slots', 'views', 'editors', 'popups'] as const) {
     manifest.contributes[kind].forEach((entry, index) => {
       if (!('id' in entry)) return;
       const { id } = entry;
@@ -298,6 +338,7 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
   });
 
   const checkCommand = (commandId: string, path: (string | number)[]) => {
+    if (manifest.contributes.popups.some(({ id }) => id === commandId)) return null;
     const command = manifest.contributes.commands.find(({ id }) => id === commandId);
     if (!command) throw issue([...path, 'command'], `${commandId} is not one of this plugin's commands.`);
     if (command.args?.required.length) throw issue([...path, 'command'], `${commandId} has a required argument, which nothing gives it here.`);
@@ -309,9 +350,11 @@ export function parsePluginManifest(value: unknown, { builtIn }: { builtIn: bool
     if (!('command' in entry) || !entry.command) return;
     const command = checkCommand(entry.command, ['contributes', 'slots', index]);
     if (entry.slot !== 'menu.tray') return;
-    if (command.when) throw issue(['contributes', 'slots', index, 'command'], `${command.id} needs an open note, which the tray doesn't have.`);
-    if (inTray.has(command.id)) throw issue(['contributes', 'slots', index, 'command'], `${command.id} is in the tray twice.`);
-    inTray.add(command.id);
+    if (command?.when) {
+      throw issue(['contributes', 'slots', index, 'command'], `${command.id} needs an open ${command.when === 'popup' ? 'popup' : 'note'}, which the tray doesn't have.`);
+    }
+    if (inTray.has(entry.command)) throw issue(['contributes', 'slots', index, 'command'], `${entry.command} is in the tray twice.`);
+    inTray.add(entry.command);
   });
 
   return manifest;

@@ -1,10 +1,12 @@
+import type { ComponentType } from 'react';
+
 import type { PluginDataKind } from '@/lib/user-plugins';
 
 import { followRun, toCommandRun } from './command-run';
 import type { EditorComponent } from './editor-host';
 import type { CommandHandler, CommandRunOptions, FenceRenderer, PluginApi, PluginUser, SlotComponent, ViewComponent } from './plugin-api';
-import type { BuiltInPluginApi, ProposedApi, SettingsPageEntry } from './plugin-api-proposed';
-import { parsePluginManifest, type PluginManifest } from './plugin-manifest';
+import type { BuiltInPluginApi, PopupProps, ProposedApi, SettingsPageEntry } from './plugin-api-proposed';
+import { isOwnCommand, parsePluginManifest, type PluginManifest } from './plugin-manifest';
 import { readDeclaredSetting } from './plugin-settings';
 
 /** Keeps the values of plugins' settings and what they store, by the plugin's id. */
@@ -17,7 +19,7 @@ export type PluginDataStore = {
 /** What the app gives plugins besides what they register. */
 type PluginServices = Omit<PluginApi, 'commands' | 'fences' | 'onStop' | 'plugins' | 'settings' | 'slots' | 'storage' | 'views'> & {
   data: PluginDataStore;
-  proposed: Omit<ProposedApi, 'editors' | 'settings'>;
+  proposed: Omit<ProposedApi, 'editors' | 'popups' | 'settings'>;
   /** Runs a command no plugin handles: one of HackDesk's own. Throws when there is none with this id. */
   runAppCommand: (commandId: string, args?: unknown) => Promise<unknown>;
   /** Puts the focus in the editor of the active note, in place of a view that shows it. Fails when there is none. */
@@ -59,6 +61,7 @@ export type PluginViewEntry = Drawn<Contributes['views'][number], ViewComponent>
 /** Its `id` is the language, as a note writes it. */
 export type PluginFence = Drawn<{ id: string; title: string }, FenceRenderer>;
 type PluginEditorEntry = Drawn<Contributes['editors'][number], EditorComponent>;
+type PluginPopupEntry = Drawn<Contributes['popups'][number], ComponentType<PopupProps>>;
 
 /**
  * A plugin from when it is added until it is removed or replaced. All it registers is in here, so all of
@@ -74,7 +77,7 @@ type Run = {
   stopped: boolean;
   onStop: (() => void)[];
   handlers: Map<string, CommandHandler>;
-  /** By the id of the slot entry, view or editor, or the fence's language. */
+  /** By the id of the slot entry, view, editor or popup, or the fence's language. */
   components: Map<string, unknown>;
   /** What it offers the plugins that require it. */
   offer?: (user: PluginUser) => unknown;
@@ -83,6 +86,7 @@ type Run = {
   views: PluginViewEntry[];
   fences: PluginFence[];
   editors: PluginEditorEntry[];
+  popups: PluginPopupEntry[];
 };
 
 function message(error: unknown) {
@@ -156,7 +160,7 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
     const { id: pluginId, contributes } = manifest;
     const run: Run = {
       source, manifest, needs, started: null, error: null, stopped: false, onStop: [],
-      handlers: new Map(), components: new Map(), slots: [], settings: [], views: [], fences: [], editors: [],
+      handlers: new Map(), components: new Map(), slots: [], settings: [], views: [], fences: [], editors: [], popups: [],
     };
     runCount += 1;
     const drawn = <Entry extends { id: string }, Component>(entry: Entry): Drawn<Entry, Component> => ({
@@ -175,6 +179,7 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
     run.views = contributes.views.map((entry) => drawn(entry));
     run.fences = contributes.fences.map(({ language, title }) => drawn({ id: language, title }));
     run.editors = contributes.editors.map((entry) => drawn(entry));
+    run.popups = contributes.popups.map((entry) => drawn(entry));
     return run;
   }
 
@@ -308,6 +313,7 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
         return {
           ...proposed,
           editors: { register: registerIn(run.editors) },
+          popups: { register: registerIn(run.popups) },
           settings: { register: registerIn(run.settings) },
         };
       },
@@ -323,7 +329,7 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
         },
         run: (commandId, args, options) => followRun(async (followed) => {
           const owner = ownerOf(commandId);
-          if (owner !== run && owner?.manifest.contributes.commands.some(({ id, private: isPrivate }) => isPrivate && id === commandId)) {
+          if (owner !== run && owner?.manifest.contributes.commands.some((command) => isOwnCommand(command) && command.id === commandId)) {
             throw new Error(`Only ${owner.manifest.id} itself can run ${commandId}.`);
           }
           return runAnyCommand(commandId, args, followed);
@@ -419,5 +425,6 @@ export function createPlugins({ runAppCommand, showEditor, proposed, data, onErr
     views: () => [...runs.values()].flatMap((run) => run.views),
     fences: () => [...runs.values()].flatMap((run) => run.fences),
     editors: () => [...runs.values()].flatMap((run) => run.editors),
+    popups: () => [...runs.values()].flatMap((run) => run.popups),
   };
 }
